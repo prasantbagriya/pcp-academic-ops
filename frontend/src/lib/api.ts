@@ -1,6 +1,6 @@
 import type { AuthUser } from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8010/api/v1";
+const ENV_API_BASE = process.env.NEXT_PUBLIC_API_URL;
 
 const TOKEN_STORAGE_KEY = "pcp_ops_token";
 const USER_STORAGE_KEY = "pcp_ops_user";
@@ -17,7 +17,16 @@ export class ApiError extends Error {
 }
 
 export function getApiBaseUrl(): string {
-  return API_BASE;
+  if (ENV_API_BASE) {
+    return ENV_API_BASE;
+  }
+  if (
+    typeof window !== "undefined" &&
+    !["localhost", "127.0.0.1"].includes(window.location.hostname)
+  ) {
+    return "/api/v1";
+  }
+  return "http://127.0.0.1:8010/api/v1";
 }
 
 export function getStoredToken(): string | null {
@@ -62,7 +71,7 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
     ...options,
     headers,
   });
@@ -84,7 +93,7 @@ export async function apiRequest<T>(
 
 export async function downloadExcelExport(date: string): Promise<void> {
   const token = getStoredToken();
-  const res = await fetch(`${API_BASE}/exports/daily-excel?date=${encodeURIComponent(date)}`, {
+  const res = await fetch(`${getApiBaseUrl()}/exports/daily-excel?date=${encodeURIComponent(date)}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {

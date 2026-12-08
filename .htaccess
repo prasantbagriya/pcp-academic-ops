@@ -1,0 +1,54 @@
+<IfModule mod_negotiation.c>
+    Options -MultiViews -Indexes
+</IfModule>
+<IfModule !mod_negotiation.c>
+    Options -Indexes
+</IfModule>
+
+DirectoryIndex web/index.html index.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Allow ACME / AutoSSL challenge files
+    RewriteRule ^\.well-known/ - [L]
+
+    # Block direct HTTP access to VCS, source directories, env files, and configs
+    RewriteCond %{THE_REQUEST} \s+/+(?:\.(?!well-known/)|backend(?:/|$)|frontend(?:/|$)|cgi-bin(?:/|$)|README\.md|composer\.|package) [NC]
+    RewriteRule ^ - [F,L]
+
+    # Pass Authorization and X-XSRF-Token headers to PHP
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # Route Laravel API, Sanctum, and health check to backend/public/index.php
+    RewriteRule ^(?:api|sanctum)(?:/.*)?$ backend/public/index.php [L]
+    RewriteRule ^up/?$ backend/public/index.php [L]
+
+    # Root request -> Next.js static export entry
+    RewriteRule ^$ web/index.html [L]
+
+    # Serve existing static export assets (JS, CSS, manifest, sw.js, icon.svg, *.txt)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{DOCUMENT_ROOT}/web/$1 -f
+    RewriteRule ^(.+)$ web/$1 [L]
+
+    # Serve clean Next.js static HTML routes (/login, /ocs, /faculty, /floor, /teacher, /analytics)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{DOCUMENT_ROOT}/web/$1.html -f
+    RewriteRule ^(.+?)/?$ web/$1.html [L]
+
+    # Fallback 404 page from Next.js export for non-API unknown paths
+    RewriteCond %{REQUEST_URI} !^/(?:api|sanctum|web|backend|frontend|up)(?:/|$)
+    RewriteCond %{DOCUMENT_ROOT}/web/404.html -f
+    RewriteRule ^ web/404.html [L]
+</IfModule>
+
+# php -- BEGIN cPanel-generated handler, do not edit
+# Set the “ea-php84” package as the default “PHP” programming language.
+<IfModule mime_module>
+  AddHandler application/x-httpd-ea-php84___lsphp .php .php8 .phtml
+</IfModule>
+# php -- END cPanel-generated handler, do not edit
