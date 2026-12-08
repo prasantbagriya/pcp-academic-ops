@@ -12,6 +12,7 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
 use App\Models\SchedulePublication;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 final class SchedulePublicationService
@@ -76,6 +77,14 @@ final class SchedulePublicationService
                 ->get()
                 ->keyBy('id');
 
+            $actor = User::query()->find($actorUserId);
+            $stageLabel = match ($stage) {
+                PublicationStage::TARGET_5PM => '5:00 PM Target Release',
+                PublicationStage::FINAL_10PM => '10:00 PM Final Cutoff',
+                PublicationStage::MORNING_EMERGENCY => 'Morning Emergency Update',
+                PublicationStage::DRAFT => 'Draft Update',
+            };
+
             $notifiedCount = 0;
             foreach ($tasksByFaculty as $facId => $tasks) {
                 $faculty = $faculties->get($facId);
@@ -84,12 +93,25 @@ final class SchedulePublicationService
                 }
 
                 $totalMins = $tasks->sum('duration_minutes');
+                $hoursText = number_format($totalMins / 60, 2);
+                $clashCount = $tasks->filter(fn ($t) => $t->has_fac_clash || $t->has_room_clash)->count();
+
+                $changes = [
+                    ['field' => 'Release Stage', 'old' => 'Previous / Draft', 'new' => $stageLabel],
+                    ['field' => 'Total Schedule', 'old' => '—', 'new' => "{$tasks->count()} tasks ({$hoursText} hrs)"],
+                ];
+                if ($clashCount > 0) {
+                    $changes[] = ['field' => 'Clashes Flagged', 'old' => '0', 'new' => "{$clashCount} conflict(s) require attention"];
+                }
+
                 $result = $this->notificationService->sendScheduleUpdatedAlert(
                     faculty: $faculty,
                     scheduleDate: $scheduleDate,
                     stage: $stage,
                     taskCount: $tasks->count(),
                     totalMinutes: $totalMins,
+                    actor: $actor,
+                    changes: $changes,
                 );
 
                 if ($result['web_push_logged'] > 0 || $result['whatsapp_logged'] > 0) {

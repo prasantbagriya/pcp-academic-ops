@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bell, Download, ExternalLink, FileSpreadsheet, Upload } from "lucide-react";
+import { AlertTriangle, Bell, Download, ExternalLink, FileSpreadsheet, Send, Upload } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { NotificationFeedList } from "@/components/NotificationFeedList";
 import { apiRequest, downloadExcelExport } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
+import type { NotificationLogItem } from "@/lib/types";
 
 interface DailyAnalytics {
   schedule_date: string;
@@ -72,17 +74,7 @@ interface NotificationsPayload {
     published_at: string;
     campus?: { code: string } | null;
   }>;
-  notification_logs: Array<{
-    id: number;
-    channel: "WEB_PUSH" | "WHATSAPP";
-    event_type: string;
-    recipient: string;
-    title: string;
-    body: string;
-    status: string;
-    sent_at: string;
-    faculty?: { faculty_code: string } | null;
-  }>;
+  notification_logs: NotificationLogItem[];
 }
 
 interface ImportRunItem {
@@ -463,52 +455,27 @@ export default function AnalyticsPage() {
 
           {tab === "alerts" && notifications && (
             <div className="space-y-4">
-              <div className="text-xs font-semibold text-[#010440] flex items-center gap-1.5">
-                <Bell className="w-4 h-4 text-[#3B4FBF]" />
-                Publication History ({notifications.publications.length}) & Dual Delivery Logs
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-[#010440] flex items-center gap-1.5">
+                  <Bell className="w-4 h-4 text-[#3B4FBF]" />
+                  Publication History ({notifications.publications.length}) & Change-Audit Push Logs ({notifications.notification_logs.length})
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiRequest("/push-subscriptions/test", { method: "POST" });
+                    await loadAll();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#2e40a6] text-white text-xs font-semibold btn-tactile"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Send Test Push Alert
+                </button>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
-                    <tr>
-                      <th className="px-3 py-2">Channel</th>
-                      <th className="px-3 py-2">Faculty</th>
-                      <th className="px-3 py-2">Recipient</th>
-                      <th className="px-3 py-2">Message</th>
-                      <th className="px-3 py-2">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#CCD3D9]/45">
-                    {notifications.notification_logs.map((n) => (
-                      <tr key={n.id}>
-                        <td className="px-3 py-2.5">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold text-[11px] ${
-                              n.channel === "WHATSAPP"
-                                ? "bg-[#99A637]/20 text-[#495113]"
-                                : "bg-[#4B71BF]/15 text-[#010440]"
-                            }`}
-                          >
-                            {n.channel}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 font-mono">{n.faculty?.faculty_code || "—"}</td>
-                        <td className="px-3 py-2.5 font-mono text-[11px]">{n.recipient}</td>
-                        <td className="px-3 py-2.5 text-slate-700">{n.body}</td>
-                        <td className="px-3 py-2.5 font-mono text-[11px]">{n.status}</td>
-                      </tr>
-                    ))}
-                    {notifications.notification_logs.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="py-8 text-center text-slate-500">
-                          No push/WhatsApp alerts dispatched yet for {date}. Use &quot;Publish &
-                          Alert&quot; on 7 OCS Grids.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <NotificationFeedList
+                items={notifications.notification_logs}
+                emptyText={`No push/WhatsApp alerts dispatched yet for ${date}. Use "Publish & Alert" or modify an OCS slot to record live reason & change diffs.`}
+              />
             </div>
           )}
 

@@ -10,13 +10,17 @@ use App\Http\Requests\StoreEodLogRequest;
 use App\Models\EodTeachingLog;
 use App\Models\FacultyDprTask;
 use App\Models\NotificationLog;
+use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class TeacherPortalController extends Controller
 {
-    public function __construct(private readonly DutyHoursCalculatorService $dutyService) {}
+    public function __construct(
+        private readonly DutyHoursCalculatorService $dutyService,
+        private readonly DualNotificationService $notificationService,
+    ) {}
 
     public function schedule(Request $request): JsonResponse
     {
@@ -96,6 +100,8 @@ final class TeacherPortalController extends Controller
         }
 
         $data = $request->validated();
+        $task->loadMissing(['faculty.user.pushSubscriptions', 'eodTeachingLog']);
+        $oldEod = $task->eodTeachingLog;
 
         $eodLog = EodTeachingLog::query()->updateOrCreate(
             ['dpr_task_id' => $task->id],
@@ -107,6 +113,23 @@ final class TeacherPortalController extends Controller
                 'is_auto_accepted' => true,
                 'submitted_at' => now(),
             ],
+        );
+
+        $dateStr = $task->schedule_date->toDateString();
+        $this->notificationService->notifyChange(
+            faculty: $task->faculty,
+            targetUser: $task->faculty?->user,
+            scheduleDate: $dateStr,
+            eventType: 'EOD_SUBMITTED',
+            eventLabel: 'EOD Logged',
+            title: "EOD Topic Saved ({$dateStr})",
+            reason: 'Teacher submitted EOD topic & lecture count (Auto-Accepted)',
+            changes: [
+                ['field' => 'Topic Covered', 'old' => $oldEod?->topic_name ?? 'Pending', 'new' => $data['topic_name']],
+                ['field' => 'Lecture No.', 'old' => $oldEod?->lecture_no ?? '—', 'new' => $data['lecture_no']],
+            ],
+            actor: $user,
+            targetUrl: '/analytics',
         );
 
         return response()->json([

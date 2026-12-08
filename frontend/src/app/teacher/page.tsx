@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Bell, BookOpenCheck, CheckCircle2, Clock, MapPin, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { NotificationFeedList } from "@/components/NotificationFeedList";
 import { apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { DprTaskItem } from "@/lib/types";
+import type { DprTaskItem, NotificationLogItem } from "@/lib/types";
 
 interface TeacherScheduleResponse {
   schedule_date: string;
@@ -23,13 +24,7 @@ interface TeacherScheduleResponse {
     has_clash: boolean;
   } | null;
   tasks: DprTaskItem[];
-  alerts: Array<{
-    id: number;
-    channel: string;
-    title: string;
-    body: string;
-    sent_at: string;
-  }>;
+  alerts: NotificationLogItem[];
 }
 
 export default function TeacherPortalPage() {
@@ -157,18 +152,11 @@ export default function TeacherPortalPage() {
         )}
 
         {schedule?.alerts && schedule.alerts.length > 0 && (
-          <div className="card-clean rounded-xl p-3.5 border-[#3B4FBF]/30 space-y-2">
+          <div className="card-clean rounded-xl p-3.5 border-[#3B4FBF]/30 space-y-2.5">
             <div className="text-xs font-bold text-[#010440] flex items-center gap-1.5">
-              <Bell className="w-4 h-4 text-[#3B4FBF]" /> Schedule Updated Alerts
+              <Bell className="w-4 h-4 text-[#3B4FBF]" /> Schedule Updates & Change Audit
             </div>
-            {schedule.alerts.slice(0, 3).map((a) => (
-              <div key={a.id} className="text-xs text-slate-700 flex items-start gap-2">
-                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#4B71BF]/15 text-[#010440] font-semibold shrink-0">
-                  {a.channel}
-                </span>
-                <span>{a.body}</span>
-              </div>
-            ))}
+            <NotificationFeedList items={schedule.alerts.slice(0, 5)} />
           </div>
         )}
 
@@ -259,13 +247,13 @@ export default function TeacherPortalPage() {
 
       {eodTask && (
         <div
-          className="fixed inset-0 z-50 bg-[#010440]/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#010440]/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setEodTask(null)}
         >
           <form
             onSubmit={submitEod}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] shadow-2xl max-w-md w-full p-5 space-y-3.5"
+            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full p-5 space-y-3.5"
           >
             <div className="flex items-start justify-between">
               <div>

@@ -300,13 +300,13 @@ export default function FloorQueuePage() {
 
       {selectedTask && (
         <div
-          className="fixed inset-0 z-50 bg-[#010440]/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#010440]/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setSelectedTask(null)}
         >
           <form
             onSubmit={submitLog}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] shadow-2xl max-w-md w-full p-5 space-y-4"
+            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full p-5 space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div>

@@ -746,11 +746,11 @@ export default function OcsMatrixPage() {
       {/* Right Slide-Over Slot Inspector Drawer */}
       {drawerOpen && division && (
         <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 backdrop-blur-[1px] flex justify-end"
+          className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="bg-white h-full max-w-md w-full shadow-2xl border-l border-[#CCD3D9] flex flex-col"
+            className="bg-white h-full max-w-md w-full border-l border-[#CCD3D9] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 bg-[#010440] text-white flex items-center justify-between">

@@ -12,10 +12,13 @@ use App\Http\Requests\PublishScheduleRequest;
 use App\Http\Requests\StoreOcsSlotRequest;
 use App\Models\AuditTrail;
 use App\Models\Building;
+use App\Models\Campus;
+use App\Models\Faculty;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
 use App\Services\ClashDetectionService;
+use App\Services\DualNotificationService;
 use App\Services\OcsToDprSyncService;
 use App\Services\SchedulePublicationService;
 use Carbon\Carbon;
@@ -28,6 +31,7 @@ final class OcsMatrixController extends Controller
         private readonly ClashDetectionService $clashService,
         private readonly OcsToDprSyncService $syncService,
         private readonly SchedulePublicationService $publicationService,
+        private readonly DualNotificationService $notificationService,
     ) {}
 
     public function matrix(Request $request): JsonResponse
@@ -249,6 +253,7 @@ final class OcsMatrixController extends Controller
         ]);
 
         $dprTask = $this->syncService->syncSlot($slot);
+        $freshSlot = $slot->fresh(['faculty.user.pushSubscriptions', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
         AuditTrail::query()->create([
             'actor_user_id' => $request->user()->id,
@@ -259,10 +264,37 @@ final class OcsMatrixController extends Controller
             'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
         ]);
 
+        $locationLabel = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
+        $timeRange = substr((string) $slot->start_time, 0, 5).'–'.substr((string) $slot->end_time, 0, 5);
+        $createChanges = [
+            ['field' => 'Time', 'old' => '—', 'new' => $timeRange],
+            ['field' => 'Room / Location', 'old' => '—', 'new' => $locationLabel],
+            ['field' => 'Batch & Subject', 'old' => '—', 'new' => trim(($slot->batch_display ?: '—').' · '.($slot->subject ?: $taskType->label()))],
+            ['field' => 'Task Type', 'old' => '—', 'new' => $taskType->label()],
+        ];
+        if ($allowClash && $clash['has_clash']) {
+            $createChanges[] = ['field' => 'Clash Override', 'old' => 'None', 'new' => 'Allowed by Academic Head'];
+        }
+
+        $this->notificationService->notifyChange(
+            faculty: $freshSlot?->faculty,
+            targetUser: $freshSlot?->faculty?->user,
+            scheduleDate: $slot->schedule_date->toDateString(),
+            eventType: 'SLOT_CREATED',
+            eventLabel: 'Slot Added',
+            title: "New OCS Slot Added ({$slot->schedule_date->toDateString()})",
+            reason: $allowClash && $clash['has_clash']
+                ? 'New OCS timetable slot added with clash override'
+                : 'New OCS timetable slot added to your schedule',
+            changes: $createChanges,
+            actor: $request->user(),
+            targetUrl: '/teacher?date='.$slot->schedule_date->toDateString(),
+        );
+
         return response()->json([
             'success' => true,
             'data' => [
-                'slot' => $slot->fresh(['faculty', 'room', 'building', 'campus', 'dprTask']),
+                'slot' => $freshSlot,
                 'dpr_task' => $dprTask,
                 'clash_check' => $clash,
             ],
@@ -304,7 +336,16 @@ final class OcsMatrixController extends Controller
             ], 409);
         }
 
-        $oldValues = $ocsSlot->toArray();
+        $oldSlot = $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'executionCampus']);
+        $oldValues = $oldSlot->toArray();
+        $oldFaculty = $oldSlot->faculty;
+        $oldLocation = trim(($oldSlot->campus?->code ?? '').' '.($oldSlot->building?->code ?? '').' '.($oldSlot->room?->room_no ?? 'COMMON'));
+        $oldTime = substr((string) $oldSlot->start_time, 0, 5).'–'.substr((string) $oldSlot->end_time, 0, 5);
+        $oldTaskLabel = $oldSlot->task_type->label();
+        $oldBatch = (string) ($oldSlot->batch_display ?: '—');
+        $oldSubject = (string) ($oldSlot->subject ?: '—');
+        $oldExecCampus = (string) ($oldSlot->executionCampus?->code ?? $oldSlot->campus?->code ?? '—');
+
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
 
@@ -331,6 +372,7 @@ final class OcsMatrixController extends Controller
         ]);
 
         $dprTask = $this->syncService->syncSlot($ocsSlot->fresh());
+        $freshSlot = $ocsSlot->fresh(['faculty.user.pushSubscriptions', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
         AuditTrail::query()->create([
             'actor_user_id' => $request->user()->id,
@@ -338,14 +380,76 @@ final class OcsMatrixController extends Controller
             'entity_id' => $ocsSlot->id,
             'action' => 'UPDATE_SLOT',
             'old_values' => $oldValues,
-            'new_values' => $ocsSlot->fresh()->toArray(),
+            'new_values' => $freshSlot?->toArray(),
             'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
         ]);
+
+        $newLocation = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
+        $newTime = substr((string) $freshSlot?->start_time, 0, 5).'–'.substr((string) $freshSlot?->end_time, 0, 5);
+        $newFaculty = $freshSlot?->faculty;
+        $newExecCampus = (string) ($freshSlot?->executionCampus?->code ?? $freshSlot?->campus?->code ?? '—');
+
+        $changes = [];
+        if ($oldTime !== $newTime) {
+            $changes[] = ['field' => 'Time', 'old' => $oldTime, 'new' => $newTime];
+        }
+        if ($oldLocation !== $newLocation) {
+            $changes[] = ['field' => 'Room / Location', 'old' => $oldLocation, 'new' => $newLocation];
+        }
+        if ($oldFaculty?->id !== $newFaculty?->id) {
+            $changes[] = ['field' => 'Faculty', 'old' => $oldFaculty?->faculty_code ?? 'Unassigned', 'new' => $newFaculty?->faculty_code ?? 'Unassigned'];
+        }
+        if ($oldTaskLabel !== $taskType->label()) {
+            $changes[] = ['field' => 'Task Type', 'old' => $oldTaskLabel, 'new' => $taskType->label()];
+        }
+        if ($oldBatch !== (string) ($freshSlot?->batch_display ?: '—')) {
+            $changes[] = ['field' => 'Batch', 'old' => $oldBatch, 'new' => (string) ($freshSlot?->batch_display ?: '—')];
+        }
+        if ($oldSubject !== (string) ($freshSlot?->subject ?: '—')) {
+            $changes[] = ['field' => 'Subject', 'old' => $oldSubject, 'new' => (string) ($freshSlot?->subject ?: '—')];
+        }
+        if ($oldExecCampus !== $newExecCampus) {
+            $changes[] = ['field' => 'Execution Campus', 'old' => $oldExecCampus, 'new' => $newExecCampus];
+        }
+        if ($changes === []) {
+            $changes[] = ['field' => 'Slot Details', 'old' => "{$oldTime} @ {$oldLocation}", 'new' => "{$newTime} @ {$newLocation} (Verified)"];
+        }
+
+        $targetDate = $freshSlot?->schedule_date->toDateString() ?? $data['schedule_date'];
+        if ($oldFaculty !== null && $oldFaculty->id !== $newFaculty?->id) {
+            $this->notificationService->notifyChange(
+                faculty: $oldFaculty,
+                targetUser: $oldFaculty->user,
+                scheduleDate: $targetDate,
+                eventType: 'SLOT_REASSIGNED',
+                eventLabel: 'Slot Reassigned',
+                title: "OCS Slot Reassigned ({$targetDate})",
+                reason: "Your {$oldTime} slot at {$oldLocation} was reassigned",
+                changes: $changes,
+                actor: $request->user(),
+                targetUrl: '/teacher?date='.$targetDate,
+            );
+        }
+
+        $this->notificationService->notifyChange(
+            faculty: $newFaculty,
+            targetUser: $newFaculty?->user,
+            scheduleDate: $targetDate,
+            eventType: 'SLOT_UPDATED',
+            eventLabel: 'Slot Updated',
+            title: "OCS Slot Updated ({$targetDate})",
+            reason: $oldFaculty?->id !== $newFaculty?->id
+                ? "OCS slot assigned to you at {$newLocation} ({$newTime})"
+                : 'OCS timetable slot updated',
+            changes: $changes,
+            actor: $request->user(),
+            targetUrl: '/teacher?date='.$targetDate,
+        );
 
         return response()->json([
             'success' => true,
             'data' => [
-                'slot' => $ocsSlot->fresh(['faculty', 'room', 'building', 'campus', 'dprTask']),
+                'slot' => $freshSlot,
                 'dpr_task' => $dprTask,
                 'clash_check' => $clash,
             ],
@@ -354,8 +458,14 @@ final class OcsMatrixController extends Controller
 
     public function destroy(Request $request, OcsSlot $ocsSlot): JsonResponse
     {
+        $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room']);
         $oldValues = $ocsSlot->toArray();
         $slotId = $ocsSlot->id;
+        $faculty = $ocsSlot->faculty;
+        $targetDate = $ocsSlot->schedule_date->toDateString();
+        $oldTime = substr((string) $ocsSlot->start_time, 0, 5).'–'.substr((string) $ocsSlot->end_time, 0, 5);
+        $oldLocation = trim(($ocsSlot->campus?->code ?? '').' '.($ocsSlot->building?->code ?? '').' '.($ocsSlot->room?->room_no ?? 'COMMON'));
+        $oldBatch = (string) ($ocsSlot->batch_display ?: '—');
 
         $this->syncService->deleteSlotAndResync($ocsSlot);
 
@@ -366,6 +476,23 @@ final class OcsMatrixController extends Controller
             'action' => 'DELETE_SLOT',
             'old_values' => $oldValues,
         ]);
+
+        $this->notificationService->notifyChange(
+            faculty: $faculty,
+            targetUser: $faculty?->user,
+            scheduleDate: $targetDate,
+            eventType: 'SLOT_REMOVED',
+            eventLabel: 'Slot Removed',
+            title: "OCS Slot Removed ({$targetDate})",
+            reason: 'OCS timetable slot cancelled/removed from schedule',
+            changes: [
+                ['field' => 'Time', 'old' => $oldTime, 'new' => 'Removed'],
+                ['field' => 'Room / Location', 'old' => $oldLocation, 'new' => 'Removed'],
+                ['field' => 'Batch', 'old' => $oldBatch, 'new' => 'Removed'],
+            ],
+            actor: $request->user(),
+            targetUrl: '/teacher?date='.$targetDate,
+        );
 
         return response()->json([
             'success' => true,

@@ -24,5 +24,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('login', function (Request $request): Limit {
             return Limit::perMinute(10)->by($request->ip().'|'.strtolower((string) $request->input('identifier')));
         });
+
+        RateLimiter::for('otp', function (Request $request): Limit {
+            $key = $request->input('identifier') ?? $request->input('phone') ?? 'anon';
+
+            return Limit::perMinute(8)->by($request->ip().'|'.strtolower((string) $key));
+        });
     }
 }

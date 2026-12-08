@@ -40,6 +40,27 @@ return [
         'token' => env('WHATSAPP_ACCESS_TOKEN'),
     ],
 
+    'brevo' => [
+        'api_key' => env('BREVO_API_KEY', env('BREVO_KEY')),
+        'smtp_key' => env('BREVO_SMTP_KEY'),
+        'sms_sender' => env('BREVO_SMS_SENDER', 'PrinceEdu'),
+        'sender_email' => env('BREVO_SENDER_EMAIL', env('MAIL_FROM_ADDRESS', 'noreply@coachingsinsikar.com')),
+        'sender_name' => env('BREVO_SENDER_NAME', env('MAIL_FROM_NAME', 'PCP Academic Ops')),
+    ],
+
+    'firebase' => [
+        'project_id' => env('FIREBASE_PROJECT_ID'),
+        'sender_id' => env('FIREBASE_SENDER_ID', '811192298061'),
+        'vapid_public_key' => env(
+            'FIREBASE_VAPID_PUBLIC_KEY',
+            'BHtIyujiPnevX63uqPqDVxUWXH8dcmdXQ89itZVMgjegS4yMzb1bLQnWI7pcSWdYIU-Nkm735_wN2yRzNKA7cdU'
+        ),
+        'web_api_key' => env('FIREBASE_WEB_API_KEY'),
+        'auth_domain' => env('FIREBASE_AUTH_DOMAIN'),
+        'app_id' => env('FIREBASE_APP_ID'),
+        'service_account_json' => env('FIREBASE_SERVICE_ACCOUNT_JSON'),
+    ],
+
     'monitoring' => [
         'edit_lock_grace_minutes' => (int) env('FLOOR_EDIT_LOCK_GRACE_MINUTES', 10),
     ],

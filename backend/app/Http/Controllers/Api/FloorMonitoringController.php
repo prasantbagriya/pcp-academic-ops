@@ -14,13 +14,17 @@ use App\Models\AuditTrail;
 use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
 use App\Services\ClashDetectionService;
+use App\Services\DualNotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class FloorMonitoringController extends Controller
 {
-    public function __construct(private readonly ClashDetectionService $clashService) {}
+    public function __construct(
+        private readonly ClashDetectionService $clashService,
+        private readonly DualNotificationService $notificationService,
+    ) {}
 
     public function queue(Request $request): JsonResponse
     {
@@ -183,9 +187,63 @@ final class FloorMonitoringController extends Controller
             ]);
         }
 
+        $freshLog = $log->fresh(['substituteFaculty.user.pushSubscriptions', 'creditFaculty.user.pushSubscriptions']);
+        $task->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'room']);
+        $targetDate = $task->schedule_date->toDateString();
+
+        $oldStatus = $existing ? $existing->status->value : 'Pending';
+        $oldCredit = $existing ? "{$existing->credit_minutes} min" : '0 min';
+        $actualIn = $inTime ? substr($inTime, 0, 5) : '—';
+        $actualOut = $outTime ? substr($outTime, 0, 5) : '—';
+        $floorChanges = [
+            ['field' => 'Monitoring Status', 'old' => $oldStatus, 'new' => "{$status->value} ({$activity->value})"],
+            ['field' => 'Duty Credit', 'old' => $oldCredit, 'new' => "{$creditMinutes} min"],
+        ];
+        if ($inTime !== null || $outTime !== null) {
+            $floorChanges[] = ['field' => 'Actual Timing', 'old' => '—', 'new' => "{$actualIn}–{$actualOut}"];
+        }
+        if ($freshLog?->substituteFaculty !== null) {
+            $floorChanges[] = ['field' => 'Substitute / Credit', 'old' => $task->faculty?->faculty_code ?? '—', 'new' => $freshLog->substituteFaculty->faculty_code];
+        }
+        if (! empty($data['remark'])) {
+            $floorChanges[] = ['field' => 'Floor Remark', 'old' => '—', 'new' => (string) $data['remark']];
+        }
+
+        $slotTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+        $roomLabel = trim(($task->campus?->code ?? '').' '.($task->room?->room_no ?? ''));
+        $reason = "Floor Monitoring {$status->value} for {$slotTime} ({$roomLabel})";
+
+        $this->notificationService->notifyChange(
+            faculty: $task->faculty,
+            targetUser: $task->faculty?->user,
+            scheduleDate: $targetDate,
+            eventType: 'FLOOR_LOGGED',
+            eventLabel: $existing ? 'Floor Log Override' : 'Floor Monitoring',
+            title: "Floor Log Updated ({$targetDate})",
+            reason: $reason,
+            changes: $floorChanges,
+            actor: $user,
+            targetUrl: '/teacher?date='.$targetDate,
+        );
+
+        if ($freshLog?->creditFaculty !== null && $freshLog->creditFaculty->id !== $task->faculty_id) {
+            $this->notificationService->notifyChange(
+                faculty: $freshLog->creditFaculty,
+                targetUser: $freshLog->creditFaculty->user,
+                scheduleDate: $targetDate,
+                eventType: 'CREDIT_TRANSFERRED',
+                eventLabel: 'Duty Credit Transfer',
+                title: "Duty Credit Added ({$targetDate})",
+                reason: "Arrangement / duty credit ({$creditMinutes} min) transferred to you for {$slotTime}",
+                changes: $floorChanges,
+                actor: $user,
+                targetUrl: '/teacher?date='.$targetDate,
+            );
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $log->fresh(['substituteFaculty', 'creditFaculty']),
+            'data' => $freshLog,
         ]);
     }
 }

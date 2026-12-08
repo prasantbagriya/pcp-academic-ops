@@ -91,6 +91,59 @@ export interface AuthUser {
   } | null;
 }
 
+export interface NotificationChangeItem {
+  field: string;
+  old: string;
+  new: string;
+}
+
+export interface NotificationPayloadMeta {
+  schedule_date?: string;
+  event_label?: string;
+  reason?: string;
+  actor_id?: number | null;
+  actor_name?: string;
+  actor_role?: string;
+  faculty_code?: string | null;
+  changes?: NotificationChangeItem[];
+  url?: string;
+  stage?: string;
+  task_count?: number;
+  total_minutes?: number;
+}
+
+export interface NotificationLogItem {
+  id: number;
+  channel: "WEB_PUSH" | "WHATSAPP";
+  event_type: string;
+  schedule_date?: string | null;
+  recipient: string;
+  title: string;
+  body: string;
+  status: string;
+  error_message?: string | null;
+  sent_at: string;
+  payload?: NotificationPayloadMeta | null;
+  faculty?: { id: number; faculty_code: string; name?: string } | null;
+  user?: { id: number; name: string; email?: string } | null;
+}
+
+export interface FirebasePublicConfig {
+  sender_id: string;
+  vapid_public_key: string;
+  api_key: string | null;
+  auth_domain: string | null;
+  project_id: string | null;
+  app_id: string | null;
+}
+
+export interface ClientConfigResponse {
+  firebase: FirebasePublicConfig;
+  phone_auth_ready: boolean;
+  fcm_v1_ready: boolean;
+  email_otp_ready: boolean;
+}
+
 export interface BootstrapData {
   campuses: Campus[];
   buildings: Building[];

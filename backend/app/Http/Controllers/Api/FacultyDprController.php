@@ -12,6 +12,7 @@ use App\Models\AuditTrail;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Services\ClashDetectionService;
+use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ final class FacultyDprController extends Controller
     public function __construct(
         private readonly ClashDetectionService $clashService,
         private readonly DutyHoursCalculatorService $dutyService,
+        private readonly DualNotificationService $notificationService,
     ) {}
 
     public function show(Request $request, Faculty $faculty): JsonResponse
@@ -137,6 +139,8 @@ final class FacultyDprController extends Controller
 
         $this->clashService->recomputeForDate($data['schedule_date']);
 
+        $freshTask = $task->fresh(['campus', 'creditCampus', 'building', 'room']);
+
         AuditTrail::query()->create([
             'actor_user_id' => $request->user()->id,
             'entity_type' => 'FacultyDprTask',
@@ -145,9 +149,28 @@ final class FacultyDprController extends Controller
             'new_values' => $task->toArray(),
         ]);
 
+        $timeRange = substr($startTime, 0, 5).'–'.substr($endTime, 0, 5);
+        $this->notificationService->notifyChange(
+            faculty: $faculty->loadMissing('user.pushSubscriptions'),
+            targetUser: $faculty->user,
+            scheduleDate: $data['schedule_date'],
+            eventType: 'DPR_TASK_ADDED',
+            eventLabel: 'DPR Task Added',
+            title: "DPR Task Added ({$data['schedule_date']})",
+            reason: 'Manual duty/task added to your DPR timeline',
+            changes: [
+                ['field' => 'Time', 'old' => '—', 'new' => $timeRange],
+                ['field' => 'Task Type', 'old' => '—', 'new' => $taskType->label()],
+                ['field' => 'Campus', 'old' => '—', 'new' => $freshTask?->creditCampus?->code ?? $freshTask?->campus?->code ?? '—'],
+                ['field' => 'Batch / Label', 'old' => '—', 'new' => (string) ($task->batch_display ?: '—')],
+            ],
+            actor: $request->user(),
+            targetUrl: '/teacher?date='.$data['schedule_date'],
+        );
+
         return response()->json([
             'success' => true,
-            'data' => $task->fresh(['campus', 'creditCampus', 'building', 'room']),
+            'data' => $freshTask,
         ], 201);
     }
 
@@ -160,9 +183,13 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
+        $task->loadMissing(['faculty.user.pushSubscriptions', 'campus']);
         $date = $task->schedule_date->toDateString();
         $oldValues = $task->toArray();
         $taskId = $task->id;
+        $faculty = $task->faculty;
+        $oldTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+        $oldLabel = $task->task_type->label();
 
         $task->delete();
         $this->clashService->recomputeForDate($date);
@@ -174,6 +201,22 @@ final class FacultyDprController extends Controller
             'action' => 'DELETE_MANUAL_DPR_TASK',
             'old_values' => $oldValues,
         ]);
+
+        $this->notificationService->notifyChange(
+            faculty: $faculty,
+            targetUser: $faculty?->user,
+            scheduleDate: $date,
+            eventType: 'DPR_TASK_REMOVED',
+            eventLabel: 'DPR Task Removed',
+            title: "DPR Task Removed ({$date})",
+            reason: 'Manual DPR task removed from timeline',
+            changes: [
+                ['field' => 'Time', 'old' => $oldTime, 'new' => 'Removed'],
+                ['field' => 'Task Type', 'old' => $oldLabel, 'new' => 'Removed'],
+            ],
+            actor: $request->user(),
+            targetUrl: '/teacher?date='.$date,
+        );
 
         return response()->json([
             'success' => true,

@@ -14,13 +14,24 @@ import {
   LogOut,
   Menu,
   Search,
+  Send,
   ShieldCheck,
   Users,
   X,
 } from "lucide-react";
-import { apiRequest, clearAuthSession, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
-import type { AuthUser, BootstrapData } from "@/lib/types";
-import { useEffect, useMemo, useState } from "react";
+import {
+  apiRequest,
+  clearAuthSession,
+  IS_STATIC_EXPORT,
+  navigateClientHref,
+} from "@/lib/api";
+import {
+  listenForegroundFcmMessages,
+  subscribeBrowserAndFcmPush,
+} from "@/lib/firebaseClient";
+import { NotificationFeedList } from "@/components/NotificationFeedList";
+import type { AuthUser, BootstrapData, NotificationLogItem } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface NavItem {
   href: string;
@@ -86,12 +97,31 @@ export function AppShell({
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifLogs, setNotifLogs] = useState<NotificationLogItem[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+
   const [pushReady, setPushReady] = useState(false);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
 
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const [quickMeta, setQuickMeta] = useState<BootstrapData | null>(null);
+
+  const loadNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: { notification_logs: NotificationLogItem[] };
+      }>("/notifications");
+      setNotifLogs(res.data.notification_logs || []);
+    } catch {
+      // ignore background notification fetch failure
+    } finally {
+      setNotifLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -101,8 +131,17 @@ export function AppShell({
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         setPushReady(true);
       }
+      void loadNotifications();
     });
-  }, []);
+
+    const unsub = listenForegroundFcmMessages((msgTitle, reason) => {
+      setPushMsg(`${msgTitle}: ${reason}`);
+      void loadNotifications();
+      setTimeout(() => setPushMsg(null), 5000);
+    });
+
+    return () => unsub();
+  }, [loadNotifications]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -112,6 +151,7 @@ export function AppShell({
       } else if (e.key === "Escape") {
         setCmdOpen(false);
         setMobileNavOpen(false);
+        setNotifOpen(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -142,22 +182,28 @@ export function AppShell({
 
   async function enableWebPush() {
     try {
-      if (typeof Notification !== "undefined" && Notification.permission !== "granted") {
-        await Notification.requestPermission();
-      }
-      const endpoint = `https://webpush.local.pcp/device/${user.id}-${Date.now()}`;
-      await apiRequest("/push-subscriptions", {
-        method: "POST",
-        body: JSON.stringify({
-          endpoint,
-          keys: { p256dh: "local-pwa-key", auth: "local-pwa-auth" },
-        }),
-      });
+      const res = await subscribeBrowserAndFcmPush();
       setPushReady(true);
-      setPushMsg("PWA Push alerts active on this device.");
-      setTimeout(() => setPushMsg(null), 3500);
-    } catch {
-      setPushMsg("Unable to register push device.");
+      setPushMsg(res.message);
+      void loadNotifications();
+      setTimeout(() => setPushMsg(null), 4000);
+    } catch (err) {
+      setPushMsg(err instanceof Error ? err.message : "Unable to register push device.");
+      setTimeout(() => setPushMsg(null), 4000);
+    }
+  }
+
+  async function triggerTestPush() {
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>(
+        "/push-subscriptions/test",
+        { method: "POST" }
+      );
+      setPushMsg(res.message);
+      await loadNotifications();
+      setTimeout(() => setPushMsg(null), 4000);
+    } catch (err) {
+      setPushMsg(err instanceof Error ? err.message : "Failed to send test push.");
     }
   }
 
@@ -168,7 +214,7 @@ export function AppShell({
       // ignore offline logout
     }
     clearAuthSession();
-    router.replace("/login");
+    navigateClientHref("/login", router);
   }
 
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
@@ -176,28 +222,29 @@ export function AppShell({
 
   function renderSidebarContent(isMobileDrawer: boolean) {
     const isSlim = !isMobileDrawer && collapsed;
+    const homeHref = visibleNav[0]?.href || "/";
 
     return (
       <>
-        <div className="h-14 px-3.5 flex items-center justify-between border-b border-white/10 shrink-0">
+        <div className="h-14 px-3.5 flex items-center justify-between border-b border-[#CCD3D9] shrink-0 bg-white">
           <Link
-            href={visibleNav[0]?.href || "/"}
+            href={homeHref}
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => {
               if (isMobileDrawer) setMobileNavOpen(false);
-              navigateClientHref(visibleNav[0]?.href || "/", router, e);
+              navigateClientHref(homeHref, router, e);
             }}
             className="flex items-center gap-2.5 min-w-0"
           >
-            <div className="w-8 h-8 rounded-lg bg-[#3B4FBF] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-white" />
+            <div className="w-8 h-8 rounded-lg bg-[#010440] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4 text-[#99A637]" />
             </div>
             {!isSlim && (
               <div className="leading-tight min-w-0">
-                <div className="text-sm font-bold text-white tracking-tight truncate">
+                <div className="text-sm font-bold text-[#010440] tracking-tight truncate">
                   PCP Ops
                 </div>
-                <div className="text-[10px] font-medium text-[#CCD3D9]/80 truncate">
+                <div className="text-[11px] font-medium text-[#4B71BF] truncate">
                   Prince Eduhub
                 </div>
               </div>
@@ -209,7 +256,7 @@ export function AppShell({
               type="button"
               onClick={() => setMobileNavOpen(false)}
               aria-label="Close navigation menu"
-              className="p-2 rounded-lg text-[#CCD3D9] hover:text-white hover:bg-white/10 btn-tactile"
+              className="p-2 rounded-lg text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
             >
               <X className="w-4 h-4" />
             </button>
@@ -218,7 +265,7 @@ export function AppShell({
               type="button"
               onClick={() => setCollapsed((c) => !c)}
               title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="p-1.5 rounded-md text-[#CCD3D9]/70 hover:text-white hover:bg-white/10 btn-tactile"
+              className="p-1.5 rounded-md text-[#4B71BF] hover:text-[#010440] hover:bg-[#F1F4F7] btn-tactile"
             >
               {collapsed ? (
                 <ChevronRight className="w-4 h-4" />
@@ -229,7 +276,7 @@ export function AppShell({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto ocs-scroll px-2.5 py-4 space-y-5">
+        <div className="flex-1 overflow-y-auto ocs-scroll px-2.5 py-4 space-y-5 bg-white">
           {isMobileDrawer && user.role === "ADMIN_HEAD" && (
             <button
               type="button"
@@ -237,9 +284,9 @@ export function AppShell({
                 setMobileNavOpen(false);
                 setCmdOpen(true);
               }}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-[#CCD3D9] btn-tactile"
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-[#F6F8FA] hover:bg-[#F1F4F7] border border-[#CCD3D9] text-xs font-medium text-[#010440] btn-tactile"
             >
-              <Search className="w-4 h-4 text-[#99A637] shrink-0" />
+              <Search className="w-4 h-4 text-[#4B71BF] shrink-0" />
               <span>Quick Jump Faculty...</span>
             </button>
           )}
@@ -247,7 +294,7 @@ export function AppShell({
           {groups.map((grp) => (
             <div key={grp}>
               {!isSlim && (
-                <div className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#CCD3D9]/55">
+                <div className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
                   {grp}
                 </div>
               )}
@@ -266,10 +313,10 @@ export function AppShell({
                           navigateClientHref(item.href, router, e);
                         }}
                         title={isSlim ? item.label : undefined}
-                        className={`relative flex items-center gap-2.5 px-3 min-h-[42px] py-2 rounded-lg text-xs font-medium btn-tactile ${
+                        className={`relative flex items-center gap-2.5 px-3 min-h-[42px] py-2 rounded-lg text-xs font-semibold btn-tactile ${
                           active
-                            ? "bg-[#3B4FBF] text-white shadow-xs"
-                            : "text-[#CCD3D9]/85 hover:text-white hover:bg-[var(--surface-rail-hover)]"
+                            ? "bg-[#3B4FBF] text-white"
+                            : "text-[#010440] hover:bg-[#F1F4F7]"
                         }`}
                       >
                         {active && (
@@ -287,28 +334,28 @@ export function AppShell({
           ))}
         </div>
 
-        <div className="p-3 border-t border-white/10 bg-[#01032e] space-y-2.5 shrink-0">
+        <div className="p-3 border-t border-[#CCD3D9] bg-[#F6F8FA] space-y-2.5 shrink-0">
           <button
             type="button"
             onClick={enableWebPush}
-            className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[38px] py-2 rounded-lg text-xs font-medium border btn-tactile ${
+            className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[38px] py-2 rounded-lg text-xs font-semibold border btn-tactile ${
               pushReady
-                ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#d8e27c]"
-                : "bg-white/5 border-white/15 text-[#CCD3D9] hover:text-white"
+                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                : "bg-white border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]"
             }`}
           >
-            <Bell className="w-3.5 h-3.5 shrink-0" />
+            <Bell className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />
             {!isSlim && (pushReady ? "PWA Push Ready" : "Enable Device Alerts")}
           </button>
 
           <div className="flex items-center justify-between gap-2">
             {!isSlim && (
               <div className="min-w-0 leading-tight">
-                <div className="text-xs font-semibold text-white truncate">
+                <div className="text-xs font-bold text-[#010440] truncate">
                   {user.faculty?.faculty_code ? `${user.faculty.faculty_code} · ` : ""}
                   {user.name}
                 </div>
-                <div className="text-[10px] text-[#CCD3D9]/75 truncate mt-0.5">
+                <div className="text-[10px] font-medium text-[#4B71BF] truncate mt-0.5">
                   {user.role_label}
                   {user.campus ? ` (${user.campus.code})` : ""}
                 </div>
@@ -320,7 +367,7 @@ export function AppShell({
               onClick={handleLogout}
               title="Sign Out"
               aria-label="Sign Out"
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/15 text-[#CCD3D9] hover:text-white btn-tactile shrink-0"
+              className="p-2 rounded-lg bg-white border border-[#CCD3D9] text-[#010440] hover:bg-[#F1F4F7] btn-tactile shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -332,9 +379,9 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex bg-[var(--surface-canvas)] text-[#010440]">
-      {/* Desktop Left Navigation Rail (#010440) */}
+      {/* Desktop Left Navigation Rail (Clean White + High-Contrast Ink) */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-[#010440] text-white border-r border-[#010440] transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
+        className={`hidden lg:flex flex-col shrink-0 bg-white text-[#010440] border-r border-[#CCD3D9] transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
           collapsed ? "w-[72px]" : "w-[240px]"
         }`}
       >
@@ -349,12 +396,12 @@ export function AppShell({
         }`}
       >
         <div
-          className="absolute inset-0 bg-[#010440]/50 backdrop-blur-[1px]"
+          className="absolute inset-0 bg-[#010440]/40"
           onClick={() => setMobileNavOpen(false)}
         />
         <aside
           aria-label="Mobile Left Navigation"
-          className={`relative z-10 h-full w-[268px] max-w-[82vw] bg-[#010440] text-white shadow-2xl flex flex-col transition-transform duration-200 ease-out ${
+          className={`relative z-10 h-full w-[268px] max-w-[82vw] bg-white text-[#010440] border-r border-[#CCD3D9] flex flex-col transition-transform duration-200 ease-out ${
             mobileNavOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
@@ -364,14 +411,14 @@ export function AppShell({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#CCD3D9]/70">
+        <header className="sticky top-0 z-20 bg-white border-b border-[#CCD3D9]">
           <div className="max-w-[1640px] mx-auto px-3 sm:px-5 lg:px-7 h-14 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg bg-[#010440] text-white hover:bg-[#3B4FBF] shrink-0 btn-tactile"
+                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#CCD3D9] bg-[#F6F8FA] text-[#010440] hover:bg-[#CCD3D9]/40 shrink-0 btn-tactile"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -387,6 +434,22 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen(true);
+                  void loadNotifications();
+                }}
+                aria-label="Notifications & Change Audit"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg bg-[#F6F8FA] hover:bg-[#CCD3D9]/35 border border-[#CCD3D9] text-xs font-medium text-[#010440] btn-tactile"
+              >
+                <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                <span className="hidden sm:inline">Alerts</span>
+                <span className="px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white font-mono text-[10px] font-bold tabular-nums">
+                  {notifLogs.length}
+                </span>
+              </button>
+
               {user.role === "ADMIN_HEAD" && (
                 <button
                   type="button"
@@ -413,7 +476,7 @@ export function AppShell({
           )}
 
           {pushMsg && (
-            <div className="bg-[#99A637] text-[#010440] text-xs text-center py-1 px-4 font-semibold">
+            <div className="bg-[#99A637] text-[#010440] text-xs text-center py-1.5 px-4 font-semibold">
               {pushMsg}
             </div>
           )}
@@ -424,14 +487,77 @@ export function AppShell({
         </main>
       </div>
 
+      {/* Global Push Notification & Change-Diff Drawer */}
+      {notifOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
+          onClick={() => setNotifOpen(false)}
+        >
+          <div
+            className="bg-white h-full max-w-lg w-full border-l border-[#CCD3D9] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#CCD3D9] bg-[#F6F8FA] flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-[#010440] flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#3B4FBF]" />
+                  Push Notifications & Change Audit
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Har notification mein kis liye aur kya change hua hai uska complete record
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotifOpen(false)}
+                className="p-1.5 rounded-lg border border-[#CCD3D9] bg-white text-[#010440] hover:bg-[#F1F4F7]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-[#CCD3D9]/70 bg-white flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={enableWebPush}
+                className="px-3 py-1.5 rounded-lg border border-[#CCD3D9] bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+              >
+                {pushReady ? "Device Push Active" : "Enable Device Push"}
+              </button>
+              <button
+                type="button"
+                onClick={triggerTestPush}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#2e40a6] text-white text-xs font-semibold btn-tactile"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Send Test Alert
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto ocs-scroll p-4 bg-[#F6F8FA]">
+              {notifLoading ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  Loading notifications...
+                </div>
+              ) : (
+                <NotificationFeedList
+                  items={notifLogs}
+                  emptyText="Abhi koi push notification ya schedule change log nahi hai."
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Global Quick Faculty Command Modal */}
       {cmdOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#010440]/45 backdrop-blur-[2px] flex items-start justify-center pt-16 p-4"
+          className="fixed inset-0 z-50 bg-[#010440]/40 flex items-start justify-center pt-16 p-4"
           onClick={() => setCmdOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl border border-[#CCD3D9] shadow-2xl max-w-lg w-full overflow-hidden"
+            className="bg-white rounded-2xl border border-[#CCD3D9] max-w-lg w-full overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-[#CCD3D9]/60 flex items-center gap-2.5">

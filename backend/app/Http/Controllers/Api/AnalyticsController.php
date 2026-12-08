@@ -64,20 +64,41 @@ final class AnalyticsController extends Controller
 
     public function notifications(Request $request): JsonResponse
     {
+        $user = $request->user();
         $date = $request->query('date');
 
         $pubQuery = SchedulePublication::query()->with(['campus', 'publisher'])->orderByDesc('published_at');
-        $logQuery = NotificationLog::query()->with('faculty')->orderByDesc('sent_at');
+        $logQuery = NotificationLog::query()->with(['faculty', 'user'])->orderByDesc('sent_at')->orderByDesc('id');
 
         if (is_string($date) && $date !== '') {
             $pubQuery->whereDate('schedule_date', $date);
             $logQuery->whereDate('schedule_date', $date);
         }
 
+        if ($user->isTeacher()) {
+            $user->loadMissing('faculty');
+            $facultyId = $user->faculty?->id;
+            $logQuery->where(function ($q) use ($user, $facultyId): void {
+                $q->where('user_id', $user->id);
+                if ($facultyId !== null) {
+                    $q->orWhere('faculty_id', $facultyId);
+                }
+            });
+            $pubQuery->where('campus_id', $user->campus_id);
+        } elseif ($user->isFloorIncharge() && $user->campus_id !== null) {
+            $pubQuery->where(function ($q) use ($user): void {
+                $q->whereNull('campus_id')->orWhere('campus_id', $user->campus_id);
+            });
+            $logQuery->where(function ($q) use ($user): void {
+                $q->where('user_id', $user->id)
+                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $user->campus_id));
+            });
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
-                'publications' => $pubQuery->limit(20)->get(),
+                'publications' => $pubQuery->limit(25)->get(),
                 'notification_logs' => $logQuery->limit(100)->get(),
             ],
         ]);
