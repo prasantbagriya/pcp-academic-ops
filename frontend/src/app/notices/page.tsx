@@ -134,7 +134,7 @@ export default function NoticesPage() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
             >
               <Plus className="w-3.5 h-3.5" />
               Issue Notice / Complaint
@@ -144,7 +144,7 @@ export default function NoticesPage() {
               <button
                 type="button"
                 onClick={() => void downloadTeacherReportPdf(date, user.faculty?.faculty_code || "REPORT")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#99A637] hover:border-[#010440] bg-[#99A637] text-[#010440] text-xs font-bold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download PDF
@@ -180,7 +180,7 @@ export default function NoticesPage() {
             <button
               type="button"
               onClick={() => void downloadTeacherReportPdf(date, user.faculty?.faculty_code || "REPORT")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile"
             >
               <Download className="w-3.5 h-3.5" />
               Download PDF ({date})
@@ -250,7 +250,7 @@ export default function NoticesPage() {
                           canDispatch ? n.faculty_id : undefined
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] font-semibold btn-tactile"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] font-semibold btn-tactile"
                     >
                       <FileText className="w-3 h-3" />
                       Download PDF
@@ -261,7 +261,7 @@ export default function NoticesPage() {
                         <button
                           type="button"
                           onClick={() => void acknowledgeNotice(n.id)}
-                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] font-semibold btn-tactile"
+                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] font-semibold btn-tactile"
                         >
                           Acknowledge
                         </button>

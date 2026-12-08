@@ -5,7 +5,6 @@ import {
   Briefcase,
   Building2,
   Calendar,
-  Download,
   Edit3,
   GraduationCap,
   HeartPulse,
@@ -17,7 +16,6 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { downloadTeacherReportPdf } from "@/lib/api";
 import type { FullProfile } from "@/lib/types";
 
 export interface ProfileUpdatePayload {
@@ -66,7 +64,6 @@ function BioItem({
 export function ProfileBioCard({
   profile,
   isAdminViewer = false,
-  reportDate = "2026-12-08",
   onSave,
 }: {
   profile: FullProfile;
@@ -222,28 +219,11 @@ export function ProfileBioCard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {profile.faculty_id && profile.faculty_code && (
-              <button
-                type="button"
-                onClick={() =>
-                  void downloadTeacherReportPdf(
-                    reportDate,
-                    profile.faculty_code || "REPORT",
-                    isAdminViewer ? profile.faculty_id || undefined : undefined
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border-2 border-[#99A637] hover:border-[#010440] bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold btn-tactile"
-              >
-                <Download className="w-3.5 h-3.5" />
-                PDF Bio & Report
-              </button>
-            )}
-
             {profile.can_edit && onSave && !editing && (
               <button
                 type="button"
                 onClick={startEdit}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit Bio-Data
@@ -303,7 +283,7 @@ export function ProfileBioCard({
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#CCD3D9] text-xs font-semibold text-[#010440] hover:bg-[#F6F8FA]"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] hover:bg-[#F6F8FA] btn-tactile"
             >
               <X className="w-3.5 h-3.5" />
               Cancel
@@ -521,14 +501,14 @@ export function ProfileBioCard({
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="px-4 py-2 rounded-lg border border-[#CCD3D9] bg-white text-xs font-semibold text-[#010440]"
+              className="px-4 py-2 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-semibold text-[#010440] btn-tactile"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
               {saving ? "Saving..." : "Save Bio-Data"}

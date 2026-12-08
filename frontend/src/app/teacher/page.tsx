@@ -14,7 +14,6 @@ import {
   FileText,
   Flag,
   History,
-  IdCard,
   Lock,
   MapPin,
   X,
@@ -267,12 +266,12 @@ export default function TeacherPortalPage() {
       title="Schedule, EOD Topics & History"
       subtitle="Daily classes, EOD teaching submissions, past schedule history & direct correction triggers"
       headerActions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           {canPreviewFaculty && meta && (
             <select
               value={previewFacultyId}
               onChange={(e) => setPreviewFacultyId(Number(e.target.value))}
-              className="px-2.5 py-1.5 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium max-w-[180px]"
+              className="w-full sm:w-auto px-2.5 py-1.5 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium sm:max-w-[180px]"
             >
               {meta.faculty.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -281,28 +280,30 @@ export default function TeacherPortalPage() {
               ))}
             </select>
           )}
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
-          />
-          {schedule?.faculty && (
-            <button
-              type="button"
-              onClick={() =>
-                void downloadTeacherReportPdf(
-                  date,
-                  schedule.faculty.faculty_code,
-                  canPreviewFaculty ? schedule.faculty.id : undefined
-                )
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#99A637] hover:border-[#010440] bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold btn-tactile"
-            >
-              <Download className="w-3.5 h-3.5" />
-              PDF Report
-            </button>
-          )}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full sm:w-auto px-2.5 py-1.5 text-xs font-medium border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            />
+            {schedule?.faculty && (
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadTeacherReportPdf(
+                    date,
+                    schedule.faculty.faculty_code,
+                    canPreviewFaculty ? schedule.faculty.id : undefined
+                  )
+                }
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile"
+              >
+                <Download className="w-3.5 h-3.5" />
+                PDF Report
+              </button>
+            )}
+          </div>
         </div>
       }
     >
@@ -417,13 +418,13 @@ export default function TeacherPortalPage() {
             ]}
           />
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5">
             {userHasPermission(user, "resolutions_self", "resolutions_approval") && (
               <Link
                 href="/resolutions"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/resolutions", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
               >
                 <Flag className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Resolutions
@@ -434,7 +435,7 @@ export default function TeacherPortalPage() {
                 href="/notices"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/notices", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
               >
                 <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Notices &amp; PDF
@@ -445,21 +446,12 @@ export default function TeacherPortalPage() {
                 href="/reports"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/reports", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
               >
                 <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Reports &amp; Charts
               </Link>
             )}
-            <Link
-              href="/profile"
-              prefetch={!IS_STATIC_EXPORT}
-              onClick={(e) => navigateClientHref("/profile", router, e)}
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
-            >
-              <IdCard className="w-3.5 h-3.5 text-[#3B4FBF]" />
-              Profile &amp; Bio
-            </Link>
           </div>
         </div>
 
@@ -667,34 +659,36 @@ export default function TeacherPortalPage() {
               <div className="px-4 py-3 border-b border-[#CCD3D9]/70 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
                 Daily Schedule History (Click any date to inspect slots & request resolution)
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left tabular-nums">
+              <div className="overflow-x-auto ocs-scroll">
+                <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
                   <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
                     <tr>
-                      <th className="px-3.5 py-2.5">Date</th>
-                      <th className="px-3.5 py-2.5">Week Cycle</th>
-                      <th className="px-3.5 py-2.5">Tasks / Held</th>
-                      <th className="px-3.5 py-2.5">Scheduled / Credited</th>
-                      <th className="px-3.5 py-2.5">Resolution Window</th>
-                      <th className="px-3.5 py-2.5">Action</th>
+                      <th className="px-3.5 py-2.5 whitespace-nowrap">Date</th>
+                      <th className="px-3.5 py-2.5 whitespace-nowrap">Week Cycle</th>
+                      <th className="px-3.5 py-2.5 whitespace-nowrap">Tasks / Held</th>
+                      <th className="px-3.5 py-2.5 whitespace-nowrap">Scheduled / Credited</th>
+                      <th className="px-3.5 py-2.5 whitespace-nowrap">Resolution Window</th>
+                      <th className="px-3.5 py-2.5 whitespace-nowrap">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#CCD3D9]/50">
                     {historyDays.map((day) => (
                       <tr key={day.date} className="hover:bg-[#F6F8FA]">
-                        <td className="px-3.5 py-2.5 font-mono font-semibold text-[#010440]">
+                        <td className="px-3.5 py-2.5 font-mono font-semibold text-[#010440] whitespace-nowrap">
                           {day.date} <span className="text-slate-500 font-sans">({day.day_name.slice(0, 3)})</span>
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-600">{day.week_label}</td>
-                        <td className="px-3.5 py-2.5">
+                        <td className="px-3.5 py-2.5 text-slate-600">
+                          <div className="cell-2line max-w-[200px]">{day.week_label}</div>
+                        </td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
                           {day.held_count} held / {day.tasks_count} tasks
                         </td>
-                        <td className="px-3.5 py-2.5">
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
                           {day.scheduled_hours}h / <strong className="text-[#3B4FBF]">{day.credited_hours}h</strong>
                         </td>
-                        <td className="px-3.5 py-2.5">
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
                               day.is_finalized
                                 ? "bg-[#F6F8FA] border-[#CCD3D9] text-slate-600"
                                 : "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
@@ -703,14 +697,14 @@ export default function TeacherPortalPage() {
                             {day.is_finalized ? "Finalized" : "Open"}
                           </span>
                         </td>
-                        <td className="px-3.5 py-2.5">
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => {
                               setDate(day.date);
                               setTab("schedule");
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-[#3B4FBF] text-white text-[11px] font-semibold btn-tactile"
+                            className="px-2.5 py-1 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
                           >
                             View Day
                           </button>
@@ -775,13 +769,13 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setEodTask(null)}
-                className="px-3.5 py-2 text-xs font-semibold border-2 border-[#CCD3D9] hover:border-[#010440] bg-white rounded-[4px] btn-tactile"
+                className="px-3.5 py-2 text-xs font-semibold border-[2.5px] border-[#CCD3D9] hover:border-[#010440] bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#99A637] hover:bg-[#88942e] border-2 border-[#99A637] hover:border-[#010440] text-[#010440] rounded-[4px] btn-tactile"
+                className="px-4 py-2 text-xs font-bold bg-[#99A637] hover:bg-[#88942e] border-0 text-[#010440] rounded-[4px] btn-tactile"
               >
                 Save (Auto-Accept)
               </button>

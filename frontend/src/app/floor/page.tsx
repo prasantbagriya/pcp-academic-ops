@@ -299,10 +299,10 @@ export default function FloorQueuePage() {
                 setOnlyLive((v) => !v);
                 setTimeWindow("");
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border btn-tactile ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] text-xs font-semibold btn-tactile ${
                 onlyLive
-                  ? "bg-[#99A637] text-[#010440] border-[#99A637]"
-                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                  ? "bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 font-bold"
+                  : "bg-white text-[#010440] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF]"
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -314,10 +314,10 @@ export default function FloorQueuePage() {
             <button
               type="button"
               onClick={() => setViewMode("rooms")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                 viewMode === "rooms"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-white text-[#010440] border-[#CCD3D9]"
+                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -326,10 +326,10 @@ export default function FloorQueuePage() {
             <button
               type="button"
               onClick={() => setViewMode("list")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                 viewMode === "list"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-white text-[#010440] border-[#CCD3D9]"
+                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -347,7 +347,7 @@ export default function FloorQueuePage() {
             <button
               type="button"
               onClick={() => setBuildingId(0)}
-              className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-2 btn-tactile ${
+              className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-[2.5px] btn-tactile ${
                 buildingId === 0
                   ? "bg-[#010440] text-white border-[#010440]"
                   : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -360,7 +360,7 @@ export default function FloorQueuePage() {
                 key={b.id}
                 type="button"
                 onClick={() => setBuildingId(b.id)}
-                className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-2 btn-tactile ${
+                className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-[2.5px] btn-tactile ${
                   buildingId === b.id
                     ? "bg-[#010440] text-white border-[#010440]"
                     : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -380,7 +380,7 @@ export default function FloorQueuePage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter teacher code/name (RSZ), room no (B4-09), or batch..."
-              className="w-full pl-8 pr-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+              className="w-full pl-8 pr-3 py-2 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -395,7 +395,7 @@ export default function FloorQueuePage() {
                 key={f.id}
                 type="button"
                 onClick={() => setQueueFilter(f.id as typeof queueFilter)}
-                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                   queueFilter === f.id
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                     : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -552,7 +552,7 @@ export default function FloorQueuePage() {
                   <button
                     type="button"
                     onClick={() => openLogger(t)}
-                    className="px-3.5 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-xs font-semibold btn-tactile"
+                    className="px-3.5 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                   >
                     {locked && user.role !== "ADMIN_HEAD" ? "Locked" : "Apply Log"}
                   </button>
@@ -707,13 +707,13 @@ export default function FloorQueuePage() {
               <button
                 type="button"
                 onClick={() => setSelectedTask(null)}
-                className="px-4 py-2 text-xs font-semibold border-2 border-[#CCD3D9] bg-white rounded-[4px]"
+                className="px-4 py-2 text-xs font-semibold border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] rounded-[4px] btn-tactile"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] hover:border-[#010440] rounded-[4px] btn-tactile"
               >
                 Apply Directly
               </button>

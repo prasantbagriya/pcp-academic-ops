@@ -36,10 +36,10 @@ export function ResponsiveTabs<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3.5 min-h-[38px] py-1.5 text-xs font-semibold rounded-[4px] border-2 btn-tactile ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[38px] py-1.5 text-xs font-semibold rounded-[4px] border-[2.5px] btn-tactile ${
                 active
                   ? "bg-white text-[#3B4FBF] border-[#3B4FBF]"
-                  : "bg-white/70 text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"
+                  : "bg-white/80 text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"
               }`}
             >
               {item.icon}
@@ -65,7 +65,7 @@ export function ResponsiveTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
               active
                 ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                 : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"

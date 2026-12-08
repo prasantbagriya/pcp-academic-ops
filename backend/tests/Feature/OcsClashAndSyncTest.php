@@ -225,4 +225,52 @@ final class OcsClashAndSyncTest extends TestCase
         $this->assertEquals(3.0, $parcSummary['credit_hours']);
         $this->assertSame(0, $pircSummary['video_recordings']);
     }
+
+    public function test_ocs_matrix_supports_all_divisions_and_campus_filter(): void
+    {
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+
+        $parc = Campus::query()->where('code', 'PARC')->firstOrFail();
+        $jpr = Campus::query()->where('code', 'JPR')->firstOrFail();
+        $b4 = Building::query()->where('campus_id', $parc->id)->where('code', 'B4')->firstOrFail();
+        $c1 = Building::query()->where('campus_id', $jpr->id)->where('code', 'C1')->firstOrFail();
+
+        $rParc = Room::query()->create(['campus_id' => $parc->id, 'building_id' => $b4->id, 'room_no' => 'B4-101', 'room_type' => 'CLASSROOM']);
+        $rJpr = Room::query()->create(['campus_id' => $jpr->id, 'building_id' => $c1->id, 'room_no' => 'C1-201', 'room_type' => 'CLASSROOM']);
+
+        $divParc = OcsDivision::query()->where('code', 'PARC_NEET')->firstOrFail();
+        $divJpr = OcsDivision::query()->where('code', 'JPR_JEE')->firstOrFail();
+
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $divParc->id,
+            'schedule_date' => '2026-12-11',
+            'campus_id' => $parc->id,
+            'building_id' => $b4->id,
+            'room_id' => $rParc->id,
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00',
+            'end_time' => '09:30',
+        ])->assertCreated();
+
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $divJpr->id,
+            'schedule_date' => '2026-12-11',
+            'campus_id' => $jpr->id,
+            'building_id' => $c1->id,
+            'room_id' => $rJpr->id,
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00',
+            'end_time' => '09:30',
+        ])->assertCreated();
+
+        $allRes = $this->getJson('/api/v1/ocs/matrix?division_id=ALL&all=1&date=2026-12-11');
+        $allRes->assertOk()
+            ->assertJsonPath('data.division', null);
+        $this->assertCount(2, $allRes->json('data.slots'));
+
+        $parcOnlyRes = $this->getJson("/api/v1/ocs/matrix?division_id=ALL&all=1&campus_id={$parc->id}&date=2026-12-11");
+        $parcOnlyRes->assertOk();
+        $this->assertCount(1, $parcOnlyRes->json('data.slots'));
+        $this->assertSame('PARC', $parcOnlyRes->json('data.slots.0.campus_code'));
+    }
 }

@@ -33,11 +33,10 @@ type ReportSubTab =
   | "daily"
   | "weekly"
   | "monthly"
-  | "yearly"
   | "eod"
   | "governance";
 
-type PeriodPreset = "daily" | "weekly" | "monthly" | "yearly" | "custom";
+type PeriodPreset = "daily" | "weekly" | "monthly" | "custom";
 
 function DonutMetric({
   pct,
@@ -421,11 +420,6 @@ export function ReportsWorkspace({
       setDateFrom(fmt(start));
       setDateTo(fmt(end));
       if (activeTab !== "visuals") setActiveTab("monthly");
-    } else if (preset === "yearly") {
-      const yr = anchor.getUTCFullYear();
-      setDateFrom(`${yr}-01-01`);
-      setDateTo(`${yr}-12-31`);
-      if (activeTab !== "visuals") setActiveTab("yearly");
     }
   }
 
@@ -470,14 +464,6 @@ export function ReportsWorkspace({
     );
   }, [data, queryTerm]);
 
-  const filteredYearlyRows = useMemo(() => {
-    if (!data) return [];
-    if (!queryTerm) return data.tables.yearly_summary || [];
-    return (data.tables.yearly_summary || []).filter((r) =>
-      `${r.period_key} ${r.period_label}`.toLowerCase().includes(queryTerm)
-    );
-  }, [data, queryTerm]);
-
   const filteredEodRows = useMemo(() => {
     if (!data) return [];
     if (!queryTerm) return data.tables.eod_coverage;
@@ -518,7 +504,6 @@ export function ReportsWorkspace({
       { id: "daily", label: `Daily (${filteredDailyRows.length})` },
       { id: "weekly", label: `Weekly (${filteredWeeklyRows.length})` },
       { id: "monthly", label: `Monthly (${filteredMonthlyRows.length})` },
-      { id: "yearly", label: `Yearly (${filteredYearlyRows.length})` },
       { id: "eod", label: `EOD (${filteredEodRows.length})` },
       { id: "governance", label: `Governance (${filteredGovernanceRows.length})` },
     ];
@@ -537,7 +522,6 @@ export function ReportsWorkspace({
     filteredDailyRows.length,
     filteredWeeklyRows.length,
     filteredMonthlyRows.length,
-    filteredYearlyRows.length,
     filteredEodRows.length,
     filteredGovernanceRows.length,
   ]);
@@ -578,7 +562,7 @@ export function ReportsWorkspace({
                 <button
                   type="button"
                   onClick={() => setScope("ALL")}
-                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                     scope === "ALL"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                       : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -590,7 +574,7 @@ export function ReportsWorkspace({
                 <button
                   type="button"
                   onClick={() => setScope("INDIVIDUAL")}
-                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                     scope === "INDIVIDUAL"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                       : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -620,7 +604,7 @@ export function ReportsWorkspace({
                     canAllFaculty && data?.selected_faculty ? data.selected_faculty.id : undefined
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 min-h-[34px] py-1 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-2 border-[#99A637] hover:border-[#010440] text-xs font-bold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold btn-tactile"
               >
                 <FileText className="w-3.5 h-3.5" />
                 Individual PDF
@@ -631,7 +615,7 @@ export function ReportsWorkspace({
               <button
                 type="button"
                 onClick={() => void downloadMasterReportPdf(exportParams)}
-                className="inline-flex items-center gap-1.5 px-3 min-h-[34px] py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] hover:border-[#010440] text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] hover:border-[#010440] text-xs font-semibold btn-tactile"
               >
                 <Download className="w-3.5 h-3.5" />
                 Master PDF
@@ -642,7 +626,7 @@ export function ReportsWorkspace({
               <button
                 type="button"
                 onClick={() => void downloadExcelExport(data?.date_to || "2026-12-08")}
-                className="inline-flex items-center gap-1.5 px-3 min-h-[34px] py-1 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
                 Excel .xlsx
@@ -651,17 +635,17 @@ export function ReportsWorkspace({
           </div>
         </div>
 
-        {/* Period Granularity Switcher: Daily | Weekly | Monthly | Yearly | Custom */}
+        {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom */}
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#CCD3D9]/60">
           <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
             Report Period:
           </span>
-          {(["daily", "weekly", "monthly", "yearly", "custom"] as PeriodPreset[]).map((p) => (
+          {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => applyPreset(p)}
-              className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold capitalize border-2 btn-tactile ${
+              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold capitalize border-[2.5px] btn-tactile ${
                 periodPreset === p
                   ? "bg-[#010440] text-white border-[#010440]"
                   : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -672,17 +656,17 @@ export function ReportsWorkspace({
           ))}
         </div>
 
-        {/* Selectors & Custom Range Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
+        {/* Selectors & Parallel Date Range Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 text-xs items-end">
           {canSwitchScope && scope === "INDIVIDUAL" && (
-            <label className="space-y-1">
+            <label className="space-y-1 lg:col-span-3">
               <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                 Select Teacher
               </span>
               <select
                 value={selectedFacultyId}
                 onChange={(e) => setSelectedFacultyId(e.target.value)}
-                className="w-full px-2.5 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                className="w-full px-2.5 py-2 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
               >
                 {(data?.faculty_options || []).map((f) => (
                   <option key={f.id} value={f.id}>
@@ -694,14 +678,14 @@ export function ReportsWorkspace({
           )}
 
           {canAllFaculty && !forcedFacultyId && (
-            <label className="space-y-1">
+            <label className="space-y-1 lg:col-span-3">
               <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                 Campus Filter
               </span>
               <select
                 value={campusId}
                 onChange={(e) => setCampusId(e.target.value)}
-                className="w-full px-2.5 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+                className="w-full px-2.5 py-2 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
               >
                 <option value="">All Campuses</option>
                 {(data?.campuses || []).map((c) => (
@@ -713,41 +697,51 @@ export function ReportsWorkspace({
             </label>
           )}
 
-          <label className="space-y-1">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
-              <CalendarRange className="w-3 h-3" /> From Date
-            </span>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setPeriodPreset("custom");
-                setDateFrom(e.target.value);
-              }}
-              className="w-full px-2.5 py-1.5 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
-            />
-          </label>
+          <div
+            className={`grid grid-cols-2 gap-2 ${
+              canSwitchScope && scope === "INDIVIDUAL"
+                ? "lg:col-span-4"
+                : canAllFaculty && !forcedFacultyId
+                ? "lg:col-span-6"
+                : "lg:col-span-9"
+            }`}
+          >
+            <label className="space-y-1 min-w-0">
+              <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
+                <CalendarRange className="w-3 h-3 shrink-0" /> From Date
+              </span>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setPeriodPreset("custom");
+                  setDateFrom(e.target.value);
+                }}
+                className="w-full px-2.5 py-1.5 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+              />
+            </label>
 
-          <label className="space-y-1">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
-              <CalendarRange className="w-3 h-3" /> To Date
-            </span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setPeriodPreset("custom");
-                setDateTo(e.target.value);
-              }}
-              className="w-full px-2.5 py-1.5 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
-            />
-          </label>
+            <label className="space-y-1 min-w-0">
+              <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
+                <CalendarRange className="w-3 h-3 shrink-0" /> To Date
+              </span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => {
+                  setPeriodPreset("custom");
+                  setDateTo(e.target.value);
+                }}
+                className="w-full px-2.5 py-1.5 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+              />
+            </label>
+          </div>
 
-          <div className="flex items-end">
+          <div className={canSwitchScope && scope === "INDIVIDUAL" ? "lg:col-span-2" : "lg:col-span-3"}>
             <button
               type="button"
               onClick={() => void loadReport()}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-2 border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-[2.5px] border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
             >
               <Filter className="w-3.5 h-3.5" />
               Generate Report
@@ -994,7 +988,7 @@ export function ReportsWorkspace({
                         <button
                           type="button"
                           onClick={() => void downloadReportCsv(currentTab, exportParams)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-2 border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-[2.5px] border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
                         >
                           <Download className="w-3.5 h-3.5" />
                           Export CSV
@@ -1003,49 +997,53 @@ export function ReportsWorkspace({
                     </div>
 
                     {currentTab === "all_faculty" && (
-                      <div className="overflow-x-auto border border-[#CCD3D9] rounded-[4px]">
-                        <table className="w-full text-xs text-left tabular-nums">
+                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                        <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
-                              <th className="px-3 py-2">Faculty</th>
-                              <th className="px-3 py-2">EMP</th>
-                              <th className="px-3 py-2">Campus / Dept</th>
-                              <th className="px-3 py-2">Held / Slots</th>
-                              <th className="px-3 py-2">Sched / Cred</th>
-                              <th className="px-3 py-2">Norm</th>
-                              <th className="px-3 py-2">EOD</th>
-                              <th className="px-3 py-2">Status</th>
-                              {canSwitchScope && <th className="px-3 py-2">Action</th>}
+                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th className="px-3 py-2 whitespace-nowrap">EMP</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Campus / Dept</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Held / Slots</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Sched / Cred</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Norm</th>
+                              <th className="px-3 py-2 whitespace-nowrap">EOD</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
+                              {canSwitchScope && <th className="px-3 py-2 whitespace-nowrap">Action</th>}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
                             {filteredFacultyRows.slice(0, 120).map((r) => (
                               <tr key={r.faculty_id} className="hover:bg-[#F6F8FA]">
                                 <td className="px-3 py-2">
-                                  <span className="font-mono font-bold text-[#3B4FBF]">
-                                    {r.faculty_code}
-                                  </span>{" "}
-                                  <span className="font-semibold text-[#010440]">{r.name}</span>
+                                  <div className="cell-2line max-w-[230px]">
+                                    <span className="font-mono font-bold text-[#3B4FBF]">
+                                      {r.faculty_code}
+                                    </span>{" "}
+                                    <span className="font-semibold text-[#010440]">{r.name}</span>
+                                  </div>
                                 </td>
-                                <td className="px-3 py-2 font-mono">{r.emp_code || "—"}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{r.emp_code || "—"}</td>
                                 <td className="px-3 py-2">
-                                  {r.home_campus_code} · {r.department}
+                                  <div className="cell-2line max-w-[180px]">
+                                    {r.home_campus_code} · {r.department}
+                                  </div>
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {r.held_count} / {r.tasks_count}
                                 </td>
-                                <td className="px-3 py-2 font-semibold">
+                                <td className="px-3 py-2 font-semibold whitespace-nowrap">
                                   {r.scheduled_hours}h / {r.credited_hours}h
                                 </td>
-                                <td className="px-3 py-2">{r.norm_hours}h</td>
-                                <td className="px-3 py-2">{r.eod_count}</td>
-                                <td className="px-3 py-2">
-                                  <span className="px-2 py-0.5 rounded-[4px] border border-[#CCD3D9] text-[10px] font-bold">
+                                <td className="px-3 py-2 whitespace-nowrap">{r.norm_hours}h</td>
+                                <td className="px-3 py-2 whitespace-nowrap">{r.eod_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span className="px-2 py-0.5 rounded-[4px] border border-[#CCD3D9] text-[10px] font-bold whitespace-nowrap">
                                     {r.compliance_status}
                                   </span>
                                 </td>
                                 {canSwitchScope && (
-                                  <td className="px-3 py-2">
+                                  <td className="px-3 py-2 whitespace-nowrap">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -1053,7 +1051,7 @@ export function ReportsWorkspace({
                                         setScope("INDIVIDUAL");
                                         setActiveTab("visuals");
                                       }}
-                                      className="px-2 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] text-[10px] font-semibold"
+                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] hover:border-[#010440] text-[10px] font-semibold btn-tactile"
                                     >
                                       Individual
                                     </button>
@@ -1067,42 +1065,46 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "daily" && (
-                      <div className="overflow-x-auto border border-[#CCD3D9] rounded-[4px]">
-                        <table className="w-full text-xs text-left tabular-nums">
+                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                        <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
-                              <th className="px-3 py-2">Date</th>
-                              <th className="px-3 py-2">Faculty</th>
-                              <th className="px-3 py-2">Campus / Room</th>
-                              <th className="px-3 py-2">Work Type</th>
-                              <th className="px-3 py-2">Scheduled</th>
-                              <th className="px-3 py-2">Actual In–Out</th>
-                              <th className="px-3 py-2">Status</th>
-                              <th className="px-3 py-2">Credit</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Campus / Room</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Work Type</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Actual In–Out</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Credit</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
                             {filteredDailyRows.slice(0, 150).map((r) => (
                               <tr key={r.task_id} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-mono">
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">
                                   {r.date} ({r.day})
                                 </td>
                                 <td className="px-3 py-2">
-                                  <span className="font-mono font-bold text-[#3B4FBF]">
-                                    {r.faculty_code}
-                                  </span>{" "}
-                                  {r.faculty_name}
+                                  <div className="cell-2line max-w-[220px]">
+                                    <span className="font-mono font-bold text-[#3B4FBF]">
+                                      {r.faculty_code}
+                                    </span>{" "}
+                                    {r.faculty_name}
+                                  </div>
                                 </td>
                                 <td className="px-3 py-2">
-                                  {r.campus_code} · {r.room_no}
+                                  <div className="cell-2line max-w-[160px]">
+                                    {r.campus_code} · {r.room_no}
+                                  </div>
                                 </td>
-                                <td className="px-3 py-2">{r.task_type}</td>
-                                <td className="px-3 py-2 font-mono">{r.time_slot}</td>
-                                <td className="px-3 py-2 font-mono">
+                                <td className="px-3 py-2 whitespace-nowrap">{r.task_type}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{r.time_slot}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">
                                   {r.actual_in || "—"} – {r.actual_out || "—"}
                                 </td>
-                                <td className="px-3 py-2">
-                                  <span className="px-2 py-0.5 rounded-[4px] border border-[#CCD3D9] bg-[#F6F8FA] text-[10px] font-bold">
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span className="px-2 py-0.5 rounded-[4px] border border-[#CCD3D9] bg-[#F6F8FA] text-[10px] font-bold whitespace-nowrap">
                                     {r.log_status === "NAHI_HUA"
                                       ? "NOT HELD"
                                       : r.log_status === "CHHUTTI"
@@ -1110,7 +1112,7 @@ export function ReportsWorkspace({
                                       : r.log_status}
                                   </span>
                                 </td>
-                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF]">
+                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
                                   {r.credited_minutes}m / {r.scheduled_minutes}m
                                 </td>
                               </tr>
@@ -1121,37 +1123,37 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "weekly" && (
-                      <div className="overflow-x-auto border border-[#CCD3D9] rounded-[4px]">
-                        <table className="w-full text-xs text-left tabular-nums">
+                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                        <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
-                              <th className="px-3 py-2">Week Cycle (Mon–Sun)</th>
-                              <th className="px-3 py-2">Days</th>
-                              <th className="px-3 py-2">Held / Tasks</th>
-                              <th className="px-3 py-2">EOD</th>
-                              <th className="px-3 py-2">Scheduled</th>
-                              <th className="px-3 py-2">Credited</th>
-                              <th className="px-3 py-2">Compliance</th>
-                              <th className="px-3 py-2">Window</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Week Cycle (Mon–Sun)</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Days</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th className="px-3 py-2 whitespace-nowrap">EOD</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Compliance</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Window</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
                             {filteredWeeklyRows.map((w) => (
                               <tr key={w.week_start} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-bold text-[#010440]">
+                                <td className="px-3 py-2 font-bold text-[#010440] whitespace-nowrap">
                                   {w.week_label}
                                 </td>
-                                <td className="px-3 py-2">{w.days_count}</td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 whitespace-nowrap">{w.days_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {w.held_count} / {w.tasks_count}
                                 </td>
-                                <td className="px-3 py-2">{w.eod_count}</td>
-                                <td className="px-3 py-2">{w.scheduled_hours}h</td>
-                                <td className="px-3 py-2 font-bold text-[#3B4FBF]">
+                                <td className="px-3 py-2 whitespace-nowrap">{w.eod_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">{w.scheduled_hours}h</td>
+                                <td className="px-3 py-2 font-bold text-[#3B4FBF] whitespace-nowrap">
                                   {w.credited_hours}h
                                 </td>
-                                <td className="px-3 py-2 font-mono">{w.compliance_pct}%</td>
-                                <td className="px-3 py-2">{w.window_status}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{w.compliance_pct}%</td>
+                                <td className="px-3 py-2 whitespace-nowrap">{w.window_status}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1159,43 +1161,38 @@ export function ReportsWorkspace({
                       </div>
                     )}
 
-                    {(currentTab === "monthly" || currentTab === "yearly") && (
-                      <div className="overflow-x-auto border border-[#CCD3D9] rounded-[4px]">
-                        <table className="w-full text-xs text-left tabular-nums">
+                    {currentTab === "monthly" && (
+                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                        <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
-                              <th className="px-3 py-2">
-                                {currentTab === "monthly" ? "Month" : "Year"}
-                              </th>
-                              <th className="px-3 py-2">Active Days</th>
-                              <th className="px-3 py-2">Held / Tasks</th>
-                              <th className="px-3 py-2">EOD Logs</th>
-                              <th className="px-3 py-2">Scheduled Hours</th>
-                              <th className="px-3 py-2">Credited Hours</th>
-                              <th className="px-3 py-2">Compliance %</th>
-                              <th className="px-3 py-2">Notices / Res</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Month</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Active Days</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th className="px-3 py-2 whitespace-nowrap">EOD Logs</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled Hours</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Credited Hours</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Compliance %</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Notices / Res</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
-                            {(currentTab === "monthly"
-                              ? filteredMonthlyRows
-                              : filteredYearlyRows
-                            ).map((row) => (
+                            {filteredMonthlyRows.map((row) => (
                               <tr key={row.period_key} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-bold text-[#010440]">
+                                <td className="px-3 py-2 font-bold text-[#010440] whitespace-nowrap">
                                   {row.period_label}
                                 </td>
-                                <td className="px-3 py-2">{row.days_count}</td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 whitespace-nowrap">{row.days_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {row.held_count} / {row.tasks_count}
                                 </td>
-                                <td className="px-3 py-2">{row.eod_count}</td>
-                                <td className="px-3 py-2">{row.scheduled_hours}h</td>
-                                <td className="px-3 py-2 font-bold text-[#3B4FBF]">
+                                <td className="px-3 py-2 whitespace-nowrap">{row.eod_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">{row.scheduled_hours}h</td>
+                                <td className="px-3 py-2 font-bold text-[#3B4FBF] whitespace-nowrap">
                                   {row.credited_hours}h
                                 </td>
-                                <td className="px-3 py-2 font-mono">{row.compliance_pct}%</td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{row.compliance_pct}%</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {row.notices_count}N · {row.resolutions_count}R
                                 </td>
                               </tr>
@@ -1206,38 +1203,44 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "eod" && (
-                      <div className="overflow-x-auto border border-[#CCD3D9] rounded-[4px]">
-                        <table className="w-full text-xs text-left tabular-nums">
+                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
-                              <th className="px-3 py-2">Date</th>
-                              <th className="px-3 py-2">Faculty</th>
-                              <th className="px-3 py-2">Batch &amp; Subject</th>
-                              <th className="px-3 py-2">Slot</th>
-                              <th className="px-3 py-2">Topic Taught</th>
-                              <th className="px-3 py-2">Lecture</th>
-                              <th className="px-3 py-2">Status</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Batch &amp; Subject</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Slot</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Topic Taught</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Lecture</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
                             {filteredEodRows.slice(0, 150).map((r) => (
                               <tr key={r.task_id} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-mono">{r.date}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{r.date}</td>
                                 <td className="px-3 py-2">
-                                  <span className="font-mono font-bold text-[#3B4FBF]">
-                                    {r.faculty_code}
-                                  </span>{" "}
-                                  {r.faculty_name}
+                                  <div className="cell-2line max-w-[200px]">
+                                    <span className="font-mono font-bold text-[#3B4FBF]">
+                                      {r.faculty_code}
+                                    </span>{" "}
+                                    {r.faculty_name}
+                                  </div>
                                 </td>
                                 <td className="px-3 py-2">
-                                  {r.batch_display} · {r.subject}
+                                  <div className="cell-2line max-w-[210px]">
+                                    {r.batch_display} · {r.subject}
+                                  </div>
                                 </td>
-                                <td className="px-3 py-2 font-mono">{r.time_slot}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{r.time_slot}</td>
                                 <td className="px-3 py-2 font-semibold text-[#010440]">
-                                  {r.topic_name || "Pending EOD Entry"}
+                                  <div className="cell-2line max-w-[220px]">
+                                    {r.topic_name || "Pending EOD Entry"}
+                                  </div>
                                 </td>
-                                <td className="px-3 py-2">{r.lecture_no || "—"}</td>
-                                <td className="px-3 py-2">{r.eod_status}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">{r.lecture_no || "—"}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">{r.eod_status}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1246,36 +1249,42 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "governance" && (
-                      <div className="overflow-x-auto border border-[#CCD3D9] rounded-[4px]">
-                        <table className="w-full text-xs text-left tabular-nums">
+                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
-                              <th className="px-3 py-2">Date</th>
-                              <th className="px-3 py-2">Type</th>
-                              <th className="px-3 py-2">Faculty</th>
-                              <th className="px-3 py-2">Category</th>
-                              <th className="px-3 py-2">Subject / Reason</th>
-                              <th className="px-3 py-2">Status</th>
-                              <th className="px-3 py-2">Delivery / Outcome</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Type</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Category</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Subject / Reason</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Delivery / Outcome</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
                             {filteredGovernanceRows.map((r) => (
                               <tr key={r.record_key} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-mono">{r.date}</td>
-                                <td className="px-3 py-2 font-bold">{r.kind}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{r.date}</td>
+                                <td className="px-3 py-2 font-bold whitespace-nowrap">{r.kind}</td>
                                 <td className="px-3 py-2">
-                                  <span className="font-mono font-bold text-[#3B4FBF]">
-                                    {r.faculty_code}
-                                  </span>{" "}
-                                  {r.faculty_name}
+                                  <div className="cell-2line max-w-[190px]">
+                                    <span className="font-mono font-bold text-[#3B4FBF]">
+                                      {r.faculty_code}
+                                    </span>{" "}
+                                    {r.faculty_name}
+                                  </div>
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {r.category} ({r.severity})
                                 </td>
-                                <td className="px-3 py-2 font-semibold text-[#010440]">{r.title}</td>
-                                <td className="px-3 py-2 font-mono">{r.status}</td>
-                                <td className="px-3 py-2 text-slate-600">{r.outcome_note}</td>
+                                <td className="px-3 py-2 font-semibold text-[#010440]">
+                                  <div className="cell-2line max-w-[220px]">{r.title}</div>
+                                </td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{r.status}</td>
+                                <td className="px-3 py-2 text-slate-600">
+                                  <div className="cell-2line max-w-[220px]">{r.outcome_note}</div>
+                                </td>
                               </tr>
                             ))}
                           </tbody>

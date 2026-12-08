@@ -264,7 +264,7 @@ export default function ResolutionsPage() {
                   key={s.id}
                   type="button"
                   onClick={() => setAdminStatus(s.id)}
-                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                     adminStatus === s.id
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                       : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -394,18 +394,18 @@ export default function ResolutionsPage() {
               <button
                 type="button"
                 onClick={() => setDecision("APPROVE")}
-                className={`py-2 px-3 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                className={`py-2 px-3 rounded-[4px] text-xs font-bold btn-tactile ${
                   decision === "APPROVE"
-                    ? "bg-[#99A637] text-[#010440] border-[#99A637]"
-                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                    ? "bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0"
+                    : "bg-white text-[#010440] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF]"
                 }`}
               >
-                Approve &amp; Update Record
+                Approve &amp; Apply Changes
               </button>
               <button
                 type="button"
                 onClick={() => setDecision("REJECT")}
-                className={`py-2 px-3 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                className={`py-2 px-3 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                   decision === "REJECT"
                     ? "bg-rose-600 text-white border-rose-600"
                     : "bg-white text-[#010440] border-[#CCD3D9] hover:border-rose-400"
@@ -476,13 +476,13 @@ export default function ResolutionsPage() {
               <button
                 type="button"
                 onClick={() => setReviewObj(null)}
-                className="px-4 py-2 text-xs font-semibold border-2 border-[#CCD3D9] bg-white rounded-[4px]"
+                className="px-4 py-2 text-xs font-semibold border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] rounded-[4px]"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] rounded-[4px] btn-tactile"
               >
                 Save &amp; Notify Teacher
               </button>

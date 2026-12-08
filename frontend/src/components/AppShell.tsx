@@ -13,7 +13,6 @@ import {
   FileText,
   Flag,
   Grid3X3,
-  IdCard,
   LogOut,
   Menu,
   PieChart,
@@ -21,6 +20,7 @@ import {
   Send,
   Shield,
   ShieldCheck,
+  UserCircle,
   Users,
   X,
 } from "lucide-react";
@@ -120,13 +120,6 @@ const NAV_ITEMS: NavItem[] = [
     group: "Reports & Analytics",
     icon: <PieChart className="w-4 h-4 shrink-0" />,
     permissions: ["reports_self", "reports_all_faculty", "floor_manager"],
-  },
-  {
-    href: "/profile",
-    label: "Profile & Bio-Data",
-    mobileLabel: "Profile",
-    group: "Account & Admin",
-    icon: <IdCard className="w-4 h-4 shrink-0" />,
   },
   {
     href: "/users",
@@ -286,10 +279,7 @@ export function AppShell({
   const mobileBottomItems = visibleNav
     .filter((item) => {
       if (item.showOnMobileBar === false) return false;
-      if (
-        isSuperNav &&
-        (item.href === "/teacher" || item.href === "/notices" || item.href === "/profile")
-      ) {
+      if (isSuperNav && (item.href === "/teacher" || item.href === "/notices")) {
         return false;
       }
       return true;
@@ -389,7 +379,7 @@ export function AppShell({
                           navigateClientHref(item.href, router, e);
                         }}
                         title={isSlim ? item.label : undefined}
-                        className={`relative flex items-center gap-2.5 px-3 min-h-[40px] py-2 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                        className={`relative flex items-center gap-2.5 px-3 min-h-[40px] py-2 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                           active
                             ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                             : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
@@ -414,10 +404,10 @@ export function AppShell({
           <button
             type="button"
             onClick={enableWebPush}
-            className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[38px] py-2 rounded-lg text-xs font-semibold border btn-tactile ${
+            className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[38px] py-2 rounded-[4px] text-xs font-semibold btn-tactile ${
               pushReady
-                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
-                : "bg-white border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]"
+                ? "bg-[#99A637]/25 border-0 text-[#010440]"
+                : "bg-white border-[2.5px] border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]"
             }`}
           >
             <Bell className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />
@@ -426,24 +416,16 @@ export function AppShell({
 
           <div className="flex items-center justify-between gap-2">
             {!isSlim && (
-              <Link
-                href="/profile"
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => {
-                  if (isMobileDrawer) setMobileNavOpen(false);
-                  navigateClientHref("/profile", router, e);
-                }}
-                className="min-w-0 leading-tight group hover:underline"
-              >
-                <div className="text-xs font-bold text-[#010440] truncate group-hover:text-[#3B4FBF]">
+              <div className="min-w-0 leading-tight">
+                <div className="text-xs font-bold text-[#010440] truncate">
                   {user.faculty?.faculty_code ? `${user.faculty.faculty_code} · ` : ""}
                   {user.name}
                 </div>
                 <div className="text-[10px] font-medium text-[#4B71BF] truncate mt-0.5">
                   {user.role_label}
-                  {user.campus ? ` (${user.campus.code})` : ""} · Bio-Data
+                  {user.campus ? ` (${user.campus.code})` : ""}
                 </div>
-              </Link>
+              </div>
             )}
 
             <button
@@ -451,7 +433,7 @@ export function AppShell({
               onClick={handleLogout}
               title="Sign Out"
               aria-label="Sign Out"
-              className="p-2 rounded-lg bg-white border border-[#CCD3D9] text-[#010440] hover:bg-[#F1F4F7] btn-tactile shrink-0"
+              className="p-2 rounded-[4px] bg-white border-[2.5px] border-[#CCD3D9] text-[#010440] hover:border-[#010440] hover:bg-[#F1F4F7] btn-tactile shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -502,7 +484,7 @@ export function AppShell({
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
+                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -525,7 +507,7 @@ export function AppShell({
                   void loadNotifications();
                 }}
                 aria-label="Notifications & Change Audit"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-2 border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-medium text-[#010440] btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-medium text-[#010440] btn-tactile"
               >
                 <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 <span className="hidden sm:inline">Alerts</span>
@@ -539,7 +521,7 @@ export function AppShell({
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   aria-label="Quick jump faculty"
-                  className="inline-flex items-center justify-center gap-2 min-w-[40px] h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-2 border-[#CCD3D9] hover:border-[#3B4FBF] text-xs text-slate-600 btn-tactile"
+                  className="inline-flex items-center justify-center gap-2 min-w-[40px] h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs text-slate-600 btn-tactile"
                 >
                   <Search className="w-3.5 h-3.5 text-[#4B71BF]" />
                   <span className="hidden sm:inline">Quick Jump</span>
@@ -548,6 +530,21 @@ export function AppShell({
                   </kbd>
                 </button>
               )}
+
+              <Link
+                href="/profile"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/profile", router, e)}
+                aria-label="My Profile & Bio-Data"
+                title="My Profile & Bio-Data"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border-[2.5px] btn-tactile shrink-0 ${
+                  pathname === "/profile"
+                    ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                    : "bg-[#F6F8FA] border-[#CCD3D9] hover:border-[#3B4FBF] text-[#010440]"
+                }`}
+              >
+                <UserCircle className="w-5 h-5" />
+              </Link>
 
               {headerActions && <div className="hidden sm:flex items-center gap-2">{headerActions}</div>}
             </div>
@@ -583,7 +580,7 @@ export function AppShell({
                 href={item.href}
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref(item.href, router, e)}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border-2 text-[10px] leading-tight font-semibold btn-tactile ${
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border-[2.5px] text-[10px] leading-tight font-semibold btn-tactile ${
                   active
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                     : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
@@ -620,7 +617,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setNotifOpen(false)}
-                className="p-1.5 rounded-lg border border-[#CCD3D9] bg-white text-[#010440] hover:bg-[#F1F4F7]"
+                className="p-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -630,14 +627,14 @@ export function AppShell({
               <button
                 type="button"
                 onClick={enableWebPush}
-                className="px-3 py-1.5 rounded-lg border border-[#CCD3D9] bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                className="px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] bg-white hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] btn-tactile"
               >
                 {pushReady ? "Device Push Active" : "Enable Device Push"}
               </button>
               <button
                 type="button"
                 onClick={triggerTestPush}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#2e40a6] text-white text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
               >
                 <Send className="w-3.5 h-3.5" />
                 Send Test Alert

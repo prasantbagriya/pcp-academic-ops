@@ -35,42 +35,69 @@ final class OcsMatrixController extends Controller
 
     public function matrix(Request $request): JsonResponse
     {
-        $divisionId = (int) $request->query('division_id', 0);
+        $rawDiv = trim((string) $request->query('division_id', '0'));
+        $campusId = (int) $request->query('campus_id', 0);
+        $streamFilter = strtoupper(trim((string) $request->query('stream', '')));
         $date = (string) $request->query('date', '2026-12-08');
+        $isAllDivisions = strtoupper($rawDiv) === 'ALL' || $request->boolean('all');
+        $divisionId = is_numeric($rawDiv) ? (int) $rawDiv : 0;
 
-        $division = $divisionId > 0
-            ? OcsDivision::query()->with('campus')->findOrFail($divisionId)
-            : OcsDivision::query()->with('campus')->orderBy('sort_order')->first();
+        $division = null;
+        if (! $isAllDivisions) {
+            $division = $divisionId > 0
+                ? OcsDivision::query()->with('campus')->findOrFail($divisionId)
+                : OcsDivision::query()->with('campus')->orderBy('sort_order')->first();
 
-        if ($division === null) {
-            return response()->json([
-                'success' => true,
-                'data' => ['division' => null, 'columns' => [], 'time_rows' => [], 'slots' => []],
-            ]);
+            if ($division === null) {
+                return response()->json([
+                    'success' => true,
+                    'data' => ['division' => null, 'columns' => [], 'time_rows' => [], 'slots' => []],
+                ]);
+            }
         }
 
-        $slots = OcsSlot::query()
-            ->with(['campus', 'building', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
-            ->whereDate('schedule_date', $date)
-            ->where('ocs_division_id', $division->id)
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->orderBy('start_time')
-            ->orderBy('slot_order')
+        $matchingDivisions = OcsDivision::query()
+            ->when($division !== null, fn ($q) => $q->where('id', $division->id))
+            ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($division === null && in_array($streamFilter, ['NEET', 'JEE'], true), fn ($q) => $q->where('stream', $streamFilter))
             ->get();
 
-        // Discover matching campus buildings for the division stream so empty rooms also appear in the Excel grid
+        $divisionIds = $matchingDivisions->pluck('id')->all();
+
+        $slots = $divisionIds === []
+            ? collect()
+            : OcsSlot::query()
+                ->with(['campus', 'building.campus', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
+                ->whereDate('schedule_date', $date)
+                ->whereIn('ocs_division_id', $divisionIds)
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->orderBy('start_time')
+                ->orderBy('slot_order')
+                ->get();
+
+        // Discover matching campus buildings for the division/campus/stream scope
         $buildings = Building::query()
-            ->where('campus_id', $division->campus_id)
-            ->where(function ($q) use ($division): void {
-                $q->where('stream', $division->stream)
-                    ->orWhere('stream', 'ALL')
-                    ->orWhere('stream', 'MIXED');
+            ->when($division !== null, function ($q) use ($division): void {
+                $q->where('campus_id', $division->campus_id)
+                    ->where(function ($sub) use ($division): void {
+                        $sub->where('stream', $division->stream)
+                            ->orWhere('stream', 'ALL')
+                            ->orWhere('stream', 'MIXED');
+                    });
+            })
+            ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($division === null && in_array($streamFilter, ['NEET', 'JEE'], true), function ($q) use ($streamFilter): void {
+                $q->where(function ($sub) use ($streamFilter): void {
+                    $sub->where('stream', $streamFilter)
+                        ->orWhere('stream', 'ALL')
+                        ->orWhere('stream', 'MIXED');
+                });
             })
             ->orderBy('sort_order')
             ->get();
 
         $rooms = Room::query()
-            ->with('building')
+            ->with('building.campus')
             ->whereIn('building_id', $buildings->pluck('id'))
             ->where('is_active', true)
             ->orderBy('building_id')
@@ -79,6 +106,8 @@ final class OcsMatrixController extends Controller
 
         $columns = $rooms->map(fn (Room $room): array => [
             'room_id' => $room->id,
+            'campus_id' => $room->campus_id,
+            'campus_code' => $room->building?->campus?->code,
             'building_id' => $room->building_id,
             'building_code' => $room->building?->code,
             'building_name' => $room->building?->name,
@@ -93,6 +122,8 @@ final class OcsMatrixController extends Controller
             if ($slot->room !== null && ! isset($colKeys[(string) $slot->room_id])) {
                 $columns[] = [
                     'room_id' => $slot->room_id,
+                    'campus_id' => $slot->campus_id,
+                    'campus_code' => $slot->campus?->code ?? $slot->building?->campus?->code,
                     'building_id' => $slot->building_id,
                     'building_code' => $slot->building?->code,
                     'building_name' => $slot->building?->name,

@@ -221,7 +221,7 @@ export default function UsersAccessControlPage() {
         <button
           type="button"
           onClick={openCreateDrawer}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
         >
           <UserPlus className="w-3.5 h-3.5" />
           Add User / Staff
@@ -258,7 +258,7 @@ export default function UsersAccessControlPage() {
                 key={chip.id}
                 type="button"
                 onClick={() => setRoleFilter(chip.id)}
-                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                   roleFilter === chip.id
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                     : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -277,14 +277,14 @@ export default function UsersAccessControlPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by user name, email, phone, employee code, or faculty code..."
-                className="w-full pl-8 pr-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+                className="w-full pl-8 pr-3 py-2 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
               />
             </div>
 
             <button
               type="button"
               onClick={openCreateDrawer}
-              className="sm:hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border-2 border-[#3B4FBF] bg-[#3B4FBF] text-white text-xs font-semibold"
+              className="sm:hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
             >
               <Plus className="w-3.5 h-3.5" />
               Add New User
@@ -307,43 +307,49 @@ export default function UsersAccessControlPage() {
           {busy && usersList.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">Loading user accounts...</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left tabular-nums">
+            <div className="overflow-x-auto ocs-scroll">
+              <table className="w-full min-w-[980px] text-xs text-left tabular-nums">
                 <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                   <tr>
-                    <th className="px-3 py-2.5">Name &amp; Code</th>
-                    <th className="px-3 py-2.5">Email / Mobile</th>
-                    <th className="px-3 py-2.5">Role</th>
-                    <th className="px-3 py-2.5">Campus</th>
-                    <th className="px-3 py-2.5">Access Scope</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5">Actions</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Name &amp; Code</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Email / Mobile</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Role</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Campus</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Access Scope</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Status</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/60">
                   {usersList.map((u) => (
                     <tr key={u.id} className="hover:bg-[#F6F8FA]">
                       <td className="px-3 py-2.5">
-                        <div className="font-bold text-[#010440] flex items-center gap-1.5">
-                          {u.faculty?.faculty_code && (
-                            <span className="font-mono px-1.5 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white text-[10px]">
-                              {u.faculty.faculty_code}
-                            </span>
-                          )}
-                          <span>{u.name}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {u.department || "General"}
-                          {u.employee_code ? ` · ID ${u.employee_code}` : ""}
+                        <div className="cell-2line max-w-[260px]">
+                          <div className="font-bold text-[#010440] flex items-center gap-1.5 truncate">
+                            {u.faculty?.faculty_code && (
+                              <span className="font-mono px-1.5 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white text-[10px] shrink-0">
+                                {u.faculty.faculty_code}
+                              </span>
+                            )}
+                            <span className="truncate">{u.name}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {u.department || "General"}
+                            {u.employee_code ? ` · ID ${u.employee_code}` : ""}
+                          </div>
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
-                        <div className="font-medium text-[#010440]">{u.email}</div>
-                        <div className="text-[11px] text-slate-500 font-mono">{u.phone || "—"}</div>
+                        <div className="cell-2line max-w-[220px]">
+                          <div className="font-medium text-[#010440] truncate">{u.email}</div>
+                          <div className="text-[11px] text-slate-500 font-mono truncate">
+                            {u.phone || "—"}
+                          </div>
+                        </div>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
                             u.is_super_admin
                               ? "bg-[#010440] text-white border-[#010440]"
                               : u.role === "SCHEDULER"
@@ -357,9 +363,11 @@ export default function UsersAccessControlPage() {
                           {u.role_label}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 font-mono">{u.campus?.code || "ALL"}</td>
-                      <td className="px-3 py-2.5">
-                        <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[10px] font-semibold text-[#010440]">
+                      <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                        {u.campus?.code || "ALL"}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[10px] font-semibold text-[#010440] whitespace-nowrap">
                           {u.is_super_admin
                             ? "All Modules (Super Admin)"
                             : `${u.resolved_permissions.length} modules (${
@@ -367,9 +375,9 @@ export default function UsersAccessControlPage() {
                               })`}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         <span
-                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
                             u.is_active
                               ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                               : "bg-rose-50 border-rose-300 text-rose-800"
@@ -378,12 +386,12 @@ export default function UsersAccessControlPage() {
                           {u.is_active ? "ACTIVE" : "INACTIVE"}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => openEditDrawer(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold btn-tactile"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold btn-tactile"
                           >
                             <Edit3 className="w-3 h-3" />
                             Access
@@ -393,7 +401,7 @@ export default function UsersAccessControlPage() {
                               type="button"
                               onClick={() => void handleDeleteUser(u)}
                               aria-label={`Remove ${u.name}`}
-                              className="p-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-rose-600 text-rose-700 bg-white btn-tactile"
+                              className="p-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-rose-600 text-rose-700 bg-white btn-tactile"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -624,7 +632,7 @@ export default function UsersAccessControlPage() {
                     setUseRoleDefaults(true);
                     setSelectedPerms(payload?.role_defaults?.[formRole] || []);
                   }}
-                  className="px-2.5 py-1 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
+                  className="px-2.5 py-1 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
                 >
                   Reset to Role Default
                 </button>
@@ -684,14 +692,14 @@ export default function UsersAccessControlPage() {
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              className="px-4 py-2 rounded-[4px] border-2 border-[#CCD3D9] bg-white text-xs font-semibold text-[#010440]"
+              className="px-4 py-2 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-semibold text-[#010440] btn-tactile"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="px-4 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               {saving ? "Saving..." : editingUser ? "Save Access Changes" : "Create Account"}
             </button>

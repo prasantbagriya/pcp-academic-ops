@@ -219,12 +219,12 @@ export default function AnalyticsPage() {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+            className="px-2.5 py-1.5 text-xs font-medium border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
           <button
             type="button"
             onClick={() => void downloadExcelExport(date)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile"
           >
             <Download className="w-3.5 h-3.5" />
             Export .xlsx
@@ -280,7 +280,7 @@ export default function AnalyticsPage() {
             href="/resolutions"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/resolutions", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] btn-tactile"
           >
             <Flag className="w-3.5 h-3.5" />
             Resolution Queue
@@ -289,7 +289,7 @@ export default function AnalyticsPage() {
             href="/notices"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/notices", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-bold text-[#010440] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-bold text-[#010440] btn-tactile"
           >
             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Notices &amp; PDF Dispatch
@@ -307,17 +307,17 @@ export default function AnalyticsPage() {
               Cross-campus recordings attributed to execution campus
             </span>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left tabular-nums">
+          <div className="overflow-x-auto ocs-scroll">
+            <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] text-slate-500 uppercase tracking-wider text-[10px]">
                 <tr>
-                  <th className="px-3 py-2">Campus</th>
-                  <th className="px-3 py-2">Faculty</th>
-                  <th className="px-3 py-2">Tasks</th>
-                  <th className="px-3 py-2">Offline</th>
-                  <th className="px-3 py-2">Video Rec</th>
-                  <th className="px-3 py-2 w-48">Credit Hours</th>
-                  <th className="px-3 py-2">Clashes</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Campus</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Tasks</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Offline</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Video Rec</th>
+                  <th className="px-3 py-2 w-48 whitespace-nowrap">Credit Hours</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Clashes</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/50">
@@ -326,12 +326,14 @@ export default function AnalyticsPage() {
                   return (
                     <tr key={c.campus_id} className="hover:bg-[#F6F8FA]">
                       <td className="px-3 py-2.5 font-bold text-[#010440]">
-                        {c.campus_code} — {c.campus_name}
+                        <div className="cell-2line max-w-[220px]">
+                          {c.campus_code} — {c.campus_name}
+                        </div>
                       </td>
-                      <td className="px-3 py-2.5">{c.unique_faculty_count}</td>
-                      <td className="px-3 py-2.5">{c.scheduled_tasks}</td>
-                      <td className="px-3 py-2.5">{c.offline_classes}</td>
-                      <td className="px-3 py-2.5 font-semibold text-[#495113]">
+                      <td className="px-3 py-2.5 whitespace-nowrap">{c.unique_faculty_count}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{c.scheduled_tasks}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{c.offline_classes}</td>
+                      <td className="px-3 py-2.5 font-semibold text-[#495113] whitespace-nowrap">
                         {c.video_recordings}
                       </td>
                       <td className="px-3 py-2.5">
@@ -389,16 +391,16 @@ export default function AnalyticsPage() {
           {busy && !analytics && <div className="text-sm text-slate-500">Loading data...</div>}
 
           {tab === "clashes" && analytics && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left tabular-nums">
+            <div className="overflow-x-auto ocs-scroll">
+              <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
                   <tr>
-                    <th className="px-3 py-2">Faculty</th>
-                    <th className="px-3 py-2">EMP</th>
-                    <th className="px-3 py-2">Location</th>
-                    <th className="px-3 py-2">Task Type</th>
-                    <th className="px-3 py-2">Time</th>
-                    <th className="px-3 py-2">Clash</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                    <th className="px-3 py-2 whitespace-nowrap">EMP</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Location</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Task Type</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Time</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Clash</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/45">
@@ -413,21 +415,23 @@ export default function AnalyticsPage() {
                       className="bg-rose-50/35 hover:bg-rose-50 cursor-pointer"
                     >
                       <td className="px-3 py-2.5 font-mono font-bold text-[#3B4FBF]">
-                        <span className="inline-flex items-center gap-1">
-                          {c.faculty_code} <ExternalLink className="w-3 h-3" />
-                        </span>{" "}
-                        <span className="font-sans font-semibold text-[#010440]">
-                          {c.faculty_name}
-                        </span>
+                        <div className="cell-2line max-w-[230px]">
+                          <span className="inline-flex items-center gap-1">
+                            {c.faculty_code} <ExternalLink className="w-3 h-3" />
+                          </span>{" "}
+                          <span className="font-sans font-semibold text-[#010440]">
+                            {c.faculty_name}
+                          </span>
+                        </div>
                       </td>
-                      <td className="px-3 py-2.5 font-mono">{c.emp_code || "—"}</td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5 font-mono whitespace-nowrap">{c.emp_code || "—"}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         {c.campus_code} {c.building_code || ""} {c.room_no || ""}
                       </td>
-                      <td className="px-3 py-2.5">{c.task_type}</td>
-                      <td className="px-3 py-2.5 font-mono font-semibold">{c.time}</td>
-                      <td className="px-3 py-2.5">
-                        <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[11px]">
+                      <td className="px-3 py-2.5 whitespace-nowrap">{c.task_type}</td>
+                      <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">{c.time}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[11px] whitespace-nowrap">
                           {c.has_fac_clash && c.has_room_clash
                             ? "FAC + ROOM"
                             : c.has_fac_clash
@@ -450,17 +454,17 @@ export default function AnalyticsPage() {
           )}
 
           {tab === "lowduty" && analytics && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left tabular-nums">
+            <div className="overflow-x-auto ocs-scroll">
+              <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
                   <tr>
-                    <th className="px-3 py-2">Category</th>
-                    <th className="px-3 py-2">Code / EMP</th>
-                    <th className="px-3 py-2">Faculty Name</th>
-                    <th className="px-3 py-2">Campuses</th>
-                    <th className="px-3 py-2">Effective Hrs</th>
-                    <th className="px-3 py-2">Norm</th>
-                    <th className="px-3 py-2">Deficit</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Category</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Code / EMP</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Faculty Name</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Campuses</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Effective Hrs</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Norm</th>
+                    <th className="px-3 py-2 whitespace-nowrap">Deficit</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/45">
@@ -474,9 +478,9 @@ export default function AnalyticsPage() {
                       }}
                       className="hover:bg-[#F6F8FA] cursor-pointer"
                     >
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         <span
-                          className={`px-2 py-0.5 rounded font-bold ${
+                          className={`px-2 py-0.5 rounded font-bold whitespace-nowrap ${
                             d.low_duty_category === "A"
                               ? "bg-rose-100 text-rose-800"
                               : d.low_duty_category === "B"
@@ -487,14 +491,16 @@ export default function AnalyticsPage() {
                           Cat {d.low_duty_category}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-[#3B4FBF] font-semibold">
+                      <td className="px-3 py-2.5 font-mono text-[#3B4FBF] font-semibold whitespace-nowrap">
                         {d.faculty_code} {d.emp_code ? `(${d.emp_code})` : ""}
                       </td>
-                      <td className="px-3 py-2.5 font-medium">{d.name}</td>
-                      <td className="px-3 py-2.5">{d.scheduled_campuses.join(", ")}</td>
-                      <td className="px-3 py-2.5 font-semibold">{d.effective_duty_hours} h</td>
-                      <td className="px-3 py-2.5">{(d.norm_minutes / 60).toFixed(1)} h</td>
-                      <td className="px-3 py-2.5 font-bold text-rose-700">-{d.deficit_hours} h</td>
+                      <td className="px-3 py-2.5 font-medium">
+                        <div className="cell-2line max-w-[200px]">{d.name}</div>
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{d.scheduled_campuses.join(", ")}</td>
+                      <td className="px-3 py-2.5 font-semibold whitespace-nowrap">{d.effective_duty_hours} h</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{(d.norm_minutes / 60).toFixed(1)} h</td>
+                      <td className="px-3 py-2.5 font-bold text-rose-700 whitespace-nowrap">-{d.deficit_hours} h</td>
                     </tr>
                   ))}
                 </tbody>

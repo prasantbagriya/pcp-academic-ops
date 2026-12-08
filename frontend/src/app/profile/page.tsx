@@ -114,21 +114,6 @@ export default function ProfileAndDirectoryPage() {
     }
   }
 
-  async function saveTargetBio(item: FullProfile, payload: ProfileUpdatePayload) {
-    const res = await apiRequest<{ success: boolean; data: { profile: FullProfile } }>(
-      `/profiles/${item.kind}/${item.target_id}`,
-      {
-        method: "PUT",
-        body: JSON.stringify(payload),
-      }
-    );
-    setSelectedProfile(res.data.profile);
-    if (myProfile && item.profile_key === myProfile.profile_key) {
-      setMyProfile(res.data.profile);
-    }
-    await loadDirectory();
-  }
-
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading Profile & Bio-Data...</div>;
   }
@@ -192,7 +177,7 @@ export default function ProfileAndDirectoryPage() {
                     key={r.id}
                     type="button"
                     onClick={() => setRoleGroup(r.id as typeof roleGroup)}
-                    className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                    className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
                       roleGroup === r.id
                         ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                         : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -317,13 +302,6 @@ export default function ProfileAndDirectoryPage() {
             key={selectedProfile.profile_key}
             profile={selectedProfile}
             isAdminViewer={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
-            onSave={
-              user.is_super_admin ||
-              user.role === "ADMIN_HEAD" ||
-              selectedProfile.is_own_profile
-                ? (payload) => saveTargetBio(selectedProfile, payload)
-                : undefined
-            }
           />
         )}
       </SideDrawer>

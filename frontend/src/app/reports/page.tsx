@@ -21,8 +21,8 @@ export default function ReportsPage() {
       title={canAllFaculty ? "Reports & Visual Analytics" : "My Reports & Analytics"}
       subtitle={
         canAllFaculty
-          ? "All-faculty consolidated & individual reports (Daily, Weekly, Monthly, Yearly & Custom) with visual charts"
-          : "Personal Daily, Weekly, Monthly, Yearly & Custom visual and tabular reports"
+          ? "All-faculty consolidated & individual reports (Daily, Weekly, Monthly & Custom) with visual charts"
+          : "Personal Daily, Weekly, Monthly & Custom visual and tabular reports"
       }
     >
       <div className="max-w-7xl mx-auto">
