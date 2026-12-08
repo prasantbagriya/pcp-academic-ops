@@ -1,0 +1,5 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{THE_REQUEST} \s/+backend/ [NC]
+    RewriteRule ^ - [F,L]
+</IfModule>

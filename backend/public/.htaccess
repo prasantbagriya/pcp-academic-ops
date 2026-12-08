@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # Block direct external URL access via /backend/public/...
+    RewriteCond %{THE_REQUEST} \s/+backend/ [NC]
+    RewriteRule ^ - [F,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
