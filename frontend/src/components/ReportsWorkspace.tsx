@@ -132,7 +132,7 @@ function MultiSegmentDonut({
         <PieChart className="w-3.5 h-3.5 text-[#3B4FBF]" />
         {title}
       </h3>
-      <div className="flex flex-col sm:flex-row items-center gap-4">
+      <div className="flex flex-col items-center gap-3.5">
         <svg width="124" height="124" viewBox="0 0 124 124" className="shrink-0">
           <circle cx="62" cy="62" r={r} fill="none" stroke="#EEF2F6" strokeWidth="16" />
           {arcs.map((a) => (
@@ -157,19 +157,19 @@ function MultiSegmentDonut({
           </text>
         </svg>
 
-        <div className="flex-1 w-full space-y-1.5 text-xs tabular-nums">
+        <div className="w-full min-w-0 space-y-1.5 text-[11px] sm:text-xs tabular-nums pt-2 border-t border-[#CCD3D9]/50">
           {segments.map((s, idx) => {
             const colorIdx = nonZero.findIndex((n) => n.label === s.label);
             const dotColor =
               colorIdx >= 0 ? PIE_PALETTE[colorIdx % PIE_PALETTE.length] : PIE_PALETTE[idx % PIE_PALETTE.length];
             return (
-              <div key={s.label} className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[#010440] truncate">
+              <div key={s.label} className="flex items-center justify-between gap-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#010440] min-w-0 truncate">
                   <span
                     className="w-2.5 h-2.5 inline-block shrink-0"
                     style={{ backgroundColor: dotColor }}
                   />
-                  {s.label}
+                  <span className="truncate">{s.label}</span>
                 </span>
                 <span className="font-mono font-semibold text-slate-600 shrink-0">
                   {s.value} ({s.pct}%)
