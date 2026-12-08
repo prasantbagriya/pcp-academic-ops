@@ -8,6 +8,7 @@ use App\Enums\ObjectionStatus;
 use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreDailyEodReportRequest;
 use App\Http\Requests\StoreEodLogRequest;
 use App\Models\AuditTrail;
 use App\Models\EodTeachingLog;
@@ -15,6 +16,7 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\NotificationLog;
 use App\Models\PunctualityObjection;
+use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Services\DualNotificationService;
@@ -26,6 +28,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 final class TeacherPortalController extends Controller
 {
@@ -83,12 +86,20 @@ final class TeacherPortalController extends Controller
             ->where('faculty_id', $faculty->id)
             ->count();
 
+        $dailyEodReport = TeacherDailyEodReport::query()
+            ->with('submittedBy:id,name,role')
+            ->where('faculty_id', $faculty->id)
+            ->whereDate('schedule_date', $date)
+            ->first();
+
         return response()->json([
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
                 'is_teacher_owner' => $user->isTeacher(),
                 'window' => $this->serializeWindow($window),
+                'eod_window' => $this->windowService->eodWindowForDate($date),
+                'daily_eod_report' => $dailyEodReport,
                 'faculty' => $faculty,
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'summary' => $summary,
@@ -487,42 +498,254 @@ final class TeacherPortalController extends Controller
             }
         }
 
+        $dateStr = $task->schedule_date->toDateString();
+        $eodWindow = $this->windowService->eodWindowForDate($dateStr);
+        if (! $eodWindow['can_edit_eod']) {
+            return response()->json([
+                'success' => false,
+                'message' => "Daily EOD Progress Report for {$dateStr} is locked after 12:00 AM midnight ({$eodWindow['eod_deadline_label']}).",
+                'data' => ['eod_window' => $eodWindow],
+            ], 423);
+        }
+
         $data = $request->validated();
         $task->loadMissing(['faculty.user.pushSubscriptions', 'eodTeachingLog']);
         $oldEod = $task->eodTeachingLog;
+        $eodStatus = (string) ($data['eod_status'] ?? 'COMPLETED');
+        $now = now();
 
         $eodLog = EodTeachingLog::query()->updateOrCreate(
             ['dpr_task_id' => $task->id],
             [
                 'faculty_id' => $task->faculty_id,
-                'topic_name' => $data['topic_name'],
-                'lecture_no' => $data['lecture_no'],
+                'eod_status' => $eodStatus,
+                'topic_name' => $data['topic_name'] ?? null,
+                'lecture_no' => $data['lecture_no'] ?? null,
+                'test_name' => $data['test_name'] ?? null,
+                'students_count' => $data['students_count'] ?? null,
                 'remarks' => $data['remarks'] ?? null,
                 'is_auto_accepted' => true,
-                'submitted_at' => now(),
+                'submitted_at' => $now,
             ],
         );
 
-        $dateStr = $task->schedule_date->toDateString();
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'EodTeachingLog',
+            'entity_id' => $eodLog->id,
+            'action' => $oldEod !== null ? 'EOD_SLOT_UPDATED' : 'EOD_SLOT_SUBMITTED',
+            'old_values' => $oldEod?->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks']),
+            'new_values' => $eodLog->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks']),
+            'reason' => "Teacher EOD slot report saved for {$dateStr} (Auto-Accepted, editable until 11:59 PM IST).",
+            'created_at' => $now,
+        ]);
+
+        $topicLabel = trim((string) ($data['topic_name'] ?? $data['test_name'] ?? ''));
+        $newSummary = $topicLabel !== '' ? $topicLabel : $eodStatus;
+
         $this->notificationService->notifyChange(
             faculty: $task->faculty,
             targetUser: $task->faculty?->user,
             scheduleDate: $dateStr,
             eventType: 'EOD_SUBMITTED',
             eventLabel: 'EOD Logged',
-            title: "EOD Topic Saved ({$dateStr})",
-            reason: 'Teacher submitted EOD topic & lecture count (Auto-Accepted)',
+            title: "EOD Slot Saved ({$dateStr})",
+            reason: 'Teacher submitted EOD slot status & work summary (Auto-Accepted)',
             changes: [
-                ['field' => 'Topic Covered', 'old' => $oldEod?->topic_name ?? 'Pending', 'new' => $data['topic_name']],
-                ['field' => 'Lecture No.', 'old' => $oldEod?->lecture_no ?? '—', 'new' => $data['lecture_no']],
+                ['field' => 'EOD Status', 'old' => $oldEod?->eod_status ?? 'Pending', 'new' => $eodStatus],
+                ['field' => 'Topic / Work Done', 'old' => $oldEod?->topic_name ?? '—', 'new' => $newSummary],
+                ['field' => 'Lecture No.', 'old' => $oldEod?->lecture_no ?? '—', 'new' => (string) ($data['lecture_no'] ?? '—')],
             ],
             actor: $user,
-            targetUrl: '/analytics',
+            targetUrl: "/teacher?date={$dateStr}&tab=eod",
         );
 
         return response()->json([
             'success' => true,
             'data' => $eodLog,
+            'eod_window' => $eodWindow,
+        ]);
+    }
+
+    public function submitDailyReport(StoreDailyEodReportRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validated();
+        $date = $data['schedule_date'];
+
+        $user->loadMissing('faculty.user.pushSubscriptions');
+        $requestedFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
+
+        if ($user->isTeacher()) {
+            if ($user->faculty === null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Faculty profile not linked to your teacher account.',
+                ], 422);
+            }
+            if ($requestedFacultyId !== null && $requestedFacultyId !== $user->faculty->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: you can submit EOD Daily Progress Reports only for your own faculty account.',
+                ], 403);
+            }
+            $faculty = $user->faculty;
+        } elseif ($requestedFacultyId !== null && $user->hasPermission('faculty_dpr', 'reports_all_faculty')) {
+            $faculty = Faculty::query()->with('user.pushSubscriptions')->findOrFail($requestedFacultyId);
+        } elseif ($user->faculty !== null) {
+            $faculty = $user->faculty;
+        } else {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select a valid faculty profile to submit the daily EOD report.',
+            ], 422);
+        }
+
+        $eodWindow = $this->windowService->eodWindowForDate($date);
+        if (! $eodWindow['can_edit_eod']) {
+            return response()->json([
+                'success' => false,
+                'message' => "Daily EOD Progress Report for {$date} is locked after 12:00 AM midnight ({$eodWindow['eod_deadline_label']}).",
+                'data' => ['eod_window' => $eodWindow],
+            ], 423);
+        }
+
+        $entries = collect($data['entries'] ?? []);
+        $taskIds = $entries->pluck('dpr_task_id')->map(fn ($id): int => (int) $id)->unique()->values()->all();
+
+        $matchingTasks = $taskIds === []
+            ? collect()
+            : FacultyDprTask::query()
+                ->with('eodTeachingLog')
+                ->whereIn('id', $taskIds)
+                ->get()
+                ->keyBy('id');
+
+        foreach ($entries as $entry) {
+            $taskId = (int) $entry['dpr_task_id'];
+            $task = $matchingTasks->get($taskId);
+            if ($task === null || $task->faculty_id !== $faculty->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: one or more DPR tasks do not belong to your faculty profile.',
+                ], 403);
+            }
+            if ($task->schedule_date->toDateString() !== $date) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Task #{$taskId} is not scheduled on {$date}.",
+                ], 422);
+            }
+        }
+
+        $existingReport = TeacherDailyEodReport::query()
+            ->where('faculty_id', $faculty->id)
+            ->whereDate('schedule_date', $date)
+            ->first();
+        $now = now();
+
+        [$savedReport, $savedLogs] = DB::transaction(function () use (
+            $faculty,
+            $date,
+            $data,
+            $entries,
+            $existingReport,
+            $user,
+            $now,
+        ): array {
+            $logs = [];
+            foreach ($entries as $entry) {
+                $logs[] = EodTeachingLog::query()->updateOrCreate(
+                    ['dpr_task_id' => (int) $entry['dpr_task_id']],
+                    [
+                        'faculty_id' => $faculty->id,
+                        'eod_status' => (string) $entry['eod_status'],
+                        'topic_name' => $entry['topic_name'] ?? null,
+                        'lecture_no' => $entry['lecture_no'] ?? null,
+                        'test_name' => $entry['test_name'] ?? null,
+                        'students_count' => $entry['students_count'] ?? null,
+                        'remarks' => $entry['remarks'] ?? null,
+                        'is_auto_accepted' => true,
+                        'submitted_at' => $now,
+                    ],
+                );
+            }
+
+            if ($existingReport !== null) {
+                $oldRemarks = $existingReport->remarks_by_faculty;
+                $existingReport->update([
+                    'remarks_by_faculty' => $data['remarks_by_faculty'] ?? null,
+                    'faculty_signature' => ($data['faculty_signature'] ?? null) ?: ($existingReport->faculty_signature ?? $faculty->name),
+                    'submitted_by_user_id' => $user->id,
+                    'is_auto_accepted' => true,
+                    'last_edited_at' => $now,
+                ]);
+                $report = $existingReport->fresh('submittedBy:id,name,role');
+            } else {
+                $oldRemarks = null;
+                $report = TeacherDailyEodReport::query()->create([
+                    'faculty_id' => $faculty->id,
+                    'schedule_date' => $date,
+                    'remarks_by_faculty' => $data['remarks_by_faculty'] ?? null,
+                    'faculty_signature' => ($data['faculty_signature'] ?? null) ?: $faculty->name,
+                    'submitted_by_user_id' => $user->id,
+                    'is_auto_accepted' => true,
+                    'submitted_at' => $now,
+                    'last_edited_at' => $now,
+                ])->load('submittedBy:id,name,role');
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'TeacherDailyEodReport',
+                'entity_id' => $report->id,
+                'action' => $existingReport !== null ? 'DAILY_EOD_UPDATED' : 'DAILY_EOD_SUBMITTED',
+                'old_values' => $existingReport ? ['remarks_by_faculty' => $oldRemarks] : null,
+                'new_values' => [
+                    'schedule_date' => $date,
+                    'entries_count' => count($logs),
+                    'remarks_by_faculty' => $report->remarks_by_faculty,
+                    'faculty_signature' => $report->faculty_signature,
+                ],
+                'reason' => 'Teacher evening Time Table cum DPR report submitted (Auto-Accepted, editable until 11:59 PM IST).',
+                'created_at' => $now,
+            ]);
+
+            return [$report, $logs];
+        });
+
+        $completedCount = collect($savedLogs)->where('eod_status', 'COMPLETED')->count();
+        $inProcessCount = collect($savedLogs)->where('eod_status', 'IN_PROCESS')->count();
+        $pendingCount = collect($savedLogs)->whereIn('eod_status', ['PENDING', 'NOT_COMPLETED'])->count();
+
+        $this->notificationService->notifyChange(
+            faculty: $faculty,
+            targetUser: $faculty->user,
+            scheduleDate: $date,
+            eventType: $existingReport !== null ? 'DAILY_EOD_UPDATED' : 'DAILY_EOD_SUBMITTED',
+            eventLabel: $existingReport !== null ? 'Daily EOD Updated' : 'Daily EOD Submitted',
+            title: "Daily EOD Progress Report Saved ({$date})",
+            reason: 'Evening Time Table cum DPR submitted directly (Auto-Accepted, editable until midnight)',
+            changes: [
+                ['field' => 'Slots Logged', 'old' => $existingReport ? 'Previous EOD' : 'Not Submitted', 'new' => count($savedLogs).' tasks'],
+                ['field' => 'Status Breakdown', 'old' => '—', 'new' => "{$completedCount} Completed · {$inProcessCount} In Process · {$pendingCount} Pending/Incomplete"],
+                ['field' => 'Sign-Off', 'old' => '—', 'new' => (string) ($savedReport->faculty_signature ?? $faculty->faculty_code)],
+            ],
+            actor: $user,
+            targetUrl: "/teacher?date={$date}&tab=eod",
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => $existingReport !== null
+                ? "Daily EOD Progress Report updated for {$date} (Auto-Accepted)."
+                : "Daily EOD Progress Report submitted for {$date} (Auto-Accepted).",
+            'data' => [
+                'daily_eod_report' => $savedReport,
+                'entries' => $savedLogs,
+                'entries_count' => count($savedLogs),
+                'eod_window' => $eodWindow,
+            ],
         ]);
     }
 

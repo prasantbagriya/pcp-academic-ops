@@ -53,4 +53,40 @@ final class ResolutionWindowService
             'deadline_carbon' => $deadline,
         ];
     }
+
+    /**
+     * Teacher Evening EOD Daily Progress Report window:
+     * Editable on the same calendar day until 23:59:59 IST (12:00 AM midnight cutoff).
+     * Automatically disabled starting 00:00:00 IST of the next day.
+     *
+     * @return array{
+     *     schedule_date: string,
+     *     is_same_day: bool,
+     *     can_edit_eod: bool,
+     *     is_locked: bool,
+     *     eod_deadline: string,
+     *     eod_deadline_label: string,
+     *     server_now: string,
+     * }
+     */
+    public function eodWindowForDate(string $scheduleDate, ?Carbon $referenceNow = null): array
+    {
+        $now = ($referenceNow ? $referenceNow->copy() : Carbon::now(self::TIMEZONE))
+            ->setTimezone(self::TIMEZONE);
+        $day = (Carbon::createFromFormat('Y-m-d', $scheduleDate, self::TIMEZONE)
+            ?: Carbon::parse($scheduleDate, self::TIMEZONE))->startOfDay();
+        $deadline = $day->copy()->endOfDay();
+        $isSameDay = $now->toDateString() === $day->toDateString();
+        $canEdit = $isSameDay && $now->lessThanOrEqualTo($deadline);
+
+        return [
+            'schedule_date' => $day->toDateString(),
+            'is_same_day' => $isSameDay,
+            'can_edit_eod' => $canEdit,
+            'is_locked' => ! $canEdit,
+            'eod_deadline' => $deadline->toIso8601String(),
+            'eod_deadline_label' => $day->format('d M Y').' · 11:59 PM IST',
+            'server_now' => $now->toIso8601String(),
+        ];
+    }
 }

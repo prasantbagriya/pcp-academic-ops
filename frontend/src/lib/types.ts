@@ -249,13 +249,39 @@ export interface DprTaskItem {
   } | null;
   eod_teaching_log?: {
     id: number;
-    topic_name: string;
-    lecture_no: string;
+    eod_status?: EodStatus;
+    topic_name: string | null;
+    lecture_no: string | null;
+    test_name?: string | null;
+    students_count?: number | null;
     remarks: string | null;
     is_auto_accepted: boolean;
     submitted_at: string;
   } | null;
   objections?: TeacherResolutionItem[];
+}
+
+export type EodStatus = "COMPLETED" | "IN_PROCESS" | "PENDING" | "NOT_COMPLETED";
+
+export interface EodWindowMeta {
+  schedule_date: string;
+  is_same_day: boolean;
+  can_edit_eod: boolean;
+  is_locked: boolean;
+  eod_deadline: string;
+  eod_deadline_label: string;
+  server_now?: string;
+}
+
+export interface TeacherDailyEodReport {
+  id: number;
+  faculty_id: number;
+  schedule_date: string;
+  remarks_by_faculty: string | null;
+  faculty_signature: string | null;
+  is_auto_accepted: boolean;
+  submitted_at: string;
+  last_edited_at: string | null;
 }
 
 export interface ResolutionWindowMeta {
@@ -603,10 +629,14 @@ export interface ReportsOverviewData {
       campus_code: string | null;
       batch_display: string;
       subject: string;
+      task_type?: string;
       time_slot: string;
       topic_name: string | null;
       lecture_no: string | null;
-      eod_status: "SUBMITTED" | "PENDING";
+      test_name?: string | null;
+      students_count?: number | null;
+      remarks?: string | null;
+      eod_status: EodStatus | "NOT_SUBMITTED" | "SUBMITTED" | "PENDING";
       submitted_at: string | null;
     }>;
     governance_log: Array<{

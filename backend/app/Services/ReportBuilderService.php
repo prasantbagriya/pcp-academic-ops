@@ -449,10 +449,14 @@ final class ReportBuilderService
                     'campus_code' => $t->campus?->code,
                     'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
                     'subject' => $t->subject ?? $t->faculty?->subject ?? '—',
+                    'task_type' => $t->task_type->label(),
                     'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+                    'eod_status' => $eod !== null ? ($eod->eod_status ?: 'COMPLETED') : 'NOT_SUBMITTED',
                     'topic_name' => $eod?->topic_name,
                     'lecture_no' => $eod?->lecture_no,
-                    'eod_status' => $eod !== null ? 'SUBMITTED' : 'PENDING',
+                    'test_name' => $eod?->test_name,
+                    'students_count' => $eod?->students_count,
+                    'remarks' => $eod?->remarks,
                     'submitted_at' => $eod?->submitted_at?->toIso8601String(),
                 ];
             })

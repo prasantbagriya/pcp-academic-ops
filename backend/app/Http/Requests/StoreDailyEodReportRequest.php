@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+final class StoreDailyEodReportRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        $user = $this->user();
+
+        return $user !== null
+            && ($user->isTeacher() || $user->isAdminHead() || $user->hasPermission('teacher_portal', 'faculty_dpr'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        return [
+            'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'schedule_date' => ['required', 'date_format:Y-m-d'],
+            'remarks_by_faculty' => ['nullable', 'string', 'max:2000'],
+            'faculty_signature' => ['nullable', 'string', 'max:120'],
+            'entries' => ['present', 'array'],
+            'entries.*.dpr_task_id' => ['required', 'integer', 'exists:faculty_dpr_tasks,id'],
+            'entries.*.eod_status' => ['required', 'string', Rule::in(['COMPLETED', 'IN_PROCESS', 'PENDING', 'NOT_COMPLETED'])],
+            'entries.*.topic_name' => ['nullable', 'string', 'max:255'],
+            'entries.*.lecture_no' => ['nullable', 'string', 'max:100'],
+            'entries.*.test_name' => ['nullable', 'string', 'max:180'],
+            'entries.*.students_count' => ['nullable', 'integer', 'min:0', 'max:5000'],
+            'entries.*.remarks' => ['nullable', 'string', 'max:1000'],
+        ];
+    }
+}

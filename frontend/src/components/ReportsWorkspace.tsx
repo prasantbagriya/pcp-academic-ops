@@ -1204,16 +1204,16 @@ export function ReportsWorkspace({
 
                     {currentTab === "eod" && (
                       <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
-                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[1080px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Batch &amp; Subject</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Task &amp; Batch</th>
                               <th className="px-3 py-2 whitespace-nowrap">Slot</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Topic Taught</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Lecture</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Status</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Topic / Work Done</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Lect / Test / Students</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1229,18 +1229,45 @@ export function ReportsWorkspace({
                                   </div>
                                 </td>
                                 <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[210px]">
+                                  <div className="cell-2line max-w-[220px]">
+                                    {r.task_type ? `${r.task_type} · ` : ""}
                                     {r.batch_display} · {r.subject}
                                   </div>
                                 </td>
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{r.time_slot}</td>
                                 <td className="px-3 py-2 font-semibold text-[#010440]">
-                                  <div className="cell-2line max-w-[220px]">
-                                    {r.topic_name || "Pending EOD Entry"}
+                                  <div className="cell-2line max-w-[240px]">
+                                    {r.topic_name || r.remarks || "Pending EOD Entry"}
                                   </div>
                                 </td>
-                                <td className="px-3 py-2 whitespace-nowrap">{r.lecture_no || "—"}</td>
-                                <td className="px-3 py-2 whitespace-nowrap">{r.eod_status}</td>
+                                <td className="px-3 py-2">
+                                  <div className="cell-2line max-w-[200px]">
+                                    {[
+                                      r.lecture_no,
+                                      r.test_name ? `Test: ${r.test_name}` : null,
+                                      r.students_count !== null && r.students_count !== undefined
+                                        ? `${r.students_count} std`
+                                        : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ") || "—"}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                                      r.eod_status === "COMPLETED" || r.eod_status === "SUBMITTED"
+                                        ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                        : r.eod_status === "IN_PROCESS"
+                                          ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
+                                          : r.eod_status === "NOT_COMPLETED"
+                                            ? "bg-rose-50 border-rose-300 text-rose-700"
+                                            : "bg-[#F6F8FA] border-[#CCD3D9] text-slate-600"
+                                    }`}
+                                  >
+                                    {String(r.eod_status).replace(/_/g, " ")}
+                                  </span>
+                                </td>
                               </tr>
                             ))}
                           </tbody>

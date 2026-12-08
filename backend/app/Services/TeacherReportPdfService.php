@@ -8,6 +8,7 @@ use App\Enums\ScheduleStatus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
+use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -82,6 +83,12 @@ final class TeacherReportPdfService
             ->limit(25)
             ->get();
 
+        $dailyEodReport = TeacherDailyEodReport::query()
+            ->with('submittedBy:id,name,role')
+            ->where('faculty_id', $faculty->id)
+            ->whereDate('schedule_date', $date)
+            ->first();
+
         return [
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
             'faculty' => $faculty,
@@ -89,6 +96,7 @@ final class TeacherReportPdfService
             'window' => $window,
             'daily_summary' => $dailySummary,
             'daily_tasks' => $dailyTasks,
+            'daily_eod_report' => $dailyEodReport,
             'weekly_days' => $weeklyDays,
             'objections' => $objections,
             'notices' => $notices,

@@ -12,8 +12,11 @@ final class EodTeachingLog extends Model
     protected $fillable = [
         'dpr_task_id',
         'faculty_id',
+        'eod_status',
         'topic_name',
         'lecture_no',
+        'test_name',
+        'students_count',
         'remarks',
         'is_auto_accepted',
         'submitted_at',
@@ -22,6 +25,7 @@ final class EodTeachingLog extends Model
     protected function casts(): array
     {
         return [
+            'students_count' => 'integer',
             'is_auto_accepted' => 'boolean',
             'submitted_at' => 'datetime',
         ];

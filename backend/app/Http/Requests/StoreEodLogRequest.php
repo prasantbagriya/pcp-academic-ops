@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 final class StoreEodLogRequest extends FormRequest
 {
@@ -12,7 +13,8 @@ final class StoreEodLogRequest extends FormRequest
     {
         $user = $this->user();
 
-        return $user !== null && ($user->isTeacher() || $user->isAdminHead());
+        return $user !== null
+            && ($user->isTeacher() || $user->isAdminHead() || $user->hasPermission('teacher_portal', 'faculty_dpr'));
     }
 
     /**
@@ -21,9 +23,12 @@ final class StoreEodLogRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'topic_name' => ['required', 'string', 'max:255'],
-            'lecture_no' => ['required', 'string', 'max:64'],
-            'remarks' => ['nullable', 'string', 'max:500'],
+            'eod_status' => ['nullable', 'string', Rule::in(['COMPLETED', 'IN_PROCESS', 'PENDING', 'NOT_COMPLETED'])],
+            'topic_name' => ['nullable', 'string', 'max:255'],
+            'lecture_no' => ['nullable', 'string', 'max:100'],
+            'test_name' => ['nullable', 'string', 'max:180'],
+            'students_count' => ['nullable', 'integer', 'min:0', 'max:5000'],
+            'remarks' => ['nullable', 'string', 'max:1000'],
         ];
     }
 }

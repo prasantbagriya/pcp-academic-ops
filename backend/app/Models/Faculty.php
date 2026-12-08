@@ -91,4 +91,9 @@ final class Faculty extends Model
     {
         return $this->hasMany(TeacherNotice::class)->orderByDesc('id');
     }
+
+    public function dailyEodReports(): HasMany
+    {
+        return $this->hasMany(TeacherDailyEodReport::class)->orderByDesc('schedule_date');
+    }
 }

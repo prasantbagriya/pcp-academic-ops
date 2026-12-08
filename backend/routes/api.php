@@ -115,6 +115,8 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('perm:notices_self,reports_self,notices_dispatch,teacher_portal');
             Route::post('/dpr-tasks/{task}/eod', [TeacherPortalController::class, 'submitEod'])
                 ->middleware('perm:teacher_portal');
+            Route::post('/eod-report', [TeacherPortalController::class, 'submitDailyReport'])
+                ->middleware('perm:teacher_portal');
 
             // Strictly Teacher-only own submissions & acknowledgements
             Route::post('/resolutions', [TeacherPortalController::class, 'submitResolution'])

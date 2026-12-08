@@ -166,7 +166,24 @@
                     </td>
                     <td>
                         @if ($task->eodTeachingLog)
-                            {{ $task->eodTeachingLog->topic_name }} ({{ $task->eodTeachingLog->lecture_no }})
+                            <span class="badge {{ ($task->eodTeachingLog->eod_status ?? 'COMPLETED') === 'COMPLETED' ? 'badge-ok' : 'badge-warn' }}">
+                                {{ str_replace('_', ' ', $task->eodTeachingLog->eod_status ?? 'COMPLETED') }}
+                            </span>
+                            @if ($task->eodTeachingLog->topic_name)
+                                <br /><strong>Topic:</strong> {{ $task->eodTeachingLog->topic_name }}
+                            @endif
+                            @if ($task->eodTeachingLog->lecture_no)
+                                ({{ $task->eodTeachingLog->lecture_no }})
+                            @endif
+                            @if ($task->eodTeachingLog->test_name)
+                                <br /><strong>Test:</strong> {{ $task->eodTeachingLog->test_name }}
+                            @endif
+                            @if ($task->eodTeachingLog->students_count !== null)
+                                · Students: {{ $task->eodTeachingLog->students_count }}
+                            @endif
+                            @if ($task->eodTeachingLog->remarks)
+                                <br />{{ $task->eodTeachingLog->remarks }}
+                            @endif
                         @else
                             —
                         @endif
@@ -177,6 +194,16 @@
             @endforelse
         </tbody>
     </table>
+
+    @if (!empty($daily_eod_report))
+        <div style="border: 1px solid #cbd5e1; padding: 8px 10px; margin-bottom: 12px; background: #f8fafc;">
+            <strong>Time Table cum DPR Sign-Off ({{ $date }}):</strong>
+            Status: Auto-Accepted ·
+            <strong>Remarks by Faculty:</strong> {{ $daily_eod_report->remarks_by_faculty ?: 'None' }} ·
+            <strong>Sign.:</strong> {{ $daily_eod_report->faculty_signature ?: $faculty->name }} ·
+            <strong>Submitted:</strong> {{ $daily_eod_report->submitted_at?->setTimezone('Asia/Kolkata')->format('d M Y, h:i A') }} IST
+        </div>
+    @endif
 
     <h2>2. Weekly Report ({{ $window['week_label'] }} — Monday to Sunday)</h2>
     <table class="data">
