@@ -175,9 +175,9 @@ export default function FacultyDprPage() {
         />
       }
     >
-      <div className="grid lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5">
         {/* Directory */}
-        <div className="lg:col-span-4 card-clean rounded-xl p-3.5 space-y-3 h-fit">
+        <div className="lg:col-span-4 xl:col-span-3 card-clean rounded-xl p-3.5 space-y-3 h-fit">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
             <input
@@ -257,7 +257,7 @@ export default function FacultyDprPage() {
         </div>
 
         {/* Right Daily DPR Timeline */}
-        <div className="lg:col-span-8 space-y-4">
+        <div className="lg:col-span-8 xl:col-span-9 space-y-4">
           {busy || !dpr ? (
             busy ? (
               <LoadingState label="Loading unified faculty DPR..." compact />

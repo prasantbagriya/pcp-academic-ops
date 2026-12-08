@@ -408,7 +408,7 @@ export default function FloorQueuePage() {
           No active room assignments match your current floor / time-window / teacher filter.
         </div>
       ) : viewMode === "rooms" ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
           {roomOccupancyCards.slice(0, 60).map((roomGroup) => (
             <div key={roomGroup.key} className="card-clean rounded-md overflow-hidden flex flex-col">
               <div className="px-3.5 py-2 bg-[#010440] text-white flex items-center justify-between">

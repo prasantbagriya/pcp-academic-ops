@@ -215,17 +215,17 @@ export default function AnalyticsPage() {
       title="Executive Daily Audit & Imports"
       subtitle="Human-deduplicated duty audit, clash detection, push alerts & workbook import logs"
       headerActions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 w-full xl:w-auto">
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="flex-1 xl:flex-none px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
           <button
             type="button"
             onClick={() => void downloadExcelExport(date)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
           >
             <Download className="w-3.5 h-3.5" />
             Export .xlsx
@@ -234,7 +234,7 @@ export default function AnalyticsPage() {
       }
     >
       {h && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mb-5">
           <KpiCard
             label="Unique Humans"
             value={String(h.unique_human_faculty_scheduled)}

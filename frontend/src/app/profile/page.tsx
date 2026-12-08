@@ -129,7 +129,7 @@ export default function ProfileAndDirectoryPage() {
           : "Your complete personal and institutional bio-data record"
       }
     >
-      <div className="max-w-6xl mx-auto space-y-4">
+      <div className="w-full space-y-4">
         {canViewDirectory && (
           <ResponsiveTabs
             activeId={tab}

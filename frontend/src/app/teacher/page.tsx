@@ -497,7 +497,7 @@ export default function TeacherPortalPage() {
         </div>
       }
     >
-      <div className="max-w-6xl mx-auto space-y-4">
+      <div className="w-full space-y-4">
         {/* Clean Faculty Identity Header */}
         <div className="card-clean rounded-xl p-5 bg-white">
           {schedule?.faculty ? (

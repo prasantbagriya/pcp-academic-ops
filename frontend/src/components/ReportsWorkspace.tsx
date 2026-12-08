@@ -793,7 +793,7 @@ export function ReportsWorkspace({
         k && (
           <>
             {/* Headline KPI Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 tabular-nums">
               <div className="card-clean rounded-md p-3 bg-white">
                 <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Scope</div>
                 <div className="text-lg font-bold text-[#010440] mt-0.5">
@@ -851,7 +851,7 @@ export function ReportsWorkspace({
                 {currentTab === "visuals" ? (
                   <div className="space-y-4">
                     {/* Row 1: Compliance Ring Gauges + Two Multi-Segment Circle Pie Charts */}
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                       <div className="card-clean rounded-md p-4 bg-white space-y-2.5">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
                           <CheckCircle2 className="w-3.5 h-3.5 text-[#99A637]" />

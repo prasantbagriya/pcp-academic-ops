@@ -26,7 +26,7 @@ export default function ReportsPage() {
           : "Personal Daily, Weekly, Monthly & Custom visual and tabular reports"
       }
     >
-      <div className="max-w-7xl mx-auto">
+      <div className="w-full">
         <ReportsWorkspace user={user} />
       </div>
     </AppShell>

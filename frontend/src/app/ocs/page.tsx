@@ -459,8 +459,8 @@ export default function OcsMatrixPage() {
     >
       {/* Structured Wing / Campus / Block Selector Toolbar */}
       <div className="card-clean rounded-md p-3.5 mb-4 space-y-3 bg-white">
-        <div className="grid grid-cols-2 lg:grid-cols-12 gap-2.5 items-end text-xs">
-          <label className="space-y-1 lg:col-span-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-12 gap-2.5 items-end text-xs">
+          <label className="space-y-1 xl:col-span-3">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               Campus / Wing
             </span>
@@ -482,7 +482,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 lg:col-span-3">
+          <label className="space-y-1 xl:col-span-3">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               OCS Division / Sheet
             </span>
@@ -503,7 +503,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 lg:col-span-2">
+          <label className="space-y-1 xl:col-span-2">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
               <Building2 className="w-3 h-3" /> Block
             </span>
@@ -521,7 +521,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 lg:col-span-2">
+          <label className="space-y-1 xl:col-span-2">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               Publish Stage
             </span>
@@ -536,12 +536,12 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <div className="col-span-2 lg:col-span-2">
+          <div className="sm:col-span-2 md:col-span-4 xl:col-span-2">
             <button
               type="button"
               onClick={handlePublish}
               disabled={publishing}
-              className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+              className="w-full xl:w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
             >
               <Send className="w-3.5 h-3.5" />
               {publishing ? "Publishing..." : "Publish & Alert"}

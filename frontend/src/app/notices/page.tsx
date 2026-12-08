@@ -155,7 +155,7 @@ export default function NoticesPage() {
         </div>
       }
     >
-      <div className="max-w-5xl mx-auto space-y-4">
+      <div className="w-full space-y-4">
         {banner && (
           <div
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold ${

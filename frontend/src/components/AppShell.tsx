@@ -448,7 +448,7 @@ export function AppShell({
       {/* Desktop Left Navigation Rail (Clean White + High-Contrast Ink) */}
       <aside
         className={`hidden lg:flex flex-col shrink-0 bg-white text-[#010440] border-r border-slate-200 transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
-          collapsed ? "w-[72px]" : "w-[240px]"
+          collapsed ? "w-[68px]" : "w-[228px] xl:w-[244px]"
         }`}
       >
         {renderSidebarContent(false)}
@@ -478,7 +478,7 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="sticky top-0 z-20 bg-white border-b border-slate-200">
-          <div className="max-w-[1640px] mx-auto px-3 sm:px-5 lg:px-7 min-h-14 py-2 flex items-center justify-between gap-3">
+          <div className="w-full px-3 sm:px-5 lg:px-6 min-h-14 py-2 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
@@ -546,12 +546,12 @@ export function AppShell({
                 <UserCircle className="w-5 h-5" />
               </Link>
 
-              {headerActions && <div className="hidden sm:flex items-center gap-2">{headerActions}</div>}
+              {headerActions && <div className="hidden xl:flex items-center gap-2">{headerActions}</div>}
             </div>
           </div>
 
           {headerActions && (
-            <div className="sm:hidden border-t border-slate-200/50 px-3 py-2 bg-[#F6F8FA] flex items-center justify-between gap-2">
+            <div className="xl:hidden border-t border-slate-200/70 px-3 sm:px-5 py-2 bg-[#F6F8FA] flex items-center justify-between gap-2">
               {headerActions}
             </div>
           )}
@@ -563,7 +563,7 @@ export function AppShell({
           )}
         </header>
 
-        <main className="flex-1 max-w-[1640px] w-full mx-auto px-3 sm:px-5 lg:px-7 py-5 pb-20 lg:pb-6">
+        <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-20 lg:pb-6">
           {children}
         </main>
 
