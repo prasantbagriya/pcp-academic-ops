@@ -71,7 +71,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/teacher",
     label: "My Schedule",
-    mobileLabel: "Schedule",
+    mobileLabel: "Teach",
     group: "Live Operations",
     icon: <CalendarDays className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD", "TEACHER"],
@@ -87,7 +87,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/profile",
     label: "Profile & Bio-Data",
-    mobileLabel: "Profiles",
+    mobileLabel: "Profile",
     group: "Profiles & Account",
     icon: <IdCard className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD", "FLOOR_INCHARGE", "TEACHER"],
@@ -512,7 +512,7 @@ export function AppShell({
         {/* Mobile Bottom Navigation Bar (All Roles including Profiles) */}
         <nav
           aria-label="Mobile Bottom Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#CCD3D9] px-1.5 py-1 flex items-center justify-around gap-1 overflow-x-auto ocs-scroll"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#CCD3D9] px-1 py-1 flex items-center justify-between gap-0.5"
         >
           {visibleNav.map((item) => {
             const active = pathname === item.href;
@@ -522,7 +522,7 @@ export function AppShell({
                 href={item.href}
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref(item.href, router, e)}
-                className={`flex-1 min-w-[60px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold btn-tactile ${
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-lg text-[10px] leading-tight font-semibold btn-tactile ${
                   active ? "bg-[#3B4FBF] text-white" : "text-[#010440] hover:bg-[#F1F4F7]"
                 }`}
               >
