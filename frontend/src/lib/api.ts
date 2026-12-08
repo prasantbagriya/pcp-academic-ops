@@ -163,3 +163,28 @@ export async function downloadTeacherReportPdf(
     : `/teacher/report-pdf?date=${encodeURIComponent(date)}`;
   return downloadAuthorizedFile(path, `PCP_Report_${facultyCode}_${date}.pdf`);
 }
+
+export async function downloadReportCsv(
+  reportType: "all_faculty" | "daily" | "weekly" | "eod" | "governance",
+  params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}
+): Promise<void> {
+  const qs = new URLSearchParams({ report_type: reportType });
+  if (params.scope) qs.set("scope", params.scope);
+  if (params.facultyId) qs.set("faculty_id", String(params.facultyId));
+  if (params.campusId) qs.set("campus_id", String(params.campusId));
+  if (params.dateFrom) qs.set("date_from", params.dateFrom);
+  if (params.dateTo) qs.set("date_to", params.dateTo);
+  return downloadAuthorizedFile(`/reports/export-csv?${qs.toString()}`, `PCP_Report_${reportType}.csv`);
+}
+
+export async function downloadMasterReportPdf(
+  params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}
+): Promise<void> {
+  const qs = new URLSearchParams();
+  if (params.scope) qs.set("scope", params.scope);
+  if (params.facultyId) qs.set("faculty_id", String(params.facultyId));
+  if (params.campusId) qs.set("campus_id", String(params.campusId));
+  if (params.dateFrom) qs.set("date_from", params.dateFrom);
+  if (params.dateTo) qs.set("date_to", params.dateTo);
+  return downloadAuthorizedFile(`/reports/master-pdf?${qs.toString()}`, `PCP_Master_Operations_Report.pdf`);
+}

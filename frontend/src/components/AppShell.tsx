@@ -14,6 +14,7 @@ import {
   IdCard,
   LogOut,
   Menu,
+  PieChart,
   Search,
   Send,
   ShieldCheck,
@@ -38,6 +39,7 @@ interface NavItem {
   href: string;
   label: string;
   mobileLabel: string;
+  showOnMobileBar?: boolean;
   group: "Planning" | "Live Operations" | "Governance" | "Profiles & Account";
   icon: React.ReactNode;
   roles: Array<AuthUser["role"]>;
@@ -71,10 +73,19 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/teacher",
     label: "My Schedule",
-    mobileLabel: "Teach",
+    mobileLabel: "Schedule",
+    showOnMobileBar: false,
     group: "Live Operations",
     icon: <CalendarDays className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD", "TEACHER"],
+  },
+  {
+    href: "/reports",
+    label: "Reports & Charts",
+    mobileLabel: "Reports",
+    group: "Governance",
+    icon: <PieChart className="w-4 h-4 shrink-0" />,
+    roles: ["ADMIN_HEAD", "FLOOR_INCHARGE", "TEACHER"],
   },
   {
     href: "/analytics",
@@ -328,10 +339,10 @@ export function AppShell({
                           navigateClientHref(item.href, router, e);
                         }}
                         title={isSlim ? item.label : undefined}
-                        className={`relative flex items-center gap-2.5 px-3 min-h-[42px] py-2 rounded-lg text-xs font-semibold btn-tactile ${
+                        className={`relative flex items-center gap-2.5 px-3 min-h-[40px] py-2 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
                           active
-                            ? "bg-[#3B4FBF] text-white"
-                            : "text-[#010440] hover:bg-[#F1F4F7]"
+                            ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                            : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
                         }`}
                       >
                         {active && (
@@ -464,11 +475,11 @@ export function AppShell({
                   void loadNotifications();
                 }}
                 aria-label="Notifications & Change Audit"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg bg-[#F6F8FA] hover:bg-[#CCD3D9]/35 border border-[#CCD3D9] text-xs font-medium text-[#010440] btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-2 border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-medium text-[#010440] btn-tactile"
               >
                 <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 <span className="hidden sm:inline">Alerts</span>
-                <span className="px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white font-mono text-[10px] font-bold tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white font-mono text-[10px] font-bold tabular-nums">
                   {notifLogs.length}
                 </span>
               </button>
@@ -478,7 +489,7 @@ export function AppShell({
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   aria-label="Quick jump faculty"
-                  className="inline-flex items-center justify-center gap-2 min-w-[40px] h-9 px-2.5 sm:px-3 rounded-lg bg-[#F6F8FA] hover:bg-[#CCD3D9]/35 border border-[#CCD3D9] text-xs text-slate-600 btn-tactile"
+                  className="inline-flex items-center justify-center gap-2 min-w-[40px] h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-2 border-[#CCD3D9] hover:border-[#3B4FBF] text-xs text-slate-600 btn-tactile"
                 >
                   <Search className="w-3.5 h-3.5 text-[#4B71BF]" />
                   <span className="hidden sm:inline">Quick Jump</span>
@@ -509,28 +520,32 @@ export function AppShell({
           {children}
         </main>
 
-        {/* Mobile Bottom Navigation Bar (All Roles including Profiles) */}
+        {/* Mobile Bottom Navigation Bar (All Roles including Reports & Profile) */}
         <nav
           aria-label="Mobile Bottom Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#CCD3D9] px-1 py-1 flex items-center justify-between gap-0.5"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t-2 border-[#CCD3D9] px-1 py-1 flex items-center justify-between gap-1"
         >
-          {visibleNav.map((item) => {
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => navigateClientHref(item.href, router, e)}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-lg text-[10px] leading-tight font-semibold btn-tactile ${
-                  active ? "bg-[#3B4FBF] text-white" : "text-[#010440] hover:bg-[#F1F4F7]"
-                }`}
-              >
-                <span className={active ? "text-white" : "text-[#4B71BF]"}>{item.icon}</span>
-                <span className="truncate max-w-full">{item.mobileLabel}</span>
-              </Link>
-            );
-          })}
+          {visibleNav
+            .filter((item) => user.role !== "ADMIN_HEAD" || item.showOnMobileBar !== false)
+            .map((item) => {
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  prefetch={!IS_STATIC_EXPORT}
+                  onClick={(e) => navigateClientHref(item.href, router, e)}
+                  className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border-2 text-[10px] leading-tight font-semibold btn-tactile ${
+                    active
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                      : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
+                  }`}
+                >
+                  <span className={active ? "text-white" : "text-[#4B71BF]"}>{item.icon}</span>
+                  <span className="truncate max-w-full">{item.mobileLabel}</span>
+                </Link>
+              );
+            })}
         </nav>
       </div>
 
@@ -551,7 +566,7 @@ export function AppShell({
                   Push Notifications & Change Audit
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Har notification mein kis liye aur kya change hua hai uska complete record
+                  Complete record explaining why and what changed for every notification
                 </p>
               </div>
               <button
@@ -589,7 +604,7 @@ export function AppShell({
               ) : (
                 <NotificationFeedList
                   items={notifLogs}
-                  emptyText="Abhi koi push notification ya schedule change log nahi hai."
+                  emptyText="No push notifications or schedule change logs recorded yet."
                 />
               )}
             </div>

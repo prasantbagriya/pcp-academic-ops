@@ -232,7 +232,7 @@ export function ProfileBioCard({
                     isAdminViewer ? profile.faculty_id || undefined : undefined
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border-2 border-[#99A637] hover:border-[#010440] bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold btn-tactile"
               >
                 <Download className="w-3.5 h-3.5" />
                 PDF Bio & Report
@@ -243,7 +243,7 @@ export function ProfileBioCard({
               <button
                 type="button"
                 onClick={startEdit}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit Bio-Data

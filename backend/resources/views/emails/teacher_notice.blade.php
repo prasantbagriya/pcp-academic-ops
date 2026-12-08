@@ -30,7 +30,7 @@
                             </div>
 
                             <p style="margin:0 0 16px 0;font-size:12.5px;line-height:1.5;color:#334155;">
-                                <strong>Attached PDF Report:</strong> Aapki complete Daily Report ({{ $notice->notice_date?->toDateString() }}), Weekly Summary, Complaints &amp; Resolution history PDF mein attached hai aur app ke Teacher section mein bhi available hai.
+                                <strong>Attached PDF Report:</strong> Your complete Daily Report ({{ $notice->notice_date?->toDateString() }}), Weekly Summary, Complaints, and Resolution history is attached as a PDF and also available inside the Teacher portal.
                             </p>
 
                             <div style="text-align:center;margin-bottom:16px;">

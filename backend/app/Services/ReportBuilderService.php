@@ -1,0 +1,632 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
+use App\Models\Campus;
+use App\Models\EodTeachingLog;
+use App\Models\Faculty;
+use App\Models\FacultyDprTask;
+use App\Models\PunctualityObjection;
+use App\Models\TeacherNotice;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+
+final class ReportBuilderService
+{
+    public function __construct(
+        private readonly ResolutionWindowService $windowService,
+    ) {}
+
+    /**
+     * Build comprehensive visual series and tabular reports scoped strictly by user role.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    public function buildOverview(User $viewer, array $params = []): array
+    {
+        $viewer->loadMissing(['faculty', 'campus']);
+
+        $requestedScope = strtoupper(trim((string) ($params['scope'] ?? 'ALL')));
+        $requestedFacultyId = isset($params['faculty_id']) && (int) $params['faculty_id'] > 0
+            ? (int) $params['faculty_id']
+            : null;
+        $requestedCampusId = isset($params['campus_id']) && (int) $params['campus_id'] > 0
+            ? (int) $params['campus_id']
+            : null;
+
+        [$effectiveScope, $facultyId, $campusId] = $this->resolveScopeAndTargets(
+            viewer: $viewer,
+            requestedScope: $requestedScope,
+            requestedFacultyId: $requestedFacultyId,
+            requestedCampusId: $requestedCampusId,
+        );
+
+        [$dateFrom, $dateTo] = $this->resolveDateRange(
+            from: isset($params['date_from']) ? trim((string) $params['date_from']) : null,
+            to: isset($params['date_to']) ? trim((string) $params['date_to']) : null,
+        );
+
+        $tasksQuery = FacultyDprTask::query()
+            ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog', 'eodTeachingLog'])
+            ->whereDate('schedule_date', '>=', $dateFrom)
+            ->whereDate('schedule_date', '<=', $dateTo)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->orderByDesc('schedule_date')
+            ->orderBy('start_time');
+
+        if ($facultyId !== null) {
+            $tasksQuery->where('faculty_id', $facultyId);
+        }
+        if ($campusId !== null) {
+            $tasksQuery->where('campus_id', $campusId);
+        }
+
+        $tasks = $tasksQuery->get();
+
+        $facultyQuery = Faculty::query()
+            ->with(['homeCampus'])
+            ->orderBy('faculty_code');
+        if ($facultyId !== null) {
+            $facultyQuery->where('id', $facultyId);
+        } elseif ($campusId !== null) {
+            $facultyQuery->where('home_campus_id', $campusId);
+        }
+        $faculties = $facultyQuery->get()->keyBy('id');
+
+        $objectionsQuery = PunctualityObjection::query()
+            ->with(['faculty.homeCampus', 'reviewer'])
+            ->where(function ($q) use ($dateFrom, $dateTo): void {
+                $q->where(function ($q2) use ($dateFrom, $dateTo): void {
+                    $q2->whereNotNull('task_date')
+                        ->whereDate('task_date', '>=', $dateFrom)
+                        ->whereDate('task_date', '<=', $dateTo);
+                })->orWhere(function ($q2) use ($dateFrom, $dateTo): void {
+                    $q2->whereNull('task_date')
+                        ->whereDate('week_start_date', '>=', $dateFrom)
+                        ->whereDate('week_start_date', '<=', $dateTo);
+                });
+            })
+            ->orderByDesc('id');
+
+        $noticesQuery = TeacherNotice::query()
+            ->with(['faculty.homeCampus', 'issuer'])
+            ->whereDate('notice_date', '>=', $dateFrom)
+            ->whereDate('notice_date', '<=', $dateTo)
+            ->orderByDesc('id');
+
+        if ($facultyId !== null) {
+            $objectionsQuery->where('faculty_id', $facultyId);
+            $noticesQuery->where('faculty_id', $facultyId);
+        } elseif ($campusId !== null) {
+            $campusFacultyIds = $faculties->keys()->all();
+            if ($campusFacultyIds === []) {
+                $campusFacultyIds = [-1];
+            }
+            $objectionsQuery->whereIn('faculty_id', $campusFacultyIds);
+            $noticesQuery->whereIn('faculty_id', $campusFacultyIds);
+        }
+
+        $objections = $objectionsQuery->get();
+        $notices = $noticesQuery->get();
+
+        $allFacultySummary = $this->buildAllFacultySummaryTable(
+            faculties: $faculties,
+            tasks: $tasks,
+            objections: $objections,
+            notices: $notices,
+        );
+
+        $dailyRows = $this->buildDailyAttendanceRows($tasks);
+        $weeklyRows = $this->buildWeeklySummaryRows($tasks, $objections, $notices);
+        $eodRows = $this->buildEodCoverageRows($tasks);
+        $governanceRows = $this->buildGovernanceRows($objections, $notices);
+
+        $totalTasks = $tasks->count();
+        $offlineClasses = $tasks->where('task_type', TaskType::OFFLINE_CLASS);
+        $heldTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+        $eodCount = $tasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+        $scheduledMinutes = (int) $tasks->sum('duration_minutes');
+        $creditedMinutes = (int) $tasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+        $clashCount = $tasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+
+        $headlineKpis = [
+            'faculty_count' => $facultyId !== null ? 1 : $faculties->count(),
+            'total_tasks' => $totalTasks,
+            'offline_classes' => $offlineClasses->count(),
+            'held_tasks' => $heldTasks,
+            'held_rate_pct' => $totalTasks > 0 ? round(($heldTasks / $totalTasks) * 100, 1) : 0.0,
+            'scheduled_hours' => round($scheduledMinutes / 60, 2),
+            'credited_hours' => round($creditedMinutes / 60, 2),
+            'duty_attainment_pct' => $scheduledMinutes > 0 ? round(($creditedMinutes / $scheduledMinutes) * 100, 1) : 0.0,
+            'eod_submitted_count' => $eodCount,
+            'eod_coverage_pct' => $offlineClasses->count() > 0 ? round(($eodCount / $offlineClasses->count()) * 100, 1) : 0.0,
+            'clash_count' => $clashCount,
+            'resolutions_total' => $objections->count(),
+            'resolutions_pending' => $objections->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count(),
+            'notices_total' => $notices->count(),
+            'notices_acknowledged' => $notices->whereNotNull('acknowledged_at')->count(),
+        ];
+
+        $visualSeries = [
+            'task_type_breakdown' => $this->buildTaskTypeVisual($tasks),
+            'status_breakdown' => $this->buildStatusVisual($tasks),
+            'campus_comparison' => $this->buildCampusVisual($tasks),
+            'daily_trend' => $this->buildDailyTrendVisual($tasks),
+            'weekly_trend' => array_values($weeklyRows),
+            'compliance_buckets' => $this->buildComplianceBuckets($allFacultySummary),
+        ];
+
+        $selectedFaculty = $facultyId !== null ? $faculties->get($facultyId) : null;
+
+        return [
+            'scope' => $effectiveScope,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'campus_id' => $campusId,
+            'selected_faculty' => $selectedFaculty ? [
+                'id' => $selectedFaculty->id,
+                'faculty_code' => $selectedFaculty->faculty_code,
+                'emp_code' => $selectedFaculty->emp_code,
+                'name' => $selectedFaculty->name,
+                'subject' => $selectedFaculty->subject,
+                'department' => $selectedFaculty->department ?: $selectedFaculty->subject,
+                'home_campus_code' => $selectedFaculty->homeCampus?->code,
+            ] : null,
+            'headline_kpis' => $headlineKpis,
+            'visual_series' => $visualSeries,
+            'tables' => [
+                'all_faculty_summary' => $allFacultySummary,
+                'daily_attendance' => $dailyRows,
+                'weekly_summary' => $weeklyRows,
+                'eod_coverage' => $eodRows,
+                'governance_log' => $governanceRows,
+            ],
+            'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+            'faculty_options' => $viewer->isTeacher()
+                ? []
+                : Faculty::query()
+                    ->with('homeCampus')
+                    ->when($campusId !== null && $viewer->isFloorIncharge(), fn ($q) => $q->where('home_campus_id', $campusId))
+                    ->orderBy('faculty_code')
+                    ->get()
+                    ->map(fn (Faculty $f): array => [
+                        'id' => $f->id,
+                        'faculty_code' => $f->faculty_code,
+                        'name' => $f->name,
+                        'home_campus_code' => $f->homeCampus?->code,
+                    ])->values()->all(),
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: ?int, 2: ?int}
+     */
+    private function resolveScopeAndTargets(
+        User $viewer,
+        string $requestedScope,
+        ?int $requestedFacultyId,
+        ?int $requestedCampusId,
+    ): array {
+        if ($viewer->isTeacher()) {
+            return ['INDIVIDUAL', $viewer->faculty?->id ?? -1, null];
+        }
+
+        if ($viewer->isFloorIncharge()) {
+            $campusId = $viewer->campus_id;
+            if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
+                return ['INDIVIDUAL', $requestedFacultyId, $campusId];
+            }
+
+            return ['CAMPUS', null, $campusId];
+        }
+
+        if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
+            return ['INDIVIDUAL', $requestedFacultyId, $requestedCampusId];
+        }
+
+        return ['ALL', null, $requestedCampusId];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function resolveDateRange(?string $from, ?string $to): array
+    {
+        $latestDate = FacultyDprTask::query()->max('schedule_date');
+        $anchor = $latestDate ? Carbon::parse((string) $latestDate, 'Asia/Kolkata') : Carbon::parse('2026-12-08', 'Asia/Kolkata');
+
+        $resolvedTo = ($to !== null && $to !== '')
+            ? Carbon::parse($to, 'Asia/Kolkata')->toDateString()
+            : $anchor->toDateString();
+
+        $resolvedFrom = ($from !== null && $from !== '')
+            ? Carbon::parse($from, 'Asia/Kolkata')->toDateString()
+            : Carbon::parse($resolvedTo, 'Asia/Kolkata')->subDays(30)->toDateString();
+
+        if ($resolvedFrom > $resolvedTo) {
+            [$resolvedFrom, $resolvedTo] = [$resolvedTo, $resolvedFrom];
+        }
+
+        return [$resolvedFrom, $resolvedTo];
+    }
+
+    /**
+     * @param  Collection<int, Faculty>  $faculties
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @param  Collection<int, PunctualityObjection>  $objections
+     * @param  Collection<int, TeacherNotice>  $notices
+     * @return list<array<string, mixed>>
+     */
+    private function buildAllFacultySummaryTable(
+        Collection $faculties,
+        Collection $tasks,
+        Collection $objections,
+        Collection $notices,
+    ): array {
+        $tasksByFac = $tasks->groupBy('faculty_id');
+        $objByFac = $objections->groupBy('faculty_id');
+        $noticesByFac = $notices->groupBy('faculty_id');
+
+        return $faculties->map(function (Faculty $f) use ($tasksByFac, $objByFac, $noticesByFac): array {
+            $fTasks = $tasksByFac->get($f->id, collect());
+            $fObjs = $objByFac->get($f->id, collect());
+            $fNotices = $noticesByFac->get($f->id, collect());
+
+            $activeDays = max(1, $fTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->unique()->count());
+            $schedMin = (int) $fTasks->sum('duration_minutes');
+            $credMin = (int) $fTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+            $normTotalMin = $f->is_hod_excluded ? 0 : ($f->min_daily_duty_minutes * ($fTasks->isEmpty() ? 1 : $activeDays));
+            $heldCount = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+            $eodCount = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+            $clashCount = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+            $openRes = $fObjs->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count();
+
+            $complianceStatus = 'COMPLIANT';
+            if ($f->is_hod_excluded || ! $f->monitoring_enabled) {
+                $complianceStatus = 'EXEMPT';
+            } elseif ($clashCount > 0) {
+                $complianceStatus = 'CLASH';
+            } elseif ($schedMin < $normTotalMin) {
+                $complianceStatus = 'LOW_DUTY';
+            }
+
+            return [
+                'faculty_id' => $f->id,
+                'faculty_code' => $f->faculty_code,
+                'emp_code' => $f->emp_code,
+                'name' => $f->name,
+                'department' => $f->department ?: ($f->subject ?: 'General'),
+                'home_campus_code' => $f->homeCampus?->code ?? 'NA',
+                'tasks_count' => $fTasks->count(),
+                'held_count' => $heldCount,
+                'scheduled_hours' => round($schedMin / 60, 2),
+                'credited_hours' => round($credMin / 60, 2),
+                'norm_hours' => round($normTotalMin / 60, 2),
+                'variance_minutes' => $schedMin - $normTotalMin,
+                'eod_count' => $eodCount,
+                'clash_count' => $clashCount,
+                'open_resolutions' => $openRes,
+                'notices_count' => $fNotices->count(),
+                'compliance_status' => $complianceStatus,
+            ];
+        })->values()->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildDailyAttendanceRows(Collection $tasks): array
+    {
+        return $tasks->map(fn (FacultyDprTask $t): array => [
+            'task_id' => $t->id,
+            'date' => $t->schedule_date->toDateString(),
+            'day' => $t->schedule_date->format('D'),
+            'faculty_code' => $t->faculty?->faculty_code,
+            'faculty_name' => $t->faculty?->name,
+            'campus_code' => $t->campus?->code,
+            'room_no' => $t->room?->room_no ?? 'COMMON',
+            'task_type' => $t->task_type->label(),
+            'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
+            'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+            'actual_in' => $t->monitoringLog?->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
+            'actual_out' => $t->monitoringLog?->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
+            'log_status' => $t->monitoringLog?->status?->value ?? 'PENDING',
+            'scheduled_minutes' => $t->duration_minutes,
+            'credited_minutes' => (int) ($t->monitoringLog?->credit_minutes ?? 0),
+            'has_clash' => $t->has_fac_clash || $t->has_room_clash,
+        ])->values()->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @param  Collection<int, PunctualityObjection>  $objections
+     * @param  Collection<int, TeacherNotice>  $notices
+     * @return list<array<string, mixed>>
+     */
+    private function buildWeeklySummaryRows(
+        Collection $tasks,
+        Collection $objections,
+        Collection $notices,
+    ): array {
+        $buckets = [];
+
+        foreach ($tasks as $t) {
+            $dateStr = $t->schedule_date->toDateString();
+            $win = $this->windowService->windowForDate($dateStr);
+            $wk = $win['week_start'];
+            if (! isset($buckets[$wk])) {
+                $buckets[$wk] = [
+                    'week_start' => $wk,
+                    'week_label' => $win['week_label'],
+                    'is_finalized' => $win['is_finalized'],
+                    'dates' => [],
+                    'tasks_count' => 0,
+                    'held_count' => 0,
+                    'scheduled_minutes' => 0,
+                    'credited_minutes' => 0,
+                    'eod_count' => 0,
+                    'resolutions_count' => 0,
+                    'notices_count' => 0,
+                ];
+            }
+            $buckets[$wk]['dates'][$dateStr] = true;
+            $buckets[$wk]['tasks_count']++;
+            if ($t->monitoringLog?->status?->value === 'HELD') {
+                $buckets[$wk]['held_count']++;
+            }
+            if ($t->eodTeachingLog !== null) {
+                $buckets[$wk]['eod_count']++;
+            }
+            $buckets[$wk]['scheduled_minutes'] += $t->duration_minutes;
+            $buckets[$wk]['credited_minutes'] += (int) ($t->monitoringLog?->credit_minutes ?? 0);
+        }
+
+        foreach ($objections as $o) {
+            $wk = $o->week_start_date->toDateString();
+            if (isset($buckets[$wk])) {
+                $buckets[$wk]['resolutions_count']++;
+            }
+        }
+
+        foreach ($notices as $n) {
+            $wk = $n->week_start_date->toDateString();
+            if (isset($buckets[$wk])) {
+                $buckets[$wk]['notices_count']++;
+            }
+        }
+
+        krsort($buckets);
+
+        return array_values(array_map(fn (array $b): array => [
+            'week_start' => $b['week_start'],
+            'week_label' => $b['week_label'],
+            'days_count' => count($b['dates']),
+            'tasks_count' => $b['tasks_count'],
+            'held_count' => $b['held_count'],
+            'eod_count' => $b['eod_count'],
+            'scheduled_hours' => round($b['scheduled_minutes'] / 60, 2),
+            'credited_hours' => round($b['credited_minutes'] / 60, 2),
+            'compliance_pct' => $b['scheduled_minutes'] > 0
+                ? round(($b['credited_minutes'] / $b['scheduled_minutes']) * 100, 1)
+                : 0.0,
+            'resolutions_count' => $b['resolutions_count'],
+            'notices_count' => $b['notices_count'],
+            'window_status' => $b['is_finalized'] ? 'Finalized' : 'Open Until Monday',
+        ], $buckets));
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildEodCoverageRows(Collection $tasks): array
+    {
+        return $tasks
+            ->filter(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::OFFLINE_CLASS || $t->eodTeachingLog !== null)
+            ->map(function (FacultyDprTask $t): array {
+                /** @var EodTeachingLog|null $eod */
+                $eod = $t->eodTeachingLog;
+
+                return [
+                    'task_id' => $t->id,
+                    'date' => $t->schedule_date->toDateString(),
+                    'faculty_code' => $t->faculty?->faculty_code,
+                    'faculty_name' => $t->faculty?->name,
+                    'campus_code' => $t->campus?->code,
+                    'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
+                    'subject' => $t->subject ?? $t->faculty?->subject ?? '—',
+                    'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+                    'topic_name' => $eod?->topic_name,
+                    'lecture_no' => $eod?->lecture_no,
+                    'eod_status' => $eod !== null ? 'SUBMITTED' : 'PENDING',
+                    'submitted_at' => $eod?->submitted_at?->toIso8601String(),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, PunctualityObjection>  $objections
+     * @param  Collection<int, TeacherNotice>  $notices
+     * @return list<array<string, mixed>>
+     */
+    private function buildGovernanceRows(Collection $objections, Collection $notices): array
+    {
+        $rows = collect();
+
+        foreach ($objections as $o) {
+            $rows->push([
+                'record_key' => "res-{$o->id}",
+                'kind' => 'RESOLUTION',
+                'date' => ($o->task_date ?? $o->week_start_date)->toDateString(),
+                'faculty_code' => $o->faculty?->faculty_code,
+                'faculty_name' => $o->faculty?->name,
+                'category' => $o->resolution_type,
+                'severity' => $o->status->value === 'PENDING_AH' ? 'PENDING' : 'RESOLVED',
+                'title' => $o->reason_text,
+                'status' => $o->status->value,
+                'outcome_note' => $o->ah_resolution_note ?? 'Awaiting Admin review',
+            ]);
+        }
+
+        foreach ($notices as $n) {
+            $rows->push([
+                'record_key' => "not-{$n->id}",
+                'kind' => 'NOTICE',
+                'date' => $n->notice_date->toDateString(),
+                'faculty_code' => $n->faculty?->faculty_code,
+                'faculty_name' => $n->faculty?->name,
+                'category' => $n->category,
+                'severity' => $n->severity,
+                'title' => $n->title,
+                'status' => $n->acknowledged_at !== null ? 'ACKNOWLEDGED' : 'ISSUED',
+                'outcome_note' => "By {$n->issuer?->name} · Email: {$n->email_status} · Push: {$n->push_status}",
+            ]);
+        }
+
+        return $rows->sortByDesc('date')->values()->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildTaskTypeVisual(Collection $tasks): array
+    {
+        $totalMinutes = max(1, (int) $tasks->sum('duration_minutes'));
+
+        return $tasks->groupBy(fn (FacultyDprTask $t): string => $t->task_type->value)
+            ->map(function (Collection $group, string $type) use ($totalMinutes): array {
+                $minutes = (int) $group->sum('duration_minutes');
+                $first = $group->first();
+
+                return [
+                    'task_type' => $type,
+                    'label' => $first?->task_type->label() ?? $type,
+                    'count' => $group->count(),
+                    'minutes' => $minutes,
+                    'hours' => round($minutes / 60, 2),
+                    'pct' => round(($minutes / $totalMinutes) * 100, 1),
+                ];
+            })
+            ->sortByDesc('minutes')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildStatusVisual(Collection $tasks): array
+    {
+        $total = max(1, $tasks->count());
+        $buckets = ['HELD' => 0, 'PENDING' => 0, 'NAHI_HUA' => 0, 'CHHUTTI' => 0, 'CANCELLED' => 0];
+        $labels = [
+            'HELD' => 'Held',
+            'PENDING' => 'Arrival Pending',
+            'NAHI_HUA' => 'Not Held',
+            'CHHUTTI' => 'On Leave',
+            'CANCELLED' => 'Cancelled',
+        ];
+
+        foreach ($tasks as $t) {
+            $status = $t->monitoringLog?->status?->value ?? 'PENDING';
+            $buckets[$status] = ($buckets[$status] ?? 0) + 1;
+        }
+
+        $out = [];
+        foreach ($buckets as $key => $count) {
+            $out[] = [
+                'status' => $key,
+                'label' => $labels[$key] ?? $key,
+                'count' => $count,
+                'pct' => $tasks->isEmpty() ? 0.0 : round(($count / $total) * 100, 1),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildCampusVisual(Collection $tasks): array
+    {
+        return $tasks->groupBy('campus_id')
+            ->map(function (Collection $group): array {
+                $campus = $group->first()?->campus;
+                $schedMin = (int) $group->sum('duration_minutes');
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $held = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+                $clashes = $group->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+
+                return [
+                    'campus_code' => $campus?->code ?? 'OTHER',
+                    'campus_name' => $campus?->name ?? 'Other Campus',
+                    'faculty_count' => $group->pluck('faculty_id')->unique()->count(),
+                    'tasks_count' => $group->count(),
+                    'held_count' => $held,
+                    'scheduled_hours' => round($schedMin / 60, 2),
+                    'credit_hours' => round($credMin / 60, 2),
+                    'clash_count' => $clashes,
+                ];
+            })
+            ->sortByDesc('scheduled_hours')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildDailyTrendVisual(Collection $tasks): array
+    {
+        return $tasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString())
+            ->map(function (Collection $group, string $dateStr): array {
+                $schedMin = (int) $group->sum('duration_minutes');
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $held = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+                $eod = $group->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+
+                return [
+                    'date' => $dateStr,
+                    'scheduled_hours' => round($schedMin / 60, 2),
+                    'credited_hours' => round($credMin / 60, 2),
+                    'tasks_count' => $group->count(),
+                    'held_count' => $held,
+                    'eod_count' => $eod,
+                    'compliance_pct' => $schedMin > 0 ? round(($credMin / $schedMin) * 100, 1) : 0.0,
+                ];
+            })
+            ->sortBy('date')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $summaryRows
+     * @return list<array<string, mixed>>
+     */
+    private function buildComplianceBuckets(array $summaryRows): array
+    {
+        $col = collect($summaryRows);
+
+        return [
+            ['bucket' => 'Compliant (>= Norm)', 'key' => 'COMPLIANT', 'count' => $col->where('compliance_status', 'COMPLIANT')->count()],
+            ['bucket' => 'Low Duty Defaulter', 'key' => 'LOW_DUTY', 'count' => $col->where('compliance_status', 'LOW_DUTY')->count()],
+            ['bucket' => 'Clash Flagged', 'key' => 'CLASH', 'count' => $col->where('compliance_status', 'CLASH')->count()],
+            ['bucket' => 'HOD / Board Exempt', 'key' => 'EXEMPT', 'count' => $col->where('compliance_status', 'EXEMPT')->count()],
+        ];
+    }
+}

@@ -46,7 +46,7 @@ final class DualNotificationService
         ];
 
         $title = "Schedule Published ({$scheduleDate})";
-        $body = "{$stageText}: {$faculty->faculty_code}, aapka {$scheduleDate} ka schedule publish hua ({$taskCount} tasks, {$hoursFormatted} hrs).";
+        $body = "{$stageText}: {$faculty->faculty_code}, your schedule for {$scheduleDate} has been published ({$taskCount} tasks, {$hoursFormatted} hrs).";
 
         $payload = $this->buildPayload(
             scheduleDate: $scheduleDate,

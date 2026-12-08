@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  BarChart3,
   Bell,
   BookOpenCheck,
   CalendarDays,
@@ -20,6 +21,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
+import { ReportsWorkspace } from "@/components/ReportsWorkspace";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { apiRequest, downloadTeacherReportPdf } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -60,7 +62,9 @@ interface TeacherScheduleResponse {
 
 export default function TeacherPortalPage() {
   const { user, loading } = useAuthGuard(["TEACHER", "ADMIN_HEAD"]);
-  const [tab, setTab] = useState<"schedule" | "history" | "resolutions" | "notices" | "profile">("schedule");
+  const [tab, setTab] = useState<
+    "schedule" | "history" | "reports" | "resolutions" | "notices" | "profile"
+  >("schedule");
   const [date, setDate] = useState("2026-12-08");
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [previewFacultyId, setPreviewFacultyId] = useState<number>(0);
@@ -98,6 +102,7 @@ export default function TeacherPortalPage() {
     Promise.resolve().then(() => {
       if (
         t === "history" ||
+        t === "reports" ||
         t === "resolutions" ||
         t === "notices" ||
         t === "schedule" ||
@@ -406,13 +411,18 @@ export default function TeacherPortalPage() {
           items={[
             {
               id: "schedule",
-              label: "Daily Schedule & EOD",
+              label: "Daily Schedule",
               icon: <CalendarDays className="w-3.5 h-3.5" />,
             },
             {
               id: "history",
-              label: `Past History (${historyDays.length})`,
+              label: `History (${historyDays.length})`,
               icon: <History className="w-3.5 h-3.5" />,
+            },
+            {
+              id: "reports",
+              label: "Reports & Charts",
+              icon: <BarChart3 className="w-3.5 h-3.5" />,
             },
             {
               id: "resolutions",
@@ -423,13 +433,13 @@ export default function TeacherPortalPage() {
               id: "notices",
               label:
                 unreadNoticesCount > 0
-                  ? `Notices & PDF (${unreadNoticesCount} new)`
+                  ? `Notices (${unreadNoticesCount} new)`
                   : `Notices & PDF (${notices.length})`,
               icon: <FileText className="w-3.5 h-3.5" />,
             },
             {
               id: "profile",
-              label: "Profile & Bio-Data",
+              label: "Profile & Bio",
               icon: <IdCard className="w-3.5 h-3.5" />,
             },
           ]}
@@ -557,7 +567,7 @@ export default function TeacherPortalPage() {
                             <button
                               type="button"
                               onClick={() => openResolutionModal(t)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CCD3D9] bg-white hover:bg-[#F6F8FA] text-[#010440] text-xs font-semibold btn-tactile"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] text-xs font-semibold btn-tactile"
                             >
                               <Flag className="w-3.5 h-3.5 text-[#3B4FBF]" />
                               Request Resolution
@@ -576,7 +586,7 @@ export default function TeacherPortalPage() {
                                 setTopicName(t.eod_teaching_log?.topic_name || "");
                                 setLectureNo(t.eod_teaching_log?.lecture_no || "");
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-xs font-semibold btn-tactile"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                             >
                               <BookOpenCheck className="w-3.5 h-3.5" />
                               {t.eod_teaching_log ? "Edit EOD Topic" : "Submit EOD Topic"}
@@ -707,8 +717,8 @@ export default function TeacherPortalPage() {
         {tab === "resolutions" && (
           <div className="space-y-3">
             {resolutions.length === 0 ? (
-              <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500">
-                Koi resolution request abhi tak submit nahi ki gayi hai. Daily Schedule tab mein kisi bhi slot par &quot;Request Resolution&quot; click karke Monday cutoff ke andar Admin Incharge ko bhej sakte hain.
+              <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
+                No resolution requests submitted yet. Click &quot;Request Resolution&quot; on any slot in Daily Schedule within the Monday cutoff to submit a correction to the Admin Head.
               </div>
             ) : (
               resolutions.map((r) => (
@@ -775,7 +785,7 @@ export default function TeacherPortalPage() {
                   Complete Daily, Weekly &amp; Complaints PDF Report
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Daily DPR schedule, Monday–Sunday weekly summary, submitted resolutions, aur official notices ek PDF mein download karein.
+                  Download your daily DPR schedule, Monday–Sunday weekly summary, submitted resolutions, and official notices in a single PDF report.
                 </p>
               </div>
               {schedule?.faculty && (
@@ -881,6 +891,15 @@ export default function TeacherPortalPage() {
               </div>
             )}
           </div>
+        )}
+
+        {/* TAB 2B: TEACHER TABULAR & VISUAL REPORTS */}
+        {tab === "reports" && (
+          <ReportsWorkspace
+            user={user}
+            forcedFacultyId={user.role === "ADMIN_HEAD" ? schedule?.faculty?.id : undefined}
+            compactMode={false}
+          />
         )}
 
         {/* TAB 5: TEACHER COMPLETE BIO-DATA PROFILE */}
@@ -1039,12 +1058,12 @@ export default function TeacherPortalPage() {
                 <select
                   value={reqStatus}
                   onChange={(e) => setReqStatus(e.target.value)}
-                  className="w-full px-2 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                  className="w-full px-2 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
                 >
-                  <option value="HELD">HELD</option>
-                  <option value="NAHI_HUA">NAHI_HUA</option>
-                  <option value="CHHUTTI">CHHUTTI</option>
-                  <option value="CANCELLED">CANCELLED</option>
+                  <option value="HELD">Held</option>
+                  <option value="NAHI_HUA">Not Held</option>
+                  <option value="CHHUTTI">On Leave</option>
+                  <option value="CANCELLED">Cancelled</option>
                 </select>
               </div>
               <div>

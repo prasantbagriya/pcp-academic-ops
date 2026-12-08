@@ -445,15 +445,15 @@ export default function AnalyticsPage() {
             { id: "clashes", label: `Clashes (${analytics?.clashes.length || 0})` },
             {
               id: "lowduty",
-              label: `Low Duty Defaulters (${analytics?.low_duty_defaulters.length || 0})`,
+              label: `Low Duty (${analytics?.low_duty_defaulters.length || 0})`,
             },
             {
               id: "resolutions",
-              label: `Resolutions (${pendingResCount} pending) & Notices`,
+              label: `Resolutions (${pendingResCount}) & Notices`,
             },
             {
               id: "alerts",
-              label: `Push & WhatsApp Alerts (${notifications?.notification_logs.length || 0})`,
+              label: `Alerts (${notifications?.notification_logs.length || 0})`,
             },
             { id: "imports", label: `Excel Imports (${imports.length})` },
           ]}
@@ -969,12 +969,12 @@ export default function AnalyticsPage() {
                   <select
                     value={adjStatus}
                     onChange={(e) => setAdjStatus(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                    className="w-full px-2 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
                   >
-                    <option value="HELD">HELD</option>
-                    <option value="NAHI_HUA">NAHI_HUA</option>
-                    <option value="CHHUTTI">CHHUTTI</option>
-                    <option value="CANCELLED">CANCELLED</option>
+                    <option value="HELD">Held</option>
+                    <option value="NAHI_HUA">Not Held</option>
+                    <option value="CHHUTTI">On Leave</option>
+                    <option value="CANCELLED">Cancelled</option>
                   </select>
                 </div>
                 <div>

@@ -418,3 +418,163 @@ export interface FullProfile {
   can_view_private: boolean;
   stats?: ProfileStats;
 }
+
+export interface ReportsOverviewData {
+  scope: "ALL" | "INDIVIDUAL" | "CAMPUS";
+  date_from: string;
+  date_to: string;
+  campus_id: number | null;
+  selected_faculty: {
+    id: number;
+    faculty_code: string;
+    emp_code: string | null;
+    name: string;
+    subject: string | null;
+    department: string | null;
+    home_campus_code: string | null;
+  } | null;
+  headline_kpis: {
+    faculty_count: number;
+    total_tasks: number;
+    offline_classes: number;
+    held_tasks: number;
+    held_rate_pct: number;
+    scheduled_hours: number;
+    credited_hours: number;
+    duty_attainment_pct: number;
+    eod_submitted_count: number;
+    eod_coverage_pct: number;
+    clash_count: number;
+    resolutions_total: number;
+    resolutions_pending: number;
+    notices_total: number;
+    notices_acknowledged: number;
+  };
+  visual_series: {
+    task_type_breakdown: Array<{
+      task_type: string;
+      label: string;
+      count: number;
+      minutes: number;
+      hours: number;
+      pct: number;
+    }>;
+    status_breakdown: Array<{
+      status: string;
+      label: string;
+      count: number;
+      pct: number;
+    }>;
+    campus_comparison: Array<{
+      campus_code: string;
+      campus_name: string;
+      faculty_count: number;
+      tasks_count: number;
+      held_count: number;
+      scheduled_hours: number;
+      credit_hours: number;
+      clash_count: number;
+    }>;
+    daily_trend: Array<{
+      date: string;
+      scheduled_hours: number;
+      credited_hours: number;
+      tasks_count: number;
+      held_count: number;
+      eod_count: number;
+      compliance_pct: number;
+    }>;
+    weekly_trend: Array<{
+      week_start: string;
+      week_label: string;
+      days_count: number;
+      tasks_count: number;
+      held_count: number;
+      eod_count: number;
+      scheduled_hours: number;
+      credited_hours: number;
+      compliance_pct: number;
+      resolutions_count: number;
+      notices_count: number;
+      window_status: string;
+    }>;
+    compliance_buckets: Array<{
+      bucket: string;
+      key: string;
+      count: number;
+    }>;
+  };
+  tables: {
+    all_faculty_summary: Array<{
+      faculty_id: number;
+      faculty_code: string;
+      emp_code: string | null;
+      name: string;
+      department: string;
+      home_campus_code: string;
+      tasks_count: number;
+      held_count: number;
+      scheduled_hours: number;
+      credited_hours: number;
+      norm_hours: number;
+      variance_minutes: number;
+      eod_count: number;
+      clash_count: number;
+      open_resolutions: number;
+      notices_count: number;
+      compliance_status: "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT";
+    }>;
+    daily_attendance: Array<{
+      task_id: number;
+      date: string;
+      day: string;
+      faculty_code: string | null;
+      faculty_name: string | null;
+      campus_code: string | null;
+      room_no: string;
+      task_type: string;
+      batch_display: string;
+      time_slot: string;
+      actual_in: string | null;
+      actual_out: string | null;
+      log_status: string;
+      scheduled_minutes: number;
+      credited_minutes: number;
+      has_clash: boolean;
+    }>;
+    weekly_summary: ReportsOverviewData["visual_series"]["weekly_trend"];
+    eod_coverage: Array<{
+      task_id: number;
+      date: string;
+      faculty_code: string | null;
+      faculty_name: string | null;
+      campus_code: string | null;
+      batch_display: string;
+      subject: string;
+      time_slot: string;
+      topic_name: string | null;
+      lecture_no: string | null;
+      eod_status: "SUBMITTED" | "PENDING";
+      submitted_at: string | null;
+    }>;
+    governance_log: Array<{
+      record_key: string;
+      kind: "RESOLUTION" | "NOTICE";
+      date: string;
+      faculty_code: string | null;
+      faculty_name: string | null;
+      category: string;
+      severity: string;
+      title: string;
+      status: string;
+      outcome_note: string;
+    }>;
+  };
+  campuses: Campus[];
+  faculty_options: Array<{
+    id: number;
+    faculty_code: string;
+    name: string;
+    home_campus_code: string | null;
+  }>;
+}

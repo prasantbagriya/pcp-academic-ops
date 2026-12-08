@@ -423,7 +423,7 @@ export default function OcsMatrixPage() {
       {/* Clean Division Switcher & Toolbar */}
       <div className="card-clean rounded-xl p-3.5 mb-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto ocs-scroll items-center gap-1.5 pb-1 sm:pb-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(meta?.ocs_divisions || []).map((div) => {
               const active = div.id === selectedDivId;
               return (
@@ -434,10 +434,10 @@ export default function OcsMatrixPage() {
                     setSelectedDivId(div.id);
                     setSelectedBuildingCode("ALL");
                   }}
-                  className={`shrink-0 whitespace-nowrap px-3 min-h-[36px] py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
+                  className={`px-2.5 sm:px-3 min-h-[36px] py-1 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
                     active
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9]/80 hover:border-[#4B71BF]"
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                      : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                   }`}
                 >
                   {div.name}
@@ -469,18 +469,18 @@ export default function OcsMatrixPage() {
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-[#CCD3D9]/50">
-          <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto ocs-scroll items-center gap-1.5 pb-1 sm:pb-0">
-            <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 mr-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 mr-1">
               <Building2 className="w-3.5 h-3.5 text-[#4B71BF]" />
               Block:
             </span>
             <button
               type="button"
               onClick={() => setSelectedBuildingCode("ALL")}
-              className={`shrink-0 whitespace-nowrap px-2.5 min-h-[34px] py-1 rounded-md text-[11px] font-semibold border btn-tactile ${
+              className={`px-2.5 min-h-[32px] py-1 rounded-[4px] text-[11px] font-semibold border-2 btn-tactile ${
                 selectedBuildingCode === "ALL"
                   ? "bg-[#010440] text-white border-[#010440]"
-                  : "bg-white text-slate-600 border-[#CCD3D9] hover:border-[#4B71BF]"
+                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
               }`}
             >
               All ({matrix?.columns.length || 0})
@@ -490,10 +490,10 @@ export default function OcsMatrixPage() {
                 key={b.code}
                 type="button"
                 onClick={() => setSelectedBuildingCode(b.code)}
-                className={`shrink-0 whitespace-nowrap px-2.5 min-h-[34px] py-1 rounded-md text-[11px] font-semibold border btn-tactile ${
+                className={`px-2.5 min-h-[32px] py-1 rounded-[4px] text-[11px] font-semibold border-2 btn-tactile ${
                   selectedBuildingCode === b.code
                     ? "bg-[#010440] text-white border-[#010440]"
-                    : "bg-white text-slate-600 border-[#CCD3D9] hover:border-[#4B71BF]"
+                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                 }`}
               >
                 {b.code}

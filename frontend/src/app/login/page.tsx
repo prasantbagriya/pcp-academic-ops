@@ -225,7 +225,7 @@ export default function LoginPage() {
       setPhoneE164(lookup.data.e164_phone);
       if (!lookup.data.firebase_phone_ready) {
         setResetError(
-          `Registered number ${lookup.data.masked_phone} verified on server. Live SMS OTP bhejne ke liye server .env mein FIREBASE_WEB_API_KEY, FIREBASE_PROJECT_ID aur FIREBASE_APP_ID add karna hoga (ya abhi Email OTP tab se reset karein).`
+          `Registered number ${lookup.data.masked_phone} verified on server. Add FIREBASE_WEB_API_KEY, FIREBASE_PROJECT_ID, and FIREBASE_APP_ID to server environment to send live SMS OTP (or use Email OTP reset now).`
         );
         return;
       }
@@ -455,7 +455,7 @@ export default function LoginPage() {
                 </button>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Email OTP (Brevo) ya Mobile Number (Firebase Phone Auth) dono se password reset karein.
+                Reset your password using either Email OTP (Brevo) or Mobile Number (Firebase Phone Auth).
               </p>
 
               {/* Channel Switcher */}

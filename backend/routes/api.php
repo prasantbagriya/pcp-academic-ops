@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\FloorMonitoringController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
 use App\Http\Controllers\Api\ProfileController;
+use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\ResolutionAndNoticeController;
 use App\Http\Controllers\Api\TeacherPortalController;
 use Illuminate\Support\Facades\Route;
@@ -38,6 +39,12 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/profiles', [ProfileController::class, 'directory']);
         Route::get('/profiles/{kind}/{id}', [ProfileController::class, 'show'])
             ->whereIn('kind', ['user', 'faculty']);
+
+        // Visual + Tabular Reports & Exports (strictly role-scoped inside ReportBuilderService)
+        Route::get('/reports/overview', [ReportController::class, 'overview']);
+        Route::get('/reports/export-csv', [ReportController::class, 'exportCsv']);
+        Route::get('/reports/master-pdf', [ReportController::class, 'masterPdf'])
+            ->middleware('role:ADMIN_HEAD,FLOOR_INCHARGE');
 
         // Shared schedule / faculty views
         Route::get('/ocs/matrix', [OcsMatrixController::class, 'matrix'])

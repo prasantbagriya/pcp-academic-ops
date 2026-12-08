@@ -339,17 +339,17 @@ export default function FloorQueuePage() {
 
         {/* Building / Floor Filter Pills */}
         {buildings.length > 0 && (
-          <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto ocs-scroll items-center gap-1.5 pb-1 sm:pb-0">
-            <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-[11px] font-semibold text-[#4B71BF] mr-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4B71BF] mr-1">
               <Building2 className="w-3.5 h-3.5" /> Floor / Block:
             </span>
             <button
               type="button"
               onClick={() => setBuildingId(0)}
-              className={`shrink-0 whitespace-nowrap px-2.5 min-h-[34px] py-1 rounded-md text-[11px] font-semibold border btn-tactile ${
+              className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-2 btn-tactile ${
                 buildingId === 0
                   ? "bg-[#010440] text-white border-[#010440]"
-                  : "bg-white text-[#010440] border-[#CCD3D9]"
+                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
               }`}
             >
               All ({rooms.length} rooms)
@@ -359,10 +359,10 @@ export default function FloorQueuePage() {
                 key={b.id}
                 type="button"
                 onClick={() => setBuildingId(b.id)}
-                className={`shrink-0 whitespace-nowrap px-2.5 min-h-[34px] py-1 rounded-md text-[11px] font-semibold border btn-tactile ${
+                className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-2 btn-tactile ${
                   buildingId === b.id
                     ? "bg-[#010440] text-white border-[#010440]"
-                    : "bg-white text-[#010440] border-[#CCD3D9]"
+                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                 }`}
               >
                 {b.code}
@@ -379,11 +379,11 @@ export default function FloorQueuePage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter teacher code/name (RSZ), room no (B4-09), or batch..."
-              className="w-full pl-8 pr-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+              className="w-full pl-8 pr-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
             />
           </div>
 
-          <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto ocs-scroll gap-1.5 tabular-nums pb-1 sm:pb-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 tabular-nums">
             {[
               { id: "ALL", label: `All (${stats.total})` },
               { id: "PENDING", label: `Pending (${stats.pending})` },
@@ -394,10 +394,10 @@ export default function FloorQueuePage() {
                 key={f.id}
                 type="button"
                 onClick={() => setQueueFilter(f.id as typeof queueFilter)}
-                className={`shrink-0 whitespace-nowrap px-3 min-h-[36px] py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
+                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
                   queueFilter === f.id
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                    : "bg-white text-slate-600 border-[#CCD3D9] hover:border-[#4B71BF]"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                 }`}
               >
                 {f.label}
@@ -478,7 +478,7 @@ export default function FloorQueuePage() {
                         <button
                           type="button"
                           onClick={() => openLogger(t)}
-                          className="px-2.5 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-[11px] font-semibold btn-tactile"
+                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold btn-tactile"
                         >
                           {locked && user.role !== "ADMIN_HEAD"
                             ? "Locked"
@@ -598,19 +598,19 @@ export default function FloorQueuePage() {
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { id: "HELD", label: "HELD (Hua)" },
-                  { id: "NAHI_HUA", label: "Nahi Hua" },
-                  { id: "CHHUTTI", label: "Chhutti" },
+                  { id: "HELD", label: "Held" },
+                  { id: "NAHI_HUA", label: "Not Held" },
+                  { id: "CHHUTTI", label: "On Leave" },
                   { id: "CANCELLED", label: "Cancelled" },
                 ].map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setStatus(opt.id)}
-                    className={`py-2 px-3 rounded-lg text-xs font-semibold border btn-tactile ${
+                    className={`py-2 px-3 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
                       status === opt.id
-                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                        : "bg-white text-[#010440] border-[#CCD3D9]"
+                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                        : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                     }`}
                   >
                     {opt.label}
@@ -622,7 +622,7 @@ export default function FloorQueuePage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
-                  Hui Activity
+                  Execution Activity
                 </label>
                 <select
                   value={huiActivity}

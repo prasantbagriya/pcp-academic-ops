@@ -193,7 +193,7 @@ export async function startFirebasePhoneOtp(
   const fbApp = getOrInitFirebaseApp(serverCfg);
   if (!fbApp) {
     throw new Error(
-      "Firebase Web config (API Key, Project ID, App ID) abhi server .env mein add hona baaki hai."
+      "Firebase Web configuration (API Key, Project ID, App ID) is not yet configured on the server."
     );
   }
   const auth = getAuth(fbApp);

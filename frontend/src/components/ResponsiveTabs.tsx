@@ -25,7 +25,7 @@ export function ResponsiveTabs<T extends string>({
     return (
       <div
         role="tablist"
-        className={`flex flex-nowrap sm:flex-wrap overflow-x-auto ocs-scroll border-b border-[#CCD3D9]/60 bg-[#F6F8FA] px-2.5 sm:px-3 pt-2 gap-1 ${className}`}
+        className={`grid grid-cols-2 sm:flex sm:flex-wrap border-b-2 border-[#CCD3D9] bg-[#F6F8FA] p-1.5 sm:px-3 sm:pt-2 sm:pb-1.5 gap-1.5 ${className}`}
       >
         {items.map((item) => {
           const active = activeId === item.id;
@@ -36,14 +36,14 @@ export function ResponsiveTabs<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] py-2 text-xs font-semibold rounded-t-lg border-b-2 btn-tactile ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3.5 min-h-[38px] py-1.5 text-xs font-semibold rounded-[4px] border-2 btn-tactile ${
                 active
                   ? "bg-white text-[#3B4FBF] border-[#3B4FBF]"
-                  : "text-slate-600 border-transparent hover:text-[#010440]"
+                  : "bg-white/70 text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"
               }`}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
@@ -54,7 +54,7 @@ export function ResponsiveTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`card-clean rounded-xl p-1.5 flex flex-nowrap sm:flex-wrap overflow-x-auto ocs-scroll gap-1.5 bg-white ${className}`}
+      className={`card-clean rounded-md p-1.5 grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 bg-white ${className}`}
     >
       {items.map((item) => {
         const active = activeId === item.id;
@@ -65,14 +65,14 @@ export function ResponsiveTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 min-h-[40px] py-2 rounded-lg text-xs font-semibold btn-tactile ${
+            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
               active
-                ? "bg-[#3B4FBF] text-white"
-                : "bg-white text-[#010440] hover:bg-[#F1F4F7]"
+                ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"
             }`}
           >
             {item.icon}
-            <span>{item.label}</span>
+            <span className="truncate">{item.label}</span>
           </button>
         );
       })}

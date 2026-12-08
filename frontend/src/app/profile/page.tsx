@@ -169,21 +169,21 @@ export default function ProfileAndDirectoryPage() {
         {tab === "directory" && (
           <div className="space-y-4">
             <div className="card-clean rounded-xl p-3.5 bg-white space-y-3">
-              {/* Mobile-scrollable Role Filter Pills */}
-              <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto ocs-scroll gap-1.5">
+              {/* Mobile-Responsive Role Filter Grid (All buttons fit neatly on screen) */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
                 {[
                   { id: "ALL", label: `All (${counts.ALL})` },
-                  { id: "TEACHER", label: `Teachers / Faculty (${counts.TEACHER})` },
-                  { id: "FLOOR_INCHARGE", label: `Floor / House Incharges (${counts.FLOOR_INCHARGE})` },
-                  { id: "ADMIN_HEAD", label: `Admin / OCS Heads (${counts.ADMIN_HEAD})` },
+                  { id: "TEACHER", label: `Teachers (${counts.TEACHER})` },
+                  { id: "FLOOR_INCHARGE", label: `Floor Incharges (${counts.FLOOR_INCHARGE})` },
+                  { id: "ADMIN_HEAD", label: `Admin Heads (${counts.ADMIN_HEAD})` },
                 ].map((r) => (
                   <button
                     key={r.id}
                     type="button"
                     onClick={() => setRoleGroup(r.id as typeof roleGroup)}
-                    className={`shrink-0 whitespace-nowrap px-3 min-h-[38px] py-1.5 rounded-lg text-xs font-semibold border btn-tactile ${
+                    className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
                       roleGroup === r.id
-                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                         : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                     }`}
                   >
@@ -234,7 +234,7 @@ export default function ProfileAndDirectoryPage() {
                     key={p.profile_key}
                     type="button"
                     onClick={() => void openDetail(p)}
-                    className="card-clean rounded-xl p-4 bg-white hover:border-[#3B4FBF] text-left flex flex-col justify-between gap-3 btn-tactile"
+                    className="card-interactive rounded-md p-4 text-left flex flex-col justify-between gap-3"
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">

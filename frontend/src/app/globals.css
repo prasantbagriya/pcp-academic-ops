@@ -51,13 +51,30 @@ body {
 
 .card-clean {
   background: var(--surface-card);
-  border: 1px solid var(--border-soft);
+  border: 1.5px solid var(--border-soft);
+}
+
+.card-interactive {
+  background: var(--surface-card);
+  border: 2px solid var(--border-soft);
+  transition-property: border-color, background-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+.card-interactive:hover {
+  border-color: var(--pcp-cobalt);
 }
 
 .btn-tactile {
+  border-width: 2px;
   transition-property: background-color, border-color, color;
   transition-duration: 150ms;
   transition-timing-function: ease-out;
+}
+
+.btn-sm-sharp {
+  border-radius: 4px;
+  border-width: 2px;
 }
 
 .ocs-scroll::-webkit-scrollbar {
