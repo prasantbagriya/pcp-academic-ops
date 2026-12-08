@@ -6,6 +6,7 @@
 </IfModule>
 
 DirectoryIndex web/index.html index.html
+ErrorDocument 404 /web/404.html
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
@@ -30,6 +31,10 @@ DirectoryIndex web/index.html index.html
     # Root request -> Next.js static export entry
     RewriteRule ^$ web/index.html [L]
 
+    # Map Next.js 16 dot-separated RSC segment requests (e.g. /ocs/__next.ocs.__PAGE__.txt -> web/ocs/__next.ocs/__PAGE__.txt)
+    RewriteCond %{DOCUMENT_ROOT}/web/$1/$2/$3 -f
+    RewriteRule ^(.+?)/(__next\.[^/]+)\.(__PAGE__\.txt)$ web/$1/$2/$3 [L]
+
     # Serve existing static export assets (JS, CSS, manifest, sw.js, icon.svg, *.txt)
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{DOCUMENT_ROOT}/web/$1 -f
@@ -39,11 +44,6 @@ DirectoryIndex web/index.html index.html
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{DOCUMENT_ROOT}/web/$1.html -f
     RewriteRule ^(.+?)/?$ web/$1.html [L]
-
-    # Fallback 404 page from Next.js export for non-API unknown paths
-    RewriteCond %{REQUEST_URI} !^/(?:api|sanctum|web|backend|frontend|up)(?:/|$)
-    RewriteCond %{DOCUMENT_ROOT}/web/404.html -f
-    RewriteRule ^ web/404.html [L]
 </IfModule>
 
 # php -- BEGIN cPanel-generated handler, do not edit
