@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\ObjectionStatus;
 use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDailyEodReportRequest;
@@ -104,37 +105,67 @@ final class TeacherPortalController extends Controller
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'summary' => $summary,
                 'notices_count' => $noticesCount,
-                'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
-                    'id' => $t->id,
-                    'campus_code' => $t->campus?->code,
-                    'credit_campus_code' => $t->creditCampus?->code,
-                    'building_code' => $t->building?->code,
-                    'room_no' => $t->room?->room_no,
-                    'batch_display' => $t->batch_display,
-                    'short_class_label' => $t->short_class_label,
-                    'subject' => $t->subject,
-                    'task_type' => $t->task_type->value,
-                    'task_label' => $t->task_type->label(),
-                    'start_time' => substr((string) $t->start_time, 0, 5),
-                    'end_time' => substr((string) $t->end_time, 0, 5),
-                    'duration_minutes' => $t->duration_minutes,
-                    'status' => $t->status->value,
-                    'published_at' => $t->published_at?->toIso8601String(),
-                    'has_fac_clash' => $t->has_fac_clash,
-                    'has_room_clash' => $t->has_room_clash,
-                    'clash_details' => $t->clash_details,
-                    'monitoring_log' => $t->monitoringLog ? [
-                        'id' => $t->monitoringLog->id,
-                        'status' => $t->monitoringLog->status->value,
-                        'hui_activity' => $t->monitoringLog->hui_activity->value,
-                        'actual_in_time' => $t->monitoringLog->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
-                        'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
-                        'credit_minutes' => $t->monitoringLog->credit_minutes,
-                        'remark' => $t->monitoringLog->remark,
-                    ] : null,
-                    'eod_teaching_log' => $t->eodTeachingLog,
-                    'objections' => $t->objections->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
-                ])->values()->all(),
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $user, $window): array {
+                    $nowIst = now('Asia/Kolkata');
+                    $taskEndAt = Carbon::createFromFormat(
+                        'Y-m-d H:i:s',
+                        $date.' '.substr((string) $t->end_time, 0, 8),
+                        'Asia/Kolkata'
+                    );
+                    $hasPendingResolution = $t->objections->contains(
+                        fn (PunctualityObjection $o): bool => $o->status === ObjectionStatus::PENDING_AH
+                    );
+                    $slotCompleted = $nowIst->greaterThanOrEqualTo($taskEndAt);
+                    $isBreakTask = $t->task_type === TaskType::LUNCH_BREAK;
+                    $canRaiseResolution = $user->isTeacher()
+                        && ! $window['is_finalized']
+                        && ! $isBreakTask
+                        && $slotCompleted
+                        && ! $hasPendingResolution;
+                    $resolutionBlockReason = match (true) {
+                        $window['is_finalized'] => 'Week finalized after Monday cutoff',
+                        $isBreakTask => 'Break slot (no resolution needed)',
+                        ! $slotCompleted => 'Wait until '.substr((string) $t->end_time, 0, 5).' IST',
+                        $hasPendingResolution => 'Pending review in progress',
+                        ! $user->isTeacher() => 'Teacher account only',
+                        default => null,
+                    };
+
+                    return [
+                        'id' => $t->id,
+                        'campus_code' => $t->campus?->code,
+                        'credit_campus_code' => $t->creditCampus?->code,
+                        'building_code' => $t->building?->code,
+                        'room_no' => $t->room?->room_no,
+                        'batch_display' => $t->batch_display,
+                        'short_class_label' => $t->short_class_label,
+                        'subject' => $t->subject,
+                        'task_type' => $t->task_type->value,
+                        'task_label' => $t->task_type->label(),
+                        'start_time' => substr((string) $t->start_time, 0, 5),
+                        'end_time' => substr((string) $t->end_time, 0, 5),
+                        'duration_minutes' => $t->duration_minutes,
+                        'status' => $t->status->value,
+                        'published_at' => $t->published_at?->toIso8601String(),
+                        'has_fac_clash' => $t->has_fac_clash,
+                        'has_room_clash' => $t->has_room_clash,
+                        'clash_details' => $t->clash_details,
+                        'is_completed_time' => $slotCompleted,
+                        'can_raise_resolution' => $canRaiseResolution,
+                        'resolution_block_reason' => $resolutionBlockReason,
+                        'monitoring_log' => $t->monitoringLog ? [
+                            'id' => $t->monitoringLog->id,
+                            'status' => $t->monitoringLog->status->value,
+                            'hui_activity' => $t->monitoringLog->hui_activity->value,
+                            'actual_in_time' => $t->monitoringLog->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
+                            'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
+                            'credit_minutes' => $t->monitoringLog->credit_minutes,
+                            'remark' => $t->monitoringLog->remark,
+                        ] : null,
+                        'eod_teaching_log' => $t->eodTeachingLog,
+                        'objections' => $t->objections->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
+                    ];
+                })->values()->all(),
                 'alerts' => $alerts,
             ],
         ]);
@@ -321,6 +352,26 @@ final class TeacherPortalController extends Controller
                 'success' => false,
                 'message' => "This week ({$window['week_label']}) is finalized after the Monday cutoff ({$window['resolution_deadline_label']}). Past data is locked.",
             ], 423);
+        }
+
+        if ($task->task_type === TaskType::LUNCH_BREAK) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: Break / lunch slots cannot have attendance or timing resolutions.',
+            ], 422);
+        }
+
+        $nowIst = now('Asia/Kolkata');
+        $taskEndAt = Carbon::createFromFormat(
+            'Y-m-d H:i:s',
+            $taskDate.' '.substr((string) $task->end_time, 0, 8),
+            'Asia/Kolkata'
+        );
+        if ($nowIst->lessThan($taskEndAt)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: You cannot submit a resolution before the scheduled slot completes (ends at '.substr((string) $task->end_time, 0, 5)." IST on {$taskDate}).",
+            ], 422);
         }
 
         $existingPending = PunctualityObjection::query()

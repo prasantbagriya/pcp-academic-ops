@@ -219,7 +219,7 @@ export default function AnalyticsPage() {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
           <button
             type="button"
@@ -280,7 +280,7 @@ export default function AnalyticsPage() {
             href="/resolutions"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/resolutions", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] btn-tactile"
           >
             <Flag className="w-3.5 h-3.5" />
             Resolution Queue
@@ -289,7 +289,7 @@ export default function AnalyticsPage() {
             href="/notices"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/notices", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-bold text-[#010440] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-bold text-[#010440] btn-tactile"
           >
             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Notices &amp; PDF Dispatch

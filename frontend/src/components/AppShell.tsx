@@ -379,7 +379,7 @@ export function AppShell({
                           navigateClientHref(item.href, router, e);
                         }}
                         title={isSlim ? item.label : undefined}
-                        className={`relative flex items-center gap-2.5 px-3 min-h-[40px] py-2 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
+                        className={`relative flex items-center gap-2.5 px-3 min-h-[38px] py-2 rounded-[4px] text-xs font-semibold border btn-tactile ${
                           active
                             ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                             : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
@@ -404,10 +404,10 @@ export function AppShell({
           <button
             type="button"
             onClick={enableWebPush}
-            className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[38px] py-2 rounded-[4px] text-xs font-semibold btn-tactile ${
+            className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold btn-tactile ${
               pushReady
-                ? "bg-[#99A637]/25 border-0 text-[#010440]"
-                : "bg-white border-[2.5px] border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]"
+                ? "bg-[#99A637]/15 border border-[#99A637]/50 text-[#010440]"
+                : "bg-white border border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]"
             }`}
           >
             <Bell className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />
@@ -433,7 +433,7 @@ export function AppShell({
               onClick={handleLogout}
               title="Sign Out"
               aria-label="Sign Out"
-              className="p-2 rounded-[4px] bg-white border-[2.5px] border-[#CCD3D9] text-[#010440] hover:border-[#010440] hover:bg-[#F1F4F7] btn-tactile shrink-0"
+              className="p-2 rounded-[4px] bg-white border border-[#CCD3D9] text-[#010440] hover:border-[#010440] hover:bg-[#F1F4F7] btn-tactile shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -484,9 +484,9 @@ export function AppShell({
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
+                className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
               >
-                <Menu className="w-5 h-5" />
+                <Menu className="w-4 h-4" />
               </button>
 
               <div className="min-w-0">
@@ -499,7 +499,7 @@ export function AppShell({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -507,7 +507,7 @@ export function AppShell({
                   void loadNotifications();
                 }}
                 aria-label="Notifications & Change Audit"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-medium text-[#010440] btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-[4px] bg-[#F6F8FA] hover:bg-white border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-medium text-[#010440] btn-tactile"
               >
                 <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 <span className="hidden sm:inline">Alerts</span>
@@ -521,7 +521,7 @@ export function AppShell({
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   aria-label="Quick jump faculty"
-                  className="inline-flex items-center justify-center gap-2 min-w-[40px] h-9 px-2.5 sm:px-3 rounded-[4px] bg-[#F6F8FA] hover:bg-white border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs text-slate-600 btn-tactile"
+                  className="inline-flex items-center justify-center gap-1.5 min-w-[36px] h-9 px-2.5 rounded-[4px] bg-[#F6F8FA] hover:bg-white border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs text-slate-600 btn-tactile"
                 >
                   <Search className="w-3.5 h-3.5 text-[#4B71BF]" />
                   <span className="hidden sm:inline">Quick Jump</span>
@@ -531,27 +531,38 @@ export function AppShell({
                 </button>
               )}
 
-              <Link
-                href="/profile"
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => navigateClientHref("/profile", router, e)}
-                aria-label="My Profile & Bio-Data"
-                title="My Profile & Bio-Data"
-                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border-[2.5px] btn-tactile shrink-0 ${
-                  pathname === "/profile"
-                    ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                    : "bg-[#F6F8FA] border-[#CCD3D9] hover:border-[#3B4FBF] text-[#010440]"
-                }`}
-              >
-                <UserCircle className="w-5 h-5" />
-              </Link>
+              <div className="inline-flex items-center gap-1 shrink-0">
+                <Link
+                  href="/profile"
+                  prefetch={!IS_STATIC_EXPORT}
+                  onClick={(e) => navigateClientHref("/profile", router, e)}
+                  aria-label="My Profile & Bio-Data"
+                  title="My Profile & Bio-Data"
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border btn-tactile shrink-0 ${
+                    pathname === "/profile"
+                      ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                      : "bg-[#F6F8FA] border-[#CCD3D9] hover:border-[#3B4FBF] text-[#010440]"
+                  }`}
+                >
+                  <UserCircle className="w-5 h-5" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  aria-label="Sign Out"
+                  title="Sign Out"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] bg-[#F6F8FA] hover:bg-rose-50 border border-[#CCD3D9] hover:border-rose-300 text-[#010440] hover:text-rose-800 btn-tactile shrink-0"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
 
               {headerActions && <div className="hidden sm:flex items-center gap-2">{headerActions}</div>}
             </div>
           </div>
 
           {headerActions && (
-            <div className="sm:hidden border-t border-[#CCD3D9]/50 px-3 py-2 bg-[#F6F8FA] flex flex-wrap items-center justify-between gap-2">
+            <div className="sm:hidden border-t border-[#CCD3D9]/50 px-3 py-2 bg-[#F6F8FA] flex items-center justify-between gap-2">
               {headerActions}
             </div>
           )}
@@ -570,7 +581,7 @@ export function AppShell({
         {/* Mobile Bottom Navigation Bar (Top 5 Permitted Routes, Remaining in Menu Drawer) */}
         <nav
           aria-label="Mobile Bottom Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t-2 border-[#CCD3D9] px-1 py-1 flex items-center justify-between gap-1"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#CCD3D9] px-1 py-1 flex items-center justify-between gap-1"
         >
           {mobileBottomItems.map((item) => {
             const active = pathname === item.href;
@@ -580,7 +591,7 @@ export function AppShell({
                 href={item.href}
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref(item.href, router, e)}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border-[2.5px] text-[10px] leading-tight font-semibold btn-tactile ${
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border text-[10px] leading-tight font-semibold btn-tactile ${
                   active
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                     : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
@@ -617,7 +628,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setNotifOpen(false)}
-                className="p-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
+                className="p-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -627,14 +638,14 @@ export function AppShell({
               <button
                 type="button"
                 onClick={enableWebPush}
-                className="px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] bg-white hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] btn-tactile"
+                className="px-3 py-1.5 rounded-[4px] border border-[#CCD3D9] bg-white hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] btn-tactile"
               >
                 {pushReady ? "Device Push Active" : "Enable Device Push"}
               </button>
               <button
                 type="button"
                 onClick={triggerTestPush}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
               >
                 <Send className="w-3.5 h-3.5" />
                 Send Test Alert

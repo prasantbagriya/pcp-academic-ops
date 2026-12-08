@@ -15,6 +15,7 @@ use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
 use App\Models\User;
 use App\Services\LegacyDprExcelImporter;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -38,6 +39,7 @@ final class RoleAccessAndLockTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Carbon::setTestNow(Carbon::now('Asia/Kolkata')->setTime(19, 0, 0));
         app(LegacyDprExcelImporter::class)->ensureTopologyAndBaseAccounts();
 
         $this->parc = Campus::query()->where('code', 'PARC')->firstOrFail();
@@ -152,5 +154,11 @@ final class RoleAccessAndLockTest extends TestCase
             'entity_type' => 'MonitoringLog',
             'action' => 'ADMIN_OVERRIDE_MONITORING',
         ]);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 }

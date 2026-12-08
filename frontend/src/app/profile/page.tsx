@@ -177,7 +177,7 @@ export default function ProfileAndDirectoryPage() {
                     key={r.id}
                     type="button"
                     onClick={() => setRoleGroup(r.id as typeof roleGroup)}
-                    className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
+                    className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
                       roleGroup === r.id
                         ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                         : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"

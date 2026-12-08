@@ -231,6 +231,85 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         $this->assertStringStartsWith('%PDF-', (string) $pdfRes->getContent());
     }
 
+    public function test_conditional_locks_block_premature_resolutions_floor_logs_and_complaints(): void
+    {
+        // At 18:30 IST, an upcoming/ongoing 18:00-19:20 task has NOT finished yet
+        $ongoingTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => '12th NEET Evening',
+            'short_class_label' => '12th NEET',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '18:00:00',
+            'end_time' => '19:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Upcoming later evening task 19:30-20:30 (not even started at 18:30)
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->mkpc->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => '11th JEE Night',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '19:30:00',
+            'end_time' => '20:30:00',
+            'duration_minutes' => 60,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // 1. Teacher cannot raise resolution before scheduled end time completes
+        Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
+        $schedRes = $this->getJson('/api/v1/teacher/schedule?date=2026-12-08')->assertOk();
+        $this->assertFalse($schedRes->json('data.tasks.0.can_raise_resolution'));
+
+        $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $ongoingTask->id,
+            'resolution_type' => 'TIMING_ERROR',
+            'reason_text' => 'Premature resolution before class completes',
+        ])->assertStatus(422);
+
+        // 2. Floor In-charge cannot log monitoring before task starts
+        $futureMkpcTask = FacultyDprTask::query()
+            ->where('faculty_id', $this->mkpc->id)
+            ->firstOrFail();
+
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        $this->postJson("/api/v1/floor/dpr-tasks/{$futureMkpcTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+        ])->assertStatus(422);
+
+        // 3. Admin cannot issue complaint on a future date OR before MKPC's evening slot finishes
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+        $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->mkpc->id,
+            'notice_date' => '2026-12-09',
+            'category' => 'COMPLAINT',
+            'severity' => 'WARNING',
+            'title' => 'Future Date Complaint',
+            'message' => 'Should be rejected for future date.',
+        ])->assertStatus(422);
+
+        $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->mkpc->id,
+            'notice_date' => '2026-12-08',
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Premature Attendance Complaint',
+            'message' => 'Class has not finished yet.',
+        ])->assertStatus(422);
+    }
+
     public function test_floor_incharge_room_window_filtering_and_direct_approval(): void
     {
         $task = FacultyDprTask::query()->create([

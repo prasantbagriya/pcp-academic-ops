@@ -235,6 +235,8 @@ export interface DprTaskItem {
   has_fac_clash: boolean;
   has_room_clash: boolean;
   clash_details: ClashDetails | null;
+  can_raise_resolution?: boolean;
+  resolution_block_reason?: string | null;
   monitoring_log?: {
     id: number;
     status: string;

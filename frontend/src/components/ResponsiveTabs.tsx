@@ -25,7 +25,7 @@ export function ResponsiveTabs<T extends string>({
     return (
       <div
         role="tablist"
-        className={`grid grid-cols-2 sm:flex sm:flex-wrap border-b-2 border-[#CCD3D9] bg-[#F6F8FA] p-1.5 sm:px-3 sm:pt-2 sm:pb-1.5 gap-1.5 ${className}`}
+        className={`flex flex-wrap items-center border-b border-[#CCD3D9] bg-[#F6F8FA] p-1.5 sm:px-3 sm:pt-2 sm:pb-1.5 gap-1.5 ${className}`}
       >
         {items.map((item) => {
           const active = activeId === item.id;
@@ -36,14 +36,14 @@ export function ResponsiveTabs<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[38px] py-1.5 text-xs font-semibold rounded-[4px] border-[2.5px] btn-tactile ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 text-xs font-semibold rounded-[4px] border whitespace-nowrap btn-tactile ${
                 active
                   ? "bg-white text-[#3B4FBF] border-[#3B4FBF]"
                   : "bg-white/80 text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"
               }`}
             >
               {item.icon}
-              <span className="truncate">{item.label}</span>
+              <span>{item.label}</span>
             </button>
           );
         })}
@@ -54,7 +54,7 @@ export function ResponsiveTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`card-clean rounded-md p-1.5 grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 bg-white ${className}`}
+      className={`card-clean rounded-md p-1.5 flex flex-wrap items-center gap-1.5 bg-white ${className}`}
     >
       {items.map((item) => {
         const active = activeId === item.id;
@@ -65,14 +65,14 @@ export function ResponsiveTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
               active
                 ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                 : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"
             }`}
           >
             {item.icon}
-            <span className="truncate">{item.label}</span>
+            <span>{item.label}</span>
           </button>
         );
       })}

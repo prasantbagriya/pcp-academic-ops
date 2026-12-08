@@ -223,7 +223,7 @@ export function ProfileBioCard({
               <button
                 type="button"
                 onClick={startEdit}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit Bio-Data
@@ -283,7 +283,7 @@ export function ProfileBioCard({
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] hover:bg-[#F6F8FA] btn-tactile"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] hover:bg-[#F6F8FA] btn-tactile"
             >
               <X className="w-3.5 h-3.5" />
               Cancel
@@ -501,14 +501,14 @@ export function ProfileBioCard({
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="px-4 py-2 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-semibold text-[#010440] btn-tactile"
+              className="px-3.5 py-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-semibold text-[#010440] btn-tactile"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
               {saving ? "Saving..." : "Save Bio-Data"}

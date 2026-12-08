@@ -7,9 +7,11 @@ namespace App\Http\Controllers\Api;
 use App\Enums\HuiActivity;
 use App\Enums\MonitoringStatus;
 use App\Enums\ObjectionStatus;
+use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
 use App\Models\Faculty;
+use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
@@ -121,6 +123,13 @@ final class ResolutionAndNoticeController extends Controller
 
         $admin = $request->user();
         $objection->loadMissing(['faculty.user.pushSubscriptions', 'dprTask', 'monitoringLog']);
+
+        if ($objection->status !== ObjectionStatus::PENDING_AH) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: This resolution request has already been processed.',
+            ], 409);
+        }
 
         $isApprove = $data['decision'] === 'APPROVE';
         $newStatus = $isApprove ? ObjectionStatus::CCTV_VERIFIED_APPROVED : ObjectionStatus::CCTV_VERIFIED_REJECTED;
@@ -284,6 +293,46 @@ final class ResolutionAndNoticeController extends Controller
         /** @var Faculty $faculty */
         $faculty = Faculty::query()->with(['user.pushSubscriptions', 'homeCampus'])->findOrFail((int) $data['faculty_id']);
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+
+        if ($noticeDate > $todayIst) {
+            return response()->json([
+                'success' => false,
+                'message' => "Conditional lock: Cannot dispatch notices or complaints for a future date ({$noticeDate}).",
+            ], 422);
+        }
+
+        if (in_array($data['category'], ['COMPLAINT', 'COMPLIANCE_WARNING'], true) && $noticeDate === $todayIst) {
+            $dayTasks = FacultyDprTask::query()
+                ->with('monitoringLog')
+                ->where('faculty_id', $faculty->id)
+                ->whereDate('schedule_date', $noticeDate)
+                ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
+                ->get();
+
+            if ($dayTasks->isNotEmpty()) {
+                $anyCompletedOrMonitored = $dayTasks->contains(function (FacultyDprTask $t) use ($nowIst, $noticeDate): bool {
+                    if ($t->monitoringLog !== null) {
+                        return true;
+                    }
+                    $endAt = Carbon::createFromFormat(
+                        'Y-m-d H:i:s',
+                        $noticeDate.' '.substr((string) $t->end_time, 0, 8),
+                        'Asia/Kolkata'
+                    );
+
+                    return $nowIst->greaterThanOrEqualTo($endAt);
+                });
+
+                if (! $anyCompletedOrMonitored) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Conditional lock: Cannot issue a complaint or warning before any scheduled class or duty completes or is monitored on {$noticeDate}.",
+                    ], 422);
+                }
+            }
+        }
 
         $notice = $this->noticeDispatchService->issueNotice(
             faculty: $faculty,

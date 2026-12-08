@@ -55,7 +55,7 @@ function DonutMetric({
   const dash = (clamped / 100) * circ;
 
   return (
-    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border-2 border-[#CCD3D9] flex items-center gap-3">
+    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] flex items-center gap-3">
       <svg width="68" height="68" viewBox="0 0 68 68" className="shrink-0">
         <circle cx="34" cy="34" r={r} fill="none" stroke="#CCD3D9" strokeWidth="7" />
         <circle
@@ -74,8 +74,8 @@ function DonutMetric({
         </text>
       </svg>
       <div className="min-w-0">
-        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">{label}</div>
-        <div className="text-xs font-semibold text-[#010440] mt-0.5 break-words">{sub}</div>
+        <div className="text-[10px] font-bold uppercase text-[#4B71BF] truncate">{label}</div>
+        <div className="text-xs font-semibold text-[#010440] mt-0.5 cell-2line">{sub}</div>
       </div>
     </div>
   );
@@ -556,13 +556,13 @@ export function ReportsWorkspace({
       {/* Controls & Granularity Toolbar */}
       <div className="card-clean rounded-md p-3.5 bg-white space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-start gap-1.5">
             {canSwitchScope && (
               <>
                 <button
                   type="button"
                   onClick={() => setScope("ALL")}
-                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                     scope === "ALL"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                       : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -574,7 +574,7 @@ export function ReportsWorkspace({
                 <button
                   type="button"
                   onClick={() => setScope("INDIVIDUAL")}
-                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                     scope === "INDIVIDUAL"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                       : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -593,7 +593,7 @@ export function ReportsWorkspace({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-start gap-1.5">
             {(!canAllFaculty || data?.selected_faculty) && (
               <button
                 type="button"
@@ -604,7 +604,7 @@ export function ReportsWorkspace({
                     canAllFaculty && data?.selected_faculty ? data.selected_faculty.id : undefined
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap btn-tactile"
               >
                 <FileText className="w-3.5 h-3.5" />
                 Individual PDF
@@ -615,7 +615,7 @@ export function ReportsWorkspace({
               <button
                 type="button"
                 onClick={() => void downloadMasterReportPdf(exportParams)}
-                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] hover:border-[#010440] text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
               >
                 <Download className="w-3.5 h-3.5" />
                 Master PDF
@@ -626,7 +626,7 @@ export function ReportsWorkspace({
               <button
                 type="button"
                 onClick={() => void downloadExcelExport(data?.date_to || "2026-12-08")}
-                className="inline-flex items-center gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold whitespace-nowrap btn-tactile"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
                 Excel .xlsx
@@ -636,7 +636,7 @@ export function ReportsWorkspace({
         </div>
 
         {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#CCD3D9]/60">
+        <div className="flex flex-wrap items-center justify-start gap-1.5 pt-2 border-t border-[#CCD3D9]/60">
           <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
             Report Period:
           </span>
@@ -645,7 +645,7 @@ export function ReportsWorkspace({
               key={p}
               type="button"
               onClick={() => applyPreset(p)}
-              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold capitalize border-[2.5px] btn-tactile ${
+              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold capitalize border whitespace-nowrap btn-tactile ${
                 periodPreset === p
                   ? "bg-[#010440] text-white border-[#010440]"
                   : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -666,7 +666,7 @@ export function ReportsWorkspace({
               <select
                 value={selectedFacultyId}
                 onChange={(e) => setSelectedFacultyId(e.target.value)}
-                className="w-full px-2.5 py-2 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
               >
                 {(data?.faculty_options || []).map((f) => (
                   <option key={f.id} value={f.id}>
@@ -685,7 +685,7 @@ export function ReportsWorkspace({
               <select
                 value={campusId}
                 onChange={(e) => setCampusId(e.target.value)}
-                className="w-full px-2.5 py-2 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
               >
                 <option value="">All Campuses</option>
                 {(data?.campuses || []).map((c) => (
@@ -717,7 +717,7 @@ export function ReportsWorkspace({
                   setPeriodPreset("custom");
                   setDateFrom(e.target.value);
                 }}
-                className="w-full px-2.5 py-1.5 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
               />
             </label>
 
@@ -732,7 +732,7 @@ export function ReportsWorkspace({
                   setPeriodPreset("custom");
                   setDateTo(e.target.value);
                 }}
-                className="w-full px-2.5 py-1.5 border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
               />
             </label>
           </div>
@@ -741,7 +741,7 @@ export function ReportsWorkspace({
             <button
               type="button"
               onClick={() => void loadReport()}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-[2.5px] border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
+              className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold whitespace-nowrap btn-tactile"
             >
               <Filter className="w-3.5 h-3.5" />
               Generate Report
@@ -751,7 +751,7 @@ export function ReportsWorkspace({
       </div>
 
       {error && (
-        <div className="p-3 rounded-[4px] bg-rose-50 border-2 border-rose-300 text-xs font-semibold text-rose-800">
+        <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
           {error}
         </div>
       )}
@@ -888,9 +888,11 @@ export function ReportsWorkspace({
                         <div className="space-y-2.5 tabular-nums">
                           {data.visual_series.task_type_breakdown.map((item) => (
                             <div key={item.task_type} className="space-y-1">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-semibold text-[#010440]">{item.label}</span>
-                                <span className="font-mono text-[#3B4FBF] font-bold">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-semibold text-[#010440] cell-2line min-w-0">
+                                  {item.label}
+                                </span>
+                                <span className="font-mono text-[#3B4FBF] font-bold shrink-0">
                                   {item.hours}h ({item.pct}%)
                                 </span>
                               </div>
@@ -913,11 +915,11 @@ export function ReportsWorkspace({
                         <div className="space-y-2.5 tabular-nums">
                           {data.visual_series.campus_comparison.map((c) => (
                             <div key={c.campus_code} className="space-y-1">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-[#010440]">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-bold text-[#010440] cell-2line min-w-0">
                                   {c.campus_code} ({c.faculty_count} fac · {c.tasks_count} slots)
                                 </span>
-                                <span className="font-mono text-[#3B4FBF] font-semibold">
+                                <span className="font-mono text-[#3B4FBF] font-semibold shrink-0">
                                   {c.scheduled_hours}h / {c.credit_hours}h cred
                                 </span>
                               </div>
@@ -934,13 +936,17 @@ export function ReportsWorkspace({
                         </div>
 
                         {data.scope === "ALL" && (
-                          <div className="pt-2 border-t border-[#CCD3D9]/60 grid grid-cols-2 sm:grid-cols-4 gap-1.5 tabular-nums">
+                          <div className="pt-2 border-t border-[#CCD3D9]/60 grid grid-cols-1 sm:grid-cols-3 gap-1.5 tabular-nums">
                             {data.visual_series.compliance_buckets.map((b) => (
                               <div
                                 key={b.key}
-                                className="p-2 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9]"
+                                className={`p-2 rounded-[4px] border ${
+                                  b.key === "COMPLIANT"
+                                    ? "bg-[#99A637]/15 border-[#99A637]/50"
+                                    : "bg-rose-50 border-rose-200"
+                                }`}
                               >
-                                <div className="text-[10px] font-semibold text-slate-500">
+                                <div className="text-[10px] font-semibold text-slate-600 cell-2line">
                                   {b.bucket}
                                 </div>
                                 <div className="text-sm font-bold text-[#010440]">{b.count}</div>
@@ -962,7 +968,7 @@ export function ReportsWorkspace({
                           value={tableSearch}
                           onChange={(e) => setTableSearch(e.target.value)}
                           placeholder="Search rows in this table..."
-                          className="w-full pl-8 pr-3 py-1.5 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+                          className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
                         />
                       </div>
 
@@ -975,7 +981,7 @@ export function ReportsWorkspace({
                                 e.target.value as typeof facultyComplianceFilter
                               )
                             }
-                            className="px-2.5 py-1.5 text-xs border-2 border-[#CCD3D9] rounded-[4px] bg-white font-semibold"
+                            className="px-2.5 py-1.5 text-xs border border-[#CCD3D9] rounded-[4px] bg-white font-semibold"
                           >
                             <option value="ALL">All Statuses</option>
                             <option value="COMPLIANT">Compliant</option>
@@ -988,7 +994,7 @@ export function ReportsWorkspace({
                         <button
                           type="button"
                           onClick={() => void downloadReportCsv(currentTab, exportParams)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-[2.5px] border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
                         >
                           <Download className="w-3.5 h-3.5" />
                           Export CSV
@@ -997,7 +1003,7 @@ export function ReportsWorkspace({
                     </div>
 
                     {currentTab === "all_faculty" && (
-                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
                         <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1051,7 +1057,7 @@ export function ReportsWorkspace({
                                         setScope("INDIVIDUAL");
                                         setActiveTab("visuals");
                                       }}
-                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] hover:border-[#010440] text-[10px] font-semibold btn-tactile"
+                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] text-[10px] font-semibold btn-tactile"
                                     >
                                       Individual
                                     </button>
@@ -1065,7 +1071,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "daily" && (
-                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
                         <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1123,7 +1129,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "weekly" && (
-                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
                         <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1162,7 +1168,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "monthly" && (
-                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
                         <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1203,7 +1209,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "eod" && (
-                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
                         <table className="w-full min-w-[1080px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1276,7 +1282,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "governance" && (
-                      <div className="overflow-x-auto ocs-scroll border-2 border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
                         <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>

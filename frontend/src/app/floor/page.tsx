@@ -40,6 +40,7 @@ interface FloorTaskItem {
   start_time: string;
   end_time: string;
   duration_minutes: number;
+  can_log_now?: boolean;
   monitoring_log: {
     id: number;
     status: string;
@@ -237,9 +238,9 @@ export default function FloorQueuePage() {
       title="Floor & House Incharge — Room & Arrival Monitor"
       subtitle="Room-wise faculty arrival tracker, live time-window filtering & instant direct approval"
       headerActions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto">
           {liveTimeIst && (
-            <span className="px-2.5 py-1 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9] text-[11px] font-mono font-semibold text-[#010440] tabular-nums">
+            <span className="px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[11px] font-mono font-semibold text-[#010440] whitespace-nowrap tabular-nums">
               IST {liveTimeIst}
             </span>
           )}
@@ -247,74 +248,123 @@ export default function FloorQueuePage() {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
         </div>
       }
     >
-      <div className="card-clean rounded-xl p-3.5 mb-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {user.role === "ADMIN_HEAD" ? (
-              <select
-                value={campusId}
-                onChange={(e) => {
-                  setCampusId(Number(e.target.value));
-                  setBuildingId(0);
-                  setTimeWindow("");
-                }}
-                className="w-full sm:w-auto max-w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white font-semibold text-[#010440]"
-              >
-                {(meta?.campuses || []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} — {c.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="px-3 py-1.5 rounded-lg bg-[#010440] text-white text-xs font-bold">
-                Campus: {user.campus?.code}
-              </span>
-            )}
-
+      <div className="card-clean rounded-md p-3.5 mb-4 space-y-2.5 bg-white">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+          {user.role === "ADMIN_HEAD" ? (
             <select
-              value={timeWindow}
+              aria-label="Filter Campus"
+              value={campusId}
               onChange={(e) => {
-                setTimeWindow(e.target.value);
-                setOnlyLive(false);
+                setCampusId(Number(e.target.value));
+                setBuildingId(0);
+                setTimeWindow("");
               }}
-              className="w-full sm:w-auto max-w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white font-medium text-[#010440] tabular-nums"
+              className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
             >
-              <option value="">All Time Windows ({timeWindows.length})</option>
-              {timeWindows.map((tw) => (
-                <option key={tw} value={tw}>
-                  Slot {tw}
+              {(meta?.campuses || []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code} — {c.name}
                 </option>
               ))}
             </select>
+          ) : (
+            <div className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold flex items-center">
+              Campus: {user.campus?.code}
+            </div>
+          )}
 
+          <select
+            aria-label="Filter Block or Building"
+            value={buildingId}
+            onChange={(e) => setBuildingId(Number(e.target.value))}
+            className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
+          >
+            <option value={0}>All Blocks ({rooms.length} rooms)</option>
+            {buildings.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.code} — {b.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter Time Window"
+            value={timeWindow}
+            onChange={(e) => {
+              setTimeWindow(e.target.value);
+              setOnlyLive(false);
+            }}
+            className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
+          >
+            <option value="">All Time Windows ({timeWindows.length})</option>
+            {timeWindows.map((tw) => (
+              <option key={tw} value={tw}>
+                Slot {tw}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative min-w-0">
+            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Faculty, room (B4-09), batch..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#CCD3D9]/50">
+          <div className="flex flex-wrap items-center justify-start gap-1.5 tabular-nums">
             <button
               type="button"
               onClick={() => {
                 setOnlyLive((v) => !v);
                 setTimeWindow("");
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] text-xs font-semibold btn-tactile ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap btn-tactile ${
                 onlyLive
                   ? "bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 font-bold"
-                  : "bg-white text-[#010440] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                  : "bg-white text-[#010440] border border-[#CCD3D9] hover:border-[#3B4FBF]"
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
               Live Now
             </button>
+
+            {[
+              { id: "ALL", label: `All (${stats.total})` },
+              { id: "PENDING", label: `Pending (${stats.pending})` },
+              { id: "LOGGED", label: `Logged (${stats.logged})` },
+              { id: "LOCKED", label: `Locked (${stats.locked})` },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setQueueFilter(f.id as typeof queueFilter)}
+                className={`px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                  queueFilter === f.id
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center justify-start gap-1.5">
             <button
               type="button"
               onClick={() => setViewMode("rooms")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                 viewMode === "rooms"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                   : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -326,94 +376,26 @@ export default function FloorQueuePage() {
             <button
               type="button"
               onClick={() => setViewMode("list")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                 viewMode === "list"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                   : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
               }`}
             >
               <List className="w-3.5 h-3.5" />
-              List ({visibleTasks.length})
+              Table ({visibleTasks.length})
             </button>
           </div>
         </div>
 
-        {/* Building / Floor Filter Pills */}
-        {buildings.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4B71BF] mr-1">
-              <Building2 className="w-3.5 h-3.5" /> Floor / Block:
-            </span>
-            <button
-              type="button"
-              onClick={() => setBuildingId(0)}
-              className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-[2.5px] btn-tactile ${
-                buildingId === 0
-                  ? "bg-[#010440] text-white border-[#010440]"
-                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
-              }`}
-            >
-              All ({rooms.length} rooms)
-            </button>
-            {buildings.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => setBuildingId(b.id)}
-                className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border-[2.5px] btn-tactile ${
-                  buildingId === b.id
-                    ? "bg-[#010440] text-white border-[#010440]"
-                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
-                }`}
-              >
-                {b.code}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#CCD3D9]/50">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter teacher code/name (RSZ), room no (B4-09), or batch..."
-              className="w-full pl-8 pr-3 py-2 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 tabular-nums">
-            {[
-              { id: "ALL", label: `All (${stats.total})` },
-              { id: "PENDING", label: `Pending (${stats.pending})` },
-              { id: "LOGGED", label: `Logged (${stats.logged})` },
-              { id: "LOCKED", label: `Locked (${stats.locked})` },
-            ].map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setQueueFilter(f.id as typeof queueFilter)}
-                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-[2.5px] btn-tactile ${
-                  queueFilter === f.id
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
-                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="text-[11px] text-[#010440] bg-[#99A637]/15 border border-[#99A637]/60 rounded-lg px-3 py-1.5 font-medium">
-          Direct Approval Mode: Floor / House Incharge entries apply directly without Admin approval.
+        <div className="text-[11px] text-[#010440] bg-[#99A637]/15 border border-[#99A637]/40 rounded-[4px] px-3 py-1.5 font-medium flex items-center gap-1.5">
+          <Building2 className="w-3.5 h-3.5 text-[#010440] shrink-0" />
+          Direct Approval Mode: Floor entries save directly once class starts (no premature logging before slot start).
         </div>
       </div>
 
       {bannerMsg && (
-        <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#99A637]/20 border border-[#99A637] text-xs font-semibold text-[#010440]">
+        <div className="mb-4 px-3.5 py-2 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50 text-xs font-semibold text-[#010440]">
           {bannerMsg}
         </div>
       )}
@@ -421,14 +403,14 @@ export default function FloorQueuePage() {
       {busy ? (
         <div className="p-10 text-center text-sm text-slate-500">Loading room &amp; teacher queue...</div>
       ) : visibleTasks.length === 0 ? (
-        <div className="card-clean rounded-xl p-10 text-center text-xs text-slate-500">
+        <div className="card-clean rounded-md p-10 text-center text-xs text-slate-500">
           No active room assignments match your current floor / time-window / teacher filter.
         </div>
       ) : viewMode === "rooms" ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {roomOccupancyCards.slice(0, 60).map((roomGroup) => (
-            <div key={roomGroup.key} className="card-clean rounded-xl overflow-hidden flex flex-col">
-              <div className="px-3.5 py-2.5 bg-[#010440] text-white flex items-center justify-between">
+            <div key={roomGroup.key} className="card-clean rounded-md overflow-hidden flex flex-col">
+              <div className="px-3.5 py-2 bg-[#010440] text-white flex items-center justify-between">
                 <span className="font-mono text-xs font-bold">
                   {roomGroup.buildingCode} · Room {roomGroup.roomNo}
                 </span>
@@ -436,22 +418,27 @@ export default function FloorQueuePage() {
                   {roomGroup.tasks.length} slot(s)
                 </span>
               </div>
-              <div className="divide-y divide-[#CCD3D9]/50">
+              <div className="divide-y divide-[#CCD3D9]/50 bg-white">
                 {roomGroup.tasks.map((t) => {
                   const locked = Boolean(t.monitoring_log?.is_locked);
+                  const blockedPremature = t.can_log_now === false && user.role !== "ADMIN_HEAD";
+                  const isOk = t.monitoring_log?.status === "HELD";
+                  const isIssue =
+                    t.monitoring_log &&
+                    ["NAHI_HUA", "CANCELLED"].includes(t.monitoring_log.status);
                   return (
                     <div key={t.id} className="p-3 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
                           {t.start_time}–{t.end_time}
                         </span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#99A637]/20 text-[#010440]">
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440]">
                           {t.short_class_label || t.task_type}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440] shrink-0">
                           {t.faculty_code}
                         </span>
                         <span className="text-xs font-semibold text-[#010440] truncate">
@@ -461,7 +448,15 @@ export default function FloorQueuePage() {
 
                       <div className="flex items-center justify-between gap-2 pt-1">
                         {t.monitoring_log ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#010440] tabular-nums">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold tabular-nums ${
+                              isOk
+                                ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                : isIssue
+                                ? "bg-rose-50 border-rose-200 text-rose-800"
+                                : "bg-amber-50 border-amber-200 text-amber-900"
+                            }`}
+                          >
                             {locked ? (
                               <Lock className="w-3 h-3 text-slate-600" />
                             ) : (
@@ -471,17 +466,20 @@ export default function FloorQueuePage() {
                             <strong>{t.monitoring_log.actual_in_time || "—"}</strong>
                           </span>
                         ) : (
-                          <span className="text-[11px] font-semibold text-[#4B71BF]">
-                            Arrival Pending
+                          <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                            {blockedPremature ? `Upcoming (${t.start_time})` : "Arrival Pending"}
                           </span>
                         )}
 
                         <button
                           type="button"
+                          disabled={blockedPremature || (locked && user.role !== "ADMIN_HEAD")}
                           onClick={() => openLogger(t)}
-                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold btn-tactile"
+                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          {locked && user.role !== "ADMIN_HEAD"
+                          {blockedPremature
+                            ? `Starts ${t.start_time}`
+                            : locked && user.role !== "ADMIN_HEAD"
                             ? "Locked"
                             : t.monitoring_log
                             ? "Update"
@@ -496,71 +494,157 @@ export default function FloorQueuePage() {
           ))}
         </div>
       ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {visibleTasks.slice(0, 60).map((t) => {
-            const locked = Boolean(t.monitoring_log?.is_locked);
-            return (
-              <div
-                key={t.id}
-                className={`card-clean rounded-xl p-4 flex flex-col justify-between gap-3 ${
-                  t.monitoring_log ? "border-[#99A637]/60" : ""
-                }`}
-              >
-                <div>
+        <>
+          {/* Desktop Compact Horizontal-Scroll Queue Table */}
+          <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
+            <div className="overflow-x-auto ocs-scroll">
+              <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
+                <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                  <tr>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Slot</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Faculty</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Block &amp; Room</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Batch / Work</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap">Floor Status</th>
+                    <th className="px-3 py-2.5 whitespace-nowrap text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#CCD3D9]/60">
+                  {visibleTasks.slice(0, 120).map((t) => {
+                    const locked = Boolean(t.monitoring_log?.is_locked);
+                    const blockedPremature = t.can_log_now === false && user.role !== "ADMIN_HEAD";
+                    const isOk = t.monitoring_log?.status === "HELD";
+                    const isIssue =
+                      t.monitoring_log &&
+                      ["NAHI_HUA", "CANCELLED"].includes(t.monitoring_log.status);
+                    return (
+                      <tr key={t.id} className="hover:bg-[#F6F8FA]">
+                        <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
+                          {t.start_time}–{t.end_time}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="cell-2line max-w-[200px]">
+                            <span className="font-mono font-bold text-[#010440]">
+                              {t.faculty_code}
+                            </span>{" "}
+                            {t.faculty_name}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {t.building_code || "—"} · <strong>{t.room_no || "COMMON"}</strong>
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="cell-2line max-w-[210px]">
+                            {t.batch_display || t.short_class_label || t.task_type}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {t.monitoring_log ? (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                                isOk
+                                  ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                  : isIssue
+                                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                                  : "bg-amber-50 border-amber-200 text-amber-900"
+                              }`}
+                            >
+                              {t.monitoring_log.status} · {t.monitoring_log.actual_in_time || "—"} (
+                              {t.monitoring_log.credit_minutes}m)
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                              {blockedPremature ? `Upcoming (${t.start_time})` : "Pending Log"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={blockedPremature || (locked && user.role !== "ADMIN_HEAD")}
+                            onClick={() => openLogger(t)}
+                            className="px-2.5 py-1 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {blockedPremature
+                              ? `Starts ${t.start_time}`
+                              : locked && user.role !== "ADMIN_HEAD"
+                              ? "Locked"
+                              : t.monitoring_log
+                              ? "Update"
+                              : "Apply Log"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Mobile Card List View */}
+          <div className="md:hidden grid grid-cols-1 gap-2.5">
+            {visibleTasks.slice(0, 60).map((t) => {
+              const locked = Boolean(t.monitoring_log?.is_locked);
+              const blockedPremature = t.can_log_now === false && user.role !== "ADMIN_HEAD";
+              const isOk = t.monitoring_log?.status === "HELD";
+              const isIssue =
+                t.monitoring_log &&
+                ["NAHI_HUA", "CANCELLED"].includes(t.monitoring_log.status);
+              return (
+                <div key={t.id} className="card-clean rounded-md p-3 bg-white space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
-                      {t.start_time} – {t.end_time}
+                      {t.start_time}–{t.end_time}
                     </span>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#99A637]/20 text-[#010440]">
-                      {t.short_class_label || t.task_type}
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440]">
+                      {t.building_code || "—"} · {t.room_no || "COMMON"}
                     </span>
                   </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono font-bold text-[#3B4FBF]">{t.faculty_code}</span>
+                    <span className="font-semibold text-[#010440] truncate">{t.faculty_name}</span>
+                  </div>
+                  <div className="text-xs text-slate-600 truncate">
+                    {t.batch_display || t.short_class_label || t.task_type}
+                  </div>
+                  <div className="pt-2 border-t border-[#CCD3D9]/45 flex items-center justify-between gap-2">
+                    {t.monitoring_log ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold tabular-nums ${
+                          isOk
+                            ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                            : isIssue
+                            ? "bg-rose-50 border-rose-200 text-rose-800"
+                            : "bg-amber-50 border-amber-200 text-amber-900"
+                        }`}
+                      >
+                        {t.monitoring_log.status} · {t.monitoring_log.credit_minutes}m
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold">
+                        {blockedPremature ? `Starts ${t.start_time}` : "Pending Log"}
+                      </span>
+                    )}
 
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <span className="font-mono font-bold text-sm px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440]">
-                      {t.faculty_code}
-                    </span>
-                    <span className="text-xs font-semibold text-[#010440] truncate">
-                      {t.faculty_name}
-                    </span>
-                  </div>
-
-                  <div className="text-xs text-slate-500 mt-1.5">
-                    {t.campus_code} · {t.building_code || "—"} · Room{" "}
-                    <strong className="text-[#010440]">{t.room_no || "COMMON"}</strong>
-                  </div>
-                  <div className="text-xs text-slate-700 mt-1 truncate font-medium">
-                    {t.batch_display || t.task_type}
+                    <button
+                      type="button"
+                      disabled={blockedPremature || (locked && user.role !== "ADMIN_HEAD")}
+                      onClick={() => openLogger(t)}
+                      className="px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50"
+                    >
+                      {blockedPremature
+                        ? `Wait ${t.start_time}`
+                        : locked && user.role !== "ADMIN_HEAD"
+                        ? "Locked"
+                        : "Apply Log"}
+                    </button>
                   </div>
                 </div>
-
-                <div className="pt-3 border-t border-[#CCD3D9]/45 flex items-center justify-between gap-2">
-                  {t.monitoring_log ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#010440] tabular-nums">
-                      {locked ? (
-                        <Lock className="w-3.5 h-3.5 text-slate-600" />
-                      ) : (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#99A637]" />
-                      )}
-                      {t.monitoring_log.status} · In {t.monitoring_log.actual_in_time || "—"} (
-                      {t.monitoring_log.credit_minutes}m)
-                    </span>
-                  ) : (
-                    <span className="text-[11px] text-[#4B71BF] font-semibold">Pending Log</span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => openLogger(t)}
-                    className="px-3.5 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
-                  >
-                    {locked && user.role !== "ADMIN_HEAD" ? "Locked" : "Apply Log"}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </>
       )}
 
       <SideDrawer
@@ -598,7 +682,7 @@ export default function FloorQueuePage() {
                     key={opt.id}
                     type="button"
                     onClick={() => setStatus(opt.id)}
-                    className={`py-2 px-3 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                    className={`py-2 px-3 rounded-[4px] text-xs font-semibold border btn-tactile ${
                       status === opt.id
                         ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
                         : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
@@ -707,13 +791,13 @@ export default function FloorQueuePage() {
               <button
                 type="button"
                 onClick={() => setSelectedTask(null)}
-                className="px-4 py-2 text-xs font-semibold border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] bg-white rounded-[4px] btn-tactile"
+                className="px-4 py-2 text-xs font-semibold border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-[2.5px] border-[#3B4FBF] hover:border-[#010440] rounded-[4px] btn-tactile"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] rounded-[4px] btn-tactile"
               >
                 Apply Directly
               </button>

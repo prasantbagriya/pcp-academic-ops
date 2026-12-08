@@ -37,7 +37,7 @@ export function SideDrawer({
       <div
         role="dialog"
         aria-modal="true"
-        className={`bg-white h-full ${widthClass} w-full border-l-2 border-[#CCD3D9] flex flex-col`}
+        className={`bg-white h-full ${widthClass} w-full border-l border-[#CCD3D9] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#CCD3D9] bg-[#F6F8FA] flex items-start justify-between gap-3 shrink-0">
@@ -51,7 +51,7 @@ export function SideDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="p-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile shrink-0"
+            className="p-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

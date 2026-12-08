@@ -438,17 +438,17 @@ export default function OcsMatrixPage() {
       title="7 OCS Excel-Matrix Grids"
       subtitle="Room-time timetable canvas synced live with Faculty DPR timelines"
       headerActions={
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto">
           <input
             type="date"
             value={scheduleDate}
             onChange={(e) => setScheduleDate(e.target.value)}
-            className="w-full sm:w-auto px-2.5 py-1.5 text-xs font-medium border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
           <button
             type="button"
             onClick={() => openCreateDrawer()}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Slot
@@ -458,7 +458,7 @@ export default function OcsMatrixPage() {
     >
       {/* Structured Wing / Campus / Block Selector Toolbar */}
       <div className="card-clean rounded-md p-3.5 mb-4 space-y-3 bg-white">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end text-xs">
+        <div className="grid grid-cols-2 lg:grid-cols-12 gap-2.5 items-end text-xs">
           <label className="space-y-1 lg:col-span-3">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               Campus / Wing
@@ -470,7 +470,7 @@ export default function OcsMatrixPage() {
                 setSelectedDivId("ALL");
                 setSelectedBuildingCode("ALL");
               }}
-              className="w-full px-2.5 py-2 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+              className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
             >
               <option value="ALL">All Campuses ({meta?.campuses.length || 0})</option>
               {(meta?.campuses || []).map((c) => (
@@ -491,7 +491,7 @@ export default function OcsMatrixPage() {
                 setSelectedDivId(e.target.value);
                 setSelectedBuildingCode("ALL");
               }}
-              className="w-full px-2.5 py-2 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+              className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
             >
               <option value="ALL">All Divisions ({filteredDivisions.length})</option>
               {filteredDivisions.map((div) => (
@@ -509,7 +509,7 @@ export default function OcsMatrixPage() {
             <select
               value={selectedBuildingCode}
               onChange={(e) => setSelectedBuildingCode(e.target.value)}
-              className="w-full px-2.5 py-2 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+              className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
             >
               <option value="ALL">All Blocks ({matrix?.columns.length || 0})</option>
               {matrixBuildings.map((b) => (
@@ -527,7 +527,7 @@ export default function OcsMatrixPage() {
             <select
               value={publishStage}
               onChange={(e) => setPublishStage(e.target.value)}
-              className="w-full px-2.5 py-2 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+              className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
             >
               <option value="TARGET_5PM">5:00 PM Target Publish</option>
               <option value="FINAL_10PM">10:00 PM Final Cutoff</option>
@@ -535,12 +535,12 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <div className="lg:col-span-2">
+          <div className="col-span-2 lg:col-span-2">
             <button
               type="button"
               onClick={handlePublish}
               disabled={publishing}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile disabled:opacity-60"
+              className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
             >
               <Send className="w-3.5 h-3.5" />
               {publishing ? "Publishing..." : "Publish & Alert"}
@@ -550,13 +550,13 @@ export default function OcsMatrixPage() {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-[#CCD3D9]/50">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
             <input
               type="text"
               value={gridSearch}
               onChange={(e) => setGridSearch(e.target.value)}
               placeholder="Highlight faculty, batch, room..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs border-[2.5px] border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -797,7 +797,7 @@ export default function OcsMatrixPage() {
           onClick={() => setDrawerOpen(false)}
         >
           <div
-            className="bg-white h-full max-w-md w-full border-l-2 border-[#CCD3D9] flex flex-col"
+            className="bg-white h-full max-w-md w-full border-l border-[#CCD3D9] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 bg-[#010440] text-white flex items-center justify-between">
@@ -812,7 +812,7 @@ export default function OcsMatrixPage() {
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="p-1.5 rounded-[4px] border-[2.5px] border-white/30 hover:border-white"
+                className="p-1.5 rounded-[4px] border border-white/30 hover:border-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -844,7 +844,7 @@ export default function OcsMatrixPage() {
                       setFormExecCampusId(String(nextDiv.campus_id));
                     }
                   }}
-                  className="w-full px-2.5 py-2 text-xs border-[2.5px] border-[#CCD3D9] rounded-[4px] bg-white font-semibold"
+                  className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-[4px] bg-white font-semibold"
                 >
                   {(meta?.ocs_divisions || []).map((div) => (
                     <option key={div.id} value={div.id}>
@@ -1070,7 +1070,7 @@ export default function OcsMatrixPage() {
                     type="button"
                     onClick={deleteSlot}
                     disabled={saving}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border-[2.5px] border-rose-400 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-rose-400 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete
@@ -1083,14 +1083,14 @@ export default function OcsMatrixPage() {
                   <button
                     type="button"
                     onClick={() => setDrawerOpen(false)}
-                    className="px-3.5 py-2 rounded-[4px] border-[2.5px] border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
+                    className="px-3.5 py-2 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="px-4 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                    className="px-4 py-2 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                   >
                     {saving ? "Saving..." : "Save & Sync DPR"}
                   </button>

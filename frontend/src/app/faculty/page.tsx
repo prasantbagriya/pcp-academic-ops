@@ -198,7 +198,7 @@ export default function FacultyDprPage() {
                 key={chip.id}
                 type="button"
                 onClick={() => setDirFilter(chip.id as typeof dirFilter)}
-                className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold border-[2.5px] btn-tactile ${
+                className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
                   dirFilter === chip.id
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                     : "bg-white text-slate-600 border-[#CCD3D9] hover:border-[#4B71BF]"
@@ -450,7 +450,7 @@ export default function FacultyDprPage() {
                             type="button"
                             onClick={() => removeManualTask(t.id)}
                             title="Delete manual non-OCS slot"
-                            className="p-2 rounded-[4px] border-[2.5px] border-[#CCD3D9] text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
+                            className="p-2 rounded-[4px] border border-[#CCD3D9] text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -509,7 +509,7 @@ export default function FacultyDprPage() {
 
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border-[2.5px] border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Task

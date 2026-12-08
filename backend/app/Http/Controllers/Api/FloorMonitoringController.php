@@ -112,37 +112,46 @@ final class FloorMonitoringController extends Controller
                 'buildings' => $buildingsQuery->get(['id', 'campus_id', 'code', 'name']),
                 'rooms' => $roomsQuery->get(['id', 'campus_id', 'building_id', 'room_no', 'room_type']),
                 'time_windows' => $timeWindows,
-                'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
-                    'id' => $t->id,
-                    'faculty_id' => $t->faculty_id,
-                    'faculty_code' => $t->faculty?->faculty_code,
-                    'faculty_name' => $t->faculty?->name,
-                    'campus_code' => $t->campus?->code,
-                    'building_id' => $t->building_id,
-                    'building_code' => $t->building?->code,
-                    'room_id' => $t->room_id,
-                    'room_no' => $t->room?->room_no,
-                    'batch_display' => $t->batch_display,
-                    'short_class_label' => $t->short_class_label,
-                    'subject' => $t->subject,
-                    'task_type' => $t->task_type->value,
-                    'start_time' => substr((string) $t->start_time, 0, 5),
-                    'end_time' => substr((string) $t->end_time, 0, 5),
-                    'duration_minutes' => $t->duration_minutes,
-                    'monitoring_log' => $t->monitoringLog ? [
-                        'id' => $t->monitoringLog->id,
-                        'status' => $t->monitoringLog->status->value,
-                        'hui_activity' => $t->monitoringLog->hui_activity->value,
-                        'actual_in_time' => $t->monitoringLog->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
-                        'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
-                        'substitute_faculty_code' => $t->monitoringLog->substituteFaculty?->faculty_code,
-                        'credit_minutes' => $t->monitoringLog->credit_minutes,
-                        'student_count' => $t->monitoringLog->student_count,
-                        'remark' => $t->monitoringLog->remark,
-                        'is_locked' => $t->monitoringLog->is_locked || ($t->monitoringLog->lock_at !== null && now()->greaterThan($t->monitoringLog->lock_at)),
-                        'lock_at' => $t->monitoringLog->lock_at?->toIso8601String(),
-                    ] : null,
-                ])->values()->all(),
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $user): array {
+                    $startAt = Carbon::createFromFormat(
+                        'Y-m-d H:i:s',
+                        $date.' '.substr((string) $t->start_time, 0, 8),
+                        'Asia/Kolkata'
+                    );
+
+                    return [
+                        'id' => $t->id,
+                        'faculty_id' => $t->faculty_id,
+                        'faculty_code' => $t->faculty?->faculty_code,
+                        'faculty_name' => $t->faculty?->name,
+                        'campus_code' => $t->campus?->code,
+                        'building_id' => $t->building_id,
+                        'building_code' => $t->building?->code,
+                        'room_id' => $t->room_id,
+                        'room_no' => $t->room?->room_no,
+                        'batch_display' => $t->batch_display,
+                        'short_class_label' => $t->short_class_label,
+                        'subject' => $t->subject,
+                        'task_type' => $t->task_type->value,
+                        'start_time' => substr((string) $t->start_time, 0, 5),
+                        'end_time' => substr((string) $t->end_time, 0, 5),
+                        'duration_minutes' => $t->duration_minutes,
+                        'can_log_now' => $user->isAdminHead() || now('Asia/Kolkata')->greaterThanOrEqualTo($startAt),
+                        'monitoring_log' => $t->monitoringLog ? [
+                            'id' => $t->monitoringLog->id,
+                            'status' => $t->monitoringLog->status->value,
+                            'hui_activity' => $t->monitoringLog->hui_activity->value,
+                            'actual_in_time' => $t->monitoringLog->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
+                            'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
+                            'substitute_faculty_code' => $t->monitoringLog->substituteFaculty?->faculty_code,
+                            'credit_minutes' => $t->monitoringLog->credit_minutes,
+                            'student_count' => $t->monitoringLog->student_count,
+                            'remark' => $t->monitoringLog->remark,
+                            'is_locked' => $t->monitoringLog->is_locked || ($t->monitoringLog->lock_at !== null && now()->greaterThan($t->monitoringLog->lock_at)),
+                            'lock_at' => $t->monitoringLog->lock_at?->toIso8601String(),
+                        ] : null,
+                    ];
+                })->values()->all(),
             ],
         ]);
     }
@@ -155,6 +164,19 @@ final class FloorMonitoringController extends Controller
                 'success' => false,
                 'message' => 'Forbidden: Floor Incharge can monitor only their assigned campus.',
             ], 403);
+        }
+
+        $taskDate = $task->schedule_date->toDateString();
+        $taskStartAt = Carbon::createFromFormat(
+            'Y-m-d H:i:s',
+            $taskDate.' '.substr((string) $task->start_time, 0, 8),
+            'Asia/Kolkata'
+        );
+        if (! $user->isAdminHead() && now('Asia/Kolkata')->lessThan($taskStartAt)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: Attendance cannot be logged before the scheduled slot start time ('.substr((string) $task->start_time, 0, 5)." IST on {$taskDate}).",
+            ], 422);
         }
 
         $existing = MonitoringLog::query()->where('dpr_task_id', $task->id)->first();
