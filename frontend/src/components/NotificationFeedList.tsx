@@ -13,7 +13,7 @@ export function NotificationFeedList({
 }) {
   if (items.length === 0) {
     return (
-      <div className="p-6 rounded-xl border border-[#CCD3D9] bg-[#F6F8FA] text-center text-xs text-slate-500">
+      <div className="p-6 rounded-xl border border-slate-200 bg-[#F6F8FA] text-center text-xs text-slate-500">
         {emptyText}
       </div>
     );
@@ -31,7 +31,7 @@ export function NotificationFeedList({
         return (
           <div
             key={n.id}
-            className="rounded-xl border border-[#CCD3D9] bg-white p-3.5 space-y-2"
+            className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -44,7 +44,7 @@ export function NotificationFeedList({
                 >
                   {n.channel}
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#F1F4F7] border border-[#CCD3D9] text-[#010440]">
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#F1F4F7] border border-slate-200 text-[#010440]">
                   {eventLabel}
                 </span>
                 {n.faculty?.faculty_code && (
@@ -54,7 +54,7 @@ export function NotificationFeedList({
                 )}
               </div>
 
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-slate-600">
+              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-slate-600">
                 {n.status}
               </span>
             </div>
@@ -67,7 +67,7 @@ export function NotificationFeedList({
             </div>
 
             {changes.length > 0 && (
-              <div className="rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]/70 p-2.5 space-y-1">
+              <div className="rounded-lg bg-[#F6F8FA] border border-slate-200/70 p-2.5 space-y-1">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
                   What Changed
                 </div>
@@ -77,7 +77,7 @@ export function NotificationFeedList({
                     className="text-[11px] flex flex-wrap items-center gap-1.5 text-[#010440]"
                   >
                     <span className="font-semibold">{c.field}:</span>
-                    <span className="px-1.5 py-0.5 rounded bg-white border border-[#CCD3D9] text-slate-500 line-through">
+                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500 line-through">
                       {c.old}
                     </span>
                     <span className="text-[#4B71BF] font-bold">→</span>

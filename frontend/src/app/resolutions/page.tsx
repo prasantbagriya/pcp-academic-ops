@@ -183,7 +183,7 @@ export default function ResolutionsPage() {
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-[#CCD3D9] rounded-[4px] bg-white tabular-nums"
+              className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
             />
             {windowMeta?.can_submit_resolution && (
               <button
@@ -257,7 +257,7 @@ export default function ResolutionsPage() {
                   className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                     adminStatus === s.id
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                   }`}
                 >
                   {s.label}
@@ -278,7 +278,7 @@ export default function ResolutionsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search date, code, reason, status..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
             />
           </div>
         </div>
@@ -393,7 +393,7 @@ export default function ResolutionsPage() {
                 className={`py-2 px-3 rounded-[4px] text-xs font-bold btn-tactile ${
                   decision === "APPROVE"
                     ? "bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0"
-                    : "bg-white text-[#010440] border border-[#CCD3D9] hover:border-[#3B4FBF]"
+                    : "bg-white text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
                 Approve &amp; Apply Changes
@@ -404,7 +404,7 @@ export default function ResolutionsPage() {
                 className={`py-2 px-3 rounded-[4px] text-xs font-semibold border btn-tactile ${
                   decision === "REJECT"
                     ? "bg-rose-600 text-white border-rose-600"
-                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-rose-400"
+                    : "bg-white text-[#010440] border-slate-200 hover:border-rose-400"
                 }`}
               >
                 Reject Request
@@ -418,7 +418,7 @@ export default function ResolutionsPage() {
                   <select
                     value={adjStatus}
                     onChange={(e) => setAdjStatus(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
                   >
                     <option value="HELD">Held</option>
                     <option value="NAHI_HUA">Not Held</option>
@@ -432,7 +432,7 @@ export default function ResolutionsPage() {
                     type="time"
                     value={adjIn}
                     onChange={(e) => setAdjIn(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-[4px] tabular-nums"
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
                   />
                 </label>
                 <label className="space-y-1">
@@ -441,7 +441,7 @@ export default function ResolutionsPage() {
                     type="time"
                     value={adjOut}
                     onChange={(e) => setAdjOut(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-[4px] tabular-nums"
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
                   />
                 </label>
               </div>
@@ -458,12 +458,12 @@ export default function ResolutionsPage() {
                 value={adjNote}
                 onChange={(e) => setAdjNote(e.target.value)}
                 placeholder="e.g. Verified against lobby CCTV logs and arrival register."
-                className="w-full px-3 py-2 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px]"
+                className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px]"
               />
             </label>
 
             {resolveErr && (
-              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-300 text-xs text-rose-700">
+              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {resolveErr}
               </div>
             )}
@@ -472,7 +472,7 @@ export default function ResolutionsPage() {
               <button
                 type="button"
                 onClick={() => setReviewObj(null)}
-                className="px-4 py-2 text-xs font-semibold border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white rounded-[4px] btn-tactile"
+                className="px-4 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
@@ -502,7 +502,7 @@ export default function ResolutionsPage() {
                 required
                 value={selectedTaskId}
                 onChange={(e) => setSelectedTaskId(e.target.value)}
-                className="w-full px-3 py-1.5 border border-[#CCD3D9] rounded-[4px] bg-white"
+                className="w-full px-3 py-1.5 border border-slate-200 rounded-[4px] bg-white"
               >
                 <option value="">Select completed slot on {date}...</option>
                 {tasks.map((t) => (
@@ -522,7 +522,7 @@ export default function ResolutionsPage() {
             <select
               value={resType}
               onChange={(e) => setResType(e.target.value as typeof resType)}
-              className="w-full px-3 py-2 border border-[#CCD3D9] rounded-[4px] bg-white"
+              className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white"
             >
               <option value="TIMING_ERROR">Wrong Arrival / Exit Timing</option>
               <option value="SCHEDULE_ERROR">Wrong Schedule / Batch / Room</option>
@@ -537,7 +537,7 @@ export default function ResolutionsPage() {
               <select
                 value={reqStatus}
                 onChange={(e) => setReqStatus(e.target.value)}
-                className="w-full px-2 py-2 border border-[#CCD3D9] rounded-[4px] bg-white"
+                className="w-full px-2 py-2 border border-slate-200 rounded-[4px] bg-white"
               >
                 <option value="HELD">Held</option>
                 <option value="NAHI_HUA">Not Held</option>
@@ -551,7 +551,7 @@ export default function ResolutionsPage() {
                 type="time"
                 value={reqInTime}
                 onChange={(e) => setReqInTime(e.target.value)}
-                className="w-full px-2 py-2 border border-[#CCD3D9] rounded-[4px] tabular-nums"
+                className="w-full px-2 py-2 border border-slate-200 rounded-[4px] tabular-nums"
               />
             </label>
             <label className="space-y-1">
@@ -560,7 +560,7 @@ export default function ResolutionsPage() {
                 type="time"
                 value={reqOutTime}
                 onChange={(e) => setReqOutTime(e.target.value)}
-                className="w-full px-2 py-2 border border-[#CCD3D9] rounded-[4px] tabular-nums"
+                className="w-full px-2 py-2 border border-slate-200 rounded-[4px] tabular-nums"
               />
             </label>
           </div>
@@ -574,7 +574,7 @@ export default function ResolutionsPage() {
               value={resReason}
               onChange={(e) => setResReason(e.target.value)}
               placeholder="Explain exact timing or schedule correction required..."
-              className="w-full px-3 py-2 border border-[#CCD3D9] rounded-[4px]"
+              className="w-full px-3 py-2 border border-slate-200 rounded-[4px]"
             />
           </label>
 
@@ -582,7 +582,7 @@ export default function ResolutionsPage() {
             <button
               type="button"
               onClick={() => setSubmitDrawerOpen(false)}
-              className="px-4 py-2 border border-[#CCD3D9] rounded-[4px] bg-white font-semibold"
+              className="px-4 py-2 border border-slate-200 rounded-[4px] bg-white font-semibold"
             >
               Cancel
             </button>

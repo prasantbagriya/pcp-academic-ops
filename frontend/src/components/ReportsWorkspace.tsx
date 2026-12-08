@@ -55,7 +55,7 @@ function DonutMetric({
   const dash = (clamped / 100) * circ;
 
   return (
-    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] flex items-center gap-3">
+    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center gap-3">
       <svg width="68" height="68" viewBox="0 0 68 68" className="shrink-0">
         <circle cx="34" cy="34" r={r} fill="none" stroke="#CCD3D9" strokeWidth="7" />
         <circle
@@ -156,7 +156,7 @@ function MultiSegmentDonut({
           </text>
         </svg>
 
-        <div className="w-full min-w-0 space-y-1.5 text-[11px] sm:text-xs tabular-nums pt-2 border-t border-[#CCD3D9]/50">
+        <div className="w-full min-w-0 space-y-1.5 text-[11px] sm:text-xs tabular-nums pt-2 border-t border-slate-200/50">
           {segments.map((s, idx) => {
             const colorIdx = nonZero.findIndex((n) => n.label === s.label);
             const dotColor =
@@ -565,7 +565,7 @@ export function ReportsWorkspace({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                     scope === "ALL"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                      : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -577,7 +577,7 @@ export function ReportsWorkspace({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                     scope === "INDIVIDUAL"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                      : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                   }`}
                 >
                   <UserCheck className="w-3.5 h-3.5" />
@@ -626,7 +626,7 @@ export function ReportsWorkspace({
               <button
                 type="button"
                 onClick={() => void downloadExcelExport(data?.date_to || "2026-12-08")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap btn-tactile"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
                 Excel .xlsx
@@ -636,7 +636,7 @@ export function ReportsWorkspace({
         </div>
 
         {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom */}
-        <div className="flex flex-wrap items-center justify-start gap-1.5 pt-2 border-t border-[#CCD3D9]/60">
+        <div className="flex flex-wrap items-center justify-start gap-1.5 pt-2 border-t border-slate-200/60">
           <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
             Report Period:
           </span>
@@ -648,7 +648,7 @@ export function ReportsWorkspace({
               className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold capitalize border whitespace-nowrap btn-tactile ${
                 periodPreset === p
                   ? "bg-[#010440] text-white border-[#010440]"
-                  : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                  : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
               }`}
             >
               {p}
@@ -666,7 +666,7 @@ export function ReportsWorkspace({
               <select
                 value={selectedFacultyId}
                 onChange={(e) => setSelectedFacultyId(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
               >
                 {(data?.faculty_options || []).map((f) => (
                   <option key={f.id} value={f.id}>
@@ -685,7 +685,7 @@ export function ReportsWorkspace({
               <select
                 value={campusId}
                 onChange={(e) => setCampusId(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
               >
                 <option value="">All Campuses</option>
                 {(data?.campuses || []).map((c) => (
@@ -717,7 +717,7 @@ export function ReportsWorkspace({
                   setPeriodPreset("custom");
                   setDateFrom(e.target.value);
                 }}
-                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
               />
             </label>
 
@@ -732,7 +732,7 @@ export function ReportsWorkspace({
                   setPeriodPreset("custom");
                   setDateTo(e.target.value);
                 }}
-                className="w-full px-2.5 py-1.5 border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
               />
             </label>
           </div>
@@ -896,7 +896,7 @@ export function ReportsWorkspace({
                                   {item.hours}h ({item.pct}%)
                                 </span>
                               </div>
-                              <div className="h-2.5 bg-[#F6F8FA] border border-[#CCD3D9]">
+                              <div className="h-2.5 bg-[#F6F8FA] border border-slate-200">
                                 <div
                                   className="h-full bg-[#3B4FBF]"
                                   style={{ width: `${Math.max(3, item.pct)}%` }}
@@ -923,7 +923,7 @@ export function ReportsWorkspace({
                                   {c.scheduled_hours}h / {c.credit_hours}h cred
                                 </span>
                               </div>
-                              <div className="h-2.5 bg-[#F6F8FA] border border-[#CCD3D9]">
+                              <div className="h-2.5 bg-[#F6F8FA] border border-slate-200">
                                 <div
                                   className="h-full bg-[#010440]"
                                   style={{
@@ -936,7 +936,7 @@ export function ReportsWorkspace({
                         </div>
 
                         {data.scope === "ALL" && (
-                          <div className="pt-2 border-t border-[#CCD3D9]/60 grid grid-cols-1 sm:grid-cols-3 gap-1.5 tabular-nums">
+                          <div className="pt-2 border-t border-slate-200/60 grid grid-cols-1 sm:grid-cols-3 gap-1.5 tabular-nums">
                             {data.visual_series.compliance_buckets.map((b) => (
                               <div
                                 key={b.key}
@@ -968,7 +968,7 @@ export function ReportsWorkspace({
                           value={tableSearch}
                           onChange={(e) => setTableSearch(e.target.value)}
                           placeholder="Search rows in this table..."
-                          className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+                          className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
                         />
                       </div>
 
@@ -981,7 +981,7 @@ export function ReportsWorkspace({
                                 e.target.value as typeof facultyComplianceFilter
                               )
                             }
-                            className="px-2.5 py-1.5 text-xs border border-[#CCD3D9] rounded-[4px] bg-white font-semibold"
+                            className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
                           >
                             <option value="ALL">All Statuses</option>
                             <option value="COMPLIANT">Compliant</option>
@@ -1003,7 +1003,7 @@ export function ReportsWorkspace({
                     </div>
 
                     {currentTab === "all_faculty" && (
-                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1044,7 +1044,7 @@ export function ReportsWorkspace({
                                 <td className="px-3 py-2 whitespace-nowrap">{r.norm_hours}h</td>
                                 <td className="px-3 py-2 whitespace-nowrap">{r.eod_count}</td>
                                 <td className="px-3 py-2 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded-[4px] border border-[#CCD3D9] text-[10px] font-bold whitespace-nowrap">
+                                  <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 text-[10px] font-bold whitespace-nowrap">
                                     {r.compliance_status}
                                   </span>
                                 </td>
@@ -1071,7 +1071,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "daily" && (
-                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1110,7 +1110,7 @@ export function ReportsWorkspace({
                                   {r.actual_in || "—"} – {r.actual_out || "—"}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded-[4px] border border-[#CCD3D9] bg-[#F6F8FA] text-[10px] font-bold whitespace-nowrap">
+                                  <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-bold whitespace-nowrap">
                                     {r.log_status === "NAHI_HUA"
                                       ? "NOT HELD"
                                       : r.log_status === "CHHUTTI"
@@ -1129,7 +1129,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "weekly" && (
-                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1168,7 +1168,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "monthly" && (
-                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1209,7 +1209,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "eod" && (
-                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[1080px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
@@ -1268,7 +1268,7 @@ export function ReportsWorkspace({
                                           ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
                                           : r.eod_status === "NOT_COMPLETED"
                                             ? "bg-rose-50 border-rose-300 text-rose-700"
-                                            : "bg-[#F6F8FA] border-[#CCD3D9] text-slate-600"
+                                            : "bg-[#F6F8FA] border-slate-200 text-slate-600"
                                     }`}
                                   >
                                     {String(r.eod_status).replace(/_/g, " ")}
@@ -1282,7 +1282,7 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "governance" && (
-                      <div className="overflow-x-auto ocs-scroll border border-[#CCD3D9] rounded-[4px]">
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>

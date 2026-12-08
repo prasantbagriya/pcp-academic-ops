@@ -292,7 +292,7 @@ export function AppShell({
 
     return (
       <>
-        <div className="h-14 px-3.5 flex items-center justify-between border-b border-[#CCD3D9] shrink-0 bg-white">
+        <div className="h-14 px-3.5 flex items-center justify-between border-b border-slate-200 shrink-0 bg-white">
           <Link
             href={homeHref}
             prefetch={!IS_STATIC_EXPORT}
@@ -350,7 +350,7 @@ export function AppShell({
                 setMobileNavOpen(false);
                 setCmdOpen(true);
               }}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-[#F6F8FA] hover:bg-[#F1F4F7] border border-[#CCD3D9] text-xs font-medium text-[#010440] btn-tactile"
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-[#F6F8FA] hover:bg-[#F1F4F7] border border-slate-200 text-xs font-medium text-[#010440] btn-tactile"
             >
               <Search className="w-4 h-4 text-[#4B71BF] shrink-0" />
               <span>Quick Jump Faculty...</span>
@@ -382,7 +382,7 @@ export function AppShell({
                         className={`relative flex items-center gap-2.5 px-3 min-h-[38px] py-2 rounded-[4px] text-xs font-semibold border btn-tactile ${
                           active
                             ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                            : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
+                            : "text-[#010440] border-transparent hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7]"
                         }`}
                       >
                         {active && (
@@ -400,14 +400,14 @@ export function AppShell({
           ))}
         </div>
 
-        <div className="p-3 border-t border-[#CCD3D9] bg-[#F6F8FA] space-y-2.5 shrink-0">
+        <div className="p-3 border-t border-slate-200 bg-[#F6F8FA] space-y-2.5 shrink-0">
           <button
             type="button"
             onClick={enableWebPush}
             className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold btn-tactile ${
               pushReady
                 ? "bg-[#99A637]/15 border border-[#99A637]/50 text-[#010440]"
-                : "bg-white border border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]"
+                : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
             }`}
           >
             <Bell className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />
@@ -433,7 +433,7 @@ export function AppShell({
               onClick={handleLogout}
               title="Sign Out"
               aria-label="Sign Out"
-              className="p-2 rounded-[4px] bg-white border border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]/70 hover:bg-[#F1F4F7] btn-tactile shrink-0"
+              className="p-2 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/70 hover:bg-[#F1F4F7] btn-tactile shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -447,7 +447,7 @@ export function AppShell({
     <div className="min-h-screen flex bg-[var(--surface-canvas)] text-[#010440] overflow-x-hidden">
       {/* Desktop Left Navigation Rail (Clean White + High-Contrast Ink) */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-white text-[#010440] border-r border-[#CCD3D9] transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
+        className={`hidden lg:flex flex-col shrink-0 bg-white text-[#010440] border-r border-slate-200 transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
           collapsed ? "w-[72px]" : "w-[240px]"
         }`}
       >
@@ -467,7 +467,7 @@ export function AppShell({
         />
         <aside
           aria-label="Mobile Left Navigation"
-          className={`relative z-10 h-full w-[268px] max-w-[82vw] bg-white text-[#010440] border-r border-[#CCD3D9] flex flex-col transition-transform duration-200 ease-out ${
+          className={`relative z-10 h-full w-[268px] max-w-[82vw] bg-white text-[#010440] border-r border-slate-200 flex flex-col transition-transform duration-200 ease-out ${
             mobileNavOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
@@ -477,14 +477,14 @@ export function AppShell({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 bg-white border-b border-[#CCD3D9]">
+        <header className="sticky top-0 z-20 bg-white border-b border-slate-200">
           <div className="max-w-[1640px] mx-auto px-3 sm:px-5 lg:px-7 min-h-14 py-2 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
+                className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -507,7 +507,7 @@ export function AppShell({
                   void loadNotifications();
                 }}
                 aria-label="Notifications & Change Audit"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-[4px] bg-[#F6F8FA] hover:bg-white border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-medium text-[#010440] btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-[4px] bg-[#F6F8FA] hover:bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-medium text-[#010440] btn-tactile"
               >
                 <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 <span className="hidden sm:inline">Alerts</span>
@@ -521,11 +521,11 @@ export function AppShell({
                   type="button"
                   onClick={() => setCmdOpen(true)}
                   aria-label="Quick jump faculty"
-                  className="inline-flex items-center justify-center gap-1.5 min-w-[36px] h-9 px-2.5 rounded-[4px] bg-[#F6F8FA] hover:bg-white border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs text-slate-600 btn-tactile"
+                  className="inline-flex items-center justify-center gap-1.5 min-w-[36px] h-9 px-2.5 rounded-[4px] bg-[#F6F8FA] hover:bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-xs text-slate-600 btn-tactile"
                 >
                   <Search className="w-3.5 h-3.5 text-[#4B71BF]" />
                   <span className="hidden sm:inline">Quick Jump</span>
-                  <kbd className="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono bg-white border border-[#CCD3D9] rounded text-slate-500">
+                  <kbd className="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-200 rounded text-slate-500">
                     <Command className="w-2.5 h-2.5" />K
                   </kbd>
                 </button>
@@ -541,7 +541,7 @@ export function AppShell({
                   className={`inline-flex items-center justify-center w-9 h-9 rounded-full border btn-tactile shrink-0 ${
                     pathname === "/profile"
                       ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                      : "bg-[#F6F8FA] border-[#CCD3D9] hover:border-[#3B4FBF] text-[#010440]"
+                      : "bg-[#F6F8FA] border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
                   }`}
                 >
                   <UserCircle className="w-5 h-5" />
@@ -551,7 +551,7 @@ export function AppShell({
                   onClick={handleLogout}
                   aria-label="Sign Out"
                   title="Sign Out"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] bg-[#F6F8FA] hover:bg-rose-50 border border-[#CCD3D9] hover:border-rose-300 text-[#010440] hover:text-rose-800 btn-tactile shrink-0"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] bg-[#F6F8FA] hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-[#010440] hover:text-rose-800 btn-tactile shrink-0"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -562,7 +562,7 @@ export function AppShell({
           </div>
 
           {headerActions && (
-            <div className="sm:hidden border-t border-[#CCD3D9]/50 px-3 py-2 bg-[#F6F8FA] flex items-center justify-between gap-2">
+            <div className="sm:hidden border-t border-slate-200/50 px-3 py-2 bg-[#F6F8FA] flex items-center justify-between gap-2">
               {headerActions}
             </div>
           )}
@@ -581,7 +581,7 @@ export function AppShell({
         {/* Mobile Bottom Navigation Bar (Top 5 Permitted Routes, Remaining in Menu Drawer) */}
         <nav
           aria-label="Mobile Bottom Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#CCD3D9] px-1 py-1 flex items-center justify-between gap-1"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1 py-1 flex items-center justify-between gap-1"
         >
           {mobileBottomItems.map((item) => {
             const active = pathname === item.href;
@@ -594,7 +594,7 @@ export function AppShell({
                 className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border text-[10px] leading-tight font-semibold btn-tactile ${
                   active
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                    : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
+                    : "text-[#010440] border-transparent hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7]"
                 }`}
               >
                 <span className={active ? "text-white" : "text-[#4B71BF]"}>{item.icon}</span>
@@ -612,10 +612,10 @@ export function AppShell({
           onClick={() => setNotifOpen(false)}
         >
           <div
-            className="bg-white h-full max-w-lg w-full border-l border-[#CCD3D9] flex flex-col"
+            className="bg-white h-full max-w-lg w-full border-l border-slate-200 flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-[#CCD3D9] bg-[#F6F8FA] flex items-center justify-between gap-3">
+            <div className="px-5 py-4 border-b border-slate-200 bg-[#F6F8FA] flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-[#010440] flex items-center gap-2">
                   <Bell className="w-4 h-4 text-[#3B4FBF]" />
@@ -628,17 +628,17 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setNotifOpen(false)}
-                className="p-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
+                className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] btn-tactile"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="px-5 py-3 border-b border-[#CCD3D9]/70 bg-white flex flex-wrap items-center gap-2">
+            <div className="px-5 py-3 border-b border-slate-200/70 bg-white flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={enableWebPush}
-                className="px-3 py-1.5 rounded-[4px] border border-[#CCD3D9] bg-white hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] btn-tactile"
+                className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
               >
                 {pushReady ? "Device Push Active" : "Enable Device Push"}
               </button>
@@ -675,10 +675,10 @@ export function AppShell({
           onClick={() => setCmdOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl border border-[#CCD3D9] max-w-lg w-full overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-[#CCD3D9]/60 flex items-center gap-2.5">
+            <div className="px-4 py-3 border-b border-slate-200/60 flex items-center gap-2.5">
               <Search className="w-4 h-4 text-[#4B71BF]" />
               <input
                 type="text"
@@ -719,7 +719,7 @@ export function AppShell({
                       ({f.subject || "General"})
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9]/60 text-slate-600 tabular-nums">
+                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200/60 text-slate-600 tabular-nums">
                     {f.home_campus_code || "NA"} {f.emp_code ? `· ${f.emp_code}` : ""}
                   </span>
                 </button>

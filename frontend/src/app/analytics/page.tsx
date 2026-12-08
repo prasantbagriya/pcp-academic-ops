@@ -219,7 +219,7 @@ export default function AnalyticsPage() {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
           <button
             type="button"
@@ -289,7 +289,7 @@ export default function AnalyticsPage() {
             href="/notices"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/notices", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-bold text-[#010440] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] btn-tactile"
           >
             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Notices &amp; PDF Dispatch
@@ -338,7 +338,7 @@ export default function AnalyticsPage() {
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-2">
-                          <div className="flex-1 h-2 bg-[#F6F8FA] border border-[#CCD3D9] rounded-full overflow-hidden">
+                          <div className="flex-1 h-2 bg-[#F6F8FA] border border-slate-200 rounded-full overflow-hidden">
                             <div
                               className="h-full bg-[#3B4FBF] rounded-full"
                               style={{ width: `${pct}%` }}
@@ -539,7 +539,7 @@ export default function AnalyticsPage() {
             <div className="space-y-5">
               <form
                 onSubmit={handleUpload}
-                className="p-4 rounded-xl bg-[#F6F8FA] border border-[#CCD3D9] flex flex-wrap items-end gap-3"
+                className="p-4 rounded-xl bg-[#F6F8FA] border border-slate-200 flex flex-wrap items-end gap-3"
               >
                 <div>
                   <label className="block text-[11px] font-semibold text-[#010440] mb-1">
@@ -559,7 +559,7 @@ export default function AnalyticsPage() {
                   <select
                     value={uploadCampus}
                     onChange={(e) => setUploadCampus(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
                   >
                     <option value="PARC">PaRC</option>
                     <option value="PIRC">PiRC</option>
@@ -574,7 +574,7 @@ export default function AnalyticsPage() {
                   <select
                     value={uploadDiv}
                     onChange={(e) => setUploadDiv(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
                   >
                     <option value="NEET">NEET</option>
                     <option value="JEE">JEE</option>
@@ -593,7 +593,7 @@ export default function AnalyticsPage() {
               </form>
 
               {imports.map((run) => (
-                <div key={run.id} className="border border-[#CCD3D9] rounded-xl p-3.5 space-y-2">
+                <div key={run.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-[#010440] flex items-center gap-1.5">
                       <FileSpreadsheet className="w-4 h-4 text-[#3B4FBF]" />

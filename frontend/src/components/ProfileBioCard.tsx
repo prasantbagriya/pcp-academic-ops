@@ -49,7 +49,7 @@ function BioItem({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]/75 min-w-0">
+    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200/75 min-w-0">
       <div className="text-[10px] uppercase tracking-wider font-bold text-[#4B71BF] flex items-center gap-1">
         {icon}
         <span>{label}</span>
@@ -185,7 +185,7 @@ export function ProfileBioCard({
                 </span>
               )}
               {(profile.emp_code || profile.employee_code) && (
-                <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440] tabular-nums">
+                <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#010440] tabular-nums">
                   ID {profile.emp_code || profile.employee_code}
                 </span>
               )}
@@ -245,8 +245,8 @@ export function ProfileBioCard({
         )}
 
         {profile.stats && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-[#CCD3D9]/60 tabular-nums">
-            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200/60 tabular-nums">
+            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
               <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Total Duties</div>
               <div className="text-base font-bold text-[#010440]">
                 {profile.stats.total_scheduled_tasks}
@@ -258,7 +258,7 @@ export function ProfileBioCard({
                 {profile.stats.eod_submitted_count}
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]">
+            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
               <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
                 Open Resolutions
               </div>
@@ -266,7 +266,7 @@ export function ProfileBioCard({
                 {profile.stats.open_resolutions_count}
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]">
+            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
               <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Notices</div>
               <div className="text-base font-bold text-[#010440]">
                 {profile.stats.notices_count}
@@ -278,12 +278,12 @@ export function ProfileBioCard({
 
       {editing ? (
         <form onSubmit={handleSave} className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-4">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#CCD3D9]/60">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/60">
             <h3 className="text-sm font-bold text-[#010440]">Edit Complete Bio-Data</h3>
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] hover:bg-[#F6F8FA] btn-tactile"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] hover:bg-[#F6F8FA] btn-tactile"
             >
               <X className="w-3.5 h-3.5" />
               Cancel
@@ -298,7 +298,7 @@ export function ProfileBioCard({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -309,7 +309,7 @@ export function ProfileBioCard({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+91 98XXXXXXXX"
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -320,7 +320,7 @@ export function ProfileBioCard({
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
                 placeholder="e.g. NEET Biology / Floor Operations"
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -331,7 +331,7 @@ export function ProfileBioCard({
                 value={qualification}
                 onChange={(e) => setQualification(e.target.value)}
                 placeholder="e.g. M.Sc., B.Tech IIT, Ph.D."
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -343,7 +343,7 @@ export function ProfileBioCard({
                 max={65}
                 value={experienceYears}
                 onChange={(e) => setExperienceYears(e.target.value)}
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440] tabular-nums"
               />
             </label>
 
@@ -354,7 +354,7 @@ export function ProfileBioCard({
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Sikar / Jaipur"
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -364,7 +364,7 @@ export function ProfileBioCard({
                 type="date"
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440] tabular-nums"
               />
             </label>
 
@@ -373,7 +373,7 @@ export function ProfileBioCard({
               <select
                 value={gender}
                 onChange={(e) => setGender(e.target.value)}
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               >
                 <option value="">Select</option>
                 <option value="Male">Male</option>
@@ -390,7 +390,7 @@ export function ProfileBioCard({
                 value={bloodGroup}
                 onChange={(e) => setBloodGroup(e.target.value)}
                 placeholder="e.g. B+, O+"
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -400,7 +400,7 @@ export function ProfileBioCard({
                 type="text"
                 value={emergName}
                 onChange={(e) => setEmergName(e.target.value)}
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -410,7 +410,7 @@ export function ProfileBioCard({
                 type="text"
                 value={emergPhone}
                 onChange={(e) => setEmergPhone(e.target.value)}
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -422,7 +422,7 @@ export function ProfileBioCard({
                     type="text"
                     value={designation}
                     onChange={(e) => setDesignation(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
                   />
                 </label>
 
@@ -432,7 +432,7 @@ export function ProfileBioCard({
                     type="text"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
                   />
                 </label>
 
@@ -442,7 +442,7 @@ export function ProfileBioCard({
                     type="text"
                     value={empCode}
                     onChange={(e) => setEmpCode(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
                   />
                 </label>
 
@@ -452,7 +452,7 @@ export function ProfileBioCard({
                     type="date"
                     value={joiningDate}
                     onChange={(e) => setJoiningDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440] tabular-nums"
                   />
                 </label>
 
@@ -466,7 +466,7 @@ export function ProfileBioCard({
                     max={960}
                     value={minDutyMinutes}
                     onChange={(e) => setMinDutyMinutes(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440] tabular-nums"
                   />
                 </label>
               </>
@@ -481,7 +481,7 @@ export function ProfileBioCard({
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="Street / Sector / Quarters"
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
 
@@ -492,7 +492,7 @@ export function ProfileBioCard({
                 value={bioNotes}
                 onChange={(e) => setBioNotes(e.target.value)}
                 placeholder="Achievements, specialized batches, Olympiad mentorship..."
-                className="w-full px-3 py-2 border border-[#CCD3D9] rounded-lg bg-white text-[#010440]"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-[#010440]"
               />
             </label>
           </div>
@@ -501,7 +501,7 @@ export function ProfileBioCard({
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="px-3.5 py-1.5 rounded-[4px] border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-semibold text-[#010440] btn-tactile"
+              className="px-3.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#010440] btn-tactile"
             >
               Cancel
             </button>
@@ -564,7 +564,7 @@ export function ProfileBioCard({
             </div>
 
             {profile.assigned_campuses.length > 0 && (
-              <div className="pt-2 border-t border-[#CCD3D9]/60">
+              <div className="pt-2 border-t border-slate-200/60">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF] mb-2 flex items-center gap-1">
                   <Building2 className="w-3 h-3" />
                   Assigned Campuses & Divisions
@@ -576,7 +576,7 @@ export function ProfileBioCard({
                       className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
                         c.is_primary
                           ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                          : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9]"
+                          : "bg-[#F6F8FA] text-[#010440] border-slate-200"
                       }`}
                     >
                       {c.campus_code || c.campus_name}
@@ -636,12 +636,12 @@ export function ProfileBioCard({
             </div>
 
             {!profile.can_view_private && (
-              <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9] text-[11px] text-slate-500">
+              <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-500">
                 Personal DOB, blood group, and home address are private to the profile owner & Academic Head.
               </div>
             )}
 
-            <div className="p-3 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]/75">
+            <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200/75">
               <div className="text-[10px] uppercase tracking-wider font-bold text-[#4B71BF]">
                 Bio / Summary Notes
               </div>

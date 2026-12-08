@@ -180,7 +180,7 @@ export default function ProfileAndDirectoryPage() {
                     className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
                       roleGroup === r.id
                         ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                        : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                        : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                     }`}
                   >
                     {r.label}
@@ -196,14 +196,14 @@ export default function ProfileAndDirectoryPage() {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search name, code (RSZ, MKPC), EMP ID, qualification, subject, city..."
-                    className="w-full pl-8 pr-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                    className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                   />
                 </div>
 
                 <select
                   value={campusId}
                   onChange={(e) => setCampusId(e.target.value)}
-                  className="px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white font-medium text-[#010440] sm:w-56"
+                  className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium text-[#010440] sm:w-56"
                 >
                   <option value="">All Campuses</option>
                   {campuses.map((c) => (
@@ -265,7 +265,7 @@ export default function ProfileAndDirectoryPage() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-[#CCD3D9]/50 flex items-center justify-between text-[11px] text-slate-500">
+                    <div className="pt-2 border-t border-slate-200/50 flex items-center justify-between text-[11px] text-slate-500">
                       <span className="inline-flex items-center gap-1 truncate">
                         <Building2 className="w-3 h-3 shrink-0 text-[#4B71BF]" />
                         {p.city || "Sikar"}

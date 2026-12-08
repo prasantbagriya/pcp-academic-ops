@@ -170,7 +170,7 @@ export default function FacultyDprPage() {
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+          className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white text-[#010440] tabular-nums"
         />
       }
     >
@@ -184,7 +184,7 @@ export default function FacultyDprPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search code (RSZ, MKPC), EMP, name..."
-              className="w-full pl-8 pr-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+              className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
             />
           </div>
 
@@ -201,7 +201,7 @@ export default function FacultyDprPage() {
                 className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
                   dirFilter === chip.id
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                    : "bg-white text-slate-600 border-[#CCD3D9] hover:border-[#4B71BF]"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-[#4B71BF]"
                 }`}
               >
                 {chip.label}
@@ -209,7 +209,7 @@ export default function FacultyDprPage() {
             ))}
           </div>
 
-          <div className="max-h-[40vh] lg:max-h-[62vh] overflow-y-auto ocs-scroll divide-y divide-[#CCD3D9]/50 border border-[#CCD3D9]/80 rounded-lg">
+          <div className="max-h-[40vh] lg:max-h-[62vh] overflow-y-auto ocs-scroll divide-y divide-[#CCD3D9]/50 border border-slate-200/80 rounded-lg">
             {filteredFaculty.map((f) => {
               const active = f.id === selectedFacultyId;
               return (
@@ -272,7 +272,7 @@ export default function FacultyDprPage() {
                       </span>
                       <h2 className="text-lg font-bold text-[#010440]">{dpr.faculty.name}</h2>
                       {dpr.faculty.emp_code && (
-                        <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-[#F6F8FA] border border-[#CCD3D9] text-[#4B71BF] tabular-nums">
+                        <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-[#4B71BF] tabular-nums">
                           EMP {dpr.faculty.emp_code}
                         </span>
                       )}
@@ -304,7 +304,7 @@ export default function FacultyDprPage() {
 
                   {dpr.summary && (
                     <div className="flex flex-wrap gap-2 text-xs tabular-nums">
-                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]">
+                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
                         <div className="text-[10px] font-semibold text-[#4B71BF] uppercase">
                           Effective Duty
                         </div>
@@ -312,7 +312,7 @@ export default function FacultyDprPage() {
                           {dpr.summary.effective_duty_hours} hrs
                         </div>
                       </div>
-                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]">
+                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
                         <div className="text-[10px] font-semibold text-slate-500 uppercase">
                           Overlap Cut
                         </div>
@@ -333,14 +333,14 @@ export default function FacultyDprPage() {
                 </div>
 
                 {/* Shift Timeline Ruler */}
-                <div className="pt-3 border-t border-[#CCD3D9]/50">
+                <div className="pt-3 border-t border-slate-200/50">
                   <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1.5 font-mono tabular-nums">
                     <span>06:00 AM</span>
                     <span>12:00 PM</span>
                     <span>06:00 PM</span>
                     <span>09:00 PM</span>
                   </div>
-                  <div className="relative h-9 bg-[#F6F8FA] rounded-lg border border-[#CCD3D9] overflow-hidden">
+                  <div className="relative h-9 bg-[#F6F8FA] rounded-lg border border-slate-200 overflow-hidden">
                     {dpr.tasks.map((t) => {
                       const s = toMins(t.start_time);
                       const e = toMins(t.end_time);
@@ -377,7 +377,7 @@ export default function FacultyDprPage() {
                 </div>
 
                 {dpr.summary?.has_clash && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 flex items-center gap-2 font-semibold">
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2 font-semibold">
                     <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
                     Cross-campus or time conflict detected on this human timeline!
                   </div>
@@ -386,7 +386,7 @@ export default function FacultyDprPage() {
 
               {/* Merged Entries List */}
               <div className="card-clean rounded-xl overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-[#CCD3D9]/60 flex items-center justify-between text-xs font-bold text-[#010440]">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex items-center justify-between text-xs font-bold text-[#010440]">
                   <span className="inline-flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
                     Merged Schedule ({dpr.tasks.length} entries on {dpr.schedule_date})
@@ -410,7 +410,7 @@ export default function FacultyDprPage() {
                             <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
                               {t.start_time} – {t.end_time}
                             </span>
-                            <span className="text-[11px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9]/70 font-semibold text-[#010440]">
+                            <span className="text-[11px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200/70 font-semibold text-[#010440]">
                               {t.task_label || t.task_type}
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[#4B71BF]/12 text-[#010440] font-semibold">
@@ -450,7 +450,7 @@ export default function FacultyDprPage() {
                             type="button"
                             onClick={() => removeManualTask(t.id)}
                             title="Delete manual non-OCS slot"
-                            className="p-2 rounded-[4px] border border-[#CCD3D9] text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
+                            className="p-2 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -469,7 +469,7 @@ export default function FacultyDprPage() {
                   <select
                     value={taskType}
                     onChange={(e) => setTaskType(e.target.value as TaskType)}
-                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                   >
                     <option value="DOUBT_CLEARING">Doubt Clearing (DC)</option>
                     <option value="SMDP">SMDP</option>
@@ -482,7 +482,7 @@ export default function FacultyDprPage() {
                   <select
                     value={campusId}
                     onChange={(e) => setCampusId(Number(e.target.value))}
-                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                   >
                     {(meta?.campuses || []).map((c) => (
                       <option key={c.id} value={c.id}>
@@ -496,7 +496,7 @@ export default function FacultyDprPage() {
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
                     required
-                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                   />
 
                   <input
@@ -504,7 +504,7 @@ export default function FacultyDprPage() {
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
                     required
-                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                   />
 
                   <button
@@ -520,7 +520,7 @@ export default function FacultyDprPage() {
                   value={batchDisplay}
                   onChange={(e) => setBatchDisplay(e.target.value)}
                   placeholder="Task / description"
-                  className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
                 />
                 {formMsg && <p className="text-xs text-[#3B4FBF] font-medium">{formMsg}</p>}
               </form>

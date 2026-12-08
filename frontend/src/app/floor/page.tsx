@@ -240,7 +240,7 @@ export default function FloorQueuePage() {
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
           {liveTimeIst && (
-            <span className="px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[11px] font-mono font-semibold text-[#010440] whitespace-nowrap tabular-nums">
+            <span className="px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] font-mono font-semibold text-[#010440] whitespace-nowrap tabular-nums">
               IST {liveTimeIst}
             </span>
           )}
@@ -248,7 +248,7 @@ export default function FloorQueuePage() {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
         </div>
       }
@@ -264,7 +264,7 @@ export default function FloorQueuePage() {
                 setBuildingId(0);
                 setTimeWindow("");
               }}
-              className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
             >
               {(meta?.campuses || []).map((c) => (
                 <option key={c.id} value={c.id}>
@@ -282,7 +282,7 @@ export default function FloorQueuePage() {
             aria-label="Filter Block or Building"
             value={buildingId}
             onChange={(e) => setBuildingId(Number(e.target.value))}
-            className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
+            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
           >
             <option value={0}>All Blocks ({rooms.length} rooms)</option>
             {buildings.map((b) => (
@@ -299,7 +299,7 @@ export default function FloorQueuePage() {
               setTimeWindow(e.target.value);
               setOnlyLive(false);
             }}
-            className="w-full px-2.5 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
+            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
           >
             <option value="">All Time Windows ({timeWindows.length})</option>
             {timeWindows.map((tw) => (
@@ -316,12 +316,12 @@ export default function FloorQueuePage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Faculty, room (B4-09), batch..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#CCD3D9]/50">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50">
           <div className="flex flex-wrap items-center justify-start gap-1.5 tabular-nums">
             <button
               type="button"
@@ -332,7 +332,7 @@ export default function FloorQueuePage() {
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap btn-tactile ${
                 onlyLive
                   ? "bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 font-bold"
-                  : "bg-white text-[#010440] border border-[#CCD3D9] hover:border-[#3B4FBF]"
+                  : "bg-white text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45"
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -352,7 +352,7 @@ export default function FloorQueuePage() {
                 className={`px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                   queueFilter === f.id
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                    : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
                 {f.label}
@@ -367,7 +367,7 @@ export default function FloorQueuePage() {
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                 viewMode === "rooms"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                  : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -379,7 +379,7 @@ export default function FloorQueuePage() {
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                 viewMode === "list"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                  : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                  : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -432,13 +432,13 @@ export default function FloorQueuePage() {
                         <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
                           {t.start_time}–{t.end_time}
                         </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440]">
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                           {t.short_class_label || t.task_type}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440] shrink-0">
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] shrink-0">
                           {t.faculty_code}
                         </span>
                         <span className="text-xs font-semibold text-[#010440] truncate">
@@ -597,7 +597,7 @@ export default function FloorQueuePage() {
                     <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
                       {t.start_time}–{t.end_time}
                     </span>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440]">
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                       {t.building_code || "—"} · {t.room_no || "COMMON"}
                     </span>
                   </div>
@@ -608,7 +608,7 @@ export default function FloorQueuePage() {
                   <div className="text-xs text-slate-600 truncate">
                     {t.batch_display || t.short_class_label || t.task_type}
                   </div>
-                  <div className="pt-2 border-t border-[#CCD3D9]/45 flex items-center justify-between gap-2">
+                  <div className="pt-2 border-t border-slate-200/45 flex items-center justify-between gap-2">
                     {t.monitoring_log ? (
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold tabular-nums ${
@@ -685,7 +685,7 @@ export default function FloorQueuePage() {
                     className={`py-2 px-3 rounded-[4px] text-xs font-semibold border btn-tactile ${
                       status === opt.id
                         ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                        : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                        : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                     }`}
                   >
                     {opt.label}
@@ -702,7 +702,7 @@ export default function FloorQueuePage() {
                 <select
                   value={huiActivity}
                   onChange={(e) => setHuiActivity(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="AS_SCHEDULED">As Scheduled</option>
                   <option value="ARRANGEMENT">Arrangement (Substitute)</option>
@@ -718,7 +718,7 @@ export default function FloorQueuePage() {
                 <select
                   value={substituteId}
                   onChange={(e) => setSubstituteId(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="">-- None --</option>
                   {(meta?.faculty || []).map((f) => (
@@ -739,7 +739,7 @@ export default function FloorQueuePage() {
                   type="time"
                   value={inTime}
                   onChange={(e) => setInTime(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                 />
               </div>
               <div>
@@ -750,7 +750,7 @@ export default function FloorQueuePage() {
                   type="time"
                   value={outTime}
                   onChange={(e) => setOutTime(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                 />
               </div>
               <div>
@@ -763,7 +763,7 @@ export default function FloorQueuePage() {
                   value={studentCount}
                   onChange={(e) => setStudentCount(e.target.value)}
                   placeholder="Count"
-                  className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
                 />
               </div>
             </div>
@@ -777,7 +777,7 @@ export default function FloorQueuePage() {
                 value={remark}
                 onChange={(e) => setRemark(e.target.value)}
                 placeholder="e.g. Arrived 5m after bell / arrangement taken"
-                className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
               />
             </div>
 
@@ -791,7 +791,7 @@ export default function FloorQueuePage() {
               <button
                 type="button"
                 onClick={() => setSelectedTask(null)}
-                className="px-4 py-2 text-xs font-semibold border border-[#CCD3D9] hover:border-[#3B4FBF] bg-white rounded-[4px] btn-tactile"
+                className="px-4 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>

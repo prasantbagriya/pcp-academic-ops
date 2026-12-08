@@ -290,7 +290,7 @@ export default function LoginPage() {
     <div className="min-h-screen bg-[var(--surface-canvas)] flex items-center justify-center p-4 lg:p-8">
       <div id="firebase-recaptcha-box" />
 
-      <div className="max-w-4xl w-full grid md:grid-cols-12 bg-white rounded-2xl border border-[#CCD3D9] overflow-hidden">
+      <div className="max-w-4xl w-full grid md:grid-cols-12 bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="md:col-span-5 bg-[#010440] text-white p-8 flex flex-col justify-between">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#3B4FBF]/30 border border-[#4B71BF]/50 text-[#CCD3D9] font-mono text-xs font-bold">
@@ -352,7 +352,7 @@ export default function LoginPage() {
                     onChange={(e) => setIdentifier(e.target.value)}
                     required
                     placeholder="rkr@pcp.edu, RSZ, or 98XXXXXXXX"
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                   />
                 </div>
 
@@ -378,7 +378,7 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
-                      className="w-full px-3.5 py-2.5 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                     <Lock className="w-4 h-4 text-[#4B71BF] absolute right-3.5 top-3" />
                   </div>
@@ -400,7 +400,7 @@ export default function LoginPage() {
                 </button>
               </form>
 
-              <div className="mt-7 pt-5 border-t border-[#CCD3D9]/60">
+              <div className="mt-7 pt-5 border-t border-slate-200/60">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     Quick Demo Access
@@ -418,14 +418,14 @@ export default function LoginPage() {
                         setPassword("Pcp@2026");
                         void doLogin(acc.identifier, "Pcp@2026");
                       }}
-                      className="group text-left px-3 py-2.5 rounded-xl border border-[#CCD3D9] bg-white hover:border-[#3B4FBF] hover:bg-[#F6F8FA] btn-tactile"
+                      className="group text-left px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-[#3B4FBF]/45 hover:bg-[#F6F8FA] btn-tactile"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[#010440] truncate flex items-center gap-1">
                           {acc.label}
                           <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-[#3B4FBF]" />
                         </span>
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-[#4B71BF]">
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#4B71BF]">
                           {acc.badge}
                         </span>
                       </div>
@@ -448,7 +448,7 @@ export default function LoginPage() {
                     setMode("login");
                     setResetError(null);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#CCD3D9] bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   Back to Login
@@ -469,7 +469,7 @@ export default function LoginPage() {
                   className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border btn-tactile ${
                     resetMethod === "email"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-white text-[#010440] border-[#CCD3D9] hover:bg-[#F6F8FA]"
+                      : "bg-white text-[#010440] border-slate-200 hover:bg-[#F6F8FA]"
                   }`}
                 >
                   <Mail className="w-3.5 h-3.5" />
@@ -484,7 +484,7 @@ export default function LoginPage() {
                   className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border btn-tactile ${
                     resetMethod === "phone"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-white text-[#010440] border-[#CCD3D9] hover:bg-[#F6F8FA]"
+                      : "bg-white text-[#010440] border-slate-200 hover:bg-[#F6F8FA]"
                   }`}
                 >
                   <Phone className="w-3.5 h-3.5" />
@@ -511,7 +511,7 @@ export default function LoginPage() {
                         value={emailInput}
                         onChange={(e) => setEmailInput(e.target.value)}
                         placeholder="rkr@pcp.edu or RSZ"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <button
@@ -540,7 +540,7 @@ export default function LoginPage() {
                         value={emailOtp}
                         onChange={(e) => setEmailOtp(e.target.value)}
                         placeholder="6-digit OTP"
-                        className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <div>
@@ -553,7 +553,7 @@ export default function LoginPage() {
                         minLength={6}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <div>
@@ -566,7 +566,7 @@ export default function LoginPage() {
                         minLength={6}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <div className="flex gap-2">
@@ -576,7 +576,7 @@ export default function LoginPage() {
                           setEmailStep("request");
                           setResetError(null);
                         }}
-                        className="px-4 py-2.5 rounded-xl border border-[#CCD3D9] bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                        className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
                       >
                         Change Email
                       </button>
@@ -602,7 +602,7 @@ export default function LoginPage() {
                       value={phoneInput}
                       onChange={(e) => setPhoneInput(e.target.value)}
                       placeholder="10-digit mobile (e.g. 98290XXXXX) or RSZ"
-                      className="w-full px-3.5 py-2.5 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <button
@@ -631,7 +631,7 @@ export default function LoginPage() {
                       value={phoneOtp}
                       onChange={(e) => setPhoneOtp(e.target.value)}
                       placeholder="6-digit SMS code"
-                      className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <div>
@@ -644,7 +644,7 @@ export default function LoginPage() {
                       minLength={6}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      className="w-full px-3.5 py-2 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <div>
@@ -657,7 +657,7 @@ export default function LoginPage() {
                       minLength={6}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="w-full px-3.5 py-2 text-sm border border-[#CCD3D9] rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <div className="flex gap-2">
@@ -667,7 +667,7 @@ export default function LoginPage() {
                         setPhoneStep("lookup");
                         setResetError(null);
                       }}
-                      className="px-4 py-2.5 rounded-xl border border-[#CCD3D9] bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                      className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
                     >
                       Change Mobile
                     </button>
