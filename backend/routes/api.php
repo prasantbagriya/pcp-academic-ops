@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AnalyticsController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\FacultyDprController;
@@ -33,67 +34,97 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/meta/bootstrap', [MetaController::class, 'bootstrap']);
         Route::get('/notifications', [AnalyticsController::class, 'notifications']);
 
-        // Shared bio-data & full staff/faculty profile directory (all authenticated roles)
+        // Personal Bio-Data Profile (Own data for all users; directory & peer edit strictly gated by permission)
         Route::get('/profile', [ProfileController::class, 'me']);
         Route::put('/profile', [ProfileController::class, 'updateMe']);
-        Route::get('/profiles', [ProfileController::class, 'directory']);
+        Route::get('/profiles', [ProfileController::class, 'directory'])
+            ->middleware('perm:profile_directory');
         Route::get('/profiles/{kind}/{id}', [ProfileController::class, 'show'])
             ->whereIn('kind', ['user', 'faculty']);
+        Route::put('/profiles/{kind}/{id}', [ProfileController::class, 'updateTarget'])
+            ->whereIn('kind', ['user', 'faculty'])
+            ->middleware('perm:profile_directory,user_access_management');
 
-        // Visual + Tabular Reports & Exports (strictly role-scoped inside ReportBuilderService)
-        Route::get('/reports/overview', [ReportController::class, 'overview']);
-        Route::get('/reports/export-csv', [ReportController::class, 'exportCsv']);
+        // Visual + Tabular Reports & Exports (Daily / Weekly / Monthly / Yearly / Custom; strict role isolation inside service)
+        Route::get('/reports/overview', [ReportController::class, 'overview'])
+            ->middleware('perm:reports_self,reports_all_faculty,floor_manager');
+        Route::get('/reports/export-csv', [ReportController::class, 'exportCsv'])
+            ->middleware('perm:reports_self,reports_all_faculty,floor_manager');
         Route::get('/reports/master-pdf', [ReportController::class, 'masterPdf'])
-            ->middleware('role:ADMIN_HEAD,FLOOR_INCHARGE');
+            ->middleware('perm:reports_all_faculty,floor_manager');
 
-        // Shared schedule / faculty views
-        Route::get('/ocs/matrix', [OcsMatrixController::class, 'matrix'])
-            ->middleware('role:ADMIN_HEAD,FLOOR_INCHARGE');
-        Route::get('/faculty/{faculty}/dpr', [FacultyDprController::class, 'show']);
-
-        // Admin / Academic Head operations
-        Route::middleware('role:ADMIN_HEAD')->group(function (): void {
+        // OCS Timetable Scheduler
+        Route::middleware('perm:ocs_scheduler')->group(function (): void {
+            Route::get('/ocs/matrix', [OcsMatrixController::class, 'matrix']);
             Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash']);
             Route::post('/ocs/slots', [OcsMatrixController::class, 'store']);
             Route::put('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'update']);
             Route::delete('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'destroy']);
             Route::post('/ocs/publish', [OcsMatrixController::class, 'publish']);
+        });
 
+        // Faculty DPR Directory & Duty Management
+        Route::get('/faculty/{faculty}/dpr', [FacultyDprController::class, 'show'])
+            ->middleware('perm:faculty_dpr,ocs_scheduler,reports_all_faculty,teacher_portal');
+        Route::middleware('perm:faculty_dpr,ocs_scheduler')->group(function (): void {
             Route::post('/faculty/{faculty}/dpr-tasks', [FacultyDprController::class, 'storeTask']);
             Route::delete('/dpr-tasks/{task}', [FacultyDprController::class, 'destroyTask']);
-            Route::get('/faculty/{faculty}/report-pdf', [ResolutionAndNoticeController::class, 'facultyReportPdf']);
+        });
+        Route::get('/faculty/{faculty}/report-pdf', [ResolutionAndNoticeController::class, 'facultyReportPdf'])
+            ->middleware('perm:reports_all_faculty,notices_dispatch,resolutions_approval,faculty_dpr');
 
+        // Executive Audit, Clashes & Legacy Imports
+        Route::middleware('perm:audit_alerts')->group(function (): void {
             Route::get('/analytics/daily', [AnalyticsController::class, 'daily']);
             Route::get('/exports/daily-excel', [AnalyticsController::class, 'exportDailyExcel']);
             Route::get('/imports', [AnalyticsController::class, 'imports']);
             Route::post('/imports/legacy-excel', [AnalyticsController::class, 'uploadLegacyWorkbook']);
+        });
 
+        // Admin Resolutions Approval Center
+        Route::middleware('perm:resolutions_approval')->group(function (): void {
             Route::get('/admin/resolutions', [ResolutionAndNoticeController::class, 'indexResolutions']);
             Route::post('/admin/resolutions/{objection}/resolve', [ResolutionAndNoticeController::class, 'resolve']);
+        });
+
+        // Admin Formal Notices & Complaints Dispatch Center
+        Route::middleware('perm:notices_dispatch')->group(function (): void {
             Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices']);
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
-            Route::put('/profiles/{kind}/{id}', [ProfileController::class, 'updateTarget'])
-                ->whereIn('kind', ['user', 'faculty']);
         });
 
-        // Teacher Portal (Mobile / PWA)
-        Route::prefix('teacher')->middleware('role:TEACHER,ADMIN_HEAD')->group(function (): void {
-            Route::get('/schedule', [TeacherPortalController::class, 'schedule']);
-            Route::get('/history', [TeacherPortalController::class, 'history']);
-            Route::get('/resolutions', [TeacherPortalController::class, 'resolutions']);
-            Route::get('/notices', [TeacherPortalController::class, 'notices']);
-            Route::get('/report-pdf', [TeacherPortalController::class, 'downloadReportPdf']);
-            Route::post('/dpr-tasks/{task}/eod', [TeacherPortalController::class, 'submitEod']);
+        // Super Admin User, Role & Module Permission Management
+        Route::middleware('perm:user_access_management')->prefix('admin/users')->group(function (): void {
+            Route::get('/', [AdminUserController::class, 'index']);
+            Route::post('/', [AdminUserController::class, 'store']);
+            Route::put('/{targetUser}', [AdminUserController::class, 'update']);
+            Route::delete('/{targetUser}', [AdminUserController::class, 'destroy']);
         });
 
-        // Strictly Teacher-only actions (Admin/Floor cannot submit resolutions or acknowledge on teacher's behalf)
-        Route::prefix('teacher')->middleware('role:TEACHER')->group(function (): void {
-            Route::post('/resolutions', [TeacherPortalController::class, 'submitResolution']);
-            Route::post('/notices/{notice}/acknowledge', [TeacherPortalController::class, 'acknowledgeNotice']);
+        // Teacher Portal (Own Schedule, History, Resolutions, Notices, PDF)
+        Route::prefix('teacher')->group(function (): void {
+            Route::get('/schedule', [TeacherPortalController::class, 'schedule'])
+                ->middleware('perm:teacher_portal,faculty_dpr,ocs_scheduler,resolutions_approval,reports_self');
+            Route::get('/history', [TeacherPortalController::class, 'history'])
+                ->middleware('perm:teacher_portal,faculty_dpr,reports_self');
+            Route::get('/resolutions', [TeacherPortalController::class, 'resolutions'])
+                ->middleware('perm:resolutions_self,resolutions_approval,teacher_portal');
+            Route::get('/notices', [TeacherPortalController::class, 'notices'])
+                ->middleware('perm:notices_self,notices_dispatch,teacher_portal');
+            Route::get('/report-pdf', [TeacherPortalController::class, 'downloadReportPdf'])
+                ->middleware('perm:notices_self,reports_self,notices_dispatch,teacher_portal');
+            Route::post('/dpr-tasks/{task}/eod', [TeacherPortalController::class, 'submitEod'])
+                ->middleware('perm:teacher_portal');
+
+            // Strictly Teacher-only own submissions & acknowledgements
+            Route::post('/resolutions', [TeacherPortalController::class, 'submitResolution'])
+                ->middleware(['role:TEACHER', 'perm:resolutions_self']);
+            Route::post('/notices/{notice}/acknowledge', [TeacherPortalController::class, 'acknowledgeNotice'])
+                ->middleware(['role:TEACHER', 'perm:notices_self']);
         });
 
-        // Floor / House Incharge Campus-Scoped Monitoring Queue
-        Route::prefix('floor')->middleware('role:FLOOR_INCHARGE,ADMIN_HEAD')->group(function (): void {
+        // Floor / House Manager Campus-Scoped Monitoring Queue
+        Route::prefix('floor')->middleware('perm:floor_manager')->group(function (): void {
             Route::get('/queue', [FloorMonitoringController::class, 'queue']);
             Route::post('/dpr-tasks/{task}/log', [FloorMonitoringController::class, 'logTask']);
         });

@@ -35,6 +35,13 @@ final class ProfileController extends Controller
     public function directory(Request $request): JsonResponse
     {
         $user = $request->user();
+        if (! $user->hasPermission('profile_directory')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: staff directory access is restricted.',
+            ], 403);
+        }
+
         $payload = $this->profileService->buildDirectoryPayload($user, [
             'role_group' => $request->query('role_group', 'ALL'),
             'campus_id' => $request->query('campus_id'),
@@ -53,9 +60,17 @@ final class ProfileController extends Controller
 
     public function show(Request $request, string $kind, int $id): JsonResponse
     {
-        $viewer = $request->user();
+        $viewer = $request->user()->loadMissing('faculty');
+        $canBrowseDirectory = $viewer->hasPermission('profile_directory');
 
         if ($kind === 'user') {
+            if (! $canBrowseDirectory && $viewer->id !== $id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: you can only view your own profile.',
+                ], 403);
+            }
+
             $target = User::query()->findOrFail($id);
 
             return response()->json([
@@ -67,6 +82,13 @@ final class ProfileController extends Controller
         }
 
         if ($kind === 'faculty') {
+            if (! $canBrowseDirectory && $viewer->faculty?->id !== $id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: you can only view your own faculty profile.',
+                ], 403);
+            }
+
             $faculty = Faculty::query()->findOrFail($id);
 
             return response()->json([
@@ -108,10 +130,10 @@ final class ProfileController extends Controller
     public function updateTarget(Request $request, string $kind, int $id): JsonResponse
     {
         $actor = $request->user();
-        if (! $actor->isAdminHead()) {
+        if (! $actor->hasPermission('profile_directory') && ! $actor->hasPermission('user_access_management')) {
             return response()->json([
                 'success' => false,
-                'message' => 'Only Admin / Academic Head can update another member\'s profile.',
+                'message' => 'Only permitted administrators can update another member\'s profile.',
             ], 403);
         }
 

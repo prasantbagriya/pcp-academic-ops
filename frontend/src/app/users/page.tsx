@@ -1,0 +1,703 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Edit3, Plus, Search, Shield, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { SideDrawer } from "@/components/SideDrawer";
+import { ApiError, apiRequest } from "@/lib/api";
+import { useAuthGuard } from "@/lib/useAuthGuard";
+import type { Campus, ManagedUserItem, PermissionMeta, UserRole } from "@/lib/types";
+
+interface AdminUsersResponse {
+  users: ManagedUserItem[];
+  permission_catalog: PermissionMeta[];
+  role_defaults: Record<string, string[]>;
+  roles: Array<{ value: UserRole; label: string }>;
+  campuses: Campus[];
+  unlinked_faculty: Array<{
+    id: number;
+    faculty_code: string;
+    emp_code: string | null;
+    name: string;
+    subject: string | null;
+    home_campus_id: number | null;
+  }>;
+}
+
+export default function UsersAccessControlPage() {
+  const { user, loading } = useAuthGuard({ permissions: ["user_access_management"] });
+  const [payload, setPayload] = useState<AdminUsersResponse | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Side Drawer for Create / Edit User & Permissions
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<ManagedUserItem | null>(null);
+  const [formName, setFormName] = useState("");
+  const [formEmail, setFormEmail] = useState("");
+  const [formPhone, setFormPhone] = useState("");
+  const [formPassword, setFormPassword] = useState("");
+  const [formRole, setFormRole] = useState<UserRole>("TEACHER");
+  const [formCampusId, setFormCampusId] = useState<string>("");
+  const [formEmpCode, setFormEmpCode] = useState("");
+  const [formDept, setFormDept] = useState("");
+  const [formDesig, setFormDesig] = useState("");
+  const [formIsActive, setFormIsActive] = useState(true);
+  const [formIsSuperAdmin, setFormIsSuperAdmin] = useState(false);
+  const [useRoleDefaults, setUseRoleDefaults] = useState(true);
+  const [selectedPerms, setSelectedPerms] = useState<string[]>([]);
+  const [linkFacultyId, setLinkFacultyId] = useState<string>("");
+  const [createFacultyCode, setCreateFacultyCode] = useState("");
+  const [facultySubject, setFacultySubject] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [formErr, setFormErr] = useState<string | null>(null);
+
+  const loadUsers = useCallback(async () => {
+    setBusy(true);
+    try {
+      const qs = new URLSearchParams();
+      if (roleFilter !== "ALL") qs.set("role", roleFilter);
+      if (search.trim()) qs.set("search", search.trim());
+      const res = await apiRequest<{ success: boolean; data: AdminUsersResponse }>(
+        `/admin/users?${qs.toString()}`
+      );
+      setPayload(res.data);
+    } finally {
+      setBusy(false);
+    }
+  }, [roleFilter, search]);
+
+  useEffect(() => {
+    if (!user) return;
+    const t = setTimeout(() => {
+      void loadUsers();
+    }, 150);
+    return () => clearTimeout(t);
+  }, [user, loadUsers]);
+
+  function openCreateDrawer() {
+    setEditingUser(null);
+    setFormName("");
+    setFormEmail("");
+    setFormPhone("");
+    setFormPassword("");
+    setFormRole("TEACHER");
+    setFormCampusId(payload?.campuses[0] ? String(payload.campuses[0].id) : "");
+    setFormEmpCode("");
+    setFormDept("");
+    setFormDesig("");
+    setFormIsActive(true);
+    setFormIsSuperAdmin(false);
+    setUseRoleDefaults(true);
+    setSelectedPerms(payload?.role_defaults?.TEACHER || []);
+    setLinkFacultyId("");
+    setCreateFacultyCode("");
+    setFacultySubject("");
+    setFormErr(null);
+    setDrawerOpen(true);
+  }
+
+  function openEditDrawer(u: ManagedUserItem) {
+    setEditingUser(u);
+    setFormName(u.name);
+    setFormEmail(u.email);
+    setFormPhone(u.phone || "");
+    setFormPassword("");
+    setFormRole(u.role);
+    setFormCampusId(u.campus ? String(u.campus.id) : "");
+    setFormEmpCode(u.employee_code || "");
+    setFormDept(u.department || "");
+    setFormDesig(u.designation || "");
+    setFormIsActive(u.is_active);
+    setFormIsSuperAdmin(u.is_super_admin);
+    setUseRoleDefaults(!u.custom_permissions_active);
+    setSelectedPerms(u.resolved_permissions || []);
+    setFormErr(null);
+    setDrawerOpen(true);
+  }
+
+  function handleRoleChange(nextRole: UserRole) {
+    setFormRole(nextRole);
+    const nextSuper = nextRole === "ADMIN_HEAD";
+    setFormIsSuperAdmin(nextSuper);
+    if (useRoleDefaults || nextSuper) {
+      setSelectedPerms(payload?.role_defaults?.[nextRole] || []);
+    }
+  }
+
+  function togglePerm(key: string) {
+    setUseRoleDefaults(false);
+    setSelectedPerms((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  }
+
+  async function handleSaveUser(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setFormErr(null);
+    try {
+      const body: Record<string, unknown> = {
+        name: formName.trim(),
+        email: formEmail.trim(),
+        phone: formPhone.trim() || null,
+        role: formRole,
+        campus_id: formCampusId ? Number(formCampusId) : null,
+        employee_code: formEmpCode.trim() || null,
+        department: formDept.trim() || null,
+        designation: formDesig.trim() || null,
+        is_active: formIsActive,
+        is_super_admin: formIsSuperAdmin,
+        use_role_defaults: formIsSuperAdmin ? true : useRoleDefaults,
+        permissions: selectedPerms,
+      };
+      if (formPassword.trim()) {
+        body.password = formPassword.trim();
+      }
+      if (!editingUser) {
+        if (linkFacultyId) body.faculty_id = Number(linkFacultyId);
+        else if (createFacultyCode.trim()) {
+          body.create_faculty_code = createFacultyCode.trim().toUpperCase();
+          body.faculty_subject = facultySubject.trim() || null;
+        }
+      }
+
+      const res = editingUser
+        ? await apiRequest<{ success: boolean; message: string }>(
+            `/admin/users/${editingUser.id}`,
+            { method: "PUT", body: JSON.stringify(body) }
+          )
+        : await apiRequest<{ success: boolean; message: string }>("/admin/users", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+
+      setDrawerOpen(false);
+      setBanner({ type: "ok", text: res.message });
+      await loadUsers();
+    } catch (err) {
+      setFormErr(err instanceof ApiError ? err.message : "Failed to save account.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteUser(u: ManagedUserItem) {
+    if (!window.confirm(`Remove user account "${u.name}" (${u.email}) permanently?`)) {
+      return;
+    }
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>(
+        `/admin/users/${u.id}`,
+        { method: "DELETE" }
+      );
+      setBanner({ type: "ok", text: res.message });
+      await loadUsers();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to remove user.",
+      });
+    }
+  }
+
+  if (loading || !user) {
+    return <div className="p-8 text-sm text-slate-500">Loading Super Admin Access Manager...</div>;
+  }
+
+  const usersList = payload?.users || [];
+  const categories = Array.from(
+    new Set((payload?.permission_catalog || []).map((p) => p.category))
+  );
+
+  return (
+    <AppShell
+      user={user}
+      title="Users & Access Control"
+      subtitle="Super Admin portal to add or remove users, assign roles, and control module permissions"
+      headerActions={
+        <button
+          type="button"
+          onClick={openCreateDrawer}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+        >
+          <UserPlus className="w-3.5 h-3.5" />
+          Add User / Staff
+        </button>
+      }
+    >
+      <div className="max-w-7xl mx-auto space-y-4">
+        {banner && (
+          <div
+            className={`px-3.5 py-2.5 rounded-[4px] border-2 text-xs font-semibold flex items-center justify-between gap-2 ${
+              banner.type === "ok"
+                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                : "bg-rose-50 border-rose-300 text-rose-800"
+            }`}
+          >
+            <span>{banner.text}</span>
+            <button type="button" onClick={() => setBanner(null)} className="text-xs underline">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Filter & Search Toolbar */}
+        <div className="card-clean rounded-md p-3.5 bg-white space-y-3">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+            {[
+              { id: "ALL", label: `All (${usersList.length})` },
+              { id: "ADMIN_HEAD", label: "Super Admins" },
+              { id: "SCHEDULER", label: "Schedulers" },
+              { id: "FLOOR_INCHARGE", label: "Floor Managers" },
+              { id: "TEACHER", label: "Teachers" },
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setRoleFilter(chip.id)}
+                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                  roleFilter === chip.id
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                    : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by user name, email, phone, employee code, or faculty code..."
+                className="w-full pl-8 pr-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={openCreateDrawer}
+              className="sm:hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border-2 border-[#3B4FBF] bg-[#3B4FBF] text-white text-xs font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add New User
+            </button>
+          </div>
+        </div>
+
+        {/* Users Table */}
+        <div className="card-clean rounded-md overflow-hidden bg-white">
+          <div className="px-4 py-2.5 border-b border-[#CCD3D9] bg-[#F6F8FA] flex items-center justify-between text-xs font-bold text-[#010440]">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-[#3B4FBF]" />
+              Managed User Accounts ({usersList.length})
+            </span>
+            <span className="text-[11px] text-slate-500 font-normal">
+              Granular permissions control sidebar routes &amp; API endpoints live
+            </span>
+          </div>
+
+          {busy && usersList.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">Loading user accounts...</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left tabular-nums">
+                <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                  <tr>
+                    <th className="px-3 py-2.5">Name &amp; Code</th>
+                    <th className="px-3 py-2.5">Email / Mobile</th>
+                    <th className="px-3 py-2.5">Role</th>
+                    <th className="px-3 py-2.5">Campus</th>
+                    <th className="px-3 py-2.5">Access Scope</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#CCD3D9]/60">
+                  {usersList.map((u) => (
+                    <tr key={u.id} className="hover:bg-[#F6F8FA]">
+                      <td className="px-3 py-2.5">
+                        <div className="font-bold text-[#010440] flex items-center gap-1.5">
+                          {u.faculty?.faculty_code && (
+                            <span className="font-mono px-1.5 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white text-[10px]">
+                              {u.faculty.faculty_code}
+                            </span>
+                          )}
+                          <span>{u.name}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {u.department || "General"}
+                          {u.employee_code ? ` · ID ${u.employee_code}` : ""}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium text-[#010440]">{u.email}</div>
+                        <div className="text-[11px] text-slate-500 font-mono">{u.phone || "—"}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                            u.is_super_admin
+                              ? "bg-[#010440] text-white border-[#010440]"
+                              : u.role === "SCHEDULER"
+                              ? "bg-[#3B4FBF]/15 text-[#010440] border-[#3B4FBF]"
+                              : u.role === "FLOOR_INCHARGE"
+                              ? "bg-[#99A637]/20 text-[#010440] border-[#99A637]"
+                              : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9]"
+                          }`}
+                        >
+                          {u.is_super_admin && <ShieldCheck className="w-3 h-3 text-[#99A637]" />}
+                          {u.role_label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono">{u.campus?.code || "ALL"}</td>
+                      <td className="px-3 py-2.5">
+                        <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-[10px] font-semibold text-[#010440]">
+                          {u.is_super_admin
+                            ? "All Modules (Super Admin)"
+                            : `${u.resolved_permissions.length} modules (${
+                                u.custom_permissions_active ? "Custom" : "Default"
+                              })`}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                            u.is_active
+                              ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                              : "bg-rose-50 border-rose-300 text-rose-800"
+                          }`}
+                        >
+                          {u.is_active ? "ACTIVE" : "INACTIVE"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditDrawer(u)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold btn-tactile"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            Access
+                          </button>
+                          {u.id !== user.id && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteUser(u)}
+                              aria-label={`Remove ${u.name}`}
+                              className="p-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-rose-600 text-rose-700 bg-white btn-tactile"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Right-Side Slide-Over Drawer for Add / Edit User & Permissions */}
+      <SideDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title={editingUser ? `Manage Access — ${editingUser.name}` : "Create New User & Access Role"}
+        subtitle={
+          editingUser
+            ? `${editingUser.email} · Customize role, active status, and exact view permissions`
+            : "Add Teacher, Floor Manager, Scheduler, or Super Admin with exact permissions"
+        }
+        widthClass="max-w-2xl"
+      >
+        <form onSubmit={handleSaveUser} className="space-y-4">
+          {formErr && (
+            <div className="p-3 rounded-[4px] bg-rose-50 border-2 border-rose-300 text-xs font-semibold text-rose-800">
+              {formErr}
+            </div>
+          )}
+
+          <div className="card-clean rounded-md p-4 bg-white space-y-3 text-xs">
+            <h3 className="font-bold text-[#010440] uppercase tracking-wider text-[11px]">
+              Account &amp; Role Assignment
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">Full Name *</span>
+                <input
+                  type="text"
+                  required
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">Login Email *</span>
+                <input
+                  type="email"
+                  required
+                  value={formEmail}
+                  onChange={(e) => setFormEmail(e.target.value)}
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">Mobile Phone</span>
+                <input
+                  type="text"
+                  value={formPhone}
+                  onChange={(e) => setFormPhone(e.target.value)}
+                  placeholder="98XXXXXXXX"
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">
+                  {editingUser ? "New Password (optional)" : "Password *"}
+                </span>
+                <input
+                  type="password"
+                  required={!editingUser}
+                  minLength={6}
+                  value={formPassword}
+                  onChange={(e) => setFormPassword(e.target.value)}
+                  placeholder={editingUser ? "Leave blank to keep unchanged" : "Min 6 characters"}
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">Primary Role</span>
+                <select
+                  value={formRole}
+                  onChange={(e) => handleRoleChange(e.target.value as UserRole)}
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold"
+                >
+                  {(payload?.roles || []).map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">Home Campus</span>
+                <select
+                  value={formCampusId}
+                  onChange={(e) => setFormCampusId(e.target.value)}
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                >
+                  <option value="">All / Global</option>
+                  {(payload?.campuses || []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">Employee / Staff ID</span>
+                <input
+                  type="text"
+                  value={formEmpCode}
+                  onChange={(e) => setFormEmpCode(e.target.value)}
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">Department</span>
+                <input
+                  type="text"
+                  value={formDept}
+                  onChange={(e) => setFormDept(e.target.value)}
+                  className="w-full px-3 py-2 border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                />
+              </label>
+            </div>
+
+            {!editingUser && formRole === "TEACHER" && (
+              <div className="pt-2 border-t border-[#CCD3D9]/60 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <label className="space-y-1">
+                  <span className="font-semibold text-[#4B71BF] block">Link Existing Faculty</span>
+                  <select
+                    value={linkFacultyId}
+                    onChange={(e) => setLinkFacultyId(e.target.value)}
+                    className="w-full px-2.5 py-2 border-2 border-[#CCD3D9] rounded-[4px] bg-white"
+                  >
+                    <option value="">Create new below (or none)</option>
+                    {(payload?.unlinked_faculty || []).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.faculty_code} — {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[#4B71BF] block">Or New Faculty Code</span>
+                  <input
+                    type="text"
+                    disabled={Boolean(linkFacultyId)}
+                    value={createFacultyCode}
+                    onChange={(e) => setCreateFacultyCode(e.target.value)}
+                    placeholder="e.g. RKT"
+                    className="w-full px-2.5 py-2 border-2 border-[#CCD3D9] rounded-[4px] bg-white uppercase disabled:opacity-50"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[#4B71BF] block">Subject</span>
+                  <input
+                    type="text"
+                    disabled={Boolean(linkFacultyId)}
+                    value={facultySubject}
+                    onChange={(e) => setFacultySubject(e.target.value)}
+                    placeholder="Physics / Biology"
+                    className="w-full px-2.5 py-2 border-2 border-[#CCD3D9] rounded-[4px] bg-white disabled:opacity-50"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-[#CCD3D9]/60 flex flex-wrap gap-4">
+              <label className="inline-flex items-center gap-2 font-semibold text-[#010440] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formIsActive}
+                  onChange={(e) => setFormIsActive(e.target.checked)}
+                />
+                Account Active (Can Sign In)
+              </label>
+
+              <label className="inline-flex items-center gap-2 font-semibold text-[#3B4FBF] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formIsSuperAdmin}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFormIsSuperAdmin(checked);
+                    if (checked) {
+                      setSelectedPerms(payload?.role_defaults?.ADMIN_HEAD || []);
+                    }
+                  }}
+                />
+                Grant Full Super Admin Privileges
+              </label>
+            </div>
+          </div>
+
+          {/* Granular Permission Checkboxes */}
+          <div className="card-clean rounded-md p-4 bg-white space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#CCD3D9]/60">
+              <div>
+                <h3 className="font-bold text-[#010440] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                  Module &amp; Feature View Permissions
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Select exactly which pages and features this user can access. Teachers remain restricted to their own data unless directory/reports are granted.
+                </p>
+              </div>
+              {!formIsSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseRoleDefaults(true);
+                    setSelectedPerms(payload?.role_defaults?.[formRole] || []);
+                  }}
+                  className="px-2.5 py-1 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[11px] font-semibold text-[#010440]"
+                >
+                  Reset to Role Default
+                </button>
+              )}
+            </div>
+
+            {formIsSuperAdmin ? (
+              <div className="p-3 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
+                Super Admin accounts automatically hold access to every module, report, directory, and user management action.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {categories.map((cat) => (
+                  <div key={cat} className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
+                      {cat}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {(payload?.permission_catalog || [])
+                        .filter((p) => p.category === cat)
+                        .map((perm) => {
+                          const checked = selectedPerms.includes(perm.key);
+                          return (
+                            <label
+                              key={perm.key}
+                              className={`p-2.5 rounded-[4px] border-2 cursor-pointer flex items-start gap-2 btn-tactile ${
+                                checked
+                                  ? "border-[#3B4FBF] bg-[#3B4FBF]/5"
+                                  : "border-[#CCD3D9] bg-[#F6F8FA] hover:border-[#4B71BF]"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => togglePerm(perm.key)}
+                                className="mt-0.5"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-bold text-[#010440] text-[11px]">
+                                  {perm.label}
+                                </div>
+                                <div className="text-[10px] text-slate-500 mt-0.5">
+                                  {perm.description}
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              className="px-4 py-2 rounded-[4px] border-2 border-[#CCD3D9] bg-white text-xs font-semibold text-[#010440]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+            >
+              {saving ? "Saving..." : editingUser ? "Save Access Changes" : "Create Account"}
+            </button>
+          </div>
+        </form>
+      </SideDrawer>
+    </AppShell>
+  );
+}

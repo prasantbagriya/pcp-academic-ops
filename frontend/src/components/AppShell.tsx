@@ -10,6 +10,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Command,
+  FileText,
+  Flag,
   Grid3X3,
   IdCard,
   LogOut,
@@ -17,6 +19,7 @@ import {
   PieChart,
   Search,
   Send,
+  Shield,
   ShieldCheck,
   Users,
   X,
@@ -31,6 +34,7 @@ import {
   listenForegroundFcmMessages,
   subscribeBrowserAndFcmPush,
 } from "@/lib/firebaseClient";
+import { defaultRouteForUser, userHasPermission } from "@/lib/useAuthGuard";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
 import type { AuthUser, BootstrapData, NotificationLogItem } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -40,9 +44,14 @@ interface NavItem {
   label: string;
   mobileLabel: string;
   showOnMobileBar?: boolean;
-  group: "Planning" | "Live Operations" | "Governance" | "Profiles & Account";
+  group:
+    | "Planning"
+    | "Live Operations"
+    | "Governance & Workflows"
+    | "Reports & Analytics"
+    | "Account & Admin";
   icon: React.ReactNode;
-  roles: Array<AuthUser["role"]>;
+  permissions?: string[];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -52,15 +61,16 @@ const NAV_ITEMS: NavItem[] = [
     mobileLabel: "OCS",
     group: "Planning",
     icon: <Grid3X3 className="w-4 h-4 shrink-0" />,
-    roles: ["ADMIN_HEAD"],
+    permissions: ["ocs_scheduler"],
   },
   {
     href: "/faculty",
     label: "Faculty DPR",
     mobileLabel: "Faculty",
+    showOnMobileBar: false,
     group: "Planning",
     icon: <Users className="w-4 h-4 shrink-0" />,
-    roles: ["ADMIN_HEAD"],
+    permissions: ["faculty_dpr"],
   },
   {
     href: "/floor",
@@ -68,40 +78,63 @@ const NAV_ITEMS: NavItem[] = [
     mobileLabel: "Floor",
     group: "Live Operations",
     icon: <CheckSquare className="w-4 h-4 shrink-0" />,
-    roles: ["ADMIN_HEAD", "FLOOR_INCHARGE"],
+    permissions: ["floor_manager"],
   },
   {
     href: "/teacher",
-    label: "My Schedule",
+    label: "Schedule & EOD",
     mobileLabel: "Schedule",
-    showOnMobileBar: false,
     group: "Live Operations",
     icon: <CalendarDays className="w-4 h-4 shrink-0" />,
-    roles: ["ADMIN_HEAD", "TEACHER"],
+    permissions: ["teacher_portal"],
   },
   {
-    href: "/reports",
-    label: "Reports & Charts",
-    mobileLabel: "Reports",
-    group: "Governance",
-    icon: <PieChart className="w-4 h-4 shrink-0" />,
-    roles: ["ADMIN_HEAD", "FLOOR_INCHARGE", "TEACHER"],
+    href: "/resolutions",
+    label: "Resolutions",
+    mobileLabel: "Resolv",
+    group: "Governance & Workflows",
+    icon: <Flag className="w-4 h-4 shrink-0" />,
+    permissions: ["resolutions_self", "resolutions_approval"],
+  },
+  {
+    href: "/notices",
+    label: "Notices & PDF",
+    mobileLabel: "Notices",
+    group: "Governance & Workflows",
+    icon: <FileText className="w-4 h-4 shrink-0" />,
+    permissions: ["notices_self", "notices_dispatch"],
   },
   {
     href: "/analytics",
-    label: "Audit & Alerts",
+    label: "Audit & Imports",
     mobileLabel: "Audit",
-    group: "Governance",
+    showOnMobileBar: false,
+    group: "Governance & Workflows",
     icon: <BarChart3 className="w-4 h-4 shrink-0" />,
-    roles: ["ADMIN_HEAD"],
+    permissions: ["audit_alerts"],
+  },
+  {
+    href: "/reports",
+    label: "Visual & Table Reports",
+    mobileLabel: "Reports",
+    group: "Reports & Analytics",
+    icon: <PieChart className="w-4 h-4 shrink-0" />,
+    permissions: ["reports_self", "reports_all_faculty", "floor_manager"],
   },
   {
     href: "/profile",
     label: "Profile & Bio-Data",
     mobileLabel: "Profile",
-    group: "Profiles & Account",
+    group: "Account & Admin",
     icon: <IdCard className="w-4 h-4 shrink-0" />,
-    roles: ["ADMIN_HEAD", "FLOOR_INCHARGE", "TEACHER"],
+  },
+  {
+    href: "/users",
+    label: "Users & Access",
+    mobileLabel: "Users",
+    group: "Account & Admin",
+    icon: <Shield className="w-4 h-4 shrink-0" />,
+    permissions: ["user_access_management"],
   },
 ];
 
@@ -169,9 +202,11 @@ export function AppShell({
     return () => unsub();
   }, [loadNotifications]);
 
+  const canQuickJump = userHasPermission(user, "faculty_dpr", "ocs_scheduler");
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (user.role === "ADMIN_HEAD" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if (canQuickJump && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
       } else if (e.key === "Escape") {
@@ -182,14 +217,14 @@ export function AppShell({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [user.role]);
+  }, [canQuickJump]);
 
   useEffect(() => {
-    if (!cmdOpen || quickMeta || user.role !== "ADMIN_HEAD") return;
+    if (!cmdOpen || quickMeta || !canQuickJump) return;
     apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap")
       .then((res) => setQuickMeta(res.data))
       .catch(() => {});
-  }, [cmdOpen, quickMeta, user.role]);
+  }, [cmdOpen, quickMeta, canQuickJump]);
 
   const cmdMatches = useMemo(() => {
     if (!quickMeta) return [];
@@ -243,12 +278,27 @@ export function AppShell({
     navigateClientHref("/login", router);
   }
 
-  const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
+  const visibleNav = NAV_ITEMS.filter(
+    (item) => !item.permissions || userHasPermission(user, ...item.permissions)
+  );
   const groups = Array.from(new Set(visibleNav.map((n) => n.group)));
+  const isSuperNav = user.is_super_admin || userHasPermission(user, "user_access_management");
+  const mobileBottomItems = visibleNav
+    .filter((item) => {
+      if (item.showOnMobileBar === false) return false;
+      if (
+        isSuperNav &&
+        (item.href === "/teacher" || item.href === "/notices" || item.href === "/profile")
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .slice(0, 5);
 
   function renderSidebarContent(isMobileDrawer: boolean) {
     const isSlim = !isMobileDrawer && collapsed;
-    const homeHref = visibleNav[0]?.href || "/";
+    const homeHref = defaultRouteForUser(user);
 
     return (
       <>
@@ -303,7 +353,7 @@ export function AppShell({
         </div>
 
         <div className="flex-1 overflow-y-auto ocs-scroll px-2.5 py-4 space-y-5 bg-white">
-          {isMobileDrawer && user.role === "ADMIN_HEAD" && (
+          {isMobileDrawer && canQuickJump && (
             <button
               type="button"
               onClick={() => {
@@ -446,19 +496,19 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="sticky top-0 z-20 bg-white border-b border-[#CCD3D9]">
-          <div className="max-w-[1640px] mx-auto px-3 sm:px-5 lg:px-7 h-14 flex items-center justify-between gap-3">
+          <div className="max-w-[1640px] mx-auto px-3 sm:px-5 lg:px-7 min-h-14 py-2 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#CCD3D9] bg-[#F6F8FA] text-[#010440] hover:bg-[#CCD3D9]/40 shrink-0 btn-tactile"
+                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-[#F6F8FA] text-[#010440] shrink-0 btn-tactile"
               >
                 <Menu className="w-5 h-5" />
               </button>
 
               <div className="min-w-0">
-                <h1 className="text-sm sm:text-base font-bold text-[#010440] heading-balance truncate">
+                <h1 className="text-sm sm:text-base font-bold text-[#010440] heading-balance line-clamp-2 sm:truncate">
                   {title}
                 </h1>
                 {subtitle && (
@@ -484,7 +534,7 @@ export function AppShell({
                 </span>
               </button>
 
-              {user.role === "ADMIN_HEAD" && (
+              {canQuickJump && (
                 <button
                   type="button"
                   onClick={() => setCmdOpen(true)}
@@ -520,32 +570,30 @@ export function AppShell({
           {children}
         </main>
 
-        {/* Mobile Bottom Navigation Bar (All Roles including Reports & Profile) */}
+        {/* Mobile Bottom Navigation Bar (Top 5 Permitted Routes, Remaining in Menu Drawer) */}
         <nav
           aria-label="Mobile Bottom Navigation"
           className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t-2 border-[#CCD3D9] px-1 py-1 flex items-center justify-between gap-1"
         >
-          {visibleNav
-            .filter((item) => user.role !== "ADMIN_HEAD" || item.showOnMobileBar !== false)
-            .map((item) => {
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  prefetch={!IS_STATIC_EXPORT}
-                  onClick={(e) => navigateClientHref(item.href, router, e)}
-                  className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border-2 text-[10px] leading-tight font-semibold btn-tactile ${
-                    active
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
-                  }`}
-                >
-                  <span className={active ? "text-white" : "text-[#4B71BF]"}>{item.icon}</span>
-                  <span className="truncate max-w-full">{item.mobileLabel}</span>
-                </Link>
-              );
-            })}
+          {mobileBottomItems.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref(item.href, router, e)}
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[4px] border-2 text-[10px] leading-tight font-semibold btn-tactile ${
+                  active
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                    : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
+                }`}
+              >
+                <span className={active ? "text-white" : "text-[#4B71BF]"}>{item.icon}</span>
+                <span className="truncate max-w-full">{item.mobileLabel}</span>
+              </Link>
+            );
+          })}
         </nav>
       </div>
 

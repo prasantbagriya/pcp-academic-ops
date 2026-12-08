@@ -1,4 +1,4 @@
-export type UserRole = "ADMIN_HEAD" | "FLOOR_INCHARGE" | "TEACHER";
+export type UserRole = "ADMIN_HEAD" | "SCHEDULER" | "FLOOR_INCHARGE" | "TEACHER";
 
 export type TaskType =
   | "OFFLINE_CLASS"
@@ -80,6 +80,8 @@ export interface AuthUser {
   phone: string | null;
   role: UserRole;
   role_label: string;
+  is_super_admin?: boolean;
+  permissions?: string[];
   campus: Campus | null;
   faculty: {
     id: number;
@@ -419,6 +421,52 @@ export interface FullProfile {
   stats?: ProfileStats;
 }
 
+export interface PeriodSummaryRow {
+  period_key: string;
+  period_label: string;
+  days_count: number;
+  tasks_count: number;
+  held_count: number;
+  eod_count: number;
+  scheduled_hours: number;
+  credited_hours: number;
+  compliance_pct: number;
+  resolutions_count: number;
+  notices_count: number;
+}
+
+export interface PermissionMeta {
+  key: string;
+  label: string;
+  category: string;
+  description: string;
+}
+
+export interface ManagedUserItem {
+  id: number;
+  name: string;
+  email: string;
+  phone: string | null;
+  employee_code: string | null;
+  department: string | null;
+  designation: string | null;
+  role: UserRole;
+  role_label: string;
+  is_active: boolean;
+  is_super_admin: boolean;
+  custom_permissions_active: boolean;
+  resolved_permissions: string[];
+  campus: { id: number; code: string; name: string } | null;
+  faculty: {
+    id: number;
+    faculty_code: string;
+    emp_code: string | null;
+    name: string;
+    subject: string | null;
+  } | null;
+  created_at: string | null;
+}
+
 export interface ReportsOverviewData {
   scope: "ALL" | "INDIVIDUAL" | "CAMPUS";
   date_from: string;
@@ -498,6 +546,8 @@ export interface ReportsOverviewData {
       notices_count: number;
       window_status: string;
     }>;
+    monthly_trend: PeriodSummaryRow[];
+    yearly_trend: PeriodSummaryRow[];
     compliance_buckets: Array<{
       bucket: string;
       key: string;
@@ -543,6 +593,8 @@ export interface ReportsOverviewData {
       has_clash: boolean;
     }>;
     weekly_summary: ReportsOverviewData["visual_series"]["weekly_trend"];
+    monthly_summary: PeriodSummaryRow[];
+    yearly_summary: PeriodSummaryRow[];
     eod_coverage: Array<{
       task_id: number;
       date: string;

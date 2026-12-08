@@ -28,7 +28,7 @@ final class ProfileDirectoryService
         $users = User::query()
             ->with(['campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->where('is_active', true)
-            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'FLOOR_INCHARGE' THEN 1 ELSE 2 END")
+            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'FLOOR_INCHARGE' THEN 2 ELSE 3 END")
             ->orderBy('name')
             ->get();
 
@@ -56,6 +56,7 @@ final class ProfileDirectoryService
         $counts = [
             'ALL' => $allProfiles->count(),
             'ADMIN_HEAD' => $allProfiles->where('role', UserRole::ADMIN_HEAD->value)->count(),
+            'SCHEDULER' => $allProfiles->where('role', UserRole::SCHEDULER->value)->count(),
             'FLOOR_INCHARGE' => $allProfiles->where('role', UserRole::FLOOR_INCHARGE->value)->count(),
             'TEACHER' => $allProfiles->where('role', UserRole::TEACHER->value)->count(),
         ];
@@ -137,6 +138,7 @@ final class ProfileDirectoryService
                 ?: $user->department
                 ?: ($faculty?->subject ?: match ($user->role) {
                     UserRole::ADMIN_HEAD => 'Academic Administration',
+                    UserRole::SCHEDULER => 'Timetable & Scheduling',
                     UserRole::FLOOR_INCHARGE => 'Floor & Campus Operations',
                     UserRole::TEACHER => 'Academic Teaching',
                 }),

@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
-  Bell,
   BookOpenCheck,
   CalendarDays,
   CheckCircle2,
@@ -19,12 +20,15 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { NotificationFeedList } from "@/components/NotificationFeedList";
-import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
-import { ReportsWorkspace } from "@/components/ReportsWorkspace";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
-import { apiRequest, downloadTeacherReportPdf } from "@/lib/api";
-import { useAuthGuard } from "@/lib/useAuthGuard";
+import { SideDrawer } from "@/components/SideDrawer";
+import {
+  apiRequest,
+  downloadTeacherReportPdf,
+  IS_STATIC_EXPORT,
+  navigateClientHref,
+} from "@/lib/api";
+import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
   DprTaskItem,
@@ -33,8 +37,6 @@ import type {
   ResolutionWindowMeta,
   TeacherHistoryDay,
   TeacherHistoryWeek,
-  TeacherNoticeItem,
-  TeacherResolutionItem,
 } from "@/lib/types";
 
 interface TeacherScheduleResponse {
@@ -61,10 +63,11 @@ interface TeacherScheduleResponse {
 }
 
 export default function TeacherPortalPage() {
-  const { user, loading } = useAuthGuard(["TEACHER", "ADMIN_HEAD"]);
-  const [tab, setTab] = useState<
-    "schedule" | "history" | "reports" | "resolutions" | "notices" | "profile"
-  >("schedule");
+  const router = useRouter();
+  const { user, loading } = useAuthGuard({
+    permissions: ["teacher_portal", "faculty_dpr", "ocs_scheduler"],
+  });
+  const [tab, setTab] = useState<"schedule" | "history">("schedule");
   const [date, setDate] = useState("2026-12-08");
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [previewFacultyId, setPreviewFacultyId] = useState<number>(0);
@@ -72,16 +75,14 @@ export default function TeacherPortalPage() {
   const [schedule, setSchedule] = useState<TeacherScheduleResponse | null>(null);
   const [historyDays, setHistoryDays] = useState<TeacherHistoryDay[]>([]);
   const [historyWeeks, setHistoryWeeks] = useState<TeacherHistoryWeek[]>([]);
-  const [resolutions, setResolutions] = useState<TeacherResolutionItem[]>([]);
-  const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
   const [busy, setBusy] = useState(false);
 
-  // EOD Modal state
+  // EOD Drawer state
   const [eodTask, setEodTask] = useState<DprTaskItem | null>(null);
   const [topicName, setTopicName] = useState("");
   const [lectureNo, setLectureNo] = useState("");
 
-  // Resolution Request Modal state (Teacher only)
+  // Resolution Request Drawer state (Teacher only)
   const [resTask, setResTask] = useState<DprTaskItem | null>(null);
   const [resType, setResType] = useState<
     "TIMING_ERROR" | "SCHEDULE_ERROR" | "CREDIT_DISPUTE" | "STATUS_ERROR"
@@ -94,28 +95,41 @@ export default function TeacherPortalPage() {
 
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const canPreviewFaculty = user
+    ? userHasPermission(user, "faculty_dpr", "ocs_scheduler")
+    : false;
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const t = params.get("tab");
     const d = params.get("date");
+    if (t === "resolutions") {
+      navigateClientHref("/resolutions", router);
+      return;
+    }
+    if (t === "notices") {
+      navigateClientHref("/notices", router);
+      return;
+    }
+    if (t === "reports") {
+      navigateClientHref("/reports", router);
+      return;
+    }
+    if (t === "profile") {
+      navigateClientHref("/profile", router);
+      return;
+    }
     Promise.resolve().then(() => {
-      if (
-        t === "history" ||
-        t === "reports" ||
-        t === "resolutions" ||
-        t === "notices" ||
-        t === "schedule" ||
-        t === "profile"
-      ) {
+      if (t === "history" || t === "schedule") {
         setTab(t);
       }
       if (d) setDate(d);
     });
-  }, []);
+  }, [router]);
 
   useEffect(() => {
-    if (!user || user.role !== "ADMIN_HEAD") return;
+    if (!user || !canPreviewFaculty) return;
     apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap")
       .then((res) => {
         setMeta(res.data);
@@ -123,24 +137,20 @@ export default function TeacherPortalPage() {
         setPreviewFacultyId((prev) => prev || rsz?.id || res.data.faculty[0]?.id || 0);
       })
       .catch(() => {});
-  }, [user]);
+  }, [user, canPreviewFaculty]);
 
   const facultyQuerySuffix =
-    user?.role === "ADMIN_HEAD" && previewFacultyId > 0
-      ? `&faculty_id=${previewFacultyId}`
-      : "";
+    canPreviewFaculty && previewFacultyId > 0 ? `&faculty_id=${previewFacultyId}` : "";
 
   const loadAll = useCallback(async () => {
     if (!user) return;
-    if (user.role === "ADMIN_HEAD" && !user.faculty && previewFacultyId <= 0) return;
+    if (canPreviewFaculty && !user.faculty && previewFacultyId <= 0) return;
 
     setBusy(true);
     try {
       const fidParam =
-        user.role === "ADMIN_HEAD" && previewFacultyId > 0
-          ? `?faculty_id=${previewFacultyId}`
-          : "";
-      const [schedRes, histRes, resRes, noticeRes] = await Promise.all([
+        canPreviewFaculty && previewFacultyId > 0 ? `?faculty_id=${previewFacultyId}` : "";
+      const [schedRes, histRes] = await Promise.all([
         apiRequest<{ success: boolean; data: TeacherScheduleResponse }>(
           `/teacher/schedule?date=${encodeURIComponent(date)}${facultyQuerySuffix}`
         ),
@@ -151,25 +161,17 @@ export default function TeacherPortalPage() {
             weekly_summaries: TeacherHistoryWeek[];
           };
         }>(`/teacher/history${fidParam}`),
-        apiRequest<{ success: boolean; data: TeacherResolutionItem[] }>(
-          `/teacher/resolutions${fidParam}`
-        ),
-        apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>(
-          `/teacher/notices${fidParam}`
-        ),
       ]);
 
       setSchedule(schedRes.data);
       setHistoryDays(histRes.data.daily_history || []);
       setHistoryWeeks(histRes.data.weekly_summaries || []);
-      setResolutions(resRes.data || []);
-      setNotices(noticeRes.data || []);
     } catch {
       setSchedule(null);
     } finally {
       setBusy(false);
     }
-  }, [user, date, previewFacultyId, facultyQuerySuffix]);
+  }, [user, canPreviewFaculty, date, previewFacultyId, facultyQuerySuffix]);
 
   useEffect(() => {
     if (!user) return;
@@ -250,15 +252,6 @@ export default function TeacherPortalPage() {
     }
   }
 
-  async function acknowledgeNotice(noticeId: number) {
-    try {
-      await apiRequest(`/teacher/notices/${noticeId}/acknowledge`, { method: "POST" });
-      await loadAll();
-    } catch {
-      // ignore
-    }
-  }
-
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading Teacher Portal...</div>;
   }
@@ -267,20 +260,19 @@ export default function TeacherPortalPage() {
   const eodDoneCount = classTasks.filter((t) => Boolean(t.eod_teaching_log)).length;
   const win = schedule?.window;
   const canRaiseResolution = Boolean(schedule?.is_teacher_owner && win?.can_submit_resolution);
-  const unreadNoticesCount = notices.filter((n) => !n.acknowledged_at).length;
 
   return (
     <AppShell
       user={user}
-      title="Teacher Portal — Schedule, History & Resolutions"
-      subtitle="Daily classes, past schedule history, Monday-cutoff resolutions, official notices & PDF reports"
+      title="Schedule, EOD Topics & History"
+      subtitle="Daily classes, EOD teaching submissions, past schedule history & direct correction triggers"
       headerActions={
         <div className="flex flex-wrap items-center gap-2">
-          {user.role === "ADMIN_HEAD" && meta && (
+          {canPreviewFaculty && meta && (
             <select
               value={previewFacultyId}
               onChange={(e) => setPreviewFacultyId(Number(e.target.value))}
-              className="px-2.5 py-1.5 text-xs border border-[#CCD3D9] rounded-lg bg-white text-[#010440] font-medium max-w-[180px]"
+              className="px-2.5 py-1.5 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium max-w-[180px]"
             >
               {meta.faculty.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -293,7 +285,7 @@ export default function TeacherPortalPage() {
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+            className="px-2.5 py-1.5 text-xs font-medium border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
           {schedule?.faculty && (
             <button
@@ -302,10 +294,10 @@ export default function TeacherPortalPage() {
                 void downloadTeacherReportPdf(
                   date,
                   schedule.faculty.faculty_code,
-                  user.role === "ADMIN_HEAD" ? schedule.faculty.id : undefined
+                  canPreviewFaculty ? schedule.faculty.id : undefined
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold btn-tactile"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#99A637] hover:border-[#010440] bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold btn-tactile"
             >
               <Download className="w-3.5 h-3.5" />
               PDF Report
@@ -357,7 +349,9 @@ export default function TeacherPortalPage() {
                 </div>
                 <div className="px-3 py-2 rounded-xl bg-[#F6F8FA] border border-[#CCD3D9] text-center">
                   <div className="text-[10px] uppercase text-[#4B71BF] font-bold">Notices</div>
-                  <div className="text-sm sm:text-base font-bold text-[#010440]">{notices.length}</div>
+                  <div className="text-sm sm:text-base font-bold text-[#010440]">
+                    {schedule.notices_count ?? 0}
+                  </div>
                 </div>
               </div>
             </div>
@@ -404,46 +398,70 @@ export default function TeacherPortalPage() {
           )}
         </div>
 
-        {/* Mobile-Responsive Section Tabs */}
-        <ResponsiveTabs
-          activeId={tab}
-          onChange={setTab}
-          items={[
-            {
-              id: "schedule",
-              label: "Daily Schedule",
-              icon: <CalendarDays className="w-3.5 h-3.5" />,
-            },
-            {
-              id: "history",
-              label: `History (${historyDays.length})`,
-              icon: <History className="w-3.5 h-3.5" />,
-            },
-            {
-              id: "reports",
-              label: "Reports & Charts",
-              icon: <BarChart3 className="w-3.5 h-3.5" />,
-            },
-            {
-              id: "resolutions",
-              label: `Resolutions (${resolutions.length})`,
-              icon: <Flag className="w-3.5 h-3.5" />,
-            },
-            {
-              id: "notices",
-              label:
-                unreadNoticesCount > 0
-                  ? `Notices (${unreadNoticesCount} new)`
-                  : `Notices & PDF (${notices.length})`,
-              icon: <FileText className="w-3.5 h-3.5" />,
-            },
-            {
-              id: "profile",
-              label: "Profile & Bio",
-              icon: <IdCard className="w-3.5 h-3.5" />,
-            },
-          ]}
-        />
+        {/* Mobile-Responsive Section Tabs & Dedicated Module Links */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <ResponsiveTabs
+            activeId={tab}
+            onChange={setTab}
+            items={[
+              {
+                id: "schedule",
+                label: "Daily Schedule",
+                icon: <CalendarDays className="w-3.5 h-3.5" />,
+              },
+              {
+                id: "history",
+                label: `Past History (${historyDays.length})`,
+                icon: <History className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
+
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
+            {userHasPermission(user, "resolutions_self", "resolutions_approval") && (
+              <Link
+                href="/resolutions"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/resolutions", router, e)}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+              >
+                <Flag className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Resolutions
+              </Link>
+            )}
+            {userHasPermission(user, "notices_self", "notices_dispatch") && (
+              <Link
+                href="/notices"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/notices", router, e)}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Notices &amp; PDF
+              </Link>
+            )}
+            {userHasPermission(user, "reports_self", "reports_all_faculty") && (
+              <Link
+                href="/reports"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/reports", router, e)}
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Reports &amp; Charts
+              </Link>
+            )}
+            <Link
+              href="/profile"
+              prefetch={!IS_STATIC_EXPORT}
+              onClick={(e) => navigateClientHref("/profile", router, e)}
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
+            >
+              <IdCard className="w-3.5 h-3.5 text-[#3B4FBF]" />
+              Profile &amp; Bio
+            </Link>
+          </div>
+        </div>
 
         {banner && (
           <div
@@ -713,252 +731,20 @@ export default function TeacherPortalPage() {
           </div>
         )}
 
-        {/* TAB 3: TEACHER RESOLUTIONS */}
-        {tab === "resolutions" && (
-          <div className="space-y-3">
-            {resolutions.length === 0 ? (
-              <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
-                No resolution requests submitted yet. Click &quot;Request Resolution&quot; on any slot in Daily Schedule within the Monday cutoff to submit a correction to the Admin Head.
-              </div>
-            ) : (
-              resolutions.map((r) => (
-                <div key={r.id} className="card-clean rounded-xl p-4 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#3B4FBF]">
-                        {r.task_date}
-                      </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#F6F8FA] border border-[#CCD3D9] text-[#010440]">
-                        {r.resolution_type}
-                      </span>
-                      {r.task_summary && (
-                        <span className="text-xs text-slate-600 tabular-nums">
-                          {r.task_summary.time} · {r.task_summary.campus_code} {r.task_summary.room_no}
-                        </span>
-                      )}
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                        r.status === "CCTV_VERIFIED_APPROVED"
-                          ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                          : r.status === "CCTV_VERIFIED_REJECTED"
-                          ? "bg-rose-50 border-rose-300 text-rose-800"
-                          : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
-                      }`}
-                    >
-                      {r.status}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-[#010440] font-medium">{r.reason_text}</p>
-
-                  {(r.requested_status || r.requested_in_time) && (
-                    <div className="text-[11px] text-slate-600 tabular-nums">
-                      Requested: {r.requested_status || "—"} · In {r.requested_in_time || "—"} – Out{" "}
-                      {r.requested_out_time || "—"}
-                    </div>
-                  )}
-
-                  {r.ah_resolution_note && (
-                    <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9] text-xs text-[#010440]">
-                      <strong>Admin Resolution ({r.reviewer_name || "Admin Head"}):</strong>{" "}
-                      {r.ah_resolution_note}
-                      {r.adjusted_credit_minutes !== null && (
-                        <span className="ml-2 font-mono text-[#3B4FBF] font-semibold">
-                          [Updated: {r.adjusted_status || "HELD"} · {r.adjusted_credit_minutes}m]
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* TAB 4: OFFICIAL NOTICES, PDF REPORT & CHANGE AUDIT */}
-        {tab === "notices" && (
-          <div className="space-y-4">
-            <div className="card-clean rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-[#010440]">
-                  Complete Daily, Weekly &amp; Complaints PDF Report
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Download your daily DPR schedule, Monday–Sunday weekly summary, submitted resolutions, and official notices in a single PDF report.
-                </p>
-              </div>
-              {schedule?.faculty && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void downloadTeacherReportPdf(
-                      date,
-                      schedule.faculty.faculty_code,
-                      user.role === "ADMIN_HEAD" ? schedule.faculty.id : undefined
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-xs font-semibold btn-tactile"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download Report PDF ({date})
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-2.5">
-              <div className="text-xs font-bold text-[#010440]">
-                Official Notices &amp; Complaints ({notices.length})
-              </div>
-              {notices.length === 0 ? (
-                <div className="card-clean rounded-xl p-6 text-center text-xs text-slate-500">
-                  No official notices or complaints issued yet.
-                </div>
-              ) : (
-                notices.map((n) => (
-                  <div key={n.id} className="card-clean rounded-xl p-4 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            n.severity === "URGENT"
-                              ? "bg-rose-600 text-white"
-                              : n.severity === "WARNING"
-                              ? "bg-[#99A637]/30 text-[#010440]"
-                              : "bg-[#3B4FBF] text-white"
-                          }`}
-                        >
-                          {n.category} · {n.severity}
-                        </span>
-                        <span className="font-mono text-xs text-slate-500">{n.notice_date}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-[10px] font-mono">
-                        <span className="px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-slate-600">
-                          Email: {n.email_status}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-slate-600">
-                          Push: {n.push_status}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="text-sm font-bold text-[#010440]">{n.title}</div>
-                    <div className="text-xs text-slate-700 leading-relaxed">{n.message}</div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#CCD3D9]/50 text-[11px] text-slate-500">
-                      <span>Issued by: {n.issuer_name || "Admin Incharge"}</span>
-                      <div className="flex items-center gap-2">
-                        {schedule?.faculty && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void downloadTeacherReportPdf(
-                                n.notice_date,
-                                schedule.faculty.faculty_code,
-                                user.role === "ADMIN_HEAD" ? schedule.faculty.id : undefined
-                              )
-                            }
-                            className="px-2.5 py-1 rounded border border-[#CCD3D9] bg-white hover:bg-[#F6F8FA] text-[#010440] font-semibold"
-                          >
-                            Download PDF
-                          </button>
-                        )}
-                        {schedule?.is_teacher_owner &&
-                          (!n.acknowledged_at ? (
-                            <button
-                              type="button"
-                              onClick={() => void acknowledgeNotice(n.id)}
-                              className="px-2.5 py-1 rounded bg-[#3B4FBF] text-white font-semibold"
-                            >
-                              Acknowledge
-                            </button>
-                          ) : (
-                            <span className="text-[#495113] font-semibold">Acknowledged</span>
-                          ))}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {schedule?.alerts && schedule.alerts.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-xs font-bold text-[#010440] flex items-center gap-1.5">
-                  <Bell className="w-4 h-4 text-[#3B4FBF]" /> Schedule Change Notifications
-                </div>
-                <NotificationFeedList items={schedule.alerts} />
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* TAB 2B: TEACHER TABULAR & VISUAL REPORTS */}
-        {tab === "reports" && (
-          <ReportsWorkspace
-            user={user}
-            forcedFacultyId={user.role === "ADMIN_HEAD" ? schedule?.faculty?.id : undefined}
-            compactMode={false}
-          />
-        )}
-
-        {/* TAB 5: TEACHER COMPLETE BIO-DATA PROFILE */}
-        {tab === "profile" && (
-          schedule?.profile ? (
-            <ProfileBioCard
-              profile={schedule.profile}
-              isAdminViewer={user.role === "ADMIN_HEAD"}
-              reportDate={date}
-              onSave={async (payload: ProfileUpdatePayload) => {
-                if (schedule.is_teacher_owner) {
-                  await apiRequest("/profile", {
-                    method: "PUT",
-                    body: JSON.stringify(payload),
-                  });
-                } else if (user.role === "ADMIN_HEAD") {
-                  await apiRequest(`/profiles/faculty/${schedule.faculty.id}`, {
-                    method: "PUT",
-                    body: JSON.stringify(payload),
-                  });
-                }
-                await loadAll();
-              }}
-            />
-          ) : (
-            <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500">
-              Select a faculty member above to inspect their full bio-data profile.
-            </div>
-          )
-        )}
       </div>
 
-      {/* EOD Teaching Log Modal */}
-      {eodTask && (
-        <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setEodTask(null)}
-        >
-          <form
-            onSubmit={submitEod}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full p-5 space-y-3.5"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-[#010440]">Submit EOD Teaching Log</h3>
-                <p className="text-xs text-slate-500 tabular-nums mt-0.5">
-                  {eodTask.batch_display} ({eodTask.start_time}–{eodTask.end_time})
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEodTask(null)}
-                className="p-1.5 rounded-lg border border-[#CCD3D9] text-[#010440] hover:bg-[#F6F8FA]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      {/* EOD Teaching Log Right-Side Drawer */}
+      <SideDrawer
+        open={Boolean(eodTask)}
+        onClose={() => setEodTask(null)}
+        title="Submit EOD Teaching Log"
+        subtitle={
+          eodTask ? `${eodTask.batch_display} (${eodTask.start_time}–${eodTask.end_time})` : ""
+        }
+        widthClass="max-w-md"
+      >
+        {eodTask && (
+          <form onSubmit={submitEod} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-[#010440] mb-1">
                 Topic Name
@@ -969,7 +755,7 @@ export default function TeacherPortalPage() {
                 value={topicName}
                 onChange={(e) => setTopicName(e.target.value)}
                 placeholder="e.g. Biomolecules / Electrostatics"
-                className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg"
+                className="w-full px-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
               />
             </div>
             <div>
@@ -982,58 +768,44 @@ export default function TeacherPortalPage() {
                 value={lectureNo}
                 onChange={(e) => setLectureNo(e.target.value)}
                 placeholder="e.g. Lecture 5"
-                className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg"
+                className="w-full px-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setEodTask(null)}
-                className="px-4 py-2 text-xs font-semibold border border-[#CCD3D9] bg-white rounded-lg"
+                className="px-3.5 py-2 text-xs font-semibold border-2 border-[#CCD3D9] hover:border-[#010440] bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#99A637] hover:bg-[#88942e] text-[#010440] rounded-lg"
+                className="px-4 py-2 text-xs font-semibold bg-[#99A637] hover:bg-[#88942e] border-2 border-[#99A637] hover:border-[#010440] text-[#010440] rounded-[4px] btn-tactile"
               >
                 Save (Auto-Accept)
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </SideDrawer>
 
-      {/* Teacher Resolution Request Modal */}
-      {resTask && (
-        <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setResTask(null)}
-        >
-          <form
-            onSubmit={submitResolution}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full max-h-[90vh] overflow-y-auto ocs-scroll p-5 space-y-3.5"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-[#010440]">
-                  Request Correction / Resolution
-                </h3>
-                <p className="text-xs text-slate-500 tabular-nums mt-0.5">
-                  {date} · {resTask.start_time}–{resTask.end_time} · {resTask.campus_code}{" "}
-                  {resTask.room_no || ""}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setResTask(null)}
-                className="p-1.5 rounded-lg border border-[#CCD3D9] text-[#010440] hover:bg-[#F6F8FA]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      {/* Teacher Resolution Request Right-Side Drawer */}
+      <SideDrawer
+        open={Boolean(resTask)}
+        onClose={() => setResTask(null)}
+        title="Request Correction / Resolution"
+        subtitle={
+          resTask
+            ? `${date} · ${resTask.start_time}–${resTask.end_time} · ${resTask.campus_code} ${
+                resTask.room_no || ""
+              }`
+            : ""
+        }
+        widthClass="max-w-md"
+      >
+        {resTask && (
+          <form onSubmit={submitResolution} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-[#010440] mb-1">
                 Error Type
@@ -1041,7 +813,7 @@ export default function TeacherPortalPage() {
               <select
                 value={resType}
                 onChange={(e) => setResType(e.target.value as typeof resType)}
-                className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                className="w-full px-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
               >
                 <option value="TIMING_ERROR">Wrong Arrival / Exit Timing</option>
                 <option value="SCHEDULE_ERROR">Wrong Schedule / Batch / Room</option>
@@ -1074,7 +846,7 @@ export default function TeacherPortalPage() {
                   type="time"
                   value={reqInTime}
                   onChange={(e) => setReqInTime(e.target.value)}
-                  className="w-full px-2 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                  className="w-full px-2 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
                 />
               </div>
               <div>
@@ -1085,7 +857,7 @@ export default function TeacherPortalPage() {
                   type="time"
                   value={reqOutTime}
                   onChange={(e) => setReqOutTime(e.target.value)}
-                  className="w-full px-2 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                  className="w-full px-2 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
                 />
               </div>
             </div>
@@ -1097,11 +869,11 @@ export default function TeacherPortalPage() {
               <textarea
                 required
                 minLength={5}
-                rows={3}
+                rows={4}
                 value={resReason}
                 onChange={(e) => setResReason(e.target.value)}
                 placeholder="e.g. Floor monitor marked late/absent by mistake; I was in Principal meeting / took class on time."
-                className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg"
+                className="w-full px-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
               />
             </div>
 
@@ -1109,21 +881,21 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setResTask(null)}
-                className="px-4 py-2 text-xs font-semibold border border-[#CCD3D9] bg-white rounded-lg"
+                className="px-3.5 py-2 text-xs font-semibold border-2 border-[#CCD3D9] hover:border-[#010440] bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={resSubmitting}
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white rounded-lg disabled:opacity-60"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] border-2 border-[#3B4FBF] hover:border-[#010440] text-white rounded-[4px] btn-tactile disabled:opacity-60"
               >
                 {resSubmitting ? "Submitting..." : "Send to Admin Incharge"}
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </SideDrawer>
     </AppShell>
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CheckCircle2, Clock, LayoutGrid, List, Lock, Search, X } from "lucide-react";
+import { Building2, CheckCircle2, Clock, LayoutGrid, List, Lock, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type { BootstrapData } from "@/lib/types";
@@ -54,7 +55,7 @@ interface FloorTaskItem {
 }
 
 export default function FloorQueuePage() {
-  const { user, loading } = useAuthGuard(["ADMIN_HEAD", "FLOOR_INCHARGE"]);
+  const { user, loading } = useAuthGuard({ permissions: ["floor_manager"] });
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [campusId, setCampusId] = useState<number>(0);
   const [buildingId, setBuildingId] = useState<number>(0);
@@ -562,36 +563,26 @@ export default function FloorQueuePage() {
         </div>
       )}
 
-      {selectedTask && (
-        <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setSelectedTask(null)}
-        >
-          <form
-            onSubmit={submitLog}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full p-5 space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-[#010440]">
-                  {selectedTask.faculty_code} ·{" "}
-                  {selectedTask.short_class_label || selectedTask.task_type}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                  Room {selectedTask.room_no || "COMMON"} · {selectedTask.start_time}–
-                  {selectedTask.end_time}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedTask(null)}
-                className="p-1.5 rounded-lg border border-[#CCD3D9] text-[#010440] hover:bg-[#F6F8FA]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      <SideDrawer
+        open={Boolean(selectedTask)}
+        onClose={() => setSelectedTask(null)}
+        title={
+          selectedTask
+            ? `${selectedTask.faculty_code} · ${
+                selectedTask.short_class_label || selectedTask.task_type
+              }`
+            : "Log Arrival & Class Execution"
+        }
+        subtitle={
+          selectedTask
+            ? `Room ${selectedTask.room_no || "COMMON"} · ${selectedTask.start_time}–${
+                selectedTask.end_time
+              }`
+            : undefined
+        }
+      >
+        {selectedTask && (
+          <form onSubmit={submitLog} className="card-clean rounded-md p-4 bg-white space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#010440] mb-1.5">
                 Class Status
@@ -716,20 +707,20 @@ export default function FloorQueuePage() {
               <button
                 type="button"
                 onClick={() => setSelectedTask(null)}
-                className="px-4 py-2 text-xs font-semibold border border-[#CCD3D9] bg-white rounded-lg"
+                className="px-4 py-2 text-xs font-semibold border-2 border-[#CCD3D9] bg-white rounded-[4px]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white rounded-lg btn-tactile"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] rounded-[4px] btn-tactile"
               >
                 Apply Directly
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </SideDrawer>
     </AppShell>
   );
 }

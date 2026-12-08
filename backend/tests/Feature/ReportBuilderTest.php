@@ -175,6 +175,8 @@ final class ReportBuilderTest extends TestCase
             ->assertJsonPath('data.headline_kpis.faculty_count', 2)
             ->assertJsonPath('data.headline_kpis.total_tasks', 2)
             ->assertJsonCount(2, 'data.tables.all_faculty_summary')
+            ->assertJsonCount(1, 'data.tables.monthly_summary')
+            ->assertJsonCount(1, 'data.tables.yearly_summary')
             ->assertJsonCount(2, 'data.visual_series.campus_comparison');
 
         $indRes = $this->getJson("/api/v1/reports/overview?scope=INDIVIDUAL&faculty_id={$this->mkpc->id}");

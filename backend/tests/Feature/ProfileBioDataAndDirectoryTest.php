@@ -162,42 +162,38 @@ final class ProfileBioDataAndDirectoryTest extends TestCase
             ->assertJsonPath('data.profile.blood_group', 'O+');
     }
 
-    public function test_directory_lists_all_roles_and_enforces_privacy_and_admin_update(): void
+    public function test_teacher_cannot_view_peer_profiles_while_admin_sees_directory_and_updates_members(): void
     {
-        // Teacher sees all 4 profiles (Admin, Floor, RSZ, standalone PMP), with private address masked for peers
+        // Teacher strictly blocked from browsing other staff/teacher profiles
         Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
 
-        $dirRes = $this->getJson('/api/v1/profiles');
-        $dirRes->assertOk()
-            ->assertJsonPath('data.counts.ALL', 4)
-            ->assertJsonPath('data.counts.ADMIN_HEAD', 1)
-            ->assertJsonPath('data.counts.FLOOR_INCHARGE', 1)
-            ->assertJsonPath('data.counts.TEACHER', 2);
+        $this->getJson('/api/v1/profiles')->assertStatus(403);
+        $this->getJson("/api/v1/profiles/faculty/{$this->standaloneFaculty->id}")->assertStatus(403);
+        $this->getJson("/api/v1/profiles/user/{$this->floorUser->id}")->assertStatus(403);
 
-        $profiles = collect($dirRes->json('data.profiles'));
-        $pmp = $profiles->firstWhere('faculty_code', 'PMP');
-        $rsz = $profiles->firstWhere('faculty_code', 'RSZ');
-        $floor = $profiles->firstWhere('role', 'FLOOR_INCHARGE');
-
-        $this->assertNotNull($pmp);
-        $this->assertNotNull($floor);
-        $this->assertNull($pmp['address']); // Private peer address hidden from Teacher
-        $this->assertSame('21 Piprali Road, Sikar', $rsz['address']); // Own address visible
+        // Teacher can still fetch own profile directly
+        $this->getJson("/api/v1/profiles/user/{$this->teacherUser->id}")
+            ->assertOk()
+            ->assertJsonPath('data.profile.address', '21 Piprali Road, Sikar');
 
         // Teacher cannot edit another user's profile
         $this->putJson("/api/v1/profiles/user/{$this->floorUser->id}", [
             'qualification' => 'Unauthorized',
         ])->assertStatus(403);
 
-        // Floor Incharge also accesses /profile and /profiles cleanly
+        // Floor Incharge accesses own /profile and is blocked from directory unless Super Admin grants permission
         Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
         $this->getJson('/api/v1/profile')
             ->assertOk()
             ->assertJsonPath('data.profile.role', 'FLOOR_INCHARGE')
             ->assertJsonPath('data.profile.employee_code', 'FLR-PARC-01');
+        $this->getJson('/api/v1/profiles')->assertStatus(403);
 
-        // Admin can see private address and edit any staff/faculty bio-data
+        // Admin sees all 4 profiles including private address and edits any member
         Sanctum::actingAs($this->adminUser, [UserRole::ADMIN_HEAD->value]);
+        $allDir = $this->getJson('/api/v1/profiles')->assertOk();
+        $allDir->assertJsonPath('data.counts.ALL', 4);
+
         $adminDir = $this->getJson('/api/v1/profiles?search=PMP')->assertOk();
         $this->assertSame('Confidential Home Street 44', $adminDir->json('data.profiles.0.address'));
 

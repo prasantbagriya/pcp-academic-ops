@@ -165,7 +165,7 @@ export async function downloadTeacherReportPdf(
 }
 
 export async function downloadReportCsv(
-  reportType: "all_faculty" | "daily" | "weekly" | "eod" | "governance",
+  reportType: "all_faculty" | "daily" | "weekly" | "monthly" | "yearly" | "eod" | "governance",
   params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}
 ): Promise<void> {
   const qs = new URLSearchParams({ report_type: reportType });

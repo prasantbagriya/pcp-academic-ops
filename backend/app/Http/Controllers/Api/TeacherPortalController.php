@@ -528,12 +528,15 @@ final class TeacherPortalController extends Controller
 
     private function resolveTargetFaculty(User $user, Request $request): ?Faculty
     {
-        if ($user->faculty !== null) {
-            return $user->faculty;
+        if (
+            $request->filled('faculty_id') &&
+            $user->hasPermission('faculty_dpr', 'reports_all_faculty', 'resolutions_approval', 'notices_dispatch')
+        ) {
+            return Faculty::query()->with(['homeCampus', 'campusAssignments.campus'])->find((int) $request->query('faculty_id'));
         }
 
-        if ($user->isAdminHead() && $request->filled('faculty_id')) {
-            return Faculty::query()->with(['homeCampus', 'campusAssignments.campus'])->find((int) $request->query('faculty_id'));
+        if ($user->faculty !== null) {
+            return $user->faculty;
         }
 
         return null;

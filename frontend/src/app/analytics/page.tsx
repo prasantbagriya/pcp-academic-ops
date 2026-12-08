@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -8,10 +9,10 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  FileText,
   Flag,
   Send,
   Upload,
-  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
@@ -19,17 +20,11 @@ import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import {
   apiRequest,
   downloadExcelExport,
-  downloadTeacherReportPdf,
   IS_STATIC_EXPORT,
   navigateClientHref,
 } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type {
-  BootstrapData,
-  NotificationLogItem,
-  TeacherNoticeItem,
-  TeacherResolutionItem,
-} from "@/lib/types";
+import type { NotificationLogItem } from "@/lib/types";
 
 interface DailyAnalytics {
   schedule_date: string;
@@ -113,35 +108,13 @@ interface ImportRunItem {
 
 export default function AnalyticsPage() {
   const router = useRouter();
-  const { user, loading } = useAuthGuard(["ADMIN_HEAD"]);
+  const { user, loading } = useAuthGuard({ permissions: ["audit_alerts"] });
   const [date, setDate] = useState("2026-12-08");
-  const [tab, setTab] = useState<
-    "clashes" | "lowduty" | "resolutions" | "alerts" | "imports"
-  >("clashes");
-  const [meta, setMeta] = useState<BootstrapData | null>(null);
+  const [tab, setTab] = useState<"clashes" | "lowduty" | "alerts" | "imports">("clashes");
   const [analytics, setAnalytics] = useState<DailyAnalytics | null>(null);
   const [notifications, setNotifications] = useState<NotificationsPayload | null>(null);
   const [imports, setImports] = useState<ImportRunItem[]>([]);
-  const [resolutions, setResolutions] = useState<TeacherResolutionItem[]>([]);
-  const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
   const [busy, setBusy] = useState(false);
-
-  // Admin Resolve Modal state
-  const [reviewObj, setReviewObj] = useState<TeacherResolutionItem | null>(null);
-  const [decision, setDecision] = useState<"APPROVE" | "REJECT">("APPROVE");
-  const [adjStatus, setAdjStatus] = useState("HELD");
-  const [adjIn, setAdjIn] = useState("");
-  const [adjOut, setAdjOut] = useState("");
-  const [adjNote, setAdjNote] = useState("");
-  const [resolveMsg, setResolveMsg] = useState<string | null>(null);
-
-  // Admin Issue Notice Form state
-  const [noticeFacultyId, setNoticeFacultyId] = useState<string>("");
-  const [noticeCategory, setNoticeCategory] = useState<"NOTICE" | "COMPLAINT" | "COMPLIANCE_WARNING">("NOTICE");
-  const [noticeSeverity, setNoticeSeverity] = useState<"INFO" | "WARNING" | "URGENT">("WARNING");
-  const [noticeTitle, setNoticeTitle] = useState("");
-  const [noticeBody, setNoticeBody] = useState("");
-  const [noticeStatusMsg, setNoticeStatusMsg] = useState<string | null>(null);
 
   // Import form
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -152,21 +125,23 @@ export default function AnalyticsPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (
-      t === "clashes" ||
-      t === "lowduty" ||
-      t === "resolutions" ||
-      t === "alerts" ||
-      t === "imports"
-    ) {
+    if (t === "resolutions") {
+      navigateClientHref("/resolutions", router);
+      return;
+    }
+    if (t === "notices") {
+      navigateClientHref("/notices", router);
+      return;
+    }
+    if (t === "clashes" || t === "lowduty" || t === "alerts" || t === "imports") {
       Promise.resolve().then(() => setTab(t));
     }
-  }, []);
+  }, [router]);
 
   const loadAll = useCallback(async () => {
     setBusy(true);
     try {
-      const [aRes, nRes, iRes, rRes, tnRes, mRes] = await Promise.all([
+      const [aRes, nRes, iRes] = await Promise.all([
         apiRequest<{ success: boolean; data: DailyAnalytics }>(
           `/analytics/daily?date=${encodeURIComponent(date)}`
         ),
@@ -174,19 +149,10 @@ export default function AnalyticsPage() {
           `/notifications?date=${encodeURIComponent(date)}`
         ),
         apiRequest<{ success: boolean; data: ImportRunItem[] }>("/imports"),
-        apiRequest<{ success: boolean; data: TeacherResolutionItem[] }>("/admin/resolutions"),
-        apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>("/admin/notices"),
-        apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap"),
       ]);
       setAnalytics(aRes.data);
       setNotifications(nRes.data);
       setImports(iRes.data);
-      setResolutions(rRes.data || []);
-      setNotices(tnRes.data || []);
-      setMeta(mRes.data);
-      if (mRes.data.faculty[0]) {
-        setNoticeFacultyId((prev) => prev || String(mRes.data.faculty[0].id));
-      }
     } finally {
       setBusy(false);
     }
@@ -202,67 +168,6 @@ export default function AnalyticsPage() {
       cancelled = true;
     };
   }, [user, loadAll]);
-
-  function openReviewModal(o: TeacherResolutionItem) {
-    setReviewObj(o);
-    setDecision("APPROVE");
-    setAdjStatus(o.requested_status || o.current_log?.status || "HELD");
-    setAdjIn(o.requested_in_time || o.current_log?.actual_in_time || "");
-    setAdjOut(o.requested_out_time || o.current_log?.actual_out_time || "");
-    setAdjNote("");
-    setResolveMsg(null);
-  }
-
-  async function submitResolutionDecision(e: React.FormEvent) {
-    e.preventDefault();
-    if (!reviewObj) return;
-    setResolveMsg(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>(
-        `/admin/resolutions/${reviewObj.id}/resolve`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            decision,
-            adjusted_status: adjStatus || null,
-            adjusted_in_time: adjIn || null,
-            adjusted_out_time: adjOut || null,
-            ah_resolution_note: adjNote,
-          }),
-        }
-      );
-      setReviewObj(null);
-      setNoticeStatusMsg(res.message);
-      await loadAll();
-    } catch (err) {
-      setResolveMsg(err instanceof Error ? err.message : "Resolution save failed.");
-    }
-  }
-
-  async function submitNotice(e: React.FormEvent) {
-    e.preventDefault();
-    if (!noticeFacultyId) return;
-    setNoticeStatusMsg("Issuing notice, generating PDF report & sending email...");
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>("/admin/notices", {
-        method: "POST",
-        body: JSON.stringify({
-          faculty_id: Number(noticeFacultyId),
-          notice_date: date,
-          category: noticeCategory,
-          severity: noticeSeverity,
-          title: noticeTitle,
-          message: noticeBody,
-        }),
-      });
-      setNoticeTitle("");
-      setNoticeBody("");
-      setNoticeStatusMsg(res.message);
-      await loadAll();
-    } catch (err) {
-      setNoticeStatusMsg(err instanceof Error ? err.message : "Failed to issue notice.");
-    }
-  }
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
@@ -302,13 +207,12 @@ export default function AnalyticsPage() {
     1,
     ...(analytics?.campus_summary.map((c) => c.credit_hours) || [1])
   );
-  const pendingResCount = resolutions.filter((r) => r.status === "PENDING_AH").length;
 
   return (
     <AppShell
       user={user}
-      title="Executive Daily Audit, Resolutions & Notices"
-      subtitle="Human-deduplicated duty audit, Teacher resolution approvals, formal PDF notices & change logs"
+      title="Executive Daily Audit & Imports"
+      subtitle="Human-deduplicated duty audit, clash detection, push alerts & workbook import logs"
       headerActions={
         <div className="flex items-center gap-2">
           <input
@@ -359,13 +263,39 @@ export default function AnalyticsPage() {
             tone={h.faculty_clash_tasks > 0 ? "danger" : "neutral"}
           />
           <KpiCard
-            label="Pending Resolutions"
-            value={String(pendingResCount)}
-            sub={`${notices.length} notices issued`}
-            tone={pendingResCount > 0 ? "danger" : "neutral"}
+            label="Room Clashes"
+            value={String(h.room_clash_tasks)}
+            sub={`${h.total_video_recordings} video rec`}
+            tone={h.room_clash_tasks > 0 ? "danger" : "neutral"}
           />
         </div>
       )}
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 card-clean rounded-md px-4 py-2.5 bg-[#F6F8FA]">
+        <div className="text-xs font-semibold text-[#010440]">
+          Teacher correction approvals and formal email/PDF notices have dedicated workspaces:
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/resolutions"
+            prefetch={!IS_STATIC_EXPORT}
+            onClick={(e) => navigateClientHref("/resolutions", router, e)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] btn-tactile"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            Resolution Queue
+          </Link>
+          <Link
+            href="/notices"
+            prefetch={!IS_STATIC_EXPORT}
+            onClick={(e) => navigateClientHref("/notices", router, e)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#CCD3D9] hover:border-[#3B4FBF] bg-white text-xs font-bold text-[#010440] btn-tactile"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+            Notices &amp; PDF Dispatch
+          </Link>
+        </div>
+      </div>
 
       {analytics && (
         <div className="card-clean rounded-xl p-4 mb-5">
@@ -446,10 +376,6 @@ export default function AnalyticsPage() {
             {
               id: "lowduty",
               label: `Low Duty (${analytics?.low_duty_defaulters.length || 0})`,
-            },
-            {
-              id: "resolutions",
-              label: `Resolutions (${pendingResCount}) & Notices`,
             },
             {
               id: "alerts",
@@ -576,226 +502,6 @@ export default function AnalyticsPage() {
             </div>
           )}
 
-          {tab === "resolutions" && (
-            <div className="space-y-6">
-              {/* Teacher Resolution Queue */}
-              <div className="space-y-2.5">
-                <div className="text-xs font-bold text-[#010440] flex items-center gap-1.5">
-                  <Flag className="w-4 h-4 text-[#3B4FBF]" />
-                  Teacher Resolution Requests ({resolutions.length})
-                </div>
-                {resolutions.length === 0 ? (
-                  <div className="p-6 rounded-xl border border-[#CCD3D9] bg-[#F6F8FA] text-center text-xs text-slate-500">
-                    No teacher resolution requests submitted yet.
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {resolutions.map((o) => (
-                      <div key={o.id} className="rounded-xl border border-[#CCD3D9] bg-white p-3.5 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#010440] text-white">
-                              {o.faculty_code}
-                            </span>
-                            <span className="text-xs font-bold text-[#010440]">
-                              {o.faculty_name}
-                            </span>
-                            <span className="font-mono text-xs text-[#3B4FBF]">{o.task_date}</span>
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#F6F8FA] border border-[#CCD3D9]">
-                              {o.resolution_type}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                o.status === "PENDING_AH"
-                                  ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                                  : o.status === "CCTV_VERIFIED_APPROVED"
-                                  ? "bg-[#99A637]/25 text-[#010440] border-[#99A637]"
-                                  : "bg-rose-50 text-rose-700 border-rose-300"
-                              }`}
-                            >
-                              {o.status}
-                            </span>
-                            {o.status === "PENDING_AH" && (
-                              <button
-                                type="button"
-                                onClick={() => openReviewModal(o)}
-                                className="px-3 py-1 rounded-lg bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-xs font-semibold btn-tactile"
-                              >
-                                Review &amp; Approve
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="text-xs text-[#010440]">{o.reason_text}</div>
-                        <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 tabular-nums">
-                          {o.task_summary && (
-                            <span>
-                              Slot: {o.task_summary.time} ({o.task_summary.campus_code}{" "}
-                              {o.task_summary.room_no || ""})
-                            </span>
-                          )}
-                          {(o.requested_status || o.requested_in_time) && (
-                            <span>
-                              Requested: {o.requested_status || "—"} ({o.requested_in_time || "—"}–
-                              {o.requested_out_time || "—"})
-                            </span>
-                          )}
-                        </div>
-                        {o.ah_resolution_note && (
-                          <div className="p-2 rounded bg-[#F6F8FA] border border-[#CCD3D9] text-xs text-[#010440]">
-                            Admin Note ({o.reviewer_name || "Admin"}): {o.ah_resolution_note}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Issue Teacher Notice / Complaint + Email + PDF */}
-              <form
-                onSubmit={submitNotice}
-                className="p-4 rounded-xl bg-[#F6F8FA] border border-[#CCD3D9] space-y-3"
-              >
-                <div className="text-xs font-bold text-[#010440]">
-                  Issue Teacher Notice / Complaint (Sends Push + Brevo Email + PDF Report)
-                </div>
-
-                {noticeStatusMsg && (
-                  <div className="p-2.5 rounded-lg bg-[#99A637]/20 border border-[#99A637] text-xs font-semibold text-[#010440]">
-                    {noticeStatusMsg}
-                  </div>
-                )}
-
-                <div className="grid sm:grid-cols-4 gap-2.5">
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                      Teacher
-                    </label>
-                    <select
-                      value={noticeFacultyId}
-                      onChange={(e) => setNoticeFacultyId(e.target.value)}
-                      className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
-                    >
-                      {(meta?.faculty || []).map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                      Category
-                    </label>
-                    <select
-                      value={noticeCategory}
-                      onChange={(e) => setNoticeCategory(e.target.value as typeof noticeCategory)}
-                      className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
-                    >
-                      <option value="NOTICE">Official Notice</option>
-                      <option value="COMPLAINT">Complaint</option>
-                      <option value="COMPLIANCE_WARNING">Compliance Warning</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                      Severity
-                    </label>
-                    <select
-                      value={noticeSeverity}
-                      onChange={(e) => setNoticeSeverity(e.target.value as typeof noticeSeverity)}
-                      className="w-full px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
-                    >
-                      <option value="INFO">INFO</option>
-                      <option value="WARNING">WARNING</option>
-                      <option value="URGENT">URGENT</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                    Notice Title
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={noticeTitle}
-                    onChange={(e) => setNoticeTitle(e.target.value)}
-                    placeholder="e.g. Punctuality / Class Reporting Compliance Notice"
-                    className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                    Message Details
-                  </label>
-                  <textarea
-                    required
-                    rows={2}
-                    value={noticeBody}
-                    onChange={(e) => setNoticeBody(e.target.value)}
-                    placeholder="Write notice/complaint message. Daily + Weekly + Complaints PDF is attached automatically."
-                    className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {noticeFacultyId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const fac = meta?.faculty.find((f) => String(f.id) === noticeFacultyId);
-                        void downloadTeacherReportPdf(
-                          date,
-                          fac?.faculty_code || "FAC",
-                          Number(noticeFacultyId)
-                        );
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#CCD3D9] bg-white hover:bg-[#F1F4F7] text-xs font-semibold text-[#010440] btn-tactile"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Download Faculty PDF ({date})
-                    </button>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-xs font-semibold btn-tactile"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Issue Notice (Email + PDF + Push)
-                  </button>
-                </div>
-              </form>
-
-              {notices.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-xs font-bold text-[#010440]">
-                    Recent Issued Notices ({notices.length})
-                  </div>
-                  {notices.slice(0, 15).map((n) => (
-                    <div key={n.id} className="rounded-xl border border-[#CCD3D9] bg-white p-3 text-xs space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-[#010440]">
-                          {n.faculty?.faculty_code || "FAC"} · {n.title}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-500">
-                          {n.category} · Email: {n.email_status} · Push: {n.push_status}
-                        </span>
-                      </div>
-                      <div className="text-slate-600">{n.message}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
           {tab === "alerts" && notifications && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -908,139 +614,6 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {/* Admin Approve / Reject Resolution Modal */}
-      {reviewObj && (
-        <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={() => setReviewObj(null)}
-        >
-          <form
-            onSubmit={submitResolutionDecision}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full p-5 space-y-3.5"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-[#010440]">
-                  Resolve {reviewObj.faculty_code} Request ({reviewObj.task_date})
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">{reviewObj.reason_text}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReviewObj(null)}
-                className="p-1.5 rounded-lg border border-[#CCD3D9] text-[#010440]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setDecision("APPROVE")}
-                className={`py-2 px-3 rounded-lg text-xs font-semibold border ${
-                  decision === "APPROVE"
-                    ? "bg-[#99A637] text-[#010440] border-[#99A637]"
-                    : "bg-white text-[#010440] border-[#CCD3D9]"
-                }`}
-              >
-                Approve &amp; Update Record
-              </button>
-              <button
-                type="button"
-                onClick={() => setDecision("REJECT")}
-                className={`py-2 px-3 rounded-lg text-xs font-semibold border ${
-                  decision === "REJECT"
-                    ? "bg-rose-600 text-white border-rose-600"
-                    : "bg-white text-[#010440] border-[#CCD3D9]"
-                }`}
-              >
-                Reject Request
-              </button>
-            </div>
-
-            {decision === "APPROVE" && (
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                    Final Status
-                  </label>
-                  <select
-                    value={adjStatus}
-                    onChange={(e) => setAdjStatus(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
-                  >
-                    <option value="HELD">Held</option>
-                    <option value="NAHI_HUA">Not Held</option>
-                    <option value="CHHUTTI">On Leave</option>
-                    <option value="CANCELLED">Cancelled</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                    Verified In
-                  </label>
-                  <input
-                    type="time"
-                    value={adjIn}
-                    onChange={(e) => setAdjIn(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                    Verified Out
-                  </label>
-                  <input
-                    type="time"
-                    value={adjOut}
-                    onChange={(e) => setAdjOut(e.target.value)}
-                    className="w-full px-2 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-semibold text-[#010440] mb-1">
-                Admin Resolution Note (Required)
-              </label>
-              <textarea
-                required
-                minLength={3}
-                rows={3}
-                value={adjNote}
-                onChange={(e) => setAdjNote(e.target.value)}
-                placeholder="e.g. CCTV verified — timing adjusted cleanly and PDF notice emailed."
-                className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg"
-              />
-            </div>
-
-            {resolveMsg && (
-              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                {resolveMsg}
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setReviewObj(null)}
-                className="px-4 py-2 text-xs font-semibold border border-[#CCD3D9] bg-white rounded-lg"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white rounded-lg"
-              >
-                Save &amp; Notify Teacher
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </AppShell>
   );
 }

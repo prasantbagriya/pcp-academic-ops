@@ -1,0 +1,409 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\UserRole;
+use App\Http\Controllers\Controller;
+use App\Models\AuditTrail;
+use App\Models\Campus;
+use App\Models\Faculty;
+use App\Models\User;
+use App\Support\PermissionCatalog;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+final class AdminUserController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $search = strtolower(trim((string) $request->query('search', '')));
+        $roleFilter = strtoupper(trim((string) $request->query('role', 'ALL')));
+
+        $users = User::query()
+            ->with(['campus', 'faculty.homeCampus'])
+            ->orderByDesc('is_super_admin')
+            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'FLOOR_INCHARGE' THEN 2 ELSE 3 END")
+            ->orderBy('name')
+            ->get()
+            ->filter(function (User $u) use ($search, $roleFilter): bool {
+                if ($roleFilter !== 'ALL' && $u->role->value !== $roleFilter) {
+                    return false;
+                }
+                if ($search === '') {
+                    return true;
+                }
+
+                $haystack = strtolower(implode(' ', array_filter([
+                    $u->name,
+                    $u->email,
+                    $u->phone ?? '',
+                    $u->employee_code ?? '',
+                    $u->department ?? '',
+                    $u->faculty?->faculty_code ?? '',
+                    $u->faculty?->emp_code ?? '',
+                    $u->campus?->code ?? '',
+                ])));
+
+                return str_contains($haystack, $search);
+            })
+            ->map(fn (User $u): array => $this->serializeManagedUser($u))
+            ->values()
+            ->all();
+
+        $roleDefaults = [];
+        foreach (UserRole::cases() as $roleCase) {
+            $roleDefaults[$roleCase->value] = PermissionCatalog::defaultsForRole(
+                $roleCase,
+                $roleCase === UserRole::ADMIN_HEAD,
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'users' => $users,
+                'permission_catalog' => PermissionCatalog::all(),
+                'role_defaults' => $roleDefaults,
+                'roles' => array_map(fn (UserRole $r): array => [
+                    'value' => $r->value,
+                    'label' => $r->label(),
+                ], UserRole::cases()),
+                'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+                'unlinked_faculty' => Faculty::query()
+                    ->whereNull('user_id')
+                    ->orderBy('faculty_code')
+                    ->get(['id', 'faculty_code', 'emp_code', 'name', 'subject', 'home_campus_id']),
+            ],
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        $validKeys = PermissionCatalog::keys();
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:160'],
+            'email' => ['required', 'email', 'max:160', 'unique:users,email'],
+            'phone' => ['nullable', 'string', 'max:24'],
+            'password' => ['required', 'string', 'min:6', 'max:100'],
+            'role' => ['required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'employee_code' => ['nullable', 'string', 'max:32'],
+            'department' => ['nullable', 'string', 'max:80'],
+            'designation' => ['nullable', 'string', 'max:64'],
+            'is_active' => ['sometimes', 'boolean'],
+            'is_super_admin' => ['sometimes', 'boolean'],
+            'use_role_defaults' => ['sometimes', 'boolean'],
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['string', Rule::in($validKeys)],
+            'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'create_faculty_code' => ['nullable', 'string', 'max:32', 'unique:faculty,faculty_code'],
+            'faculty_subject' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $role = UserRole::from($validated['role']);
+        $isSuperAdmin = (bool) ($validated['is_super_admin'] ?? ($role === UserRole::ADMIN_HEAD));
+        $useDefaults = (bool) ($validated['use_role_defaults'] ?? true);
+
+        $createdUser = DB::transaction(function () use (
+            $actor,
+            $validated,
+            $role,
+            $isSuperAdmin,
+            $useDefaults
+        ): User {
+            $user = new User([
+                'name' => trim($validated['name']),
+                'email' => strtolower(trim($validated['email'])),
+                'phone' => isset($validated['phone']) && trim((string) $validated['phone']) !== '' ? trim((string) $validated['phone']) : null,
+                'password' => $validated['password'],
+                'department' => $validated['department'] ?? null,
+            ]);
+            $user->role = $role;
+            $user->campus_id = $validated['campus_id'] ?? null;
+            $user->employee_code = $validated['employee_code'] ?? null;
+            $user->designation = $validated['designation'] ?? $role->label();
+            $user->is_active = (bool) ($validated['is_active'] ?? true);
+            $user->is_super_admin = $isSuperAdmin;
+            $user->permissions = ($isSuperAdmin || $useDefaults)
+                ? null
+                : array_values(array_unique($validated['permissions'] ?? []));
+            $user->save();
+
+            if (! empty($validated['faculty_id'])) {
+                Faculty::query()
+                    ->where('id', (int) $validated['faculty_id'])
+                    ->whereNull('user_id')
+                    ->update(['user_id' => $user->id]);
+            } elseif (! empty($validated['create_faculty_code'])) {
+                Faculty::query()->create([
+                    'user_id' => $user->id,
+                    'emp_code' => $validated['employee_code'] ?? null,
+                    'faculty_code' => strtoupper(trim($validated['create_faculty_code'])),
+                    'name' => $user->name,
+                    'subject' => $validated['faculty_subject'] ?? null,
+                    'department' => $validated['department'] ?? ($validated['faculty_subject'] ?? null),
+                    'phone' => $user->phone,
+                    'email' => $user->email,
+                    'home_campus_id' => $user->campus_id,
+                    'designation' => $user->designation ?? 'FACULTY',
+                ]);
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'user',
+                'entity_id' => $user->id,
+                'action' => 'ADMIN_USER_CREATED',
+                'old_values' => null,
+                'new_values' => [
+                    'email' => $user->email,
+                    'role' => $user->role->value,
+                    'is_super_admin' => $user->is_super_admin,
+                    'permissions' => $user->resolvedPermissions(),
+                ],
+                'reason' => 'Created by Super Admin in Access Control Manager',
+                'created_at' => now(),
+            ]);
+
+            return $user;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "User {$createdUser->name} created successfully.",
+            'data' => [
+                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'faculty.homeCampus'])),
+            ],
+        ], 201);
+    }
+
+    public function update(Request $request, User $targetUser): JsonResponse
+    {
+        $actor = $request->user();
+        $validKeys = PermissionCatalog::keys();
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:160'],
+            'email' => ['sometimes', 'required', 'email', 'max:160', Rule::unique('users', 'email')->ignore($targetUser->id)],
+            'phone' => ['nullable', 'string', 'max:24'],
+            'password' => ['nullable', 'string', 'min:6', 'max:100'],
+            'role' => ['sometimes', 'required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'employee_code' => ['nullable', 'string', 'max:32'],
+            'department' => ['nullable', 'string', 'max:80'],
+            'designation' => ['nullable', 'string', 'max:64'],
+            'is_active' => ['sometimes', 'boolean'],
+            'is_super_admin' => ['sometimes', 'boolean'],
+            'use_role_defaults' => ['sometimes', 'boolean'],
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['string', Rule::in($validKeys)],
+        ]);
+
+        $nextRole = isset($validated['role']) ? UserRole::from($validated['role']) : $targetUser->role;
+        $nextSuperAdmin = array_key_exists('is_super_admin', $validated)
+            ? (bool) $validated['is_super_admin']
+            : (bool) $targetUser->is_super_admin;
+        $nextActive = array_key_exists('is_active', $validated)
+            ? (bool) $validated['is_active']
+            : (bool) $targetUser->is_active;
+
+        // Safeguard: never demote or disable the last active Super Admin
+        if ($targetUser->isSuperAdmin() && (! $nextSuperAdmin && $nextRole !== UserRole::ADMIN_HEAD || ! $nextActive)) {
+            $otherSuperAdmins = User::query()
+                ->where('id', '!=', $targetUser->id)
+                ->where('is_active', true)
+                ->where(function ($q): void {
+                    $q->where('is_super_admin', true)->orWhere('role', UserRole::ADMIN_HEAD->value);
+                })
+                ->count();
+
+            if ($otherSuperAdmins === 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot remove or deactivate the last active Super Admin account.',
+                ], 422);
+            }
+        }
+
+        if ($actor->id === $targetUser->id && ! $nextActive) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You cannot deactivate your own active Super Admin session.',
+            ], 422);
+        }
+
+        $oldSnapshot = [
+            'role' => $targetUser->role->value,
+            'is_active' => $targetUser->is_active,
+            'is_super_admin' => $targetUser->is_super_admin,
+            'permissions' => $targetUser->resolvedPermissions(),
+        ];
+
+        DB::transaction(function () use (
+            $actor,
+            $targetUser,
+            $validated,
+            $nextRole,
+            $nextSuperAdmin,
+            $nextActive,
+            $oldSnapshot
+        ): void {
+            if (array_key_exists('name', $validated)) {
+                $targetUser->name = trim($validated['name']);
+            }
+            if (array_key_exists('email', $validated)) {
+                $targetUser->email = strtolower(trim($validated['email']));
+            }
+            if (array_key_exists('phone', $validated)) {
+                $targetUser->phone = $validated['phone'] ?: null;
+            }
+            if (! empty($validated['password'])) {
+                $targetUser->password = $validated['password'];
+            }
+            if (array_key_exists('campus_id', $validated)) {
+                $targetUser->campus_id = $validated['campus_id'];
+            }
+            if (array_key_exists('employee_code', $validated)) {
+                $targetUser->employee_code = $validated['employee_code'] ?: null;
+            }
+            if (array_key_exists('department', $validated)) {
+                $targetUser->department = $validated['department'] ?: null;
+            }
+            if (array_key_exists('designation', $validated)) {
+                $targetUser->designation = $validated['designation'] ?: null;
+            }
+
+            $targetUser->role = $nextRole;
+            $targetUser->is_super_admin = $nextSuperAdmin || $nextRole === UserRole::ADMIN_HEAD;
+            $targetUser->is_active = $nextActive;
+
+            if ($targetUser->is_super_admin || (bool) ($validated['use_role_defaults'] ?? false)) {
+                $targetUser->permissions = null;
+            } elseif (array_key_exists('permissions', $validated)) {
+                $targetUser->permissions = array_values(array_unique($validated['permissions'] ?? []));
+            }
+
+            $targetUser->save();
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'user',
+                'entity_id' => $targetUser->id,
+                'action' => 'ADMIN_USER_UPDATED',
+                'old_values' => $oldSnapshot,
+                'new_values' => [
+                    'role' => $targetUser->role->value,
+                    'is_active' => $targetUser->is_active,
+                    'is_super_admin' => $targetUser->is_super_admin,
+                    'permissions' => $targetUser->resolvedPermissions(),
+                ],
+                'reason' => 'Updated by Super Admin in Access Control Manager',
+                'created_at' => now(),
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Access & account updated for {$targetUser->name}.",
+            'data' => [
+                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'faculty.homeCampus'])),
+            ],
+        ]);
+    }
+
+    public function destroy(Request $request, User $targetUser): JsonResponse
+    {
+        $actor = $request->user();
+        if ($actor->id === $targetUser->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You cannot remove your own currently signed-in account.',
+            ], 422);
+        }
+
+        if ($targetUser->isSuperAdmin()) {
+            $otherSuperAdmins = User::query()
+                ->where('id', '!=', $targetUser->id)
+                ->where('is_active', true)
+                ->where(function ($q): void {
+                    $q->where('is_super_admin', true)->orWhere('role', UserRole::ADMIN_HEAD->value);
+                })
+                ->count();
+
+            if ($otherSuperAdmins === 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot remove the last active Super Admin account.',
+                ], 422);
+            }
+        }
+
+        $removedEmail = $targetUser->email;
+        $removedId = $targetUser->id;
+
+        DB::transaction(function () use ($actor, $targetUser, $removedEmail, $removedId): void {
+            Faculty::query()->where('user_id', $removedId)->update(['user_id' => null]);
+            $targetUser->tokens()->delete();
+            $targetUser->delete();
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'user',
+                'entity_id' => $removedId,
+                'action' => 'ADMIN_USER_REMOVED',
+                'old_values' => ['email' => $removedEmail],
+                'new_values' => null,
+                'reason' => 'Removed by Super Admin in Access Control Manager',
+                'created_at' => now(),
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "User account ({$removedEmail}) removed cleanly.",
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeManagedUser(User $u): array
+    {
+        $u->loadMissing(['campus', 'faculty.homeCampus']);
+
+        return [
+            'id' => $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+            'phone' => $u->phone,
+            'employee_code' => $u->employee_code ?: $u->faculty?->emp_code,
+            'department' => $u->department ?: $u->faculty?->department ?: $u->faculty?->subject,
+            'designation' => $u->designation ?: $u->faculty?->designation ?: $u->role->label(),
+            'role' => $u->role->value,
+            'role_label' => $u->role->label(),
+            'is_active' => (bool) $u->is_active,
+            'is_super_admin' => $u->isSuperAdmin(),
+            'custom_permissions_active' => is_array($u->permissions),
+            'resolved_permissions' => $u->resolvedPermissions(),
+            'campus' => $u->campus ? [
+                'id' => $u->campus->id,
+                'code' => $u->campus->code,
+                'name' => $u->campus->name,
+            ] : null,
+            'faculty' => $u->faculty ? [
+                'id' => $u->faculty->id,
+                'faculty_code' => $u->faculty->faculty_code,
+                'emp_code' => $u->faculty->emp_code,
+                'name' => $u->faculty->name,
+                'subject' => $u->faculty->subject,
+            ] : null,
+            'created_at' => $u->created_at?->toIso8601String(),
+        ];
+    }
+}

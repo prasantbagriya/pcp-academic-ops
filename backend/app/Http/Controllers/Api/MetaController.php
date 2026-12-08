@@ -13,40 +13,56 @@ use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\Room;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 final class MetaController extends Controller
 {
-    public function bootstrap(): JsonResponse
+    public function bootstrap(Request $request): JsonResponse
     {
+        $user = $request->user()->loadMissing(['faculty', 'campus']);
+        $canViewDirectoryData = $user->hasPermission(
+            'ocs_scheduler',
+            'faculty_dpr',
+            'reports_all_faculty',
+            'notices_dispatch',
+            'resolutions_approval',
+            'audit_alerts',
+            'user_access_management',
+            'profile_directory',
+        );
+        $canViewTopology = $user->hasPermission('ocs_scheduler', 'floor_manager', 'faculty_dpr');
+
         $campuses = Campus::query()->orderBy('sort_order')->get();
-        $buildings = Building::query()->with('campus')->orderBy('sort_order')->get();
-        $rooms = Room::query()->with(['campus', 'building'])->orderBy('room_no')->get();
-        $divisions = OcsDivision::query()->with('campus')->orderBy('sort_order')->get();
-        $batches = Batch::query()->with('campus')->orderBy('short_class_label')->orderBy('name')->get();
-        $faculty = Faculty::query()
-            ->with(['homeCampus', 'campusAssignments.campus'])
-            ->orderBy('faculty_code')
-            ->get()
-            ->map(fn (Faculty $f): array => [
-                'id' => $f->id,
-                'emp_code' => $f->emp_code,
-                'faculty_code' => $f->faculty_code,
-                'name' => $f->name,
-                'subject' => $f->subject,
-                'home_campus_id' => $f->home_campus_id,
-                'home_campus_code' => $f->homeCampus?->code,
-                'designation' => $f->designation,
-                'min_daily_duty_minutes' => $f->min_daily_duty_minutes,
-                'monitoring_enabled' => $f->monitoring_enabled,
-                'include_in_low_duty_audit' => $f->include_in_low_duty_audit,
-                'is_hod_excluded' => $f->is_hod_excluded,
-                'campuses' => $f->campusAssignments->map(fn ($a): array => [
-                    'campus_id' => $a->campus_id,
-                    'campus_code' => $a->campus?->code,
-                    'division' => $a->division,
-                    'is_primary' => $a->is_primary,
-                ])->values()->all(),
-            ]);
+        $buildings = $canViewTopology ? Building::query()->with('campus')->orderBy('sort_order')->get() : [];
+        $rooms = $canViewTopology ? Room::query()->with(['campus', 'building'])->orderBy('room_no')->get() : [];
+        $divisions = $canViewTopology ? OcsDivision::query()->with('campus')->orderBy('sort_order')->get() : [];
+        $batches = $canViewTopology ? Batch::query()->with('campus')->orderBy('short_class_label')->orderBy('name')->get() : [];
+        $faculty = $canViewDirectoryData
+            ? Faculty::query()
+                ->with(['homeCampus', 'campusAssignments.campus'])
+                ->orderBy('faculty_code')
+                ->get()
+                ->map(fn (Faculty $f): array => [
+                    'id' => $f->id,
+                    'emp_code' => $f->emp_code,
+                    'faculty_code' => $f->faculty_code,
+                    'name' => $f->name,
+                    'subject' => $f->subject,
+                    'home_campus_id' => $f->home_campus_id,
+                    'home_campus_code' => $f->homeCampus?->code,
+                    'designation' => $f->designation,
+                    'min_daily_duty_minutes' => $f->min_daily_duty_minutes,
+                    'monitoring_enabled' => $f->monitoring_enabled,
+                    'include_in_low_duty_audit' => $f->include_in_low_duty_audit,
+                    'is_hod_excluded' => $f->is_hod_excluded,
+                    'campuses' => $f->campusAssignments->map(fn ($a): array => [
+                        'campus_id' => $a->campus_id,
+                        'campus_code' => $a->campus?->code,
+                        'division' => $a->division,
+                        'is_primary' => $a->is_primary,
+                    ])->values()->all(),
+                ])
+            : [];
 
         $availableDates = FacultyDprTask::query()
             ->selectRaw('DATE(schedule_date) as d')

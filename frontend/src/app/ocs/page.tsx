@@ -46,7 +46,7 @@ interface MatrixResponse {
 
 export default function OcsMatrixPage() {
   const router = useRouter();
-  const { user, loading } = useAuthGuard(["ADMIN_HEAD"]);
+  const { user, loading } = useAuthGuard({ permissions: ["ocs_scheduler"] });
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [selectedDivId, setSelectedDivId] = useState<number>(0);
   const [scheduleDate, setScheduleDate] = useState("2026-12-08");

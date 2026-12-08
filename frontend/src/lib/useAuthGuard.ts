@@ -5,21 +5,91 @@ import { useRouter } from "next/navigation";
 import { apiRequest, clearAuthSession, getStoredToken, getStoredUser } from "./api";
 import type { AuthUser, UserRole } from "./types";
 
+const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
+  ADMIN_HEAD: [
+    "ocs_scheduler",
+    "faculty_dpr",
+    "floor_manager",
+    "teacher_portal",
+    "resolutions_self",
+    "resolutions_approval",
+    "notices_self",
+    "notices_dispatch",
+    "reports_self",
+    "reports_all_faculty",
+    "audit_alerts",
+    "profile_directory",
+    "user_access_management",
+  ],
+  SCHEDULER: ["ocs_scheduler", "faculty_dpr", "reports_all_faculty", "reports_self"],
+  FLOOR_INCHARGE: ["floor_manager", "reports_self"],
+  TEACHER: ["teacher_portal", "resolutions_self", "notices_self", "reports_self"],
+};
+
+export function userHasPermission(user: AuthUser | null | undefined, ...required: string[]): boolean {
+  if (!user) return false;
+  if (user.is_super_admin || user.role === "ADMIN_HEAD") return true;
+  if (required.length === 0) return true;
+  const granted = Array.isArray(user.permissions)
+    ? user.permissions
+    : ROLE_DEFAULT_PERMS[user.role] || [];
+  return required.some((perm) => granted.includes(perm));
+}
+
 export function defaultRouteForRole(role: UserRole): string {
   if (role === "TEACHER") return "/teacher";
   if (role === "FLOOR_INCHARGE") return "/floor";
   return "/ocs";
 }
 
-export function useAuthGuard(allowedRoles?: UserRole[]) {
+export function defaultRouteForUser(user: AuthUser): string {
+  if (userHasPermission(user, "ocs_scheduler")) return "/ocs";
+  if (userHasPermission(user, "floor_manager")) return "/floor";
+  if (userHasPermission(user, "teacher_portal")) return "/teacher";
+  if (userHasPermission(user, "reports_self", "reports_all_faculty")) return "/reports";
+  return "/profile";
+}
+
+function isAuthorizedUser(
+  user: AuthUser,
+  allowedRoles: string[] | null,
+  requiredPerms: string[] | null
+): boolean {
+  if (requiredPerms && requiredPerms.length > 0) {
+    return userHasPermission(user, ...requiredPerms);
+  }
+  if (allowedRoles && allowedRoles.length > 0) {
+    return Boolean(user.is_super_admin) || allowedRoles.includes(user.role);
+  }
+  return true;
+}
+
+export function useAuthGuard(
+  allowedOrOptions?:
+    | UserRole[]
+    | {
+        roles?: UserRole[];
+        permissions?: string[];
+      }
+) {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const allowedKey = allowedRoles ? allowedRoles.join(",") : "";
+
+  const rolesList = Array.isArray(allowedOrOptions)
+    ? allowedOrOptions
+    : allowedOrOptions?.roles;
+  const permsList = Array.isArray(allowedOrOptions)
+    ? undefined
+    : allowedOrOptions?.permissions;
+
+  const allowedKey = rolesList ? rolesList.join(",") : "";
+  const permsKey = permsList ? permsList.join(",") : "";
 
   useEffect(() => {
     let cancelled = false;
     const allowedSet = allowedKey ? allowedKey.split(",") : null;
+    const permSet = permsKey ? permsKey.split(",") : null;
 
     Promise.resolve().then(async () => {
       if (cancelled) return;
@@ -33,8 +103,8 @@ export function useAuthGuard(allowedRoles?: UserRole[]) {
 
       const cached = getStoredUser();
       if (cached) {
-        if (allowedSet && !allowedSet.includes(cached.role)) {
-          router.replace(defaultRouteForRole(cached.role));
+        if (!isAuthorizedUser(cached, allowedSet, permSet)) {
+          router.replace(defaultRouteForUser(cached));
           setLoading(false);
           return;
         }
@@ -46,8 +116,8 @@ export function useAuthGuard(allowedRoles?: UserRole[]) {
         if (cancelled) return;
         const fresh = res.data.user;
         window.localStorage.setItem("pcp_ops_user", JSON.stringify(fresh));
-        if (allowedSet && !allowedSet.includes(fresh.role)) {
-          router.replace(defaultRouteForRole(fresh.role));
+        if (!isAuthorizedUser(fresh, allowedSet, permSet)) {
+          router.replace(defaultRouteForUser(fresh));
           return;
         }
         setUser(fresh);
@@ -63,7 +133,7 @@ export function useAuthGuard(allowedRoles?: UserRole[]) {
     return () => {
       cancelled = true;
     };
-  }, [router, allowedKey]);
+  }, [router, allowedKey, permsKey]);
 
   return { user, loading };
 }

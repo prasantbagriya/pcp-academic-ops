@@ -13,7 +13,6 @@ use App\Http\Requests\StoreOcsSlotRequest;
 use App\Models\AuditTrail;
 use App\Models\Building;
 use App\Models\Campus;
-use App\Models\Faculty;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;

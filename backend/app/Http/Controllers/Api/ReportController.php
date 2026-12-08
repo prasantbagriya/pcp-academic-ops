@@ -49,6 +49,8 @@ final class ReportController extends Controller
         $rows = match ($reportType) {
             'all_faculty' => $tables['all_faculty_summary'],
             'weekly' => $tables['weekly_summary'],
+            'monthly' => $tables['monthly_summary'],
+            'yearly' => $tables['yearly_summary'],
             'eod' => $tables['eod_coverage'],
             'governance' => $tables['governance_log'],
             default => $tables['daily_attendance'],
@@ -91,8 +93,8 @@ final class ReportController extends Controller
     public function masterPdf(Request $request): Response
     {
         $user = $request->user();
-        if (! $user->isAdminHead() && ! $user->isFloorIncharge()) {
-            abort(403, 'Only Academic Head or Floor Incharge can generate consolidated master PDF.');
+        if (! $user->hasPermission('reports_all_faculty', 'floor_manager')) {
+            abort(403, 'Only permitted managers or Academic Head can generate consolidated master PDF.');
         }
 
         $overview = $this->reportService->buildOverview($user, $request->only([

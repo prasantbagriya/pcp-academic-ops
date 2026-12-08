@@ -75,7 +75,7 @@ final class AnalyticsController extends Controller
             $logQuery->whereDate('schedule_date', $date);
         }
 
-        if ($user->isTeacher()) {
+        if (! $user->hasPermission('audit_alerts') && ! $user->hasPermission('floor_manager')) {
             $user->loadMissing('faculty');
             $facultyId = $user->faculty?->id;
             $logQuery->where(function ($q) use ($user, $facultyId): void {
@@ -85,7 +85,7 @@ final class AnalyticsController extends Controller
                 }
             });
             $pubQuery->where('campus_id', $user->campus_id);
-        } elseif ($user->isFloorIncharge() && $user->campus_id !== null) {
+        } elseif ($user->isFloorIncharge() && $user->campus_id !== null && ! $user->hasPermission('audit_alerts')) {
             $pubQuery->where(function ($q) use ($user): void {
                 $q->whereNull('campus_id')->orWhere('campus_id', $user->campus_id);
             });

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Support\PermissionCatalog;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -47,6 +48,7 @@ final class User extends Authenticatable
      */
     protected $attributes = [
         'is_active' => true,
+        'is_super_admin' => false,
     ];
 
     /**
@@ -67,6 +69,8 @@ final class User extends Authenticatable
             'password' => 'hashed',
             'role' => UserRole::class,
             'is_active' => 'boolean',
+            'is_super_admin' => 'boolean',
+            'permissions' => 'array',
             'experience_years' => 'integer',
             'date_of_birth' => 'date',
             'joining_date' => 'date',
@@ -90,7 +94,17 @@ final class User extends Authenticatable
 
     public function isAdminHead(): bool
     {
-        return $this->role === UserRole::ADMIN_HEAD;
+        return $this->role === UserRole::ADMIN_HEAD || (bool) $this->is_super_admin;
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return (bool) $this->is_super_admin || $this->role === UserRole::ADMIN_HEAD;
+    }
+
+    public function isScheduler(): bool
+    {
+        return $this->role === UserRole::SCHEDULER;
     }
 
     public function isFloorIncharge(): bool
@@ -101,5 +115,37 @@ final class User extends Authenticatable
     public function isTeacher(): bool
     {
         return $this->role === UserRole::TEACHER;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function resolvedPermissions(): array
+    {
+        if ($this->isSuperAdmin()) {
+            return PermissionCatalog::keys();
+        }
+
+        if (is_array($this->permissions)) {
+            return array_values(array_intersect(PermissionCatalog::keys(), $this->permissions));
+        }
+
+        return PermissionCatalog::defaultsForRole($this->role, false);
+    }
+
+    public function hasPermission(string ...$requiredPermissions): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        $granted = $this->resolvedPermissions();
+        foreach ($requiredPermissions as $perm) {
+            if (in_array($perm, $granted, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

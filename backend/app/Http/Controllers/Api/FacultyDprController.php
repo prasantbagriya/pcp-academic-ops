@@ -30,7 +30,7 @@ final class FacultyDprController extends Controller
     public function show(Request $request, Faculty $faculty): JsonResponse
     {
         $user = $request->user();
-        if ($user->isTeacher()) {
+        if (! $user->hasPermission('faculty_dpr', 'ocs_scheduler', 'reports_all_faculty')) {
             $user->loadMissing('faculty');
             if ($user->faculty?->id !== $faculty->id) {
                 return response()->json([

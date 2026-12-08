@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, IdCard, Search, Shield, Users, X } from "lucide-react";
+import { Building2, IdCard, Search, Shield, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
+import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest } from "@/lib/api";
-import { useAuthGuard } from "@/lib/useAuthGuard";
+import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type { Campus, FullProfile } from "@/lib/types";
 
 export default function ProfileAndDirectoryPage() {
   const { user, loading } = useAuthGuard();
+  const canViewDirectory = userHasPermission(user, "profile_directory");
   const [tab, setTab] = useState<"mine" | "directory">("mine");
   const [myProfile, setMyProfile] = useState<FullProfile | null>(null);
   const [campuses, setCampuses] = useState<Campus[]>([]);
@@ -19,12 +21,13 @@ export default function ProfileAndDirectoryPage() {
   const [counts, setCounts] = useState({
     ALL: 0,
     ADMIN_HEAD: 0,
+    SCHEDULER: 0,
     FLOOR_INCHARGE: 0,
     TEACHER: 0,
   });
-  const [roleGroup, setRoleGroup] = useState<"ALL" | "TEACHER" | "FLOOR_INCHARGE" | "ADMIN_HEAD">(
-    "ALL"
-  );
+  const [roleGroup, setRoleGroup] = useState<
+    "ALL" | "TEACHER" | "FLOOR_INCHARGE" | "SCHEDULER" | "ADMIN_HEAD"
+  >("ALL");
   const [campusId, setCampusId] = useState<string>("");
   const [search, setSearch] = useState("");
   const [busyDir, setBusyDir] = useState(false);
@@ -41,6 +44,7 @@ export default function ProfileAndDirectoryPage() {
   }, []);
 
   const loadDirectory = useCallback(async () => {
+    if (!canViewDirectory) return;
     setBusyDir(true);
     try {
       const qs = new URLSearchParams();
@@ -63,14 +67,14 @@ export default function ProfileAndDirectoryPage() {
     } finally {
       setBusyDir(false);
     }
-  }, [roleGroup, campusId, search]);
+  }, [canViewDirectory, roleGroup, campusId, search]);
 
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     Promise.resolve().then(() => {
       if (cancelled) return;
-      if (typeof window !== "undefined") {
+      if (canViewDirectory && typeof window !== "undefined") {
         const t = new URLSearchParams(window.location.search).get("tab");
         if (t === "directory") setTab("directory");
       }
@@ -79,15 +83,15 @@ export default function ProfileAndDirectoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [user, loadMine]);
+  }, [user, canViewDirectory, loadMine]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !canViewDirectory) return;
     const timer = setTimeout(() => {
       void loadDirectory();
     }, 150);
     return () => clearTimeout(timer);
-  }, [user, loadDirectory]);
+  }, [user, canViewDirectory, loadDirectory]);
 
   async function saveMyBio(payload: ProfileUpdatePayload) {
     const res = await apiRequest<{ success: boolean; data: { profile: FullProfile } }>("/profile", {
@@ -132,41 +136,47 @@ export default function ProfileAndDirectoryPage() {
   return (
     <AppShell
       user={user}
-      title="Profiles & Complete Bio-Data"
-      subtitle="Full personal & institutional bio-data for Teachers, Floor Incharges, and Academic Heads"
+      title={canViewDirectory ? "Profiles & Complete Bio-Data" : "My Profile & Bio-Data"}
+      subtitle={
+        canViewDirectory
+          ? "Manage your own bio-data and inspect permitted staff & faculty directory profiles"
+          : "Your complete personal and institutional bio-data record"
+      }
     >
       <div className="max-w-6xl mx-auto space-y-4">
-        <ResponsiveTabs
-          activeId={tab}
-          onChange={setTab}
-          items={[
-            {
-              id: "mine",
-              label: "My Profile & Bio-Data",
-              icon: <IdCard className="w-3.5 h-3.5" />,
-            },
-            {
-              id: "directory",
-              label: `All Profiles Directory (${counts.ALL})`,
-              icon: <Users className="w-3.5 h-3.5" />,
-            },
-          ]}
-        />
+        {canViewDirectory && (
+          <ResponsiveTabs
+            activeId={tab}
+            onChange={setTab}
+            items={[
+              {
+                id: "mine",
+                label: "My Profile & Bio-Data",
+                icon: <IdCard className="w-3.5 h-3.5" />,
+              },
+              {
+                id: "directory",
+                label: `All Profiles (${counts.ALL})`,
+                icon: <Users className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
+        )}
 
-        {tab === "mine" &&
+        {(tab === "mine" || !canViewDirectory) &&
           (myProfile ? (
             <ProfileBioCard
               profile={myProfile}
-              isAdminViewer={user.role === "ADMIN_HEAD"}
+              isAdminViewer={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
               onSave={saveMyBio}
             />
           ) : (
-            <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500">
+            <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
               Loading your profile bio-data...
             </div>
           ))}
 
-        {tab === "directory" && (
+        {canViewDirectory && tab === "directory" && (
           <div className="space-y-4">
             <div className="card-clean rounded-xl p-3.5 bg-white space-y-3">
               {/* Mobile-Responsive Role Filter Grid (All buttons fit neatly on screen) */}
@@ -175,6 +185,7 @@ export default function ProfileAndDirectoryPage() {
                   { id: "ALL", label: `All (${counts.ALL})` },
                   { id: "TEACHER", label: `Teachers (${counts.TEACHER})` },
                   { id: "FLOOR_INCHARGE", label: `Floor Incharges (${counts.FLOOR_INCHARGE})` },
+                  { id: "SCHEDULER", label: `Schedulers (${counts.SCHEDULER})` },
                   { id: "ADMIN_HEAD", label: `Admin Heads (${counts.ADMIN_HEAD})` },
                 ].map((r) => (
                   <button
@@ -293,46 +304,29 @@ export default function ProfileAndDirectoryPage() {
         )}
       </div>
 
-      {/* Selected Profile Bio-Data Modal */}
-      {selectedProfile && (
-        <div
-          className="fixed inset-0 z-50 bg-[#010440]/45 flex items-center justify-center p-3 sm:p-4"
-          onClick={() => setSelectedProfile(null)}
-        >
-          <div
-            className="bg-[#F6F8FA] rounded-2xl border border-[#CCD3D9] max-w-4xl w-full max-h-[90vh] overflow-y-auto ocs-scroll p-4 sm:p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#CCD3D9] bg-white -mx-4 -mt-4 sm:-mx-5 sm:-mt-5 px-4 sm:px-5 py-3 sticky top-0 z-10">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-[#010440] truncate">
-                  {selectedProfile.name} — Full Profile & Bio-Data
-                </h3>
-                <p className="text-[11px] text-[#4B71BF]">{selectedProfile.role_label}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedProfile(null)}
-                aria-label="Close profile dialog"
-                className="p-2 rounded-lg border border-[#CCD3D9] bg-white text-[#010440] hover:bg-[#F6F8FA] shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <ProfileBioCard
-              key={selectedProfile.profile_key}
-              profile={selectedProfile}
-              isAdminViewer={user.role === "ADMIN_HEAD"}
-              onSave={
-                user.role === "ADMIN_HEAD" || selectedProfile.is_own_profile
-                  ? (payload) => saveTargetBio(selectedProfile, payload)
-                  : undefined
-              }
-            />
-          </div>
-        </div>
-      )}
+      {/* Right-Side Slide-Over Drawer for Selected Staff Bio-Data */}
+      <SideDrawer
+        open={Boolean(selectedProfile)}
+        onClose={() => setSelectedProfile(null)}
+        title={selectedProfile ? `${selectedProfile.name} — Full Bio-Data` : "Member Bio-Data"}
+        subtitle={selectedProfile?.role_label}
+        widthClass="max-w-3xl"
+      >
+        {selectedProfile && (
+          <ProfileBioCard
+            key={selectedProfile.profile_key}
+            profile={selectedProfile}
+            isAdminViewer={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
+            onSave={
+              user.is_super_admin ||
+              user.role === "ADMIN_HEAD" ||
+              selectedProfile.is_own_profile
+                ? (payload) => saveTargetBio(selectedProfile, payload)
+                : undefined
+            }
+          />
+        )}
+      </SideDrawer>
     </AppShell>
   );
 }

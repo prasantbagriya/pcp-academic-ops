@@ -2,29 +2,27 @@
 
 import { AppShell } from "@/components/AppShell";
 import { ReportsWorkspace } from "@/components/ReportsWorkspace";
-import { useAuthGuard } from "@/lib/useAuthGuard";
+import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 
 export default function ReportsPage() {
-  const { user, loading } = useAuthGuard();
+  const { user, loading } = useAuthGuard({
+    permissions: ["reports_self", "reports_all_faculty", "floor_manager"],
+  });
 
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading Visual &amp; Tabular Reports...</div>;
   }
 
+  const canAllFaculty = userHasPermission(user, "reports_all_faculty");
+
   return (
     <AppShell
       user={user}
-      title={
-        user.role === "TEACHER"
-          ? "My Reports — Tables, Charts & PDF"
-          : user.role === "FLOOR_INCHARGE"
-          ? "Campus Reports — Tables, Charts & PDF"
-          : "All Reports — Consolidated, Individual & Visual Analytics"
-      }
+      title={canAllFaculty ? "Reports & Visual Analytics" : "My Reports & Analytics"}
       subtitle={
-        user.role === "TEACHER"
-          ? "Personal daily/weekly attendance tables, visual compliance charts, EOD coverage & PDF export"
-          : "Compare all faculty together or generate individual teacher tabular, visual & PDF reports"
+        canAllFaculty
+          ? "All-faculty consolidated & individual reports (Daily, Weekly, Monthly, Yearly & Custom) with visual charts"
+          : "Personal Daily, Weekly, Monthly, Yearly & Custom visual and tabular reports"
       }
     >
       <div className="max-w-7xl mx-auto">

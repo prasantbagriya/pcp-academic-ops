@@ -55,7 +55,7 @@ final class AuthController extends Controller
             ], 401);
         }
 
-        $token = $user->createToken($deviceName, [$user->role->value])->plainTextToken;
+        $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
 
         return response()->json([
             'success' => true,
@@ -482,6 +482,8 @@ final class AuthController extends Controller
             'phone' => $user->phone,
             'role' => $user->role->value,
             'role_label' => $user->role->label(),
+            'is_super_admin' => $user->isSuperAdmin(),
+            'permissions' => $user->resolvedPermissions(),
             'campus' => $user->campus ? [
                 'id' => $user->campus->id,
                 'code' => $user->campus->code,

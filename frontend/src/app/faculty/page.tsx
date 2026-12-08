@@ -33,7 +33,7 @@ function toMins(hhmm: string): number {
 }
 
 export default function FacultyDprPage() {
-  const { user, loading } = useAuthGuard(["ADMIN_HEAD"]);
+  const { user, loading } = useAuthGuard({ permissions: ["faculty_dpr"] });
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [search, setSearch] = useState("");
   const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL">("ALL");

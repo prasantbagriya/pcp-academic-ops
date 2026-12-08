@@ -1,0 +1,601 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, Flag, Lock, Plus, Search } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { SideDrawer } from "@/components/SideDrawer";
+import { apiRequest } from "@/lib/api";
+import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
+import type { DprTaskItem, ResolutionWindowMeta, TeacherResolutionItem } from "@/lib/types";
+
+export default function ResolutionsPage() {
+  const { user, loading } = useAuthGuard({
+    permissions: ["resolutions_self", "resolutions_approval"],
+  });
+
+  const canApprove = userHasPermission(user, "resolutions_approval");
+  const canSubmitSelf = user?.role === "TEACHER" && userHasPermission(user, "resolutions_self");
+
+  // Teacher own submissions state
+  const [date, setDate] = useState("2026-12-08");
+  const [windowMeta, setWindowMeta] = useState<ResolutionWindowMeta | null>(null);
+  const [tasks, setTasks] = useState<DprTaskItem[]>([]);
+  const [teacherResolutions, setTeacherResolutions] = useState<TeacherResolutionItem[]>([]);
+
+  // Admin approval queue state
+  const [adminStatus, setAdminStatus] = useState("ALL");
+  const [adminResolutions, setAdminResolutions] = useState<TeacherResolutionItem[]>([]);
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Admin Review Side Drawer
+  const [reviewObj, setReviewObj] = useState<TeacherResolutionItem | null>(null);
+  const [decision, setDecision] = useState<"APPROVE" | "REJECT">("APPROVE");
+  const [adjStatus, setAdjStatus] = useState("HELD");
+  const [adjIn, setAdjIn] = useState("");
+  const [adjOut, setAdjOut] = useState("");
+  const [adjNote, setAdjNote] = useState("");
+  const [resolveErr, setResolveErr] = useState<string | null>(null);
+
+  // Teacher Submit Side Drawer
+  const [submitDrawerOpen, setSubmitDrawerOpen] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string>("");
+  const [resType, setResType] = useState<
+    "TIMING_ERROR" | "SCHEDULE_ERROR" | "STATUS_ERROR" | "CREDIT_DISPUTE"
+  >("TIMING_ERROR");
+  const [reqStatus, setReqStatus] = useState("HELD");
+  const [reqInTime, setReqInTime] = useState("");
+  const [reqOutTime, setReqOutTime] = useState("");
+  const [resReason, setResReason] = useState("");
+  const [resSubmitting, setResSubmitting] = useState(false);
+
+  const loadData = useCallback(async () => {
+    if (!user) return;
+    setBusy(true);
+    try {
+      if (canApprove) {
+        const res = await apiRequest<{ success: boolean; data: TeacherResolutionItem[] }>(
+          `/admin/resolutions?status=${encodeURIComponent(adminStatus)}`
+        );
+        setAdminResolutions(res.data || []);
+      }
+      if (canSubmitSelf) {
+        const [schedRes, listRes] = await Promise.all([
+          apiRequest<{
+            success: boolean;
+            data: { window: ResolutionWindowMeta; tasks: DprTaskItem[] };
+          }>(`/teacher/schedule?date=${encodeURIComponent(date)}`),
+          apiRequest<{ success: boolean; data: TeacherResolutionItem[] }>("/teacher/resolutions"),
+        ]);
+        setWindowMeta(schedRes.data.window);
+        setTasks(schedRes.data.tasks || []);
+        setTeacherResolutions(listRes.data || []);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [user, canApprove, canSubmitSelf, adminStatus, date]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadData();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, loadData]);
+
+  function openAdminReview(o: TeacherResolutionItem) {
+    setReviewObj(o);
+    setDecision("APPROVE");
+    setAdjStatus(o.requested_status || o.current_log?.status || "HELD");
+    setAdjIn(o.requested_in_time || o.current_log?.actual_in_time || "");
+    setAdjOut(o.requested_out_time || o.current_log?.actual_out_time || "");
+    setAdjNote("");
+    setResolveErr(null);
+  }
+
+  async function submitDecision(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reviewObj) return;
+    setResolveErr(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>(
+        `/admin/resolutions/${reviewObj.id}/resolve`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision,
+            adjusted_status: adjStatus || null,
+            adjusted_in_time: adjIn || null,
+            adjusted_out_time: adjOut || null,
+            ah_resolution_note: adjNote,
+          }),
+        }
+      );
+      setReviewObj(null);
+      setBanner({ type: "ok", text: res.message });
+      await loadData();
+    } catch (err) {
+      setResolveErr(err instanceof Error ? err.message : "Resolution save failed.");
+    }
+  }
+
+  async function submitTeacherResolution(e: React.FormEvent) {
+    e.preventDefault();
+    setResSubmitting(true);
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>("/teacher/resolutions", {
+        method: "POST",
+        body: JSON.stringify({
+          dpr_task_id: selectedTaskId ? Number(selectedTaskId) : null,
+          task_date: date,
+          resolution_type: resType,
+          reason_text: resReason.trim(),
+          requested_status: reqStatus || null,
+          requested_in_time: reqInTime || null,
+          requested_out_time: reqOutTime || null,
+        }),
+      });
+      setSubmitDrawerOpen(false);
+      setResReason("");
+      setBanner({ type: "ok", text: res.message });
+      await loadData();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to submit resolution request.",
+      });
+    } finally {
+      setResSubmitting(false);
+    }
+  }
+
+  if (loading || !user) {
+    return <div className="p-8 text-sm text-slate-500">Loading Resolutions Center...</div>;
+  }
+
+  const list = canApprove ? adminResolutions : teacherResolutions;
+  const filteredList = list.filter((item) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return `${item.faculty_code || ""} ${item.faculty_name || ""} ${item.task_date} ${item.resolution_type} ${item.reason_text} ${item.status}`
+      .toLowerCase()
+      .includes(q);
+  });
+
+  return (
+    <AppShell
+      user={user}
+      title={canApprove ? "Resolutions & Approval Center" : "My Schedule Resolutions"}
+      subtitle={
+        canApprove
+          ? "Review teacher correction requests in side drawer and update attendance credits"
+          : "Monday–Sunday correction requests (open through following Monday 11:59 PM IST)"
+      }
+      headerActions={
+        canSubmitSelf ? (
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="px-2.5 py-1.5 text-xs border-2 border-[#CCD3D9] rounded-[4px] bg-white tabular-nums"
+            />
+            {windowMeta?.can_submit_resolution && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTaskId(tasks[0] ? String(tasks[0].id) : "");
+                  setReqInTime(tasks[0]?.start_time || "");
+                  setReqOutTime(tasks[0]?.end_time || "");
+                  setSubmitDrawerOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Request Resolution
+              </button>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      <div className="max-w-6xl mx-auto space-y-4">
+        {banner && (
+          <div
+            className={`px-3.5 py-2.5 rounded-[4px] border-2 text-xs font-semibold ${
+              banner.type === "ok"
+                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                : "bg-rose-50 border-rose-300 text-rose-800"
+            }`}
+          >
+            {banner.text}
+          </div>
+        )}
+
+        {canSubmitSelf && windowMeta && (
+          <div
+            className={`card-clean rounded-md p-3.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+              windowMeta.is_finalized ? "border-rose-300 bg-rose-50/40" : "bg-white"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {windowMeta.is_finalized ? (
+                <Lock className="w-4 h-4 text-rose-600 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-[#99A637] shrink-0" />
+              )}
+              <span>
+                Week <strong>{windowMeta.week_label}</strong> (Mon–Sun) ·{" "}
+                {windowMeta.is_finalized
+                  ? `Finalized & Locked (Cutoff passed: ${windowMeta.resolution_deadline_label})`
+                  : `Open for corrections until ${windowMeta.resolution_deadline_label}`}
+              </span>
+            </div>
+
+            {windowMeta.can_submit_resolution && (
+              <button
+                type="button"
+                onClick={() => setSubmitDrawerOpen(true)}
+                className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] bg-[#3B4FBF] text-white text-xs font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                New Request
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Filters */}
+        <div className="card-clean rounded-md p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          {canApprove ? (
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+              {[
+                { id: "ALL", label: "All Requests" },
+                { id: "PENDING_AH", label: "Pending Review" },
+                { id: "CCTV_VERIFIED_APPROVED", label: "Approved" },
+                { id: "CCTV_VERIFIED_REJECTED", label: "Rejected" },
+              ].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setAdminStatus(s.id)}
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                    adminStatus === s.id
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                      : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="text-xs font-bold text-[#010440] flex items-center gap-1.5">
+              <Flag className="w-3.5 h-3.5 text-[#3B4FBF]" />
+              Your Submitted Resolution Requests ({filteredList.length})
+            </div>
+          )}
+
+          <div className="relative sm:w-72">
+            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search date, code, reason, status..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Requests List */}
+        {busy && filteredList.length === 0 ? (
+          <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
+            Loading resolution records...
+          </div>
+        ) : filteredList.length === 0 ? (
+          <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
+            No resolution requests match the selected filters.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredList.map((o) => (
+              <div
+                key={o.id}
+                className="card-clean rounded-md p-4 bg-white space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {o.faculty_code && (
+                      <span className="font-mono font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF] text-white">
+                        {o.faculty_code}
+                      </span>
+                    )}
+                    {o.faculty_name && (
+                      <span className="font-bold text-[#010440]">{o.faculty_name}</span>
+                    )}
+                    <span className="font-mono text-slate-500">{o.task_date}</span>
+                    <span className="px-2 py-0.5 rounded-[4px] border border-[#CCD3D9] bg-[#F6F8FA] text-[10px] font-semibold">
+                      {o.resolution_type}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                        o.status === "CCTV_VERIFIED_APPROVED"
+                          ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                          : o.status === "CCTV_VERIFIED_REJECTED"
+                          ? "bg-rose-50 border-rose-300 text-rose-800"
+                          : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                      }`}
+                    >
+                      {o.status}
+                    </span>
+                  </div>
+
+                  {canApprove && !o.is_finalized && (
+                    <button
+                      type="button"
+                      onClick={() => openAdminReview(o)}
+                      className="px-3 py-1.5 rounded-[4px] border-2 border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                    >
+                      Review in Drawer
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-xs text-[#010440] font-medium">{o.reason_text}</p>
+
+                <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 tabular-nums">
+                  {o.task_summary && (
+                    <span>
+                      Slot: {o.task_summary.time} ({o.task_summary.campus_code}{" "}
+                      {o.task_summary.room_no || "COMMON"})
+                    </span>
+                  )}
+                  {(o.requested_status || o.requested_in_time) && (
+                    <span>
+                      Requested: {o.requested_status || "—"} ({o.requested_in_time || "—"} –{" "}
+                      {o.requested_out_time || "—"})
+                    </span>
+                  )}
+                </div>
+
+                {o.ah_resolution_note && (
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-[#CCD3D9] text-xs text-[#010440]">
+                    <strong>Admin Note ({o.reviewer_name || "Admin Head"}):</strong>{" "}
+                    {o.ah_resolution_note}
+                    {o.adjusted_credit_minutes !== null && (
+                      <span className="ml-2 font-mono font-bold text-[#3B4FBF]">
+                        [{o.adjusted_status || "HELD"} · {o.adjusted_credit_minutes}m]
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Admin Review Right-Side Slide-Over Drawer */}
+      <SideDrawer
+        open={Boolean(reviewObj)}
+        onClose={() => setReviewObj(null)}
+        title={reviewObj ? `Resolve ${reviewObj.faculty_code} Request (${reviewObj.task_date})` : "Resolve"}
+        subtitle={reviewObj?.reason_text}
+      >
+        {reviewObj && (
+          <form onSubmit={submitDecision} className="card-clean rounded-md p-4 bg-white space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDecision("APPROVE")}
+                className={`py-2 px-3 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                  decision === "APPROVE"
+                    ? "bg-[#99A637] text-[#010440] border-[#99A637]"
+                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
+                }`}
+              >
+                Approve &amp; Update Record
+              </button>
+              <button
+                type="button"
+                onClick={() => setDecision("REJECT")}
+                className={`py-2 px-3 rounded-[4px] text-xs font-semibold border-2 btn-tactile ${
+                  decision === "REJECT"
+                    ? "bg-rose-600 text-white border-rose-600"
+                    : "bg-white text-[#010440] border-[#CCD3D9] hover:border-rose-400"
+                }`}
+              >
+                Reject Request
+              </button>
+            </div>
+
+            {decision === "APPROVE" && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-semibold text-[#010440]">Final Status</span>
+                  <select
+                    value={adjStatus}
+                    onChange={(e) => setAdjStatus(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                  >
+                    <option value="HELD">Held</option>
+                    <option value="NAHI_HUA">Not Held</option>
+                    <option value="CHHUTTI">On Leave</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-semibold text-[#010440]">Verified In</span>
+                  <input
+                    type="time"
+                    value={adjIn}
+                    onChange={(e) => setAdjIn(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs border-2 border-[#CCD3D9] rounded-[4px] tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-semibold text-[#010440]">Verified Out</span>
+                  <input
+                    type="time"
+                    value={adjOut}
+                    onChange={(e) => setAdjOut(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs border-2 border-[#CCD3D9] rounded-[4px] tabular-nums"
+                  />
+                </label>
+              </div>
+            )}
+
+            <label className="block space-y-1">
+              <span className="block text-xs font-semibold text-[#010440]">
+                Admin Resolution Note (Required)
+              </span>
+              <textarea
+                required
+                minLength={3}
+                rows={3}
+                value={adjNote}
+                onChange={(e) => setAdjNote(e.target.value)}
+                placeholder="e.g. Verified against lobby CCTV logs and arrival register."
+                className="w-full px-3 py-2 text-xs border-2 border-[#CCD3D9] focus:border-[#3B4FBF] rounded-[4px]"
+              />
+            </label>
+
+            {resolveErr && (
+              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-300 text-xs text-rose-700">
+                {resolveErr}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setReviewObj(null)}
+                className="px-4 py-2 text-xs font-semibold border-2 border-[#CCD3D9] bg-white rounded-[4px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] rounded-[4px]"
+              >
+                Save &amp; Notify Teacher
+              </button>
+            </div>
+          </form>
+        )}
+      </SideDrawer>
+
+      {/* Teacher Request Resolution Side-Over Drawer */}
+      <SideDrawer
+        open={submitDrawerOpen}
+        onClose={() => setSubmitDrawerOpen(false)}
+        title="Submit Resolution / Correction Request"
+        subtitle={`Active Date: ${date} · Weekly window stays open through next Monday`}
+      >
+        <form onSubmit={submitTeacherResolution} className="card-clean rounded-md p-4 bg-white space-y-3.5 text-xs">
+          {tasks.length > 0 && (
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#010440] block">Select Class / Duty Slot</span>
+              <select
+                value={selectedTaskId}
+                onChange={(e) => setSelectedTaskId(e.target.value)}
+                className="w-full px-3 py-2 border-2 border-[#CCD3D9] rounded-[4px] bg-white"
+              >
+                <option value="">General Daily Date Correction ({date})</option>
+                {tasks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.start_time}–{t.end_time} · {t.campus_code} {t.room_no || ""} ({t.batch_display || t.task_type})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="block space-y-1">
+            <span className="font-semibold text-[#010440] block">Issue Category</span>
+            <select
+              value={resType}
+              onChange={(e) => setResType(e.target.value as typeof resType)}
+              className="w-full px-3 py-2 border-2 border-[#CCD3D9] rounded-[4px] bg-white"
+            >
+              <option value="TIMING_ERROR">Wrong Arrival / Exit Timing</option>
+              <option value="SCHEDULE_ERROR">Wrong Schedule / Batch / Room</option>
+              <option value="STATUS_ERROR">Wrong Class Status (Held / Cancelled)</option>
+              <option value="CREDIT_DISPUTE">Duty Credit Hours Issue</option>
+            </select>
+          </label>
+
+          <div className="grid grid-cols-3 gap-2">
+            <label className="space-y-1">
+              <span className="font-semibold text-[#010440] block">Correct Status</span>
+              <select
+                value={reqStatus}
+                onChange={(e) => setReqStatus(e.target.value)}
+                className="w-full px-2 py-2 border-2 border-[#CCD3D9] rounded-[4px] bg-white"
+              >
+                <option value="HELD">Held</option>
+                <option value="NAHI_HUA">Not Held</option>
+                <option value="CHHUTTI">On Leave</option>
+                <option value="CANCELLED">Cancelled</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#010440] block">Actual In</span>
+              <input
+                type="time"
+                value={reqInTime}
+                onChange={(e) => setReqInTime(e.target.value)}
+                className="w-full px-2 py-2 border-2 border-[#CCD3D9] rounded-[4px] tabular-nums"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-[#010440] block">Actual Out</span>
+              <input
+                type="time"
+                value={reqOutTime}
+                onChange={(e) => setReqOutTime(e.target.value)}
+                className="w-full px-2 py-2 border-2 border-[#CCD3D9] rounded-[4px] tabular-nums"
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="font-semibold text-[#010440] block">Reason / Details *</span>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              value={resReason}
+              onChange={(e) => setResReason(e.target.value)}
+              placeholder="Explain exact timing or schedule correction required..."
+              className="w-full px-3 py-2 border-2 border-[#CCD3D9] rounded-[4px]"
+            />
+          </label>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setSubmitDrawerOpen(false)}
+              className="px-4 py-2 border-2 border-[#CCD3D9] rounded-[4px] bg-white font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={resSubmitting}
+              className="px-4 py-2 bg-[#3B4FBF] hover:bg-[#010440] text-white border-2 border-[#3B4FBF] rounded-[4px] font-semibold"
+            >
+              {resSubmitting ? "Submitting..." : "Submit to Admin"}
+            </button>
+          </div>
+        </form>
+      </SideDrawer>
+    </AppShell>
+  );
+}

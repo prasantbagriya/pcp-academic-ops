@@ -124,6 +124,8 @@ final class ReportBuilderService
 
         $dailyRows = $this->buildDailyAttendanceRows($tasks);
         $weeklyRows = $this->buildWeeklySummaryRows($tasks, $objections, $notices);
+        $monthlyRows = $this->buildPeriodRollups($tasks, $objections, $notices, 'MONTH');
+        $yearlyRows = $this->buildPeriodRollups($tasks, $objections, $notices, 'YEAR');
         $eodRows = $this->buildEodCoverageRows($tasks);
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
 
@@ -158,11 +160,14 @@ final class ReportBuilderService
             'status_breakdown' => $this->buildStatusVisual($tasks),
             'campus_comparison' => $this->buildCampusVisual($tasks),
             'daily_trend' => $this->buildDailyTrendVisual($tasks),
-            'weekly_trend' => array_values($weeklyRows),
+            'weekly_trend' => array_reverse($weeklyRows),
+            'monthly_trend' => array_reverse($monthlyRows),
+            'yearly_trend' => array_reverse($yearlyRows),
             'compliance_buckets' => $this->buildComplianceBuckets($allFacultySummary),
         ];
 
         $selectedFaculty = $facultyId !== null ? $faculties->get($facultyId) : null;
+        $canPickFaculty = $viewer->hasPermission('reports_all_faculty', 'notices_dispatch', 'resolutions_approval', 'faculty_dpr');
 
         return [
             'scope' => $effectiveScope,
@@ -184,15 +189,17 @@ final class ReportBuilderService
                 'all_faculty_summary' => $allFacultySummary,
                 'daily_attendance' => $dailyRows,
                 'weekly_summary' => $weeklyRows,
+                'monthly_summary' => $monthlyRows,
+                'yearly_summary' => $yearlyRows,
                 'eod_coverage' => $eodRows,
                 'governance_log' => $governanceRows,
             ],
             'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
-            'faculty_options' => $viewer->isTeacher()
+            'faculty_options' => ! $canPickFaculty
                 ? []
                 : Faculty::query()
                     ->with('homeCampus')
-                    ->when($campusId !== null && $viewer->isFloorIncharge(), fn ($q) => $q->where('home_campus_id', $campusId))
+                    ->when($campusId !== null && ! $viewer->isSuperAdmin(), fn ($q) => $q->where('home_campus_id', $campusId))
                     ->orderBy('faculty_code')
                     ->get()
                     ->map(fn (Faculty $f): array => [
@@ -213,17 +220,17 @@ final class ReportBuilderService
         ?int $requestedFacultyId,
         ?int $requestedCampusId,
     ): array {
-        if ($viewer->isTeacher()) {
-            return ['INDIVIDUAL', $viewer->faculty?->id ?? -1, null];
-        }
+        if (! $viewer->hasPermission('reports_all_faculty')) {
+            if ($viewer->hasPermission('floor_manager') && $viewer->campus_id !== null) {
+                $campusId = $viewer->campus_id;
+                if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
+                    return ['INDIVIDUAL', $requestedFacultyId, $campusId];
+                }
 
-        if ($viewer->isFloorIncharge()) {
-            $campusId = $viewer->campus_id;
-            if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
-                return ['INDIVIDUAL', $requestedFacultyId, $campusId];
+                return ['CAMPUS', null, $campusId];
             }
 
-            return ['CAMPUS', null, $campusId];
+            return ['INDIVIDUAL', $viewer->faculty?->id ?? -1, null];
         }
 
         if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
@@ -612,6 +619,96 @@ final class ReportBuilderService
             ->sortBy('date')
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @param  Collection<int, PunctualityObjection>  $objections
+     * @param  Collection<int, TeacherNotice>  $notices
+     * @return list<array<string, mixed>>
+     */
+    private function buildPeriodRollups(
+        Collection $tasks,
+        Collection $objections,
+        Collection $notices,
+        string $granularity,
+    ): array {
+        $buckets = [];
+
+        $initBucket = static function (string $key, string $label): array {
+            return [
+                'period_key' => $key,
+                'period_label' => $label,
+                'dates' => [],
+                'tasks_count' => 0,
+                'held_count' => 0,
+                'eod_count' => 0,
+                'scheduled_minutes' => 0,
+                'credited_minutes' => 0,
+                'resolutions_count' => 0,
+                'notices_count' => 0,
+            ];
+        };
+
+        $keyAndLabel = static function (Carbon $dt) use ($granularity): array {
+            if ($granularity === 'YEAR') {
+                return [$dt->format('Y'), 'Year '.$dt->format('Y')];
+            }
+
+            return [$dt->format('Y-m'), $dt->format('M Y')];
+        };
+
+        foreach ($tasks as $t) {
+            [$pk, $pl] = $keyAndLabel($t->schedule_date);
+            if (! isset($buckets[$pk])) {
+                $buckets[$pk] = $initBucket($pk, $pl);
+            }
+            $buckets[$pk]['dates'][$t->schedule_date->toDateString()] = true;
+            $buckets[$pk]['tasks_count']++;
+            if ($t->monitoringLog?->status?->value === 'HELD') {
+                $buckets[$pk]['held_count']++;
+            }
+            if ($t->eodTeachingLog !== null) {
+                $buckets[$pk]['eod_count']++;
+            }
+            $buckets[$pk]['scheduled_minutes'] += $t->duration_minutes;
+            $buckets[$pk]['credited_minutes'] += (int) ($t->monitoringLog?->credit_minutes ?? 0);
+        }
+
+        foreach ($objections as $o) {
+            $dt = $o->task_date ?? $o->week_start_date;
+            [$pk, $pl] = $keyAndLabel($dt);
+            if (! isset($buckets[$pk])) {
+                $buckets[$pk] = $initBucket($pk, $pl);
+            }
+            $buckets[$pk]['resolutions_count']++;
+        }
+
+        foreach ($notices as $n) {
+            [$pk, $pl] = $keyAndLabel($n->notice_date);
+            if (! isset($buckets[$pk])) {
+                $buckets[$pk] = $initBucket($pk, $pl);
+            }
+            $buckets[$pk]['notices_count']++;
+        }
+
+        krsort($buckets);
+
+        return array_values(array_map(fn (array $b): array => [
+            'period_key' => $b['period_key'],
+            'period_label' => $b['period_label'],
+            'days_count' => count($b['dates']),
+            'tasks_count' => $b['tasks_count'],
+            'held_count' => $b['held_count'],
+            'eod_count' => $b['eod_count'],
+            'scheduled_hours' => round($b['scheduled_minutes'] / 60, 2),
+            'credited_hours' => round($b['credited_minutes'] / 60, 2),
+            'compliance_pct' => $b['scheduled_minutes'] > 0
+                ? round(($b['credited_minutes'] / $b['scheduled_minutes']) * 100, 1)
+                : 0.0,
+            'resolutions_count' => $b['resolutions_count'],
+            'notices_count' => $b['notices_count'],
+        ], $buckets));
     }
 
     /**
