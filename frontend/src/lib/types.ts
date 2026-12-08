@@ -253,4 +253,108 @@ export interface DprTaskItem {
     is_auto_accepted: boolean;
     submitted_at: string;
   } | null;
+  objections?: TeacherResolutionItem[];
+}
+
+export interface ResolutionWindowMeta {
+  schedule_date: string;
+  day_name: string;
+  week_start: string;
+  week_end: string;
+  week_label: string;
+  resolution_deadline: string;
+  resolution_deadline_label: string;
+  is_finalized: boolean;
+  can_submit_resolution: boolean;
+}
+
+export interface TeacherResolutionItem {
+  id: number;
+  monitoring_log_id: number | null;
+  dpr_task_id: number | null;
+  faculty_id: number;
+  faculty_code?: string | null;
+  faculty_name?: string | null;
+  home_campus?: string | null;
+  task_date: string;
+  week_start_date: string;
+  week_label: string;
+  is_finalized: boolean;
+  resolution_type: string;
+  reason_text: string;
+  requested_status: string | null;
+  requested_in_time: string | null;
+  requested_out_time: string | null;
+  status: "PENDING_AH" | "CCTV_VERIFIED_APPROVED" | "CCTV_VERIFIED_REJECTED" | "AUTO_ACCEPTED";
+  adjusted_status: string | null;
+  adjusted_in_time: string | null;
+  adjusted_out_time: string | null;
+  adjusted_credit_minutes: number | null;
+  ah_resolution_note: string | null;
+  reviewer_name: string | null;
+  resolved_at: string | null;
+  created_at: string | null;
+  task_summary?: {
+    time: string;
+    campus_code: string | null;
+    room_no: string | null;
+    batch_display: string | null;
+    task_type: string;
+  } | null;
+  current_log?: {
+    status: string;
+    actual_in_time: string | null;
+    actual_out_time: string | null;
+    credit_minutes: number;
+  } | null;
+}
+
+export interface TeacherNoticeItem {
+  id: number;
+  faculty_id: number;
+  notice_date: string;
+  week_start_date: string;
+  category: string;
+  severity: "INFO" | "WARNING" | "URGENT";
+  title: string;
+  message: string;
+  email_status: string;
+  push_status: string;
+  acknowledged_at: string | null;
+  issuer_name?: string;
+  related_objection_id?: number | null;
+  created_at?: string | null;
+  faculty?: { id: number; faculty_code: string; name: string } | null;
+  issuer?: { id: number; name: string } | null;
+}
+
+export interface TeacherHistoryDay {
+  date: string;
+  day_name: string;
+  week_start: string;
+  week_label: string;
+  resolution_deadline_label: string;
+  is_finalized: boolean;
+  tasks_count: number;
+  held_count: number;
+  eod_done_count: number;
+  scheduled_hours: number;
+  credited_hours: number;
+  objections_count: number;
+  notices_count: number;
+}
+
+export interface TeacherHistoryWeek {
+  week_start: string;
+  week_end: string;
+  week_label: string;
+  resolution_deadline_label: string;
+  is_finalized: boolean;
+  days_count: number;
+  tasks_count: number;
+  held_count: number;
+  scheduled_hours: number;
+  credited_hours: number;
+  objections_count: number;
+  notices_count: number;
 }

@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\FacultyDprController;
 use App\Http\Controllers\Api\FloorMonitoringController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
+use App\Http\Controllers\Api\ResolutionAndNoticeController;
 use App\Http\Controllers\Api\TeacherPortalController;
 use Illuminate\Support\Facades\Route;
 
@@ -45,20 +46,36 @@ Route::prefix('v1')->group(function (): void {
 
             Route::post('/faculty/{faculty}/dpr-tasks', [FacultyDprController::class, 'storeTask']);
             Route::delete('/dpr-tasks/{task}', [FacultyDprController::class, 'destroyTask']);
+            Route::get('/faculty/{faculty}/report-pdf', [ResolutionAndNoticeController::class, 'facultyReportPdf']);
 
             Route::get('/analytics/daily', [AnalyticsController::class, 'daily']);
             Route::get('/exports/daily-excel', [AnalyticsController::class, 'exportDailyExcel']);
             Route::get('/imports', [AnalyticsController::class, 'imports']);
             Route::post('/imports/legacy-excel', [AnalyticsController::class, 'uploadLegacyWorkbook']);
+
+            Route::get('/admin/resolutions', [ResolutionAndNoticeController::class, 'indexResolutions']);
+            Route::post('/admin/resolutions/{objection}/resolve', [ResolutionAndNoticeController::class, 'resolve']);
+            Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices']);
+            Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
         });
 
         // Teacher Portal (Mobile / PWA)
         Route::prefix('teacher')->middleware('role:TEACHER,ADMIN_HEAD')->group(function (): void {
             Route::get('/schedule', [TeacherPortalController::class, 'schedule']);
+            Route::get('/history', [TeacherPortalController::class, 'history']);
+            Route::get('/resolutions', [TeacherPortalController::class, 'resolutions']);
+            Route::get('/notices', [TeacherPortalController::class, 'notices']);
+            Route::get('/report-pdf', [TeacherPortalController::class, 'downloadReportPdf']);
             Route::post('/dpr-tasks/{task}/eod', [TeacherPortalController::class, 'submitEod']);
         });
 
-        // Floor Incharge Campus-Scoped Monitoring Queue
+        // Strictly Teacher-only actions (Admin/Floor cannot submit resolutions or acknowledge on teacher's behalf)
+        Route::prefix('teacher')->middleware('role:TEACHER')->group(function (): void {
+            Route::post('/resolutions', [TeacherPortalController::class, 'submitResolution']);
+            Route::post('/notices/{notice}/acknowledge', [TeacherPortalController::class, 'acknowledgeNotice']);
+        });
+
+        // Floor / House Incharge Campus-Scoped Monitoring Queue
         Route::prefix('floor')->middleware('role:FLOOR_INCHARGE,ADMIN_HEAD')->group(function (): void {
             Route::get('/queue', [FloorMonitoringController::class, 'queue']);
             Route::post('/dpr-tasks/{task}/log', [FloorMonitoringController::class, 'logTask']);

@@ -124,21 +124,42 @@ export async function apiRequest<T>(
   return json as T;
 }
 
-export async function downloadExcelExport(date: string): Promise<void> {
+export async function downloadAuthorizedFile(
+  pathWithQuery: string,
+  fallbackFilename: string
+): Promise<void> {
   const token = getStoredToken();
-  const res = await fetch(`${getApiBaseUrl()}/exports/daily-excel?date=${encodeURIComponent(date)}`, {
+  const res = await fetch(`${getApiBaseUrl()}${pathWithQuery}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {
-    throw new Error(`Export failed (${res.status})`);
+    throw new Error(`Download failed (${res.status})`);
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `PCP_Unified_Daily_Audit_${date}.xlsx`;
+  a.download = fallbackFilename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadExcelExport(date: string): Promise<void> {
+  return downloadAuthorizedFile(
+    `/exports/daily-excel?date=${encodeURIComponent(date)}`,
+    `PCP_Unified_Daily_Audit_${date}.xlsx`
+  );
+}
+
+export async function downloadTeacherReportPdf(
+  date: string,
+  facultyCode = "REPORT",
+  facultyId?: number
+): Promise<void> {
+  const path = facultyId
+    ? `/faculty/${facultyId}/report-pdf?date=${encodeURIComponent(date)}`
+    : `/teacher/report-pdf?date=${encodeURIComponent(date)}`;
+  return downloadAuthorizedFile(path, `PCP_Report_${facultyCode}_${date}.pdf`);
 }

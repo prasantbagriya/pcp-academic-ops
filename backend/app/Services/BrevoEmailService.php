@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Faculty;
+use App\Models\TeacherNotice;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -106,6 +108,115 @@ final class BrevoEmailService
                 'success' => false,
                 'provider' => 'failed',
                 'message' => 'Unable to send OTP email right now.',
+            ];
+        }
+    }
+
+    /**
+     * Dispatch a formal Teacher Notice / Complaint / Resolution decision email via Brevo API
+     * (or Laravel Mail fallback) with the Teacher's PDF Daily+Weekly+Complaints report attached.
+     *
+     * @return array{success: bool, provider: string, message: string}
+     */
+    public function sendTeacherNoticeEmail(
+        ?User $user,
+        Faculty $faculty,
+        TeacherNotice $notice,
+        string $pdfBinary,
+        string $pdfFilename,
+        string $issuerName,
+    ): array {
+        $toEmail = trim((string) ($user?->email ?? $faculty->email ?? ''));
+        if ($toEmail === '') {
+            return [
+                'success' => false,
+                'provider' => 'none',
+                'message' => 'No email registered for faculty.',
+            ];
+        }
+
+        $frontendUrl = rtrim((string) config('app.url', 'https://scheduler.coachingsinsikar.com'), '/');
+        $portalUrl = $frontendUrl.'/teacher?date='.urlencode($notice->notice_date?->toDateString() ?? now()->toDateString());
+
+        $html = view('emails.teacher_notice', [
+            'faculty' => $faculty,
+            'notice' => $notice,
+            'portalUrl' => $portalUrl,
+            'issuerName' => $issuerName,
+        ])->render();
+
+        $subject = "[PCP {$notice->category}] {$notice->title}";
+        $brevoApiKey = trim((string) config('services.brevo.api_key', ''));
+
+        if ($brevoApiKey !== '' && ! app()->environment('testing')) {
+            try {
+                $senderEmail = trim((string) config('services.brevo.sender_email', 'noreply@coachingsinsikar.com'));
+                $senderName = trim((string) config('services.brevo.sender_name', 'PCP Academic Ops'));
+
+                $response = Http::withHeaders([
+                    'api-key' => $brevoApiKey,
+                    'accept' => 'application/json',
+                    'content-type' => 'application/json',
+                ])->timeout(12)->post('https://api.brevo.com/v3/smtp/email', [
+                    'sender' => [
+                        'name' => $senderName !== '' ? $senderName : 'PCP Academic Ops',
+                        'email' => $senderEmail !== '' ? $senderEmail : 'noreply@coachingsinsikar.com',
+                    ],
+                    'to' => [
+                        [
+                            'email' => $toEmail,
+                            'name' => $faculty->name,
+                        ],
+                    ],
+                    'subject' => $subject,
+                    'htmlContent' => $html,
+                    'textContent' => "{$notice->title}\n\n{$notice->message}\n\nIssued by: {$issuerName}\nPortal: {$portalUrl}",
+                    'attachment' => [
+                        [
+                            'name' => $pdfFilename,
+                            'content' => base64_encode($pdfBinary),
+                        ],
+                    ],
+                ]);
+
+                if ($response->successful()) {
+                    return [
+                        'success' => true,
+                        'provider' => 'brevo_api',
+                        'message' => 'Notice email + PDF report sent via Brevo.',
+                    ];
+                }
+
+                Log::warning("Brevo Notice API failed for {$toEmail}: HTTP {$response->status()} ".$response->body());
+            } catch (\Throwable $e) {
+                Log::warning("Brevo Notice API exception for {$toEmail}: ".$e->getMessage());
+            }
+        }
+
+        try {
+            Mail::send('emails.teacher_notice', [
+                'faculty' => $faculty,
+                'notice' => $notice,
+                'portalUrl' => $portalUrl,
+                'issuerName' => $issuerName,
+            ], function ($msg) use ($faculty, $toEmail, $subject, $pdfBinary, $pdfFilename): void {
+                $msg->to($toEmail, $faculty->name)
+                    ->subject($subject)
+                    ->attachData($pdfBinary, $pdfFilename, ['mime' => 'application/pdf']);
+            });
+
+            return [
+                'success' => true,
+                'provider' => 'laravel_mail',
+                'message' => 'Notice email + PDF report dispatched.',
+            ];
+        } catch (\Throwable $e) {
+            Log::warning("Laravel mail notice fallback failed for {$toEmail}: ".$e->getMessage());
+
+            return [
+                'success' => false,
+                'provider' => 'failed',
+                'message' => 'Notice email delivery failed.',
             ];
         }
     }

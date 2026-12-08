@@ -66,4 +66,14 @@ final class Faculty extends Model
     {
         return $this->hasMany(FacultyDprTask::class)->orderBy('start_time');
     }
+
+    public function objections(): HasMany
+    {
+        return $this->hasMany(PunctualityObjection::class)->orderByDesc('id');
+    }
+
+    public function notices(): HasMany
+    {
+        return $this->hasMany(TeacherNotice::class)->orderByDesc('id');
+    }
 }

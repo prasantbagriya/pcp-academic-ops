@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>PCP Faculty Report - {{ $faculty->faculty_code }}</title>
+    <style>
+        body {
+            font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
+            font-size: 10.5px;
+            color: #010440;
+            margin: 18px 20px;
+            line-height: 1.45;
+        }
+        .header {
+            background: #010440;
+            color: #ffffff;
+            padding: 14px 16px;
+            border-radius: 6px;
+            margin-bottom: 14px;
+        }
+        .header-sub {
+            font-size: 9px;
+            color: #99a637;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: bold;
+        }
+        .header-title {
+            font-size: 16px;
+            font-weight: bold;
+            margin: 4px 0 2px;
+        }
+        .meta-line {
+            font-size: 10px;
+            color: #ccd3d9;
+        }
+        .summary-grid {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 14px;
+        }
+        .summary-grid td {
+            border: 1px solid #ccd3d9;
+            padding: 8px 10px;
+            background: #f6f8fa;
+            width: 25%;
+        }
+        .label {
+            font-size: 8.5px;
+            color: #4b71bf;
+            text-transform: uppercase;
+            font-weight: bold;
+        }
+        .val {
+            font-size: 13px;
+            font-weight: bold;
+            color: #010440;
+            margin-top: 2px;
+        }
+        h2 {
+            font-size: 12px;
+            color: #010440;
+            border-bottom: 1.5px solid #3b4fbf;
+            padding-bottom: 3px;
+            margin: 14px 0 8px;
+        }
+        table.data {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
+        }
+        table.data th {
+            background: #010440;
+            color: #ffffff;
+            text-align: left;
+            font-size: 9px;
+            padding: 6px 7px;
+            border: 1px solid #010440;
+        }
+        table.data td {
+            font-size: 9.5px;
+            padding: 5px 7px;
+            border: 1px solid #ccd3d9;
+            vertical-align: top;
+        }
+        .badge {
+            display: inline-block;
+            padding: 1px 5px;
+            border-radius: 3px;
+            font-size: 8px;
+            font-weight: bold;
+            border: 1px solid #ccd3d9;
+            background: #f6f8fa;
+        }
+        .badge-ok { background: #eef3d3; border-color: #99a637; color: #010440; }
+        .badge-warn { background: #fee2e2; border-color: #fca5a5; color: #7f1d1d; }
+        .footer {
+            margin-top: 14px;
+            font-size: 8.5px;
+            color: #64748b;
+            border-top: 1px solid #ccd3d9;
+            padding-top: 6px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="header-sub">Prince Eduhub · Sikar · Academic Operations</div>
+        <div class="header-title">
+            {{ $faculty->faculty_code }} — {{ $faculty->name }}
+        </div>
+        <div class="meta-line">
+            EMP: {{ $faculty->emp_code ?: '—' }} · Campus: {{ $faculty->homeCampus?->code ?: '—' }} · Subject: {{ $faculty->subject ?: 'General' }}
+            <br />
+            Daily Report Date: {{ $date }} ({{ $window['day_name'] }}) · Week: {{ $window['week_label'] }} · Resolution Cutoff: {{ $window['resolution_deadline_label'] }} ({{ $window['is_finalized'] ? 'FINALIZED' : 'OPEN' }})
+        </div>
+    </div>
+
+    <table class="summary-grid">
+        <tr>
+            <td>
+                <div class="label">Effective Duty</div>
+                <div class="val">{{ $daily_summary['effective_duty_hours'] ?? 0 }} hrs</div>
+            </td>
+            <td>
+                <div class="label">Daily Norm</div>
+                <div class="val">{{ round(($daily_summary['norm_minutes'] ?? 480) / 60, 1) }} hrs</div>
+            </td>
+            <td>
+                <div class="label">Deficit / Clash</div>
+                <div class="val">{{ $daily_summary['deficit_hours'] ?? 0 }} h / {{ !empty($daily_summary['has_clash']) ? 'CLASH' : 'CLEAN' }}</div>
+            </td>
+            <td>
+                <div class="label">Notices &amp; Resolutions</div>
+                <div class="val">{{ $notices->count() }} / {{ $objections->count() }}</div>
+            </td>
+        </tr>
+    </table>
+
+    <h2>1. Daily Schedule, Monitoring &amp; EOD Report ({{ $date }})</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Location</th>
+                <th>Batch &amp; Task</th>
+                <th>Floor Status &amp; Actual In/Out</th>
+                <th>EOD Log</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse ($daily_tasks as $task)
+                <tr>
+                    <td>{{ substr((string) $task->start_time, 0, 5) }}–{{ substr((string) $task->end_time, 0, 5) }}<br />({{ $task->duration_minutes }}m)</td>
+                    <td>{{ $task->campus?->code }} {{ $task->room?->room_no ? '· '.$task->room->room_no : '' }}</td>
+                    <td><strong>{{ $task->task_type->label() }}</strong><br />{{ $task->batch_display ?: ($task->short_class_label ?: '—') }}</td>
+                    <td>
+                        @if ($task->monitoringLog)
+                            <span class="badge badge-ok">{{ $task->monitoringLog->status->value }}</span>
+                            ({{ $task->monitoringLog->credit_minutes }}m)<br />
+                            In: {{ $task->monitoringLog->actual_in_time ? substr((string) $task->monitoringLog->actual_in_time, 0, 5) : '—' }} /
+                            Out: {{ $task->monitoringLog->actual_out_time ? substr((string) $task->monitoringLog->actual_out_time, 0, 5) : '—' }}
+                        @else
+                            <span class="badge">Pending Floor Log</span>
+                        @endif
+                    </td>
+                    <td>
+                        @if ($task->eodTeachingLog)
+                            {{ $task->eodTeachingLog->topic_name }} ({{ $task->eodTeachingLog->lecture_no }})
+                        @else
+                            —
+                        @endif
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="5">No tasks scheduled on {{ $date }}.</td></tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <h2>2. Weekly Report ({{ $window['week_label'] }} — Monday to Sunday)</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th>Day</th>
+                <th>Scheduled Tasks</th>
+                <th>Classes Held</th>
+                <th>Scheduled Hours</th>
+                <th>Credited Hours</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach ($weekly_days as $wday)
+                <tr>
+                    <td>{{ $wday['day'] }} ({{ $wday['date'] }})</td>
+                    <td>{{ $wday['tasks_count'] }}</td>
+                    <td>{{ $wday['held_count'] }}</td>
+                    <td>{{ $wday['scheduled_hours'] }} hrs</td>
+                    <td>{{ $wday['credited_hours'] }} hrs</td>
+                </tr>
+            @endforeach
+        </tbody>
+    </table>
+
+    <h2>3. Notices, Complaints &amp; Resolution History</h2>
+    <table class="data">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Type / Status</th>
+                <th>Title &amp; Details</th>
+                <th>Admin Decision / Issuer</th>
+            </tr>
+        </thead>
+        <tbody>
+            @forelse ($notices as $notice)
+                <tr>
+                    <td>{{ $notice->notice_date?->toDateString() }}</td>
+                    <td>
+                        <span class="badge {{ $notice->severity === 'URGENT' ? 'badge-warn' : 'badge-ok' }}">
+                            {{ $notice->category }} · {{ $notice->severity }}
+                        </span>
+                    </td>
+                    <td><strong>{{ $notice->title }}</strong><br />{{ $notice->message }}</td>
+                    <td>{{ $notice->issuer?->name ?? 'Admin Head' }}</td>
+                </tr>
+            @empty
+                <tr><td colspan="4">No formal notices or complaints on record.</td></tr>
+            @endforelse
+
+            @foreach ($objections as $obj)
+                <tr>
+                    <td>{{ $obj->task_date?->toDateString() ?? $obj->week_start_date?->toDateString() }}</td>
+                    <td><span class="badge">RESOLUTION · {{ $obj->status->value }}</span></td>
+                    <td>{{ $obj->resolution_type }}: {{ $obj->reason_text }}</td>
+                    <td>
+                        {{ $obj->reviewer?->name ?? 'Pending Admin Head' }}
+                        @if ($obj->ah_resolution_note)
+                            <br />Note: {{ $obj->ah_resolution_note }}
+                        @endif
+                    </td>
+                </tr>
+            @endforeach
+        </tbody>
+    </table>
+
+    <div class="footer">
+        Generated at {{ $generated_at }} · PCP Academic Operations Platform · Confidential Institutional Report
+    </div>
+</body>
+</html>

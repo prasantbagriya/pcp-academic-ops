@@ -9,6 +9,7 @@ use App\Enums\ScheduleStatus;
 use App\Enums\TaskType;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 final class FacultyDprTask extends Model
@@ -92,5 +93,10 @@ final class FacultyDprTask extends Model
     public function eodTeachingLog(): HasOne
     {
         return $this->hasOne(EodTeachingLog::class, 'dpr_task_id');
+    }
+
+    public function objections(): HasMany
+    {
+        return $this->hasMany(PunctualityObjection::class, 'dpr_task_id')->orderByDesc('id');
     }
 }

@@ -11,8 +11,10 @@ use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreFloorLogRequest;
 use App\Models\AuditTrail;
+use App\Models\Building;
 use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
+use App\Models\Room;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use Carbon\Carbon;
@@ -31,12 +33,16 @@ final class FloorMonitoringController extends Controller
         $user = $request->user();
         $date = (string) $request->query('date', '2026-12-08');
         $search = strtoupper(trim((string) $request->query('search', '')));
+        $buildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
+        $roomId = $request->filled('room_id') ? (int) $request->query('room_id') : null;
+        $timeWindow = trim((string) $request->query('time_window', ''));
+        $onlyLive = filter_var($request->query('only_live', false), FILTER_VALIDATE_BOOLEAN);
 
         $campusId = $user->isFloorIncharge()
             ? $user->campus_id
             : ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
 
-        $query = FacultyDprTask::query()
+        $baseQuery = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'building', 'room', 'monitoringLog.substituteFaculty'])
             ->whereDate('schedule_date', $date)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -45,35 +51,76 @@ final class FloorMonitoringController extends Controller
             ->orderBy('start_time');
 
         if ($campusId !== null) {
-            $query->where('campus_id', $campusId);
+            $baseQuery->where('campus_id', $campusId);
+        }
+
+        $allCampusTasks = (clone $baseQuery)->get();
+        $timeWindows = $allCampusTasks
+            ->map(fn (FacultyDprTask $t): string => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        if ($buildingId !== null && $buildingId > 0) {
+            $baseQuery->where('building_id', $buildingId);
+        }
+
+        if ($roomId !== null && $roomId > 0) {
+            $baseQuery->where('room_id', $roomId);
+        }
+
+        if ($timeWindow !== '' && str_contains($timeWindow, '-')) {
+            [$wStart, $wEnd] = explode('-', $timeWindow, 2);
+            $baseQuery->where('start_time', substr(trim($wStart), 0, 5).':00')
+                ->where('end_time', substr(trim($wEnd), 0, 5).':00');
+        } elseif ($onlyLive) {
+            $nowIst = now('Asia/Kolkata')->format('H:i:s');
+            $baseQuery->where('start_time', '<=', $nowIst)
+                ->where('end_time', '>=', $nowIst);
         }
 
         if ($search !== '') {
-            $query->where(function ($q) use ($search): void {
-                $q->whereHas('faculty', function ($fq) use ($search): void {
-                    $fq->whereRaw('UPPER(faculty_code) LIKE ?', ["%{$search}%"])
-                        ->orWhereRaw('UPPER(name) LIKE ?', ["%{$search}%"]);
+            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+            $baseQuery->where(function ($q) use ($like): void {
+                $q->whereHas('faculty', function ($fq) use ($like): void {
+                    $fq->whereRaw("UPPER(faculty_code) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("UPPER(name) LIKE ? ESCAPE '!'", [$like]);
                 })
-                    ->orWhereHas('room', fn ($rq) => $rq->whereRaw('UPPER(room_no) LIKE ?', ["%{$search}%"]))
-                    ->orWhereRaw('UPPER(COALESCE(batch_display, \'\')) LIKE ?', ["%{$search}%"])
-                    ->orWhereRaw('UPPER(COALESCE(short_class_label, \'\')) LIKE ?', ["%{$search}%"]);
+                    ->orWhereHas('room', fn ($rq) => $rq->whereRaw("UPPER(room_no) LIKE ? ESCAPE '!'", [$like]))
+                    ->orWhereHas('building', fn ($bq) => $bq->whereRaw("UPPER(code) LIKE ? ESCAPE '!'", [$like]))
+                    ->orWhereRaw("UPPER(COALESCE(batch_display, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("UPPER(COALESCE(short_class_label, '')) LIKE ? ESCAPE '!'", [$like]);
             });
         }
 
-        $tasks = $query->get();
+        $tasks = $baseQuery->get();
+
+        $buildingsQuery = Building::query()->orderBy('sort_order');
+        $roomsQuery = Room::query()->where('is_active', true)->orderBy('room_no');
+        if ($campusId !== null) {
+            $buildingsQuery->where('campus_id', $campusId);
+            $roomsQuery->where('campus_id', $campusId);
+        }
 
         return response()->json([
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
                 'campus_id' => $campusId,
+                'live_time_ist' => now('Asia/Kolkata')->format('H:i'),
+                'buildings' => $buildingsQuery->get(['id', 'campus_id', 'code', 'name']),
+                'rooms' => $roomsQuery->get(['id', 'campus_id', 'building_id', 'room_no', 'room_type']),
+                'time_windows' => $timeWindows,
                 'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
                     'id' => $t->id,
                     'faculty_id' => $t->faculty_id,
                     'faculty_code' => $t->faculty?->faculty_code,
                     'faculty_name' => $t->faculty?->name,
                     'campus_code' => $t->campus?->code,
+                    'building_id' => $t->building_id,
                     'building_code' => $t->building?->code,
+                    'room_id' => $t->room_id,
                     'room_no' => $t->room?->room_no,
                     'batch_display' => $t->batch_display,
                     'short_class_label' => $t->short_class_label,
@@ -90,6 +137,7 @@ final class FloorMonitoringController extends Controller
                         'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
                         'substitute_faculty_code' => $t->monitoringLog->substituteFaculty?->faculty_code,
                         'credit_minutes' => $t->monitoringLog->credit_minutes,
+                        'student_count' => $t->monitoringLog->student_count,
                         'remark' => $t->monitoringLog->remark,
                         'is_locked' => $t->monitoringLog->is_locked || ($t->monitoringLog->lock_at !== null && now()->greaterThan($t->monitoringLog->lock_at)),
                         'lock_at' => $t->monitoringLog->lock_at?->toIso8601String(),
@@ -128,7 +176,6 @@ final class FloorMonitoringController extends Controller
         $outTime = isset($data['actual_out_time']) ? $data['actual_out_time'].':00' : null;
         $substituteId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
 
-        // Credit logic extracted from PCP_Daily_Reporting formulas
         $noCredit = in_array($status, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)
             || $activity === HuiActivity::SELF_STUDY;
 
@@ -153,7 +200,6 @@ final class FloorMonitoringController extends Controller
         $scheduledEnd = Carbon::createFromFormat('Y-m-d H:i:s', $task->schedule_date->toDateString().' '.substr((string) $task->end_time, 0, 8));
         $lockAt = $scheduledEnd->copy()->addMinutes($graceMinutes);
         if ($existing === null && now()->greaterThan($lockAt)) {
-            // Allow first-time entry up to graceMinutes from creation when entered retroactively
             $lockAt = now()->addMinutes($graceMinutes);
         }
 
@@ -211,15 +257,15 @@ final class FloorMonitoringController extends Controller
 
         $slotTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
         $roomLabel = trim(($task->campus?->code ?? '').' '.($task->room?->room_no ?? ''));
-        $reason = "Floor Monitoring {$status->value} for {$slotTime} ({$roomLabel})";
+        $reason = "Floor Monitoring {$status->value} (Directly Applied) for {$slotTime} ({$roomLabel})";
 
         $this->notificationService->notifyChange(
             faculty: $task->faculty,
             targetUser: $task->faculty?->user,
             scheduleDate: $targetDate,
             eventType: 'FLOOR_LOGGED',
-            eventLabel: $existing ? 'Floor Log Override' : 'Floor Monitoring',
-            title: "Floor Log Updated ({$targetDate})",
+            eventLabel: $existing ? 'Floor Log Override' : 'Floor Monitoring Applied',
+            title: "Floor Log Applied ({$targetDate})",
             reason: $reason,
             changes: $floorChanges,
             actor: $user,
@@ -243,6 +289,9 @@ final class FloorMonitoringController extends Controller
 
         return response()->json([
             'success' => true,
+            'approval_mode' => 'DIRECT_APPLIED',
+            'requires_admin_approval' => false,
+            'message' => 'Monitoring entry applied directly without extra approval.',
             'data' => $freshLog,
         ]);
     }

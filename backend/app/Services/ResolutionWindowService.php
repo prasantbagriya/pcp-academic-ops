@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use Carbon\Carbon;
+
+final class ResolutionWindowService
+{
+    private const TIMEZONE = 'Asia/Kolkata';
+
+    /**
+     * Weekly cycle: Monday to Sunday.
+     * Teacher resolution requests remain enabled until the following Monday 23:59:59 IST.
+     * Once that next Monday passes, the entire week's data is finalized/locked.
+     *
+     * @return array{
+     *   schedule_date: string,
+     *   day_name: string,
+     *   week_start: string,
+     *   week_end: string,
+     *   week_label: string,
+     *   resolution_deadline: string,
+     *   resolution_deadline_label: string,
+     *   is_finalized: bool,
+     *   can_submit_resolution: bool,
+     *   deadline_carbon: Carbon
+     * }
+     */
+    public function windowForDate(string $scheduleDate, ?Carbon $referenceNow = null): array
+    {
+        $date = Carbon::createFromFormat('Y-m-d', $scheduleDate, self::TIMEZONE)
+            ?: Carbon::parse($scheduleDate, self::TIMEZONE);
+
+        $weekStart = $date->copy()->startOfWeek(Carbon::MONDAY);
+        $weekEnd = $weekStart->copy()->addDays(6)->endOfDay();
+        $deadline = $weekStart->copy()->addDays(7)->endOfDay();
+
+        $now = ($referenceNow ?? now(self::TIMEZONE))->copy()->setTimezone(self::TIMEZONE);
+        $isFinalized = $now->greaterThan($deadline);
+
+        return [
+            'schedule_date' => $date->toDateString(),
+            'day_name' => $date->format('l'),
+            'week_start' => $weekStart->toDateString(),
+            'week_end' => $weekEnd->toDateString(),
+            'week_label' => $weekStart->format('d M').' – '.$weekEnd->format('d M Y'),
+            'resolution_deadline' => $deadline->toIso8601String(),
+            'resolution_deadline_label' => $deadline->format('D, d M Y (h:i A').' IST)',
+            'is_finalized' => $isFinalized,
+            'can_submit_resolution' => ! $isFinalized,
+            'deadline_carbon' => $deadline,
+        ];
+    }
+}

@@ -1,0 +1,320 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\HuiActivity;
+use App\Enums\MonitoringStatus;
+use App\Enums\ObjectionStatus;
+use App\Http\Controllers\Controller;
+use App\Models\AuditTrail;
+use App\Models\Faculty;
+use App\Models\MonitoringLog;
+use App\Models\PunctualityObjection;
+use App\Models\TeacherNotice;
+use App\Services\ClashDetectionService;
+use App\Services\ResolutionWindowService;
+use App\Services\TeacherNoticeDispatchService;
+use App\Services\TeacherReportPdfService;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+
+final class ResolutionAndNoticeController extends Controller
+{
+    public function __construct(
+        private readonly ClashDetectionService $clashService,
+        private readonly ResolutionWindowService $windowService,
+        private readonly TeacherNoticeDispatchService $noticeDispatchService,
+        private readonly TeacherReportPdfService $pdfService,
+    ) {}
+
+    public function indexResolutions(Request $request): JsonResponse
+    {
+        $status = $request->query('status');
+        $facultyId = $request->query('faculty_id');
+
+        $query = PunctualityObjection::query()
+            ->with([
+                'faculty.homeCampus',
+                'dprTask.campus',
+                'dprTask.room',
+                'monitoringLog',
+                'reviewer',
+            ])
+            ->orderByRaw("CASE WHEN status = 'PENDING_AH' THEN 0 ELSE 1 END")
+            ->orderByDesc('id');
+
+        if (is_string($status) && $status !== '' && $status !== 'ALL') {
+            $query->where('status', $status);
+        }
+
+        if ($facultyId !== null && $facultyId !== '') {
+            $query->where('faculty_id', (int) $facultyId);
+        }
+
+        $items = $query->limit(100)->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $items->map(function (PunctualityObjection $o): array {
+                $dateStr = $o->task_date?->toDateString() ?? $o->week_start_date->toDateString();
+                $window = $this->windowService->windowForDate($dateStr);
+
+                return [
+                    'id' => $o->id,
+                    'faculty_id' => $o->faculty_id,
+                    'faculty_code' => $o->faculty?->faculty_code,
+                    'faculty_name' => $o->faculty?->name,
+                    'home_campus' => $o->faculty?->homeCampus?->code,
+                    'dpr_task_id' => $o->dpr_task_id,
+                    'monitoring_log_id' => $o->monitoring_log_id,
+                    'task_date' => $dateStr,
+                    'week_start_date' => $o->week_start_date->toDateString(),
+                    'week_label' => $window['week_label'],
+                    'is_finalized' => $window['is_finalized'],
+                    'resolution_type' => $o->resolution_type,
+                    'reason_text' => $o->reason_text,
+                    'requested_status' => $o->requested_status,
+                    'requested_in_time' => $o->requested_in_time ? substr((string) $o->requested_in_time, 0, 5) : null,
+                    'requested_out_time' => $o->requested_out_time ? substr((string) $o->requested_out_time, 0, 5) : null,
+                    'status' => $o->status->value,
+                    'adjusted_status' => $o->adjusted_status,
+                    'adjusted_in_time' => $o->adjusted_in_time ? substr((string) $o->adjusted_in_time, 0, 5) : null,
+                    'adjusted_out_time' => $o->adjusted_out_time ? substr((string) $o->adjusted_out_time, 0, 5) : null,
+                    'adjusted_credit_minutes' => $o->adjusted_credit_minutes,
+                    'ah_resolution_note' => $o->ah_resolution_note,
+                    'reviewer_name' => $o->reviewer?->name,
+                    'resolved_at' => $o->resolved_at?->toIso8601String(),
+                    'created_at' => $o->created_at?->toIso8601String(),
+                    'task_summary' => $o->dprTask ? [
+                        'time' => substr((string) $o->dprTask->start_time, 0, 5).'–'.substr((string) $o->dprTask->end_time, 0, 5),
+                        'campus_code' => $o->dprTask->campus?->code,
+                        'room_no' => $o->dprTask->room?->room_no,
+                        'batch_display' => $o->dprTask->batch_display,
+                        'task_type' => $o->dprTask->task_type->value,
+                    ] : null,
+                    'current_log' => $o->monitoringLog ? [
+                        'status' => $o->monitoringLog->status->value,
+                        'actual_in_time' => $o->monitoringLog->actual_in_time ? substr((string) $o->monitoringLog->actual_in_time, 0, 5) : null,
+                        'actual_out_time' => $o->monitoringLog->actual_out_time ? substr((string) $o->monitoringLog->actual_out_time, 0, 5) : null,
+                        'credit_minutes' => $o->monitoringLog->credit_minutes,
+                    ] : null,
+                ];
+            })->values()->all(),
+        ]);
+    }
+
+    public function resolve(Request $request, PunctualityObjection $objection): JsonResponse
+    {
+        $data = $request->validate([
+            'decision' => ['required', 'in:APPROVE,REJECT'],
+            'ah_resolution_note' => ['required', 'string', 'min:3', 'max:1000'],
+            'adjusted_status' => ['nullable', 'in:HELD,NAHI_HUA,CHHUTTI,CANCELLED'],
+            'adjusted_in_time' => ['nullable', 'date_format:H:i'],
+            'adjusted_out_time' => ['nullable', 'date_format:H:i'],
+            'adjusted_credit_minutes' => ['nullable', 'integer', 'min:0', 'max:720'],
+        ]);
+
+        $admin = $request->user();
+        $objection->loadMissing(['faculty.user.pushSubscriptions', 'dprTask', 'monitoringLog']);
+
+        $isApprove = $data['decision'] === 'APPROVE';
+        $newStatus = $isApprove ? ObjectionStatus::CCTV_VERIFIED_APPROVED : ObjectionStatus::CCTV_VERIFIED_REJECTED;
+
+        $adjStatusStr = $data['adjusted_status'] ?? $objection->requested_status;
+        $adjInStr = $data['adjusted_in_time'] ?? ($objection->requested_in_time ? substr((string) $objection->requested_in_time, 0, 5) : null);
+        $adjOutStr = $data['adjusted_out_time'] ?? ($objection->requested_out_time ? substr((string) $objection->requested_out_time, 0, 5) : null);
+
+        $oldSnapshot = $objection->toArray();
+        $changes = [];
+
+        DB::transaction(function () use (
+            $objection,
+            $admin,
+            $data,
+            $isApprove,
+            $newStatus,
+            $adjStatusStr,
+            $adjInStr,
+            $adjOutStr,
+            $oldSnapshot,
+            &$changes
+        ): void {
+            $resolvedCreditMins = $data['adjusted_credit_minutes'] ?? null;
+
+            if ($isApprove && ($objection->monitoring_log_id !== null || $objection->dpr_task_id !== null)) {
+                $task = $objection->dprTask;
+                $log = $objection->monitoringLog;
+
+                $finalStatus = $adjStatusStr
+                    ? MonitoringStatus::from($adjStatusStr)
+                    : ($log?->status ?? MonitoringStatus::HELD);
+
+                $finalIn = $adjInStr ? $adjInStr.':00' : $log?->actual_in_time;
+                $finalOut = $adjOutStr ? $adjOutStr.':00' : $log?->actual_out_time;
+
+                if ($resolvedCreditMins === null) {
+                    if (in_array($finalStatus, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)) {
+                        $resolvedCreditMins = 0;
+                    } elseif ($finalIn !== null && $finalOut !== null && $finalOut > $finalIn) {
+                        $resolvedCreditMins = $this->clashService->toMinutes($finalOut) - $this->clashService->toMinutes($finalIn);
+                    } else {
+                        $resolvedCreditMins = $task?->duration_minutes ?? ($log?->credit_minutes ?? 0);
+                    }
+                }
+
+                $oldLogStatus = $log?->status?->value ?? 'Pending';
+                $oldLogCredit = $log?->credit_minutes ?? 0;
+
+                if ($log !== null) {
+                    $log->update([
+                        'status' => $finalStatus->value,
+                        'actual_in_time' => $finalIn,
+                        'actual_out_time' => $finalOut,
+                        'credit_minutes' => $resolvedCreditMins,
+                        'remark' => trim("Resolution approved: {$data['ah_resolution_note']}"),
+                    ]);
+                } elseif ($task !== null) {
+                    $createdLog = MonitoringLog::query()->create([
+                        'dpr_task_id' => $task->id,
+                        'logged_by_user_id' => $admin->id,
+                        'status' => $finalStatus->value,
+                        'hui_activity' => HuiActivity::AS_SCHEDULED->value,
+                        'actual_in_time' => $finalIn,
+                        'actual_out_time' => $finalOut,
+                        'credit_faculty_id' => $resolvedCreditMins > 0 ? $task->faculty_id : null,
+                        'credit_minutes' => $resolvedCreditMins,
+                        'remark' => trim("Resolution approved: {$data['ah_resolution_note']}"),
+                        'lock_at' => now(),
+                        'is_locked' => false,
+                    ]);
+                    $objection->monitoring_log_id = $createdLog->id;
+                }
+
+                $changes[] = ['field' => 'Monitoring Status', 'old' => $oldLogStatus, 'new' => $finalStatus->value];
+                $changes[] = ['field' => 'Duty Credit', 'old' => "{$oldLogCredit} min", 'new' => "{$resolvedCreditMins} min"];
+                if ($adjInStr || $adjOutStr) {
+                    $changes[] = ['field' => 'Verified Timing', 'old' => 'Prior Entry', 'new' => ($adjInStr ?: '—').'–'.($adjOutStr ?: '—')];
+                }
+            } else {
+                $changes[] = ['field' => 'Resolution Status', 'old' => $objection->status->value, 'new' => $newStatus->value];
+            }
+
+            $objection->update([
+                'monitoring_log_id' => $objection->monitoring_log_id,
+                'status' => $newStatus->value,
+                'reviewed_by_user_id' => $admin->id,
+                'adjusted_status' => $isApprove ? ($adjStatusStr ?? null) : null,
+                'adjusted_in_time' => $isApprove && $adjInStr ? $adjInStr.':00' : null,
+                'adjusted_out_time' => $isApprove && $adjOutStr ? $adjOutStr.':00' : null,
+                'adjusted_credit_minutes' => $isApprove ? $resolvedCreditMins : null,
+                'ah_resolution_note' => trim((string) $data['ah_resolution_note']),
+                'resolved_at' => now(),
+            ]);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $admin->id,
+                'entity_type' => 'PunctualityObjection',
+                'entity_id' => $objection->id,
+                'action' => $isApprove ? 'APPROVE_TEACHER_RESOLUTION' : 'REJECT_TEACHER_RESOLUTION',
+                'old_values' => $oldSnapshot,
+                'new_values' => $objection->fresh()->toArray(),
+                'reason' => trim((string) $data['ah_resolution_note']),
+            ]);
+        });
+
+        $targetDate = $objection->task_date?->toDateString() ?? $objection->week_start_date->toDateString();
+        $notice = $this->noticeDispatchService->issueNotice(
+            faculty: $objection->faculty,
+            issuer: $admin,
+            noticeDate: $targetDate,
+            category: 'RESOLUTION_UPDATE',
+            severity: $isApprove ? 'INFO' : 'WARNING',
+            title: $isApprove
+                ? "Resolution Approved ({$targetDate})"
+                : "Resolution Decision ({$targetDate})",
+            message: ($isApprove ? 'Admin Incharge approved your correction request: ' : 'Admin Incharge reviewed your request: ')
+                .trim((string) $data['ah_resolution_note']),
+            relatedObjectionId: $objection->id,
+            changes: $changes,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => $isApprove ? 'Resolution approved & synced. Notice emailed with PDF report.' : 'Resolution decision logged and teacher notified.',
+            'data' => [
+                'objection' => $objection->fresh(['faculty', 'reviewer', 'monitoringLog']),
+                'notice' => $notice,
+            ],
+        ]);
+    }
+
+    public function indexNotices(Request $request): JsonResponse
+    {
+        $facultyId = $request->query('faculty_id');
+        $query = TeacherNotice::query()
+            ->with(['faculty', 'issuer'])
+            ->orderByDesc('id');
+
+        if ($facultyId !== null && $facultyId !== '') {
+            $query->where('faculty_id', (int) $facultyId);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $query->limit(100)->get(),
+        ]);
+    }
+
+    public function storeNotice(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'faculty_id' => ['required', 'integer', 'exists:faculty,id'],
+            'notice_date' => ['nullable', 'date_format:Y-m-d'],
+            'category' => ['required', 'in:NOTICE,COMPLAINT,COMPLIANCE_WARNING,RESOLUTION_UPDATE'],
+            'severity' => ['required', 'in:INFO,WARNING,URGENT'],
+            'title' => ['required', 'string', 'min:3', 'max:200'],
+            'message' => ['required', 'string', 'min:5', 'max:2000'],
+        ]);
+
+        /** @var Faculty $faculty */
+        $faculty = Faculty::query()->with(['user.pushSubscriptions', 'homeCampus'])->findOrFail((int) $data['faculty_id']);
+        $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
+
+        $notice = $this->noticeDispatchService->issueNotice(
+            faculty: $faculty,
+            issuer: $request->user(),
+            noticeDate: $noticeDate,
+            category: $data['category'],
+            severity: $data['severity'],
+            title: trim((string) $data['title']),
+            message: trim((string) $data['message']),
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Notice issued to teacher with Push Notification, Brevo Email & attached PDF report.',
+            'data' => $notice,
+        ], 201);
+    }
+
+    public function facultyReportPdf(Request $request, Faculty $faculty): Response
+    {
+        $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
+        if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
+            $date = '2026-12-08';
+        }
+
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date);
+        $filename = "PCP_Report_{$faculty->faculty_code}_{$date}.pdf";
+
+        return response($pdfBinary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ]);
+    }
+}

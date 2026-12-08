@@ -4,28 +4,41 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ObjectionStatus;
 use App\Enums\ScheduleStatus;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreEodLogRequest;
+use App\Models\AuditTrail;
 use App\Models\EodTeachingLog;
+use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\NotificationLog;
+use App\Models\PunctualityObjection;
+use App\Models\TeacherNotice;
+use App\Models\User;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
+use App\Services\ResolutionWindowService;
+use App\Services\TeacherReportPdfService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 final class TeacherPortalController extends Controller
 {
     public function __construct(
         private readonly DutyHoursCalculatorService $dutyService,
         private readonly DualNotificationService $notificationService,
+        private readonly ResolutionWindowService $windowService,
+        private readonly TeacherReportPdfService $pdfService,
     ) {}
 
     public function schedule(Request $request): JsonResponse
     {
         $user = $request->user()->loadMissing(['faculty.homeCampus', 'faculty.campusAssignments.campus']);
-        $faculty = $user->faculty;
+        $faculty = $this->resolveTargetFaculty($user, $request);
 
         if ($faculty === null) {
             return response()->json([
@@ -35,9 +48,18 @@ final class TeacherPortalController extends Controller
         }
 
         $date = (string) $request->query('date', '2026-12-08');
+        $window = $this->windowService->windowForDate($date);
 
         $tasks = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog', 'eodTeachingLog'])
+            ->with([
+                'campus',
+                'creditCampus',
+                'building',
+                'room',
+                'monitoringLog.substituteFaculty',
+                'eodTeachingLog',
+                'objections.reviewer',
+            ])
             ->where('faculty_id', $faculty->id)
             ->whereDate('schedule_date', $date)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -48,17 +70,26 @@ final class TeacherPortalController extends Controller
         $summary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
 
         $alerts = NotificationLog::query()
+            ->with(['faculty', 'user'])
             ->where('faculty_id', $faculty->id)
             ->orderByDesc('sent_at')
-            ->limit(10)
+            ->orderByDesc('id')
+            ->limit(15)
             ->get();
+
+        $noticesCount = TeacherNotice::query()
+            ->where('faculty_id', $faculty->id)
+            ->count();
 
         return response()->json([
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
+                'is_teacher_owner' => $user->isTeacher(),
+                'window' => $this->serializeWindow($window),
                 'faculty' => $faculty,
                 'summary' => $summary,
+                'notices_count' => $noticesCount,
                 'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
                     'id' => $t->id,
                     'campus_code' => $t->campus?->code,
@@ -78,11 +109,365 @@ final class TeacherPortalController extends Controller
                     'has_fac_clash' => $t->has_fac_clash,
                     'has_room_clash' => $t->has_room_clash,
                     'clash_details' => $t->clash_details,
-                    'monitoring_log' => $t->monitoringLog,
+                    'monitoring_log' => $t->monitoringLog ? [
+                        'id' => $t->monitoringLog->id,
+                        'status' => $t->monitoringLog->status->value,
+                        'hui_activity' => $t->monitoringLog->hui_activity->value,
+                        'actual_in_time' => $t->monitoringLog->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
+                        'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
+                        'credit_minutes' => $t->monitoringLog->credit_minutes,
+                        'remark' => $t->monitoringLog->remark,
+                    ] : null,
                     'eod_teaching_log' => $t->eodTeachingLog,
+                    'objections' => $t->objections->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
                 ])->values()->all(),
                 'alerts' => $alerts,
             ],
+        ]);
+    }
+
+    public function history(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        $faculty = $this->resolveTargetFaculty($user, $request);
+
+        if ($faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No faculty profile linked to this account.',
+            ], 404);
+        }
+
+        $tasks = FacultyDprTask::query()
+            ->with(['monitoringLog', 'eodTeachingLog'])
+            ->where('faculty_id', $faculty->id)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->orderByDesc('schedule_date')
+            ->orderBy('start_time')
+            ->get();
+
+        $objectionsByDate = PunctualityObjection::query()
+            ->where('faculty_id', $faculty->id)
+            ->get()
+            ->groupBy(fn (PunctualityObjection $o): string => $o->task_date?->toDateString() ?? $o->week_start_date->toDateString());
+
+        $noticesByDate = TeacherNotice::query()
+            ->where('faculty_id', $faculty->id)
+            ->get()
+            ->groupBy(fn (TeacherNotice $n): string => $n->notice_date->toDateString());
+
+        $groupedTasks = $tasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString());
+        $allDates = $groupedTasks->keys()
+            ->merge($objectionsByDate->keys())
+            ->merge($noticesByDate->keys())
+            ->unique()
+            ->sortDesc()
+            ->values();
+
+        $dailyHistory = [];
+        $weeklyBuckets = [];
+
+        foreach ($allDates as $dateStr) {
+            $dayTasks = $groupedTasks->get($dateStr, collect());
+            $window = $this->windowService->windowForDate($dateStr);
+
+            $heldCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+            $eodDoneCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+            $scheduledMinutes = (int) $dayTasks->sum('duration_minutes');
+            $creditMinutes = (int) $dayTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+            $objCount = $objectionsByDate->get($dateStr, collect())->count();
+            $noticeCount = $noticesByDate->get($dateStr, collect())->count();
+
+            $dailyHistory[] = [
+                'date' => $dateStr,
+                'day_name' => $window['day_name'],
+                'week_start' => $window['week_start'],
+                'week_label' => $window['week_label'],
+                'resolution_deadline_label' => $window['resolution_deadline_label'],
+                'is_finalized' => $window['is_finalized'],
+                'tasks_count' => $dayTasks->count(),
+                'held_count' => $heldCount,
+                'eod_done_count' => $eodDoneCount,
+                'scheduled_hours' => round($scheduledMinutes / 60, 2),
+                'credited_hours' => round($creditMinutes / 60, 2),
+                'objections_count' => $objCount,
+                'notices_count' => $noticeCount,
+            ];
+
+            $wk = $window['week_start'];
+            if (! isset($weeklyBuckets[$wk])) {
+                $weeklyBuckets[$wk] = [
+                    'week_start' => $wk,
+                    'week_end' => $window['week_end'],
+                    'week_label' => $window['week_label'],
+                    'resolution_deadline_label' => $window['resolution_deadline_label'],
+                    'is_finalized' => $window['is_finalized'],
+                    'days_count' => 0,
+                    'tasks_count' => 0,
+                    'held_count' => 0,
+                    'scheduled_minutes' => 0,
+                    'credit_minutes' => 0,
+                    'objections_count' => 0,
+                    'notices_count' => 0,
+                ];
+            }
+            $weeklyBuckets[$wk]['days_count']++;
+            $weeklyBuckets[$wk]['tasks_count'] += $dayTasks->count();
+            $weeklyBuckets[$wk]['held_count'] += $heldCount;
+            $weeklyBuckets[$wk]['scheduled_minutes'] += $scheduledMinutes;
+            $weeklyBuckets[$wk]['credit_minutes'] += $creditMinutes;
+            $weeklyBuckets[$wk]['objections_count'] += $objCount;
+            $weeklyBuckets[$wk]['notices_count'] += $noticeCount;
+        }
+
+        $weeks = array_values(array_map(fn (array $w): array => [
+            'week_start' => $w['week_start'],
+            'week_end' => $w['week_end'],
+            'week_label' => $w['week_label'],
+            'resolution_deadline_label' => $w['resolution_deadline_label'],
+            'is_finalized' => $w['is_finalized'],
+            'days_count' => $w['days_count'],
+            'tasks_count' => $w['tasks_count'],
+            'held_count' => $w['held_count'],
+            'scheduled_hours' => round($w['scheduled_minutes'] / 60, 2),
+            'credited_hours' => round($w['credit_minutes'] / 60, 2),
+            'objections_count' => $w['objections_count'],
+            'notices_count' => $w['notices_count'],
+        ], $weeklyBuckets));
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'daily_history' => $dailyHistory,
+                'weekly_summaries' => $weeks,
+            ],
+        ]);
+    }
+
+    public function resolutions(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        $faculty = $this->resolveTargetFaculty($user, $request);
+
+        if ($faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No faculty profile linked to this account.',
+            ], 404);
+        }
+
+        $items = PunctualityObjection::query()
+            ->with(['dprTask.campus', 'dprTask.room', 'monitoringLog', 'reviewer'])
+            ->where('faculty_id', $faculty->id)
+            ->orderByDesc('id')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $items->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
+        ]);
+    }
+
+    public function submitResolution(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        if (! $user->isTeacher() || $user->faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a Teacher account can submit a resolution inside the Teacher Portal.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'dpr_task_id' => ['required', 'integer', 'exists:faculty_dpr_tasks,id'],
+            'resolution_type' => ['required', 'in:TIMING_ERROR,SCHEDULE_ERROR,CREDIT_DISPUTE,STATUS_ERROR'],
+            'reason_text' => ['required', 'string', 'min:5', 'max:1000'],
+            'requested_status' => ['nullable', 'in:HELD,NAHI_HUA,CHHUTTI,CANCELLED'],
+            'requested_in_time' => ['nullable', 'date_format:H:i'],
+            'requested_out_time' => ['nullable', 'date_format:H:i'],
+        ]);
+
+        /** @var FacultyDprTask $task */
+        $task = FacultyDprTask::query()
+            ->with(['monitoringLog', 'campus', 'room'])
+            ->findOrFail((int) $data['dpr_task_id']);
+
+        if ($task->faculty_id !== $user->faculty->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: you can request resolutions only on your own schedule tasks.',
+            ], 403);
+        }
+
+        $taskDate = $task->schedule_date->toDateString();
+        $window = $this->windowService->windowForDate($taskDate);
+
+        if ($window['is_finalized']) {
+            return response()->json([
+                'success' => false,
+                'message' => "This week ({$window['week_label']}) is finalized after the Monday cutoff ({$window['resolution_deadline_label']}). Past data is locked.",
+            ], 423);
+        }
+
+        $existingPending = PunctualityObjection::query()
+            ->where('dpr_task_id', $task->id)
+            ->where('status', ObjectionStatus::PENDING_AH->value)
+            ->exists();
+
+        if ($existingPending) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A pending resolution request already exists for this slot.',
+            ], 409);
+        }
+
+        $objection = PunctualityObjection::query()->create([
+            'monitoring_log_id' => $task->monitoringLog?->id,
+            'dpr_task_id' => $task->id,
+            'faculty_id' => $user->faculty->id,
+            'task_date' => $taskDate,
+            'week_start_date' => $window['week_start'],
+            'resolution_type' => $data['resolution_type'],
+            'reason_text' => trim((string) $data['reason_text']),
+            'requested_status' => $data['requested_status'] ?? null,
+            'requested_in_time' => isset($data['requested_in_time']) ? $data['requested_in_time'].':00' : null,
+            'requested_out_time' => isset($data['requested_out_time']) ? $data['requested_out_time'].':00' : null,
+            'status' => ObjectionStatus::PENDING_AH->value,
+            'auto_accept_deadline' => $window['deadline_carbon']->copy()->setTimezone(config('app.timezone', 'UTC')),
+        ]);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'PunctualityObjection',
+            'entity_id' => $objection->id,
+            'action' => 'SUBMIT_TEACHER_RESOLUTION',
+            'new_values' => $objection->toArray(),
+            'reason' => $objection->reason_text,
+        ]);
+
+        $slotTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+        $changes = [
+            ['field' => 'Resolution Type', 'old' => '—', 'new' => $data['resolution_type']],
+            ['field' => 'Slot', 'old' => "{$taskDate} · {$slotTime}", 'new' => $task->room?->room_no ?? ($task->campus?->code ?? 'COMMON')],
+        ];
+        if (! empty($data['requested_in_time']) || ! empty($data['requested_out_time'])) {
+            $reqIn = $data['requested_in_time'] ?? '—';
+            $reqOut = $data['requested_out_time'] ?? '—';
+            $changes[] = ['field' => 'Requested Timing', 'old' => $task->monitoringLog?->actual_in_time ? substr((string) $task->monitoringLog->actual_in_time, 0, 5) : '—', 'new' => "{$reqIn}–{$reqOut}"];
+        }
+
+        // Notify Admin Incharges so resolution reaches Admin Queue
+        $admins = User::query()
+            ->with('pushSubscriptions')
+            ->where('role', UserRole::ADMIN_HEAD->value)
+            ->where('is_active', true)
+            ->get();
+
+        foreach ($admins as $adminUser) {
+            $this->notificationService->notifyChange(
+                faculty: $user->faculty,
+                targetUser: $adminUser,
+                scheduleDate: $taskDate,
+                eventType: 'RESOLUTION_REQUESTED',
+                eventLabel: 'Resolution Request',
+                title: "Resolution Request from {$user->faculty->faculty_code}",
+                reason: $objection->reason_text,
+                changes: $changes,
+                actor: $user,
+                targetUrl: '/analytics?tab=resolutions',
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Resolution request submitted to Admin Incharge.',
+            'data' => $this->serializeObjection($objection->fresh(['dprTask.campus', 'dprTask.room', 'monitoringLog', 'reviewer'])),
+        ], 201);
+    }
+
+    public function notices(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        $faculty = $this->resolveTargetFaculty($user, $request);
+
+        if ($faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No faculty profile linked to this account.',
+            ], 404);
+        }
+
+        $notices = TeacherNotice::query()
+            ->with(['issuer', 'objection'])
+            ->where('faculty_id', $faculty->id)
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $notices->map(fn (TeacherNotice $n): array => [
+                'id' => $n->id,
+                'faculty_id' => $n->faculty_id,
+                'notice_date' => $n->notice_date->toDateString(),
+                'week_start_date' => $n->week_start_date->toDateString(),
+                'category' => $n->category,
+                'severity' => $n->severity,
+                'title' => $n->title,
+                'message' => $n->message,
+                'email_status' => $n->email_status,
+                'push_status' => $n->push_status,
+                'acknowledged_at' => $n->acknowledged_at?->toIso8601String(),
+                'issuer_name' => $n->issuer?->name ?? 'Admin Incharge',
+                'related_objection_id' => $n->related_objection_id,
+                'created_at' => $n->created_at?->toIso8601String(),
+            ])->values()->all(),
+        ]);
+    }
+
+    public function acknowledgeNotice(Request $request, TeacherNotice $notice): JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        if (! $user->isTeacher() || $user->faculty === null || $notice->faculty_id !== $user->faculty->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only the target teacher can acknowledge this notice.',
+            ], 403);
+        }
+
+        if ($notice->acknowledged_at === null) {
+            $notice->update(['acknowledged_at' => now()]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => ['id' => $notice->id, 'acknowledged_at' => $notice->acknowledged_at?->toIso8601String()],
+        ]);
+    }
+
+    public function downloadReportPdf(Request $request): Response|JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        $faculty = $this->resolveTargetFaculty($user, $request);
+
+        if ($faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No faculty profile linked to this account.',
+            ], 404);
+        }
+
+        $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
+        if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
+            $date = '2026-12-08';
+        }
+
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date);
+        $filename = "PCP_Report_{$faculty->faculty_code}_{$date}.pdf";
+
+        return response($pdfBinary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ]);
     }
 
@@ -136,5 +521,78 @@ final class TeacherPortalController extends Controller
             'success' => true,
             'data' => $eodLog,
         ]);
+    }
+
+    private function resolveTargetFaculty(User $user, Request $request): ?Faculty
+    {
+        if ($user->faculty !== null) {
+            return $user->faculty;
+        }
+
+        if ($user->isAdminHead() && $request->filled('faculty_id')) {
+            return Faculty::query()->with(['homeCampus', 'campusAssignments.campus'])->find((int) $request->query('faculty_id'));
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $window
+     * @return array<string, mixed>
+     */
+    private function serializeWindow(array $window): array
+    {
+        return [
+            'schedule_date' => $window['schedule_date'],
+            'day_name' => $window['day_name'],
+            'week_start' => $window['week_start'],
+            'week_end' => $window['week_end'],
+            'week_label' => $window['week_label'],
+            'resolution_deadline' => $window['resolution_deadline'],
+            'resolution_deadline_label' => $window['resolution_deadline_label'],
+            'is_finalized' => $window['is_finalized'],
+            'can_submit_resolution' => $window['can_submit_resolution'],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeObjection(PunctualityObjection $o): array
+    {
+        $dateStr = $o->task_date?->toDateString() ?? $o->week_start_date->toDateString();
+        $window = $this->windowService->windowForDate($dateStr);
+
+        return [
+            'id' => $o->id,
+            'monitoring_log_id' => $o->monitoring_log_id,
+            'dpr_task_id' => $o->dpr_task_id,
+            'faculty_id' => $o->faculty_id,
+            'task_date' => $dateStr,
+            'week_start_date' => $o->week_start_date->toDateString(),
+            'week_label' => $window['week_label'],
+            'is_finalized' => $window['is_finalized'],
+            'resolution_type' => $o->resolution_type,
+            'reason_text' => $o->reason_text,
+            'requested_status' => $o->requested_status,
+            'requested_in_time' => $o->requested_in_time ? substr((string) $o->requested_in_time, 0, 5) : null,
+            'requested_out_time' => $o->requested_out_time ? substr((string) $o->requested_out_time, 0, 5) : null,
+            'status' => $o->status->value,
+            'adjusted_status' => $o->adjusted_status,
+            'adjusted_in_time' => $o->adjusted_in_time ? substr((string) $o->adjusted_in_time, 0, 5) : null,
+            'adjusted_out_time' => $o->adjusted_out_time ? substr((string) $o->adjusted_out_time, 0, 5) : null,
+            'adjusted_credit_minutes' => $o->adjusted_credit_minutes,
+            'ah_resolution_note' => $o->ah_resolution_note,
+            'reviewer_name' => $o->reviewer?->name,
+            'resolved_at' => $o->resolved_at?->toIso8601String(),
+            'created_at' => $o->created_at?->toIso8601String(),
+            'task_summary' => $o->dprTask ? [
+                'time' => substr((string) $o->dprTask->start_time, 0, 5).'–'.substr((string) $o->dprTask->end_time, 0, 5),
+                'campus_code' => $o->dprTask->campus?->code,
+                'room_no' => $o->dprTask->room?->room_no,
+                'batch_display' => $o->dprTask->batch_display,
+                'task_type' => $o->dprTask->task_type->value,
+            ] : null,
+        ];
     }
 }
