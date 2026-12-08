@@ -271,4 +271,10 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             ->assertJsonPath('requires_admin_approval', false)
             ->assertJsonPath('data.credit_minutes', 78);
     }
+
+    public function test_unauthenticated_api_request_without_json_accept_returns_401(): void
+    {
+        $this->get('/api/v1/teacher/schedule')
+            ->assertStatus(401);
+    }
 }
