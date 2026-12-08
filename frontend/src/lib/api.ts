@@ -1,6 +1,39 @@
 import type { AuthUser } from "./types";
 
 const ENV_API_BASE = process.env.NEXT_PUBLIC_API_URL;
+export const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+
+export function navigateClientHref(
+  href: string,
+  router: { push: (url: string) => void },
+  e?: {
+    preventDefault: () => void;
+    metaKey?: boolean;
+    ctrlKey?: boolean;
+    shiftKey?: boolean;
+    altKey?: boolean;
+    button?: number;
+  }
+): void {
+  if (
+    e &&
+    (e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      (typeof e.button === "number" && e.button !== 0))
+  ) {
+    return;
+  }
+  if (IS_STATIC_EXPORT && typeof window !== "undefined") {
+    e?.preventDefault();
+    window.location.assign(href);
+    return;
+  }
+  if (!e) {
+    router.push(href);
+  }
+}
 
 const TOKEN_STORAGE_KEY = "pcp_ops_token";
 const USER_STORAGE_KEY = "pcp_ops_user";

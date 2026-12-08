@@ -18,7 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { apiRequest, clearAuthSession } from "@/lib/api";
+import { apiRequest, clearAuthSession, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import type { AuthUser, BootstrapData } from "@/lib/types";
 import { useEffect, useMemo, useState } from "react";
 
@@ -182,7 +182,11 @@ export function AppShell({
         <div className="h-14 px-3.5 flex items-center justify-between border-b border-white/10 shrink-0">
           <Link
             href={visibleNav[0]?.href || "/"}
-            onClick={() => isMobileDrawer && setMobileNavOpen(false)}
+            prefetch={!IS_STATIC_EXPORT}
+            onClick={(e) => {
+              if (isMobileDrawer) setMobileNavOpen(false);
+              navigateClientHref(visibleNav[0]?.href || "/", router, e);
+            }}
             className="flex items-center gap-2.5 min-w-0"
           >
             <div className="w-8 h-8 rounded-lg bg-[#3B4FBF] flex items-center justify-center shrink-0">
@@ -256,7 +260,11 @@ export function AppShell({
                       <Link
                         key={item.href}
                         href={item.href}
-                        onClick={() => isMobileDrawer && setMobileNavOpen(false)}
+                        prefetch={!IS_STATIC_EXPORT}
+                        onClick={(e) => {
+                          if (isMobileDrawer) setMobileNavOpen(false);
+                          navigateClientHref(item.href, router, e);
+                        }}
                         title={isSlim ? item.label : undefined}
                         className={`relative flex items-center gap-2.5 px-3 min-h-[42px] py-2 rounded-lg text-xs font-medium btn-tactile ${
                           active
@@ -451,7 +459,10 @@ export function AppShell({
                   type="button"
                   onClick={() => {
                     setCmdOpen(false);
-                    router.push(`/faculty?code=${encodeURIComponent(f.faculty_code)}`);
+                    navigateClientHref(
+                      `/faculty?code=${encodeURIComponent(f.faculty_code)}`,
+                      router
+                    );
                   }}
                   className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-[#F6F8FA] flex items-center justify-between gap-2 text-xs"
                 >

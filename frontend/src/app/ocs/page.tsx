@@ -14,8 +14,9 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
-import { ApiError, apiRequest } from "@/lib/api";
+import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
@@ -44,6 +45,7 @@ interface MatrixResponse {
 }
 
 export default function OcsMatrixPage() {
+  const router = useRouter();
   const { user, loading } = useAuthGuard(["ADMIN_HEAD"]);
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [selectedDivId, setSelectedDivId] = useState<number>(0);
@@ -880,6 +882,14 @@ export default function OcsMatrixPage() {
                   {editingSlot?.faculty_code && (
                     <Link
                       href={`/faculty?code=${encodeURIComponent(editingSlot.faculty_code)}`}
+                      prefetch={!IS_STATIC_EXPORT}
+                      onClick={(e) =>
+                        navigateClientHref(
+                          `/faculty?code=${encodeURIComponent(editingSlot.faculty_code || "")}`,
+                          router,
+                          e
+                        )
+                      }
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3B4FBF] hover:underline"
                     >
                       Open {editingSlot.faculty_code} DPR

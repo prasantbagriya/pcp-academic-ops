@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
     ? {
         output: "export",
         images: { unoptimized: true },
+        env: {
+          NEXT_PUBLIC_STATIC_EXPORT: "true",
+        },
       }
     : {}),
   turbopack: {
