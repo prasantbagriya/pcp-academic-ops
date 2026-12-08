@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
+import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import {
   apiRequest,
   downloadExcelExport,
@@ -436,8 +437,11 @@ export default function AnalyticsPage() {
       )}
 
       <div className="card-clean rounded-xl overflow-hidden">
-        <div className="flex flex-wrap border-b border-[#CCD3D9]/60 bg-[#F6F8FA] px-3 pt-2 gap-1">
-          {[
+        <ResponsiveTabs
+          variant="underline"
+          activeId={tab}
+          onChange={setTab}
+          items={[
             { id: "clashes", label: `Clashes (${analytics?.clashes.length || 0})` },
             {
               id: "lowduty",
@@ -452,21 +456,8 @@ export default function AnalyticsPage() {
               label: `Push & WhatsApp Alerts (${notifications?.notification_logs.length || 0})`,
             },
             { id: "imports", label: `Excel Imports (${imports.length})` },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as typeof tab)}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 btn-tactile ${
-                tab === t.id
-                  ? "bg-white text-[#3B4FBF] border-[#3B4FBF]"
-                  : "text-slate-600 border-transparent hover:text-[#010440]"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+          ]}
+        />
 
         <div className="p-4">
           {busy && !analytics && <div className="text-sm text-slate-500">Loading data...</div>}

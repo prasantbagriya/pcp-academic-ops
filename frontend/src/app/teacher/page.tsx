@@ -12,17 +12,21 @@ import {
   FileText,
   Flag,
   History,
+  IdCard,
   Lock,
   MapPin,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
+import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
+import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { apiRequest, downloadTeacherReportPdf } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
   DprTaskItem,
+  FullProfile,
   NotificationLogItem,
   ResolutionWindowMeta,
   TeacherHistoryDay,
@@ -43,6 +47,7 @@ interface TeacherScheduleResponse {
     subject: string | null;
     home_campus?: { code: string; name: string } | null;
   };
+  profile?: FullProfile;
   summary: {
     effective_duty_hours: number;
     norm_minutes: number;
@@ -55,7 +60,7 @@ interface TeacherScheduleResponse {
 
 export default function TeacherPortalPage() {
   const { user, loading } = useAuthGuard(["TEACHER", "ADMIN_HEAD"]);
-  const [tab, setTab] = useState<"schedule" | "history" | "resolutions" | "notices">("schedule");
+  const [tab, setTab] = useState<"schedule" | "history" | "resolutions" | "notices" | "profile">("schedule");
   const [date, setDate] = useState("2026-12-08");
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [previewFacultyId, setPreviewFacultyId] = useState<number>(0);
@@ -91,7 +96,13 @@ export default function TeacherPortalPage() {
     const t = params.get("tab");
     const d = params.get("date");
     Promise.resolve().then(() => {
-      if (t === "history" || t === "resolutions" || t === "notices" || t === "schedule") {
+      if (
+        t === "history" ||
+        t === "resolutions" ||
+        t === "notices" ||
+        t === "schedule" ||
+        t === "profile"
+      ) {
         setTab(t);
       }
       if (d) setDate(d);
@@ -326,22 +337,22 @@ export default function TeacherPortalPage() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2.5 tabular-nums">
-                <div className="px-3.5 py-2 rounded-xl bg-[#F6F8FA] border border-[#CCD3D9] text-center">
+              <div className="grid grid-cols-3 w-full sm:w-auto items-center gap-2 tabular-nums">
+                <div className="px-3 py-2 rounded-xl bg-[#F6F8FA] border border-[#CCD3D9] text-center">
                   <div className="text-[10px] uppercase text-[#4B71BF] font-bold">Duty</div>
-                  <div className="text-base font-bold text-[#010440]">
+                  <div className="text-sm sm:text-base font-bold text-[#010440]">
                     {schedule.summary?.effective_duty_hours ?? 0}h
                   </div>
                 </div>
-                <div className="px-3.5 py-2 rounded-xl bg-[#99A637]/15 border border-[#99A637] text-center">
+                <div className="px-3 py-2 rounded-xl bg-[#99A637]/15 border border-[#99A637] text-center">
                   <div className="text-[10px] uppercase text-[#010440] font-bold">EOD</div>
-                  <div className="text-base font-bold text-[#010440]">
+                  <div className="text-sm sm:text-base font-bold text-[#010440]">
                     {eodDoneCount}/{classTasks.length}
                   </div>
                 </div>
-                <div className="px-3.5 py-2 rounded-xl bg-[#F6F8FA] border border-[#CCD3D9] text-center">
+                <div className="px-3 py-2 rounded-xl bg-[#F6F8FA] border border-[#CCD3D9] text-center">
                   <div className="text-[10px] uppercase text-[#4B71BF] font-bold">Notices</div>
-                  <div className="text-base font-bold text-[#010440]">{notices.length}</div>
+                  <div className="text-sm sm:text-base font-bold text-[#010440]">{notices.length}</div>
                 </div>
               </div>
             </div>
@@ -388,33 +399,41 @@ export default function TeacherPortalPage() {
           )}
         </div>
 
-        {/* Clean Section Tabs */}
-        <div className="card-clean rounded-xl p-1.5 flex flex-wrap gap-1.5 bg-white">
-          {[
-            { id: "schedule", label: "Daily Schedule & EOD", icon: <CalendarDays className="w-3.5 h-3.5" /> },
-            { id: "history", label: `Past History (${historyDays.length})`, icon: <History className="w-3.5 h-3.5" /> },
-            { id: "resolutions", label: `Resolutions (${resolutions.length})`, icon: <Flag className="w-3.5 h-3.5" /> },
+        {/* Mobile-Responsive Section Tabs */}
+        <ResponsiveTabs
+          activeId={tab}
+          onChange={setTab}
+          items={[
+            {
+              id: "schedule",
+              label: "Daily Schedule & EOD",
+              icon: <CalendarDays className="w-3.5 h-3.5" />,
+            },
+            {
+              id: "history",
+              label: `Past History (${historyDays.length})`,
+              icon: <History className="w-3.5 h-3.5" />,
+            },
+            {
+              id: "resolutions",
+              label: `Resolutions (${resolutions.length})`,
+              icon: <Flag className="w-3.5 h-3.5" />,
+            },
             {
               id: "notices",
-              label: unreadNoticesCount > 0 ? `Notices & PDF (${unreadNoticesCount} new)` : `Notices & PDF (${notices.length})`,
+              label:
+                unreadNoticesCount > 0
+                  ? `Notices & PDF (${unreadNoticesCount} new)`
+                  : `Notices & PDF (${notices.length})`,
               icon: <FileText className="w-3.5 h-3.5" />,
             },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id as typeof tab)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold btn-tactile ${
-                tab === item.id
-                  ? "bg-[#3B4FBF] text-white"
-                  : "bg-white text-[#010440] hover:bg-[#F1F4F7]"
-              }`}
-            >
-              {item.icon}
-              {item.label}
-            </button>
-          ))}
-        </div>
+            {
+              id: "profile",
+              label: "Profile & Bio-Data",
+              icon: <IdCard className="w-3.5 h-3.5" />,
+            },
+          ]}
+        />
 
         {banner && (
           <div
@@ -863,6 +882,35 @@ export default function TeacherPortalPage() {
             )}
           </div>
         )}
+
+        {/* TAB 5: TEACHER COMPLETE BIO-DATA PROFILE */}
+        {tab === "profile" && (
+          schedule?.profile ? (
+            <ProfileBioCard
+              profile={schedule.profile}
+              isAdminViewer={user.role === "ADMIN_HEAD"}
+              reportDate={date}
+              onSave={async (payload: ProfileUpdatePayload) => {
+                if (schedule.is_teacher_owner) {
+                  await apiRequest("/profile", {
+                    method: "PUT",
+                    body: JSON.stringify(payload),
+                  });
+                } else if (user.role === "ADMIN_HEAD") {
+                  await apiRequest(`/profiles/faculty/${schedule.faculty.id}`, {
+                    method: "PUT",
+                    body: JSON.stringify(payload),
+                  });
+                }
+                await loadAll();
+              }}
+            />
+          ) : (
+            <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500">
+              Select a faculty member above to inspect their full bio-data profile.
+            </div>
+          )
+        )}
       </div>
 
       {/* EOD Teaching Log Modal */}
@@ -946,7 +994,7 @@ export default function TeacherPortalPage() {
           <form
             onSubmit={submitResolution}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full p-5 space-y-3.5"
+            className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#CCD3D9] max-w-md w-full max-h-[90vh] overflow-y-auto ocs-scroll p-5 space-y-3.5"
           >
             <div className="flex items-start justify-between">
               <div>

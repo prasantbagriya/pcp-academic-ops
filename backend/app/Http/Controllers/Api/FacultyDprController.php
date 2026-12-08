@@ -14,6 +14,7 @@ use App\Models\FacultyDprTask;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
+use App\Services\ProfileDirectoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -23,6 +24,7 @@ final class FacultyDprController extends Controller
         private readonly ClashDetectionService $clashService,
         private readonly DutyHoursCalculatorService $dutyService,
         private readonly DualNotificationService $notificationService,
+        private readonly ProfileDirectoryService $profileService,
     ) {}
 
     public function show(Request $request, Faculty $faculty): JsonResponse
@@ -57,6 +59,7 @@ final class FacultyDprController extends Controller
             'data' => [
                 'schedule_date' => $date,
                 'faculty' => $faculty->loadMissing(['homeCampus', 'campusAssignments.campus']),
+                'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'summary' => $facultyAudit,
                 'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
                     'id' => $t->id,

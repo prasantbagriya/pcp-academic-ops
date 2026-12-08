@@ -19,6 +19,7 @@ use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
+use App\Services\ProfileDirectoryService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherReportPdfService;
 use Carbon\Carbon;
@@ -33,6 +34,7 @@ final class TeacherPortalController extends Controller
         private readonly DualNotificationService $notificationService,
         private readonly ResolutionWindowService $windowService,
         private readonly TeacherReportPdfService $pdfService,
+        private readonly ProfileDirectoryService $profileService,
     ) {}
 
     public function schedule(Request $request): JsonResponse
@@ -88,6 +90,7 @@ final class TeacherPortalController extends Controller
                 'is_teacher_owner' => $user->isTeacher(),
                 'window' => $this->serializeWindow($window),
                 'faculty' => $faculty,
+                'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'summary' => $summary,
                 'notices_count' => $noticesCount,
                 'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [

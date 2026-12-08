@@ -1,0 +1,289 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AuditTrail;
+use App\Models\Campus;
+use App\Models\Faculty;
+use App\Models\User;
+use App\Services\ProfileDirectoryService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+final class ProfileController extends Controller
+{
+    public function __construct(private readonly ProfileDirectoryService $profileService) {}
+
+    public function me(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'profile' => $this->profileService->serializeUserProfile($user, $user, true),
+                'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+            ],
+        ]);
+    }
+
+    public function directory(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $payload = $this->profileService->buildDirectoryPayload($user, [
+            'role_group' => $request->query('role_group', 'ALL'),
+            'campus_id' => $request->query('campus_id'),
+            'search' => $request->query('search', ''),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'profiles' => $payload['profiles'],
+                'counts' => $payload['counts'],
+                'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+            ],
+        ]);
+    }
+
+    public function show(Request $request, string $kind, int $id): JsonResponse
+    {
+        $viewer = $request->user();
+
+        if ($kind === 'user') {
+            $target = User::query()->findOrFail($id);
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'profile' => $this->profileService->serializeUserProfile($target, $viewer, true),
+                ],
+            ]);
+        }
+
+        if ($kind === 'faculty') {
+            $faculty = Faculty::query()->findOrFail($id);
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'profile' => $this->profileService->serializeFacultyProfile($faculty, $viewer, true),
+                ],
+            ]);
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Invalid profile kind.',
+        ], 422);
+    }
+
+    public function updateMe(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing('faculty');
+        $validated = $request->validate($this->bioValidationRules($user->isAdminHead()));
+
+        $this->persistProfileFields(
+            actor: $user,
+            targetUser: $user,
+            targetFaculty: $user->faculty,
+            data: $validated,
+            allowInstitutionalFields: $user->isAdminHead(),
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Profile & bio-data updated successfully.',
+            'data' => [
+                'profile' => $this->profileService->serializeUserProfile($user->fresh(), $user, true),
+            ],
+        ]);
+    }
+
+    public function updateTarget(Request $request, string $kind, int $id): JsonResponse
+    {
+        $actor = $request->user();
+        if (! $actor->isAdminHead()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only Admin / Academic Head can update another member\'s profile.',
+            ], 403);
+        }
+
+        $targetUser = null;
+        $targetFaculty = null;
+
+        if ($kind === 'user') {
+            $targetUser = User::query()->with('faculty')->findOrFail($id);
+            $targetFaculty = $targetUser->faculty;
+        } elseif ($kind === 'faculty') {
+            $targetFaculty = Faculty::query()->with('user')->findOrFail($id);
+            $targetUser = $targetFaculty->user;
+        } else {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid profile kind.',
+            ], 422);
+        }
+
+        $validated = $request->validate($this->bioValidationRules(true));
+
+        $this->persistProfileFields(
+            actor: $actor,
+            targetUser: $targetUser,
+            targetFaculty: $targetFaculty,
+            data: $validated,
+            allowInstitutionalFields: true,
+        );
+
+        $freshProfile = $targetUser !== null
+            ? $this->profileService->serializeUserProfile($targetUser->fresh(), $actor, true)
+            : $this->profileService->serializeFacultyProfile($targetFaculty->fresh(), $actor, true);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Member bio-data saved cleanly.',
+            'data' => [
+                'profile' => $freshProfile,
+            ],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function bioValidationRules(bool $allowInstitutionalFields): array
+    {
+        $rules = [
+            'name' => ['sometimes', 'required', 'string', 'max:160'],
+            'phone' => ['nullable', 'string', 'max:24'],
+            'department' => ['nullable', 'string', 'max:80'],
+            'qualification' => ['nullable', 'string', 'max:160'],
+            'experience_years' => ['nullable', 'integer', 'min:0', 'max:65'],
+            'date_of_birth' => ['nullable', 'date', 'before:today'],
+            'gender' => ['nullable', 'string', Rule::in(['Male', 'Female', 'Other', 'Prefer not to say', ''])],
+            'blood_group' => ['nullable', 'string', 'max:12'],
+            'emergency_contact_name' => ['nullable', 'string', 'max:120'],
+            'emergency_contact_phone' => ['nullable', 'string', 'max:24'],
+            'address' => ['nullable', 'string', 'max:320'],
+            'city' => ['nullable', 'string', 'max:80'],
+            'bio_notes' => ['nullable', 'string', 'max:2000'],
+        ];
+
+        if ($allowInstitutionalFields) {
+            $rules['designation'] = ['nullable', 'string', 'max:64'];
+            $rules['subject'] = ['nullable', 'string', 'max:64'];
+            $rules['employee_code'] = ['nullable', 'string', 'max:32'];
+            $rules['joining_date'] = ['nullable', 'date'];
+            $rules['default_shift_start'] = ['nullable', 'date_format:H:i'];
+            $rules['default_shift_end'] = ['nullable', 'date_format:H:i'];
+            $rules['min_daily_duty_minutes'] = ['nullable', 'integer', 'min:60', 'max:960'];
+        }
+
+        return $rules;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function persistProfileFields(
+        User $actor,
+        ?User $targetUser,
+        ?Faculty $targetFaculty,
+        array $data,
+        bool $allowInstitutionalFields,
+    ): void {
+        $sharedKeys = [
+            'name',
+            'phone',
+            'department',
+            'qualification',
+            'experience_years',
+            'date_of_birth',
+            'gender',
+            'blood_group',
+            'emergency_contact_name',
+            'emergency_contact_phone',
+            'address',
+            'city',
+            'bio_notes',
+        ];
+
+        DB::transaction(function () use (
+            $actor,
+            $targetUser,
+            $targetFaculty,
+            $data,
+            $allowInstitutionalFields,
+            $sharedKeys
+        ): void {
+            if ($targetUser !== null) {
+                foreach ($sharedKeys as $key) {
+                    if (array_key_exists($key, $data)) {
+                        $targetUser->{$key} = $data[$key] === '' ? null : $data[$key];
+                    }
+                }
+                if ($allowInstitutionalFields) {
+                    if (array_key_exists('designation', $data)) {
+                        $targetUser->designation = $data['designation'] ?: null;
+                    }
+                    if (array_key_exists('employee_code', $data)) {
+                        $targetUser->employee_code = $data['employee_code'] ?: null;
+                    }
+                    if (array_key_exists('joining_date', $data)) {
+                        $targetUser->joining_date = $data['joining_date'] ?: null;
+                    }
+                }
+                $targetUser->save();
+            }
+
+            if ($targetFaculty !== null) {
+                foreach ($sharedKeys as $key) {
+                    if (array_key_exists($key, $data)) {
+                        $targetFaculty->{$key} = $data[$key] === '' ? null : $data[$key];
+                    }
+                }
+                if ($allowInstitutionalFields) {
+                    if (array_key_exists('designation', $data) && $data['designation'] !== null) {
+                        $targetFaculty->designation = $data['designation'];
+                    }
+                    if (array_key_exists('subject', $data)) {
+                        $targetFaculty->subject = $data['subject'] ?: null;
+                    }
+                    if (array_key_exists('employee_code', $data)) {
+                        $targetFaculty->emp_code = $data['employee_code'] ?: null;
+                    }
+                    if (array_key_exists('joining_date', $data)) {
+                        $targetFaculty->joining_date = $data['joining_date'] ?: null;
+                    }
+                    if (array_key_exists('default_shift_start', $data)) {
+                        $targetFaculty->default_shift_start = $data['default_shift_start'] ? $data['default_shift_start'].':00' : null;
+                    }
+                    if (array_key_exists('default_shift_end', $data)) {
+                        $targetFaculty->default_shift_end = $data['default_shift_end'] ? $data['default_shift_end'].':00' : null;
+                    }
+                    if (array_key_exists('min_daily_duty_minutes', $data) && $data['min_daily_duty_minutes'] !== null) {
+                        $targetFaculty->min_daily_duty_minutes = (int) $data['min_daily_duty_minutes'];
+                    }
+                }
+                $targetFaculty->save();
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => $targetUser !== null ? 'user_profile' : 'faculty_profile',
+                'entity_id' => $targetUser?->id ?? $targetFaculty?->id ?? 0,
+                'action' => 'PROFILE_BIODATA_UPDATED',
+                'old_values' => null,
+                'new_values' => ['updated_fields' => array_keys($data)],
+                'reason' => 'Profile & bio-data updated',
+                'created_at' => now(),
+            ]);
+        });
+    }
+}

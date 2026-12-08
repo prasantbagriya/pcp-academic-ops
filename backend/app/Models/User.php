@@ -29,6 +29,17 @@ final class User extends Authenticatable
         'email',
         'phone',
         'password',
+        'department',
+        'qualification',
+        'experience_years',
+        'date_of_birth',
+        'gender',
+        'blood_group',
+        'emergency_contact_name',
+        'emergency_contact_phone',
+        'address',
+        'city',
+        'bio_notes',
     ];
 
     /**
@@ -56,6 +67,9 @@ final class User extends Authenticatable
             'password' => 'hashed',
             'role' => UserRole::class,
             'is_active' => 'boolean',
+            'experience_years' => 'integer',
+            'date_of_birth' => 'date',
+            'joining_date' => 'date',
         ];
     }
 

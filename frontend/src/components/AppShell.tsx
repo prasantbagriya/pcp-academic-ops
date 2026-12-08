@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Command,
   Grid3X3,
+  IdCard,
   LogOut,
   Menu,
   Search,
@@ -36,7 +37,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 interface NavItem {
   href: string;
   label: string;
-  group: "Planning" | "Live Operations" | "Governance";
+  mobileLabel: string;
+  group: "Planning" | "Live Operations" | "Governance" | "Profiles & Account";
   icon: React.ReactNode;
   roles: Array<AuthUser["role"]>;
 }
@@ -45,6 +47,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/ocs",
     label: "7 OCS Grids",
+    mobileLabel: "OCS",
     group: "Planning",
     icon: <Grid3X3 className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD"],
@@ -52,6 +55,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/faculty",
     label: "Faculty DPR",
+    mobileLabel: "Faculty",
     group: "Planning",
     icon: <Users className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD"],
@@ -59,6 +63,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/floor",
     label: "Floor Queue",
+    mobileLabel: "Floor",
     group: "Live Operations",
     icon: <CheckSquare className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD", "FLOOR_INCHARGE"],
@@ -66,6 +71,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/teacher",
     label: "My Schedule",
+    mobileLabel: "Schedule",
     group: "Live Operations",
     icon: <CalendarDays className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD", "TEACHER"],
@@ -73,9 +79,18 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/analytics",
     label: "Audit & Alerts",
+    mobileLabel: "Audit",
     group: "Governance",
     icon: <BarChart3 className="w-4 h-4 shrink-0" />,
     roles: ["ADMIN_HEAD"],
+  },
+  {
+    href: "/profile",
+    label: "Profile & Bio-Data",
+    mobileLabel: "Profiles",
+    group: "Profiles & Account",
+    icon: <IdCard className="w-4 h-4 shrink-0" />,
+    roles: ["ADMIN_HEAD", "FLOOR_INCHARGE", "TEACHER"],
   },
 ];
 
@@ -350,16 +365,24 @@ export function AppShell({
 
           <div className="flex items-center justify-between gap-2">
             {!isSlim && (
-              <div className="min-w-0 leading-tight">
-                <div className="text-xs font-bold text-[#010440] truncate">
+              <Link
+                href="/profile"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => {
+                  if (isMobileDrawer) setMobileNavOpen(false);
+                  navigateClientHref("/profile", router, e);
+                }}
+                className="min-w-0 leading-tight group hover:underline"
+              >
+                <div className="text-xs font-bold text-[#010440] truncate group-hover:text-[#3B4FBF]">
                   {user.faculty?.faculty_code ? `${user.faculty.faculty_code} · ` : ""}
                   {user.name}
                 </div>
                 <div className="text-[10px] font-medium text-[#4B71BF] truncate mt-0.5">
                   {user.role_label}
-                  {user.campus ? ` (${user.campus.code})` : ""}
+                  {user.campus ? ` (${user.campus.code})` : ""} · Bio-Data
                 </div>
-              </div>
+              </Link>
             )}
 
             <button
@@ -378,7 +401,7 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen flex bg-[var(--surface-canvas)] text-[#010440]">
+    <div className="min-h-screen flex bg-[var(--surface-canvas)] text-[#010440] overflow-x-hidden">
       {/* Desktop Left Navigation Rail (Clean White + High-Contrast Ink) */}
       <aside
         className={`hidden lg:flex flex-col shrink-0 bg-white text-[#010440] border-r border-[#CCD3D9] transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
@@ -482,9 +505,33 @@ export function AppShell({
           )}
         </header>
 
-        <main className="flex-1 max-w-[1640px] w-full mx-auto px-3 sm:px-5 lg:px-7 py-5 lg:py-6">
+        <main className="flex-1 max-w-[1640px] w-full mx-auto px-3 sm:px-5 lg:px-7 py-5 pb-20 lg:pb-6">
           {children}
         </main>
+
+        {/* Mobile Bottom Navigation Bar (All Roles including Profiles) */}
+        <nav
+          aria-label="Mobile Bottom Navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#CCD3D9] px-1.5 py-1 flex items-center justify-around gap-1 overflow-x-auto ocs-scroll"
+        >
+          {visibleNav.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref(item.href, router, e)}
+                className={`flex-1 min-w-[60px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-lg text-[10px] font-semibold btn-tactile ${
+                  active ? "bg-[#3B4FBF] text-white" : "text-[#010440] hover:bg-[#F1F4F7]"
+                }`}
+              >
+                <span className={active ? "text-white" : "text-[#4B71BF]"}>{item.icon}</span>
+                <span className="truncate max-w-full">{item.mobileLabel}</span>
+              </Link>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Global Push Notification & Change-Diff Drawer */}

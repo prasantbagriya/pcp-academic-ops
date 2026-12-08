@@ -1,15 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Building2, Clock, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Building2, CalendarDays, Clock, IdCard, Plus, Search, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
+import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { BootstrapData, DprTaskItem, FacultySummary, TaskType } from "@/lib/types";
+import type { BootstrapData, DprTaskItem, FacultySummary, FullProfile, TaskType } from "@/lib/types";
 
 interface FacultyDprResponse {
   schedule_date: string;
   faculty: FacultySummary & { legacy_name_variants?: string[] };
+  profile?: FullProfile;
   summary: {
     effective_duty_hours: number;
     norm_minutes: number;
@@ -36,6 +39,7 @@ export default function FacultyDprPage() {
   const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL">("ALL");
   const [selectedFacultyId, setSelectedFacultyId] = useState<number>(0);
   const [date, setDate] = useState("2026-12-08");
+  const [rightTab, setRightTab] = useState<"timeline" | "biodata">("timeline");
   const [dpr, setDpr] = useState<FacultyDprResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -209,7 +213,7 @@ export default function FacultyDprPage() {
             ))}
           </div>
 
-          <div className="max-h-[62vh] overflow-y-auto ocs-scroll divide-y divide-[#CCD3D9]/50 border border-[#CCD3D9]/80 rounded-lg">
+          <div className="max-h-[40vh] lg:max-h-[62vh] overflow-y-auto ocs-scroll divide-y divide-[#CCD3D9]/50 border border-[#CCD3D9]/80 rounded-lg">
             {filteredFaculty.map((f) => {
               const active = f.id === selectedFacultyId;
               return (
@@ -255,12 +259,48 @@ export default function FacultyDprPage() {
           </div>
         </div>
 
-        {/* Right Timeline */}
+        {/* Right Timeline & Bio-Data */}
         <div className="lg:col-span-8 space-y-4">
+          <ResponsiveTabs
+            activeId={rightTab}
+            onChange={setRightTab}
+            items={[
+              {
+                id: "timeline",
+                label: "Daily DPR Timeline",
+                icon: <CalendarDays className="w-3.5 h-3.5" />,
+              },
+              {
+                id: "biodata",
+                label: "Complete Bio-Data Profile",
+                icon: <IdCard className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
+
           {busy || !dpr ? (
             <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
               {busy ? "Loading unified faculty DPR..." : "Select a faculty member."}
             </div>
+          ) : rightTab === "biodata" ? (
+            dpr.profile ? (
+              <ProfileBioCard
+                profile={dpr.profile}
+                isAdminViewer
+                reportDate={date}
+                onSave={async (payload: ProfileUpdatePayload) => {
+                  await apiRequest(`/profiles/faculty/${dpr.faculty.id}`, {
+                    method: "PUT",
+                    body: JSON.stringify(payload),
+                  });
+                  await loadDpr();
+                }}
+              />
+            ) : (
+              <div className="card-clean rounded-xl p-8 text-center text-xs text-slate-500">
+                Bio-data unavailable for selected faculty.
+              </div>
+            )
           ) : (
             <>
               <div className="card-clean rounded-xl p-5 space-y-4">
@@ -465,7 +505,7 @@ export default function FacultyDprPage() {
                 <div className="text-xs font-bold text-[#010440]">
                   Add Non-OCS Duty Slot (DC / SMDP / TPF / Lunch / Transit)
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                   <select
                     value={taskType}
                     onChange={(e) => setTaskType(e.target.value as TaskType)}

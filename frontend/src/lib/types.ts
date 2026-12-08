@@ -358,3 +358,63 @@ export interface TeacherHistoryWeek {
   objections_count: number;
   notices_count: number;
 }
+
+export interface AssignedCampusInfo {
+  campus_id: number;
+  campus_code: string | null;
+  campus_name: string | null;
+  division: string;
+  is_primary: boolean;
+  shift_opening: string | null;
+  shift_closing: string | null;
+}
+
+export interface ProfileStats {
+  total_scheduled_tasks: number;
+  eod_submitted_count: number;
+  open_resolutions_count: number;
+  notices_count: number;
+}
+
+export interface FullProfile {
+  profile_key: string;
+  kind: "user" | "faculty";
+  target_id: number;
+  user_id: number | null;
+  faculty_id: number | null;
+  name: string;
+  role: UserRole;
+  role_label: string;
+  employee_code: string | null;
+  emp_code: string | null;
+  faculty_code: string | null;
+  email: string | null;
+  phone: string | null;
+  subject: string | null;
+  department: string | null;
+  designation: string | null;
+  qualification: string | null;
+  experience_years: number | null;
+  date_of_birth: string | null;
+  joining_date: string | null;
+  gender: string | null;
+  blood_group: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
+  address: string | null;
+  city: string | null;
+  bio_notes: string | null;
+  home_campus: { id: number; code: string; name: string } | null;
+  assigned_campuses: AssignedCampusInfo[];
+  default_shift_start: string | null;
+  default_shift_end: string | null;
+  min_daily_duty_minutes: number | null;
+  monitoring_enabled: boolean | null;
+  include_in_low_duty_audit: boolean | null;
+  is_hod_excluded: boolean;
+  legacy_name_variants: string[];
+  is_own_profile: boolean;
+  can_edit: boolean;
+  can_view_private: boolean;
+  stats?: ProfileStats;
+}

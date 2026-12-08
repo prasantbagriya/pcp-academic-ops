@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\FacultyDprController;
 use App\Http\Controllers\Api\FloorMonitoringController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
+use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ResolutionAndNoticeController;
 use App\Http\Controllers\Api\TeacherPortalController;
 use Illuminate\Support\Facades\Route;
@@ -30,6 +31,13 @@ Route::prefix('v1')->group(function (): void {
 
         Route::get('/meta/bootstrap', [MetaController::class, 'bootstrap']);
         Route::get('/notifications', [AnalyticsController::class, 'notifications']);
+
+        // Shared bio-data & full staff/faculty profile directory (all authenticated roles)
+        Route::get('/profile', [ProfileController::class, 'me']);
+        Route::put('/profile', [ProfileController::class, 'updateMe']);
+        Route::get('/profiles', [ProfileController::class, 'directory']);
+        Route::get('/profiles/{kind}/{id}', [ProfileController::class, 'show'])
+            ->whereIn('kind', ['user', 'faculty']);
 
         // Shared schedule / faculty views
         Route::get('/ocs/matrix', [OcsMatrixController::class, 'matrix'])
@@ -57,6 +65,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/admin/resolutions/{objection}/resolve', [ResolutionAndNoticeController::class, 'resolve']);
             Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices']);
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
+            Route::put('/profiles/{kind}/{id}', [ProfileController::class, 'updateTarget'])
+                ->whereIn('kind', ['user', 'faculty']);
         });
 
         // Teacher Portal (Mobile / PWA)
