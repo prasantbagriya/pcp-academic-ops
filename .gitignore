@@ -1,0 +1,14 @@
+# Proprietary institutional resource dumps & audio recording (local only)
+Resourse/
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
+
+# SQLite local files & logs
+*.sqlite
+*.sqlite3
+*.log
+.DS_Store
+Thumbs.db

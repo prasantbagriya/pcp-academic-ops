@@ -1,0 +1,183 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreDprTaskRequest;
+use App\Models\AuditTrail;
+use App\Models\Faculty;
+use App\Models\FacultyDprTask;
+use App\Services\ClashDetectionService;
+use App\Services\DutyHoursCalculatorService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class FacultyDprController extends Controller
+{
+    public function __construct(
+        private readonly ClashDetectionService $clashService,
+        private readonly DutyHoursCalculatorService $dutyService,
+    ) {}
+
+    public function show(Request $request, Faculty $faculty): JsonResponse
+    {
+        $user = $request->user();
+        if ($user->isTeacher()) {
+            $user->loadMissing('faculty');
+            if ($user->faculty?->id !== $faculty->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: you can view only your own DPR schedule.',
+                ], 403);
+            }
+        }
+
+        $date = (string) $request->query('date', '2026-12-08');
+
+        $tasks = FacultyDprTask::query()
+            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
+            ->where('faculty_id', $faculty->id)
+            ->whereDate('schedule_date', $date)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->orderBy('start_time')
+            ->get();
+
+        $analytics = $this->dutyService->buildDailyAnalytics($date);
+        $facultyAudit = collect($analytics['faculty_audits'])
+            ->firstWhere('faculty_id', $faculty->id);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'schedule_date' => $date,
+                'faculty' => $faculty->loadMissing(['homeCampus', 'campusAssignments.campus']),
+                'summary' => $facultyAudit,
+                'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
+                    'id' => $t->id,
+                    'ocs_slot_id' => $t->ocs_slot_id,
+                    'campus_code' => $t->campus?->code,
+                    'credit_campus_code' => $t->creditCampus?->code,
+                    'building_code' => $t->building?->code,
+                    'room_no' => $t->room?->room_no,
+                    'batch_display' => $t->batch_display,
+                    'short_class_label' => $t->short_class_label,
+                    'subject' => $t->subject,
+                    'task_type' => $t->task_type->value,
+                    'task_label' => $t->task_type->label(),
+                    'start_time' => substr((string) $t->start_time, 0, 5),
+                    'end_time' => substr((string) $t->end_time, 0, 5),
+                    'duration_minutes' => $t->duration_minutes,
+                    'day_rule' => $t->day_rule,
+                    'status' => $t->status->value,
+                    'source' => $t->source,
+                    'has_fac_clash' => $t->has_fac_clash,
+                    'has_room_clash' => $t->has_room_clash,
+                    'clash_details' => $t->clash_details,
+                    'monitoring_log' => $t->monitoringLog,
+                    'eod_teaching_log' => $t->eodTeachingLog,
+                ])->values()->all(),
+            ],
+        ]);
+    }
+
+    public function storeTask(StoreDprTaskRequest $request, Faculty $faculty): JsonResponse
+    {
+        $data = $request->validated();
+        $taskType = TaskType::from($data['task_type']);
+        $startTime = $data['start_time'].':00';
+        $endTime = $data['end_time'].':00';
+
+        $clash = $this->clashService->detectForCandidate(
+            scheduleDate: $data['schedule_date'],
+            facultyId: $faculty->id,
+            campusId: (int) $data['campus_id'],
+            buildingId: isset($data['building_id']) ? (int) $data['building_id'] : null,
+            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+            startTime: $startTime,
+            endTime: $endTime,
+            taskType: $taskType,
+        );
+
+        $allowClash = (bool) ($data['allow_clash'] ?? false);
+        if ($clash['has_clash'] && ! $allowClash) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Clash detected on faculty timeline or room.',
+                'data' => $clash,
+            ], 409);
+        }
+
+        $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+        $creditCampusId = $taskType === TaskType::VIDEO_RECORDING
+            ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
+            : (int) $data['campus_id'];
+
+        $task = FacultyDprTask::query()->create([
+            'schedule_date' => $data['schedule_date'],
+            'faculty_id' => $faculty->id,
+            'campus_id' => (int) $data['campus_id'],
+            'credit_campus_id' => $creditCampusId,
+            'building_id' => $data['building_id'] ?? null,
+            'room_id' => $data['room_id'] ?? null,
+            'batch_display' => $data['batch_display'] ?? null,
+            'short_class_label' => $data['short_class_label'] ?? null,
+            'subject' => $data['subject'] ?? $faculty->subject,
+            'task_type' => $taskType->value,
+            'start_time' => $startTime,
+            'end_time' => $endTime,
+            'duration_minutes' => $duration,
+            'day_rule' => $data['day_rule'] ?? 'DAILY',
+            'status' => ScheduleStatus::DRAFT->value,
+            'source' => 'MANUAL_DPR',
+        ]);
+
+        $this->clashService->recomputeForDate($data['schedule_date']);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'FacultyDprTask',
+            'entity_id' => $task->id,
+            'action' => 'CREATE_MANUAL_DPR_TASK',
+            'new_values' => $task->toArray(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => $task->fresh(['campus', 'creditCampus', 'building', 'room']),
+        ], 201);
+    }
+
+    public function destroyTask(Request $request, FacultyDprTask $task): JsonResponse
+    {
+        if ($task->ocs_slot_id !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'OCS-synced tasks must be modified or deleted from the OCS Matrix Grid.',
+            ], 422);
+        }
+
+        $date = $task->schedule_date->toDateString();
+        $oldValues = $task->toArray();
+        $taskId = $task->id;
+
+        $task->delete();
+        $this->clashService->recomputeForDate($date);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'FacultyDprTask',
+            'entity_id' => $taskId,
+            'action' => 'DELETE_MANUAL_DPR_TASK',
+            'old_values' => $oldValues,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Manual DPR task deleted.',
+        ]);
+    }
+}

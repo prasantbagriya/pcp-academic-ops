@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Batch;
+use App\Models\Building;
+use App\Models\Campus;
+use App\Models\Faculty;
+use App\Models\FacultyDprTask;
+use App\Models\OcsDivision;
+use App\Models\Room;
+use Illuminate\Http\JsonResponse;
+
+final class MetaController extends Controller
+{
+    public function bootstrap(): JsonResponse
+    {
+        $campuses = Campus::query()->orderBy('sort_order')->get();
+        $buildings = Building::query()->with('campus')->orderBy('sort_order')->get();
+        $rooms = Room::query()->with(['campus', 'building'])->orderBy('room_no')->get();
+        $divisions = OcsDivision::query()->with('campus')->orderBy('sort_order')->get();
+        $batches = Batch::query()->with('campus')->orderBy('short_class_label')->orderBy('name')->get();
+        $faculty = Faculty::query()
+            ->with(['homeCampus', 'campusAssignments.campus'])
+            ->orderBy('faculty_code')
+            ->get()
+            ->map(fn (Faculty $f): array => [
+                'id' => $f->id,
+                'emp_code' => $f->emp_code,
+                'faculty_code' => $f->faculty_code,
+                'name' => $f->name,
+                'subject' => $f->subject,
+                'home_campus_id' => $f->home_campus_id,
+                'home_campus_code' => $f->homeCampus?->code,
+                'designation' => $f->designation,
+                'min_daily_duty_minutes' => $f->min_daily_duty_minutes,
+                'monitoring_enabled' => $f->monitoring_enabled,
+                'include_in_low_duty_audit' => $f->include_in_low_duty_audit,
+                'is_hod_excluded' => $f->is_hod_excluded,
+                'campuses' => $f->campusAssignments->map(fn ($a): array => [
+                    'campus_id' => $a->campus_id,
+                    'campus_code' => $a->campus?->code,
+                    'division' => $a->division,
+                    'is_primary' => $a->is_primary,
+                ])->values()->all(),
+            ]);
+
+        $availableDates = FacultyDprTask::query()
+            ->selectRaw('DATE(schedule_date) as d')
+            ->distinct()
+            ->orderByDesc('d')
+            ->limit(30)
+            ->pluck('d')
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'campuses' => $campuses,
+                'buildings' => $buildings,
+                'rooms' => $rooms,
+                'ocs_divisions' => $divisions,
+                'batches' => $batches,
+                'faculty' => $faculty,
+                'available_dates' => $availableDates,
+            ],
+        ]);
+    }
+}

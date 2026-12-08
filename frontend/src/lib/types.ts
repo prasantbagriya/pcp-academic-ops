@@ -1,0 +1,203 @@
+export type UserRole = "ADMIN_HEAD" | "FLOOR_INCHARGE" | "TEACHER";
+
+export type TaskType =
+  | "OFFLINE_CLASS"
+  | "DOUBT_CLEARING"
+  | "SMDP"
+  | "VIDEO_RECORDING"
+  | "OTHER_DUTY"
+  | "SELF_REPORTING"
+  | "TRANSIT"
+  | "LUNCH_BREAK";
+
+export interface Campus {
+  id: number;
+  code: string;
+  name: string;
+  short_name: string;
+}
+
+export interface Building {
+  id: number;
+  campus_id: number;
+  code: string;
+  name: string;
+  stream: string;
+}
+
+export interface Room {
+  id: number;
+  campus_id: number;
+  building_id: number;
+  room_no: string;
+  room_type: string;
+  building?: Building;
+}
+
+export interface OcsDivision {
+  id: number;
+  campus_id: number;
+  code: string;
+  name: string;
+  stream: string;
+  campus?: Campus;
+}
+
+export interface Batch {
+  id: number;
+  campus_id: number;
+  ocs_division_id: number | null;
+  code: string;
+  name: string;
+  short_class_label: string;
+}
+
+export interface FacultySummary {
+  id: number;
+  emp_code: string | null;
+  faculty_code: string;
+  name: string;
+  subject: string | null;
+  home_campus_id: number | null;
+  home_campus_code: string | null;
+  designation: string;
+  min_daily_duty_minutes: number;
+  monitoring_enabled: boolean;
+  include_in_low_duty_audit: boolean;
+  is_hod_excluded: boolean;
+  campuses?: Array<{
+    campus_id: number;
+    campus_code: string | null;
+    division: string;
+    is_primary: boolean;
+  }>;
+}
+
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: UserRole;
+  role_label: string;
+  campus: Campus | null;
+  faculty: {
+    id: number;
+    emp_code: string | null;
+    faculty_code: string;
+    name: string;
+    subject: string | null;
+    home_campus_code: string | null;
+  } | null;
+}
+
+export interface BootstrapData {
+  campuses: Campus[];
+  buildings: Building[];
+  rooms: Room[];
+  ocs_divisions: OcsDivision[];
+  batches: Batch[];
+  faculty: FacultySummary[];
+  available_dates: string[];
+}
+
+export interface ClashDetails {
+  has_clash?: boolean;
+  faculty_clashes?: Array<{
+    conflicting_task_id?: number;
+    with_task_id?: number;
+    campus_code: string | null;
+    room_no?: string | null;
+    task_type: string;
+    start_time?: string;
+    end_time?: string;
+    time?: string;
+    overlap_minutes: number;
+    cross_campus: boolean;
+  }>;
+  room_clashes?: Array<{
+    conflicting_task_id?: number;
+    with_task_id?: number;
+    faculty_code?: string | null;
+    with_faculty?: string | null;
+    room_no?: string | null;
+    start_time?: string;
+    end_time?: string;
+    time?: string;
+    overlap_minutes: number;
+  }>;
+}
+
+export interface OcsSlotItem {
+  id: number;
+  ocs_division_id: number | null;
+  schedule_date: string;
+  campus_id: number;
+  campus_code: string | null;
+  building_id: number;
+  building_code: string | null;
+  room_id: number | null;
+  room_no: string | null;
+  batch_id: number | null;
+  batch_display: string | null;
+  short_class_label: string | null;
+  faculty_id: number | null;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  emp_code: string | null;
+  subject: string | null;
+  task_type: TaskType;
+  execution_campus_id: number | null;
+  execution_campus_code: string | null;
+  start_time: string;
+  end_time: string;
+  time_key: string;
+  duration_minutes: number;
+  status: string;
+  has_fac_clash: boolean;
+  has_room_clash: boolean;
+  clash_details: ClashDetails | null;
+}
+
+export interface DprTaskItem {
+  id: number;
+  ocs_slot_id?: number | null;
+  campus_code: string | null;
+  credit_campus_code: string | null;
+  building_code: string | null;
+  room_no: string | null;
+  batch_display: string | null;
+  short_class_label: string | null;
+  subject: string | null;
+  task_type: TaskType;
+  task_label?: string;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  day_rule?: string;
+  status: string;
+  source?: string;
+  has_fac_clash: boolean;
+  has_room_clash: boolean;
+  clash_details: ClashDetails | null;
+  monitoring_log?: {
+    id: number;
+    status: string;
+    hui_activity: string;
+    actual_in_time: string | null;
+    actual_out_time: string | null;
+    substitute_faculty_code?: string | null;
+    credit_minutes: number;
+    remark: string | null;
+    is_locked: boolean;
+    lock_at: string | null;
+  } | null;
+  eod_teaching_log?: {
+    id: number;
+    topic_name: string;
+    lecture_no: string;
+    remarks: string | null;
+    is_auto_accepted: boolean;
+    submitted_at: string;
+  } | null;
+}

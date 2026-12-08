@@ -1,0 +1,533 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Building2, Clock, Plus, Search, Trash2 } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { ApiError, apiRequest } from "@/lib/api";
+import { useAuthGuard } from "@/lib/useAuthGuard";
+import type { BootstrapData, DprTaskItem, FacultySummary, TaskType } from "@/lib/types";
+
+interface FacultyDprResponse {
+  schedule_date: string;
+  faculty: FacultySummary & { legacy_name_variants?: string[] };
+  summary: {
+    effective_duty_hours: number;
+    norm_minutes: number;
+    deficit_minutes: number;
+    overlap_deducted_minutes: number;
+    gap_credit_minutes: number;
+    scheduled_campuses: string[];
+    credit_campuses: string[];
+    low_duty_category: string | null;
+    has_clash: boolean;
+  } | null;
+  tasks: DprTaskItem[];
+}
+
+function toMins(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+export default function FacultyDprPage() {
+  const { user, loading } = useAuthGuard(["ADMIN_HEAD"]);
+  const [meta, setMeta] = useState<BootstrapData | null>(null);
+  const [search, setSearch] = useState("");
+  const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL">("ALL");
+  const [selectedFacultyId, setSelectedFacultyId] = useState<number>(0);
+  const [date, setDate] = useState("2026-12-08");
+  const [dpr, setDpr] = useState<FacultyDprResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [taskType, setTaskType] = useState<TaskType>("DOUBT_CLEARING");
+  const [campusId, setCampusId] = useState<number>(0);
+  const [startTime, setStartTime] = useState("16:00");
+  const [endTime, setEndTime] = useState("17:30");
+  const [batchDisplay, setBatchDisplay] = useState("Offline Doubt Clearing");
+  const [formMsg, setFormMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    const urlCode =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("code")?.trim() || ""
+        : "";
+
+    apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap")
+      .then((res) => {
+        setMeta(res.data);
+        const match = urlCode
+          ? res.data.faculty.find(
+              (f) => f.faculty_code.toUpperCase() === urlCode.toUpperCase()
+            )
+          : res.data.faculty.find((f) => f.faculty_code === "RSZ");
+        setSelectedFacultyId(match?.id || res.data.faculty[0]?.id || 0);
+        if (urlCode) setSearch(urlCode);
+        if (res.data.campuses[0]) setCampusId(res.data.campuses[0].id);
+      })
+      .catch(() => {});
+  }, [user]);
+
+  const filteredFaculty = useMemo(() => {
+    if (!meta) return [];
+    const q = search.trim().toLowerCase();
+    return meta.faculty.filter((f) => {
+      if (dirFilter === "MULTI" && (f.campuses?.length || 0) <= 1) return false;
+      if (
+        dirFilter === "SPECIAL" &&
+        f.monitoring_enabled &&
+        !f.is_hod_excluded &&
+        f.min_daily_duty_minutes === 480
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        f.faculty_code.toLowerCase().includes(q) ||
+        f.name.toLowerCase().includes(q) ||
+        (f.emp_code || "").includes(q) ||
+        (f.subject || "").toLowerCase().includes(q)
+      );
+    });
+  }, [meta, search, dirFilter]);
+
+  const loadDpr = useCallback(async () => {
+    if (!selectedFacultyId) return;
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ success: boolean; data: FacultyDprResponse }>(
+        `/faculty/${selectedFacultyId}/dpr?date=${encodeURIComponent(date)}`
+      );
+      setDpr(res.data);
+    } catch {
+      setDpr(null);
+    } finally {
+      setBusy(false);
+    }
+  }, [selectedFacultyId, date]);
+
+  useEffect(() => {
+    if (!user || selectedFacultyId <= 0) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadDpr();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, selectedFacultyId, date, loadDpr]);
+
+  async function addManualTask(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedFacultyId) return;
+    setFormMsg(null);
+    try {
+      await apiRequest(`/faculty/${selectedFacultyId}/dpr-tasks`, {
+        method: "POST",
+        body: JSON.stringify({
+          schedule_date: date,
+          campus_id: campusId,
+          task_type: taskType,
+          start_time: startTime,
+          end_time: endTime,
+          batch_display: batchDisplay,
+        }),
+      });
+      setFormMsg("Added duty task to faculty DPR.");
+      await loadDpr();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFormMsg(err.message);
+      } else {
+        setFormMsg("Could not add task.");
+      }
+    }
+  }
+
+  async function removeManualTask(taskId: number) {
+    try {
+      await apiRequest(`/dpr-tasks/${taskId}`, { method: "DELETE" });
+      await loadDpr();
+    } catch (err) {
+      setFormMsg(err instanceof Error ? err.message : "Delete failed.");
+    }
+  }
+
+  if (loading || !user) {
+    return <div className="p-8 text-sm text-slate-500">Loading Faculty DPR workspace...</div>;
+  }
+
+  const rulerStart = 360;
+  const rulerSpan = 900;
+
+  return (
+    <AppShell
+      user={user}
+      title="Merged Faculty DPR Timeline"
+      subtitle="Single human timeline anchored by emp_code — detects cross-campus overlaps & credits execution campuses"
+      headerActions={
+        <input
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="px-2.5 py-1.5 text-xs font-medium border border-[#CCD3D9] rounded-lg bg-white text-[#010440] tabular-nums"
+        />
+      }
+    >
+      <div className="grid lg:grid-cols-12 gap-5">
+        {/* Directory */}
+        <div className="lg:col-span-4 card-clean rounded-xl p-3.5 space-y-3 h-fit">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search code (RSZ, MKPC), EMP, name..."
+              className="w-full pl-8 pr-3 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: "ALL", label: `All (${meta?.faculty.length || 0})` },
+              { id: "MULTI", label: "Multi-Campus" },
+              { id: "SPECIAL", label: "HOD / Board / Custom" },
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setDirFilter(chip.id as typeof dirFilter)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border btn-tactile ${
+                  dirFilter === chip.id
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                    : "bg-white text-slate-600 border-[#CCD3D9] hover:border-[#4B71BF]"
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="max-h-[62vh] overflow-y-auto ocs-scroll divide-y divide-[#CCD3D9]/50 border border-[#CCD3D9]/80 rounded-lg">
+            {filteredFaculty.map((f) => {
+              const active = f.id === selectedFacultyId;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSelectedFacultyId(f.id)}
+                  className={`w-full text-left px-3 py-2.5 text-xs transition-colors ${
+                    active ? "bg-[#010440] text-white" : "hover:bg-[#F6F8FA] text-[#010440]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold tabular-nums">
+                      {f.faculty_code} {f.emp_code ? `· ${f.emp_code}` : ""}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(f.campuses?.length || 0) > 1 && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            active
+                              ? "bg-[#99A637]/30 text-[#e7f09b]"
+                              : "bg-[#99A637]/15 text-[#495113]"
+                          }`}
+                        >
+                          {f.campuses?.length} Campuses
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                          active ? "bg-[#3B4FBF] text-white" : "bg-[#F6F8FA] text-[#4B71BF]"
+                        }`}
+                      >
+                        {f.home_campus_code || "NA"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className={`truncate mt-0.5 ${active ? "text-[#CCD3D9]" : "text-slate-600"}`}>
+                    {f.name} {f.subject ? `(${f.subject})` : ""}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Timeline */}
+        <div className="lg:col-span-8 space-y-4">
+          {busy || !dpr ? (
+            <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
+              {busy ? "Loading unified faculty DPR..." : "Select a faculty member."}
+            </div>
+          ) : (
+            <>
+              <div className="card-clean rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-sm px-2.5 py-1 rounded-lg bg-[#010440] text-white">
+                        {dpr.faculty.faculty_code}
+                      </span>
+                      <h2 className="text-lg font-bold text-[#010440]">{dpr.faculty.name}</h2>
+                      {dpr.faculty.emp_code && (
+                        <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-[#F6F8FA] border border-[#CCD3D9] text-[#4B71BF] tabular-nums">
+                          EMP {dpr.faculty.emp_code}
+                        </span>
+                      )}
+                      {dpr.faculty.is_hod_excluded && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#3B4FBF]/10 text-[#3B4FBF] font-semibold">
+                          HOD / Academic Head
+                        </span>
+                      )}
+                      {!dpr.faculty.monitoring_enabled && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#CCD3D9]/40 text-[#010440] font-semibold">
+                          Board-Batch / Part-Time
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1.5">
+                      Home Campus: <strong>{dpr.faculty.home_campus_code || "N/A"}</strong> ·
+                      Norm:{" "}
+                      <strong className="tabular-nums">
+                        {(dpr.faculty.min_daily_duty_minutes / 60).toFixed(1)} hrs
+                      </strong>
+                      {dpr.faculty.legacy_name_variants &&
+                        dpr.faculty.legacy_name_variants.length > 1 && (
+                          <span className="ml-2 text-[#4B71BF]">
+                            · Unified sheet names: {dpr.faculty.legacy_name_variants.join(" / ")}
+                          </span>
+                        )}
+                    </p>
+                  </div>
+
+                  {dpr.summary && (
+                    <div className="flex flex-wrap gap-2 text-xs tabular-nums">
+                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]">
+                        <div className="text-[10px] font-semibold text-[#4B71BF] uppercase">
+                          Effective Duty
+                        </div>
+                        <div className="font-bold text-[#010440] text-sm">
+                          {dpr.summary.effective_duty_hours} hrs
+                        </div>
+                      </div>
+                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-[#CCD3D9]">
+                        <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                          Overlap Cut
+                        </div>
+                        <div className="font-bold text-[#010440] text-sm">
+                          -{dpr.summary.overlap_deducted_minutes} min
+                        </div>
+                      </div>
+                      <div className="px-3 py-2 rounded-lg bg-[#99A637]/15 border border-[#99A637]/35">
+                        <div className="text-[10px] font-semibold text-[#495113] uppercase">
+                          Gap Credit
+                        </div>
+                        <div className="font-bold text-[#010440] text-sm">
+                          +{dpr.summary.gap_credit_minutes} min
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Shift Timeline Ruler */}
+                <div className="pt-3 border-t border-[#CCD3D9]/50">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1.5 font-mono tabular-nums">
+                    <span>06:00 AM</span>
+                    <span>12:00 PM</span>
+                    <span>06:00 PM</span>
+                    <span>09:00 PM</span>
+                  </div>
+                  <div className="relative h-9 bg-[#F6F8FA] rounded-lg border border-[#CCD3D9] overflow-hidden">
+                    {dpr.tasks.map((t) => {
+                      const s = toMins(t.start_time);
+                      const e = toMins(t.end_time);
+                      if (e <= s) return null;
+                      const leftPct = Math.max(
+                        0,
+                        Math.min(100, ((s - rulerStart) / rulerSpan) * 100)
+                      );
+                      const widthPct = Math.max(
+                        1.4,
+                        Math.min(100 - leftPct, ((e - s) / rulerSpan) * 100)
+                      );
+                      const clash = t.has_fac_clash || t.has_room_clash;
+                      const bg = clash
+                        ? "bg-rose-600/85 border-rose-800"
+                        : t.task_type === "OFFLINE_CLASS"
+                        ? "bg-[#3B4FBF] border-[#010440]"
+                        : t.task_type === "VIDEO_RECORDING"
+                        ? "bg-[#99A637] border-[#6d7723] text-[#010440]"
+                        : "bg-[#4B71BF] border-[#3B4FBF]";
+
+                      return (
+                        <div
+                          key={`bar-${t.id}`}
+                          title={`${t.start_time}-${t.end_time} ${t.campus_code} ${t.task_label || t.task_type}`}
+                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                          className={`absolute top-1.5 bottom-1.5 rounded border text-[9px] text-white font-bold px-1 flex items-center truncate ${bg}`}
+                        >
+                          {t.campus_code}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {dpr.summary?.has_clash && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900 flex items-center gap-2 font-semibold">
+                    <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                    Cross-campus or time conflict detected on this human timeline!
+                  </div>
+                )}
+              </div>
+
+              {/* Merged Entries List */}
+              <div className="card-clean rounded-xl overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-[#CCD3D9]/60 flex items-center justify-between text-xs font-bold text-[#010440]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                    Merged Schedule ({dpr.tasks.length} entries on {dpr.schedule_date})
+                  </span>
+                  <span className="text-[11px] font-normal text-slate-500">
+                    Campuses: {dpr.summary?.scheduled_campuses.join(" + ") || "—"}
+                  </span>
+                </div>
+                <div className="divide-y divide-[#CCD3D9]/50">
+                  {dpr.tasks.map((t) => {
+                    const clash = t.has_fac_clash || t.has_room_clash;
+                    return (
+                      <div
+                        key={t.id}
+                        className={`p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                          clash ? "bg-rose-50/60" : "bg-white"
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
+                              {t.start_time} – {t.end_time}
+                            </span>
+                            <span className="text-[11px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-[#CCD3D9]/70 font-semibold text-[#010440]">
+                              {t.task_label || t.task_type}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[#4B71BF]/12 text-[#010440] font-semibold">
+                              <Building2 className="w-3 h-3 text-[#4B71BF]" />
+                              {t.campus_code}
+                              {t.room_no ? ` / ${t.room_no}` : ""}
+                            </span>
+                            {t.credit_campus_code && t.credit_campus_code !== t.campus_code && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-[#99A637]/15 text-[#495113] font-semibold">
+                                Credit: {t.credit_campus_code}
+                              </span>
+                            )}
+                            {t.short_class_label && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-[#99A637]/15 text-[#495113] font-semibold">
+                                {t.short_class_label}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-600">
+                            {t.batch_display || "—"} ·{" "}
+                            <span className="tabular-nums font-medium">{t.duration_minutes} min</span>
+                          </div>
+                          {clash && (
+                            <div className="text-[11px] font-semibold text-rose-700">
+                              {(t.clash_details?.faculty_clashes || []).map((c, idx) => (
+                                <div key={idx}>
+                                  • Overlap ({c.overlap_minutes}m) with {c.campus_code}{" "}
+                                  {c.task_type} ({c.time})
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {!t.ocs_slot_id && (
+                          <button
+                            type="button"
+                            onClick={() => removeManualTask(t.id)}
+                            title="Delete manual non-OCS slot"
+                            className="p-2 rounded-lg border border-[#CCD3D9] text-slate-400 hover:text-rose-700 hover:border-rose-300 btn-tactile"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <form onSubmit={addManualTask} className="card-clean rounded-xl p-4 space-y-3">
+                <div className="text-xs font-bold text-[#010440]">
+                  Add Non-OCS Duty Slot (DC / SMDP / TPF / Lunch / Transit)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  <select
+                    value={taskType}
+                    onChange={(e) => setTaskType(e.target.value as TaskType)}
+                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                  >
+                    <option value="DOUBT_CLEARING">Doubt Clearing (DC)</option>
+                    <option value="SMDP">SMDP</option>
+                    <option value="OTHER_DUTY">Other Duty (TPF/SSM)</option>
+                    <option value="TRANSIT">Transit</option>
+                    <option value="LUNCH_BREAK">Lunch / Break</option>
+                    <option value="SELF_REPORTING">Biometric SR</option>
+                  </select>
+
+                  <select
+                    value={campusId}
+                    onChange={(e) => setCampusId(Number(e.target.value))}
+                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg bg-white"
+                  >
+                    {(meta?.campuses || []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    required
+                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                  />
+
+                  <input
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    required
+                    className="px-2.5 py-2 text-xs border border-[#CCD3D9] rounded-lg tabular-nums"
+                  />
+
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Task
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={batchDisplay}
+                  onChange={(e) => setBatchDisplay(e.target.value)}
+                  placeholder="Task / description"
+                  className="w-full px-3 py-2 text-xs border border-[#CCD3D9] rounded-lg"
+                />
+                {formMsg && <p className="text-xs text-[#3B4FBF] font-medium">{formMsg}</p>}
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </AppShell>
+  );
+}

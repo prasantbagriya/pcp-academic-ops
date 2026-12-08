@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\FacultyDprTask;
+use App\Models\ImportRun;
+use App\Models\NotificationLog;
+use App\Models\SchedulePublication;
+use App\Services\DutyHoursCalculatorService;
+use App\Services\LegacyDprExcelImporter;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+final class AnalyticsController extends Controller
+{
+    public function __construct(
+        private readonly DutyHoursCalculatorService $dutyService,
+        private readonly LegacyDprExcelImporter $importer,
+    ) {}
+
+    public function daily(Request $request): JsonResponse
+    {
+        $date = (string) $request->query('date', '2026-12-08');
+        $analytics = $this->dutyService->buildDailyAnalytics($date);
+
+        $clashes = FacultyDprTask::query()
+            ->with(['faculty', 'campus', 'building', 'room'])
+            ->whereDate('schedule_date', $date)
+            ->where(function ($q): void {
+                $q->where('has_fac_clash', true)->orWhere('has_room_clash', true);
+            })
+            ->orderBy('start_time')
+            ->get()
+            ->map(fn (FacultyDprTask $t): array => [
+                'task_id' => $t->id,
+                'faculty_code' => $t->faculty?->faculty_code,
+                'faculty_name' => $t->faculty?->name,
+                'emp_code' => $t->faculty?->emp_code,
+                'campus_code' => $t->campus?->code,
+                'building_code' => $t->building?->code,
+                'room_no' => $t->room?->room_no,
+                'task_type' => $t->task_type->value,
+                'time' => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5),
+                'has_fac_clash' => $t->has_fac_clash,
+                'has_room_clash' => $t->has_room_clash,
+                'clash_details' => $t->clash_details,
+            ])
+            ->values()
+            ->all();
+
+        $analytics['clashes'] = $clashes;
+
+        return response()->json([
+            'success' => true,
+            'data' => $analytics,
+        ]);
+    }
+
+    public function notifications(Request $request): JsonResponse
+    {
+        $date = $request->query('date');
+
+        $pubQuery = SchedulePublication::query()->with(['campus', 'publisher'])->orderByDesc('published_at');
+        $logQuery = NotificationLog::query()->with('faculty')->orderByDesc('sent_at');
+
+        if (is_string($date) && $date !== '') {
+            $pubQuery->whereDate('schedule_date', $date);
+            $logQuery->whereDate('schedule_date', $date);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'publications' => $pubQuery->limit(20)->get(),
+                'notification_logs' => $logQuery->limit(100)->get(),
+            ],
+        ]);
+    }
+
+    public function imports(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => ImportRun::query()->orderByDesc('id')->limit(25)->get(),
+        ]);
+    }
+
+    public function uploadLegacyWorkbook(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xlsm', 'max:20480'],
+            'home_campus' => ['required', 'in:PARC,PIRC,PB,JPR'],
+            'division' => ['required', 'in:NEET,JEE,MIXED'],
+            'schedule_date' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        $file = $validated['file'];
+        $tempPath = $file->getRealPath();
+
+        $summary = $this->importer->importWorkbookSet([
+            [
+                'path' => $tempPath,
+                'home_campus' => $validated['home_campus'],
+                'division' => $validated['division'],
+                'label' => $file->getClientOriginalName(),
+            ],
+        ], $validated['schedule_date'], $request->user()->id);
+
+        return response()->json([
+            'success' => true,
+            'data' => $summary,
+        ], 201);
+    }
+
+    public function exportDailyExcel(Request $request): StreamedResponse
+    {
+        $date = (string) $request->query('date', '2026-12-08');
+        $analytics = $this->dutyService->buildDailyAnalytics($date);
+
+        $tasks = FacultyDprTask::query()
+            ->with(['faculty', 'campus', 'creditCampus', 'building', 'room'])
+            ->whereDate('schedule_date', $date)
+            ->orderBy('campus_id')
+            ->orderBy('start_time')
+            ->get();
+
+        $spreadsheet = new Spreadsheet;
+        $sheet1 = $spreadsheet->getActiveSheet();
+        $sheet1->setTitle('FACULTY_AUDIT');
+        $sheet1->fromArray(
+            [['Emp Code', 'Code', 'Name', 'Home Campus', 'Credit Campuses', 'Tasks', 'Effective Hrs', 'Norm Mins', 'Deficit Mins', 'Category', 'Clash?']],
+            null,
+            'A1',
+        );
+        $r = 2;
+        foreach ($analytics['faculty_audits'] as $row) {
+            $sheet1->fromArray([[
+                $row['emp_code'] ?? '',
+                $row['faculty_code'],
+                $row['name'],
+                $row['home_campus'] ?? '',
+                implode(', ', $row['credit_campuses']),
+                $row['task_count'],
+                $row['effective_duty_hours'],
+                $row['norm_minutes'],
+                $row['deficit_minutes'],
+                $row['low_duty_category'] ?? 'OK',
+                $row['has_clash'] ? 'YES' : 'NO',
+            ]], null, "A{$r}");
+            $r++;
+        }
+
+        $sheet2 = $spreadsheet->createSheet();
+        $sheet2->setTitle('ALL_TASKS');
+        $sheet2->fromArray(
+            [['ID', 'Date', 'Campus', 'Credit Campus', 'Building', 'Room', 'Task Type', 'Start', 'End', 'Min', 'Faculty Code', 'Faculty Name', 'Batch', 'FAC Clash', 'Room Clash']],
+            null,
+            'A1',
+        );
+        $r = 2;
+        foreach ($tasks as $t) {
+            $sheet2->fromArray([[
+                $t->id,
+                $date,
+                $t->campus?->code,
+                $t->creditCampus?->code,
+                $t->building?->code,
+                $t->room?->room_no,
+                $t->task_type->value,
+                substr((string) $t->start_time, 0, 5),
+                substr((string) $t->end_time, 0, 5),
+                $t->duration_minutes,
+                $t->faculty?->faculty_code,
+                $t->faculty?->name,
+                $t->batch_display,
+                $t->has_fac_clash ? 'CLASH' : '',
+                $t->has_room_clash ? 'CLASH' : '',
+            ]], null, "A{$r}");
+            $r++;
+        }
+
+        return response()->streamDownload(function () use ($spreadsheet): void {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, "PCP_Unified_Daily_Audit_{$date}.xlsx", [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+}

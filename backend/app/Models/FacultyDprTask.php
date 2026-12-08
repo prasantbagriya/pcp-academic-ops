@@ -1,0 +1,96 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Enums\PublicationStage;
+use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+final class FacultyDprTask extends Model
+{
+    protected $fillable = [
+        'ocs_slot_id',
+        'schedule_date',
+        'faculty_id',
+        'campus_id',
+        'credit_campus_id',
+        'building_id',
+        'room_id',
+        'batch_display',
+        'short_class_label',
+        'subject',
+        'task_type',
+        'start_time',
+        'end_time',
+        'duration_minutes',
+        'day_rule',
+        'status',
+        'published_at',
+        'publication_stage',
+        'source',
+        'raw_task_label',
+        'has_fac_clash',
+        'has_room_clash',
+        'clash_details',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'schedule_date' => 'date',
+            'task_type' => TaskType::class,
+            'duration_minutes' => 'integer',
+            'status' => ScheduleStatus::class,
+            'published_at' => 'datetime',
+            'publication_stage' => PublicationStage::class,
+            'has_fac_clash' => 'boolean',
+            'has_room_clash' => 'boolean',
+            'clash_details' => 'array',
+        ];
+    }
+
+    public function ocsSlot(): BelongsTo
+    {
+        return $this->belongsTo(OcsSlot::class);
+    }
+
+    public function faculty(): BelongsTo
+    {
+        return $this->belongsTo(Faculty::class);
+    }
+
+    public function campus(): BelongsTo
+    {
+        return $this->belongsTo(Campus::class);
+    }
+
+    public function creditCampus(): BelongsTo
+    {
+        return $this->belongsTo(Campus::class, 'credit_campus_id');
+    }
+
+    public function building(): BelongsTo
+    {
+        return $this->belongsTo(Building::class);
+    }
+
+    public function room(): BelongsTo
+    {
+        return $this->belongsTo(Room::class);
+    }
+
+    public function monitoringLog(): HasOne
+    {
+        return $this->hasOne(MonitoringLog::class, 'dpr_task_id');
+    }
+
+    public function eodTeachingLog(): HasOne
+    {
+        return $this->hasOne(EodTeachingLog::class, 'dpr_task_id');
+    }
+}

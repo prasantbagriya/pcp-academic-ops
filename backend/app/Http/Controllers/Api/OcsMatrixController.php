@@ -1,0 +1,414 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\PublicationStage;
+use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\PublishScheduleRequest;
+use App\Http\Requests\StoreOcsSlotRequest;
+use App\Models\AuditTrail;
+use App\Models\Building;
+use App\Models\OcsDivision;
+use App\Models\OcsSlot;
+use App\Models\Room;
+use App\Services\ClashDetectionService;
+use App\Services\OcsToDprSyncService;
+use App\Services\SchedulePublicationService;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+final class OcsMatrixController extends Controller
+{
+    public function __construct(
+        private readonly ClashDetectionService $clashService,
+        private readonly OcsToDprSyncService $syncService,
+        private readonly SchedulePublicationService $publicationService,
+    ) {}
+
+    public function matrix(Request $request): JsonResponse
+    {
+        $divisionId = (int) $request->query('division_id', 0);
+        $date = (string) $request->query('date', '2026-12-08');
+
+        $division = $divisionId > 0
+            ? OcsDivision::query()->with('campus')->findOrFail($divisionId)
+            : OcsDivision::query()->with('campus')->orderBy('sort_order')->first();
+
+        if ($division === null) {
+            return response()->json([
+                'success' => true,
+                'data' => ['division' => null, 'columns' => [], 'time_rows' => [], 'slots' => []],
+            ]);
+        }
+
+        $slots = OcsSlot::query()
+            ->with(['campus', 'building', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
+            ->whereDate('schedule_date', $date)
+            ->where('ocs_division_id', $division->id)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->orderBy('start_time')
+            ->orderBy('slot_order')
+            ->get();
+
+        // Discover matching campus buildings for the division stream so empty rooms also appear in the Excel grid
+        $buildings = Building::query()
+            ->where('campus_id', $division->campus_id)
+            ->where(function ($q) use ($division): void {
+                $q->where('stream', $division->stream)
+                    ->orWhere('stream', 'ALL')
+                    ->orWhere('stream', 'MIXED');
+            })
+            ->orderBy('sort_order')
+            ->get();
+
+        $rooms = Room::query()
+            ->with('building')
+            ->whereIn('building_id', $buildings->pluck('id'))
+            ->where('is_active', true)
+            ->orderBy('building_id')
+            ->orderBy('room_no')
+            ->get();
+
+        $columns = $rooms->map(fn (Room $room): array => [
+            'room_id' => $room->id,
+            'building_id' => $room->building_id,
+            'building_code' => $room->building?->code,
+            'building_name' => $room->building?->name,
+            'room_no' => $room->room_no,
+            'room_type' => $room->room_type,
+            'label' => trim(($room->building?->code ?? '').' '.$room->room_no),
+        ])->values()->all();
+
+        // Include any room present in slots even if outside the stream filter (e.g. auxiliary / studio)
+        $colKeys = array_flip(array_map(fn (array $c): string => (string) $c['room_id'], $columns));
+        foreach ($slots as $slot) {
+            if ($slot->room !== null && ! isset($colKeys[(string) $slot->room_id])) {
+                $columns[] = [
+                    'room_id' => $slot->room_id,
+                    'building_id' => $slot->building_id,
+                    'building_code' => $slot->building?->code,
+                    'building_name' => $slot->building?->name,
+                    'room_no' => $slot->room->room_no,
+                    'room_type' => $slot->room->room_type,
+                    'label' => trim(($slot->building?->code ?? '').' '.$slot->room->room_no),
+                ];
+                $colKeys[(string) $slot->room_id] = true;
+            }
+        }
+
+        $timeRows = $slots
+            ->map(fn (OcsSlot $s): string => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $serializedSlots = $slots->map(fn (OcsSlot $s): array => [
+            'id' => $s->id,
+            'ocs_division_id' => $s->ocs_division_id,
+            'schedule_date' => $s->schedule_date->toDateString(),
+            'campus_id' => $s->campus_id,
+            'campus_code' => $s->campus?->code,
+            'building_id' => $s->building_id,
+            'building_code' => $s->building?->code,
+            'room_id' => $s->room_id,
+            'room_no' => $s->room?->room_no,
+            'batch_id' => $s->batch_id,
+            'batch_display' => $s->batch_display,
+            'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label,
+            'faculty_id' => $s->faculty_id,
+            'faculty_code' => $s->faculty?->faculty_code,
+            'faculty_name' => $s->faculty?->name,
+            'emp_code' => $s->faculty?->emp_code,
+            'subject' => $s->subject,
+            'task_type' => $s->task_type->value,
+            'execution_campus_id' => $s->execution_campus_id,
+            'execution_campus_code' => $s->executionCampus?->code,
+            'start_time' => substr((string) $s->start_time, 0, 5),
+            'end_time' => substr((string) $s->end_time, 0, 5),
+            'time_key' => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5),
+            'duration_minutes' => $s->duration_minutes,
+            'status' => $s->status->value,
+            'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? false),
+            'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? false),
+            'clash_details' => $s->dprTask?->clash_details,
+        ])->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'division' => $division,
+                'schedule_date' => $date,
+                'columns' => $columns,
+                'time_rows' => $timeRows,
+                'slots' => $serializedSlots,
+            ],
+        ]);
+    }
+
+    public function checkClash(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'schedule_date' => ['required', 'date_format:Y-m-d'],
+            'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'building_id' => ['nullable', 'integer', 'exists:buildings,id'],
+            'room_id' => ['nullable', 'integer', 'exists:rooms,id'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+            'task_type' => ['nullable', 'string'],
+            'ignore_ocs_slot_id' => ['nullable', 'integer'],
+        ]);
+
+        $taskType = isset($validated['task_type'])
+            ? TaskType::tryFrom($validated['task_type'])
+            : TaskType::OFFLINE_CLASS;
+
+        $result = $this->clashService->detectForCandidate(
+            scheduleDate: $validated['schedule_date'],
+            facultyId: isset($validated['faculty_id']) ? (int) $validated['faculty_id'] : null,
+            campusId: (int) $validated['campus_id'],
+            buildingId: isset($validated['building_id']) ? (int) $validated['building_id'] : null,
+            roomId: isset($validated['room_id']) ? (int) $validated['room_id'] : null,
+            startTime: $validated['start_time'].':00',
+            endTime: $validated['end_time'].':00',
+            taskType: $taskType,
+            ignoreOcsSlotId: isset($validated['ignore_ocs_slot_id']) ? (int) $validated['ignore_ocs_slot_id'] : null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $result,
+        ]);
+    }
+
+    public function store(StoreOcsSlotRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        if (! $this->validateLocationHierarchy($data)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Building/Room does not belong to the specified Campus.',
+            ], 422);
+        }
+
+        $startTime = $data['start_time'].':00';
+        $endTime = $data['end_time'].':00';
+        $taskType = TaskType::from($data['task_type']);
+
+        $clash = $this->clashService->detectForCandidate(
+            scheduleDate: $data['schedule_date'],
+            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+            campusId: (int) $data['campus_id'],
+            buildingId: (int) $data['building_id'],
+            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+            startTime: $startTime,
+            endTime: $endTime,
+            taskType: $taskType,
+        );
+
+        $allowClash = (bool) ($data['allow_clash'] ?? false);
+        if ($clash['has_clash'] && ! $allowClash) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Schedule clash detected across faculty or room.',
+                'data' => $clash,
+            ], 409);
+        }
+
+        $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
+        $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+
+        $slot = OcsSlot::query()->create([
+            'ocs_division_id' => $data['ocs_division_id'] ?? null,
+            'schedule_date' => $data['schedule_date'],
+            'weekday' => $dateObj->dayOfWeekIso,
+            'campus_id' => (int) $data['campus_id'],
+            'building_id' => (int) $data['building_id'],
+            'room_id' => $data['room_id'] ?? null,
+            'batch_id' => $data['batch_id'] ?? null,
+            'batch_display' => $data['batch_display'] ?? null,
+            'short_class_label' => $data['short_class_label'] ?? null,
+            'faculty_id' => $data['faculty_id'] ?? null,
+            'subject' => $data['subject'] ?? null,
+            'task_type' => $taskType->value,
+            'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
+            'start_time' => $startTime,
+            'end_time' => $endTime,
+            'duration_minutes' => $duration,
+            'day_rule' => $data['day_rule'] ?? 'DAILY',
+            'status' => ScheduleStatus::DRAFT->value,
+            'source' => 'OCS_GRID',
+            'is_clash_ignored' => $clash['has_clash'] && $allowClash,
+            'clash_summary' => $clash['has_clash'] ? $clash : null,
+        ]);
+
+        $dprTask = $this->syncService->syncSlot($slot);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'OcsSlot',
+            'entity_id' => $slot->id,
+            'action' => 'CREATE_SLOT',
+            'new_values' => $slot->toArray(),
+            'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'slot' => $slot->fresh(['faculty', 'room', 'building', 'campus', 'dprTask']),
+                'dpr_task' => $dprTask,
+                'clash_check' => $clash,
+            ],
+        ], 201);
+    }
+
+    public function update(StoreOcsSlotRequest $request, OcsSlot $ocsSlot): JsonResponse
+    {
+        $data = $request->validated();
+        if (! $this->validateLocationHierarchy($data)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Building/Room does not belong to the specified Campus.',
+            ], 422);
+        }
+
+        $startTime = $data['start_time'].':00';
+        $endTime = $data['end_time'].':00';
+        $taskType = TaskType::from($data['task_type']);
+
+        $clash = $this->clashService->detectForCandidate(
+            scheduleDate: $data['schedule_date'],
+            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+            campusId: (int) $data['campus_id'],
+            buildingId: (int) $data['building_id'],
+            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+            startTime: $startTime,
+            endTime: $endTime,
+            taskType: $taskType,
+            ignoreOcsSlotId: $ocsSlot->id,
+        );
+
+        $allowClash = (bool) ($data['allow_clash'] ?? false);
+        if ($clash['has_clash'] && ! $allowClash) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Schedule clash detected across faculty or room.',
+                'data' => $clash,
+            ], 409);
+        }
+
+        $oldValues = $ocsSlot->toArray();
+        $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
+        $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+
+        $ocsSlot->update([
+            'ocs_division_id' => $data['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
+            'schedule_date' => $data['schedule_date'],
+            'weekday' => $dateObj->dayOfWeekIso,
+            'campus_id' => (int) $data['campus_id'],
+            'building_id' => (int) $data['building_id'],
+            'room_id' => $data['room_id'] ?? null,
+            'batch_id' => $data['batch_id'] ?? null,
+            'batch_display' => $data['batch_display'] ?? null,
+            'short_class_label' => $data['short_class_label'] ?? null,
+            'faculty_id' => $data['faculty_id'] ?? null,
+            'subject' => $data['subject'] ?? null,
+            'task_type' => $taskType->value,
+            'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
+            'start_time' => $startTime,
+            'end_time' => $endTime,
+            'duration_minutes' => $duration,
+            'day_rule' => $data['day_rule'] ?? $ocsSlot->day_rule,
+            'is_clash_ignored' => $clash['has_clash'] && $allowClash,
+            'clash_summary' => $clash['has_clash'] ? $clash : null,
+        ]);
+
+        $dprTask = $this->syncService->syncSlot($ocsSlot->fresh());
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'OcsSlot',
+            'entity_id' => $ocsSlot->id,
+            'action' => 'UPDATE_SLOT',
+            'old_values' => $oldValues,
+            'new_values' => $ocsSlot->fresh()->toArray(),
+            'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'slot' => $ocsSlot->fresh(['faculty', 'room', 'building', 'campus', 'dprTask']),
+                'dpr_task' => $dprTask,
+                'clash_check' => $clash,
+            ],
+        ]);
+    }
+
+    public function destroy(Request $request, OcsSlot $ocsSlot): JsonResponse
+    {
+        $oldValues = $ocsSlot->toArray();
+        $slotId = $ocsSlot->id;
+
+        $this->syncService->deleteSlotAndResync($ocsSlot);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'OcsSlot',
+            'entity_id' => $slotId,
+            'action' => 'DELETE_SLOT',
+            'old_values' => $oldValues,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Slot deleted and Faculty DPR synced.',
+        ]);
+    }
+
+    public function publish(PublishScheduleRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        $publication = $this->publicationService->publishForDate(
+            scheduleDate: $data['schedule_date'],
+            stage: PublicationStage::from($data['stage']),
+            actorUserId: (int) $request->user()->id,
+            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : null,
+            notes: $data['notes'] ?? null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $publication->load(['campus', 'publisher']),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function validateLocationHierarchy(array $data): bool
+    {
+        $campusId = (int) $data['campus_id'];
+        $building = Building::query()->find((int) $data['building_id']);
+        if ($building === null || $building->campus_id !== $campusId) {
+            return false;
+        }
+
+        if (isset($data['room_id']) && $data['room_id'] !== null) {
+            $room = Room::query()->find((int) $data['room_id']);
+            if ($room === null || $room->building_id !== $building->id || $room->campus_id !== $campusId) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
