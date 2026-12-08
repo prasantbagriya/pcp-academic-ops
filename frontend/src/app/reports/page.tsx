@@ -1,6 +1,7 @@
 "use client";
 
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { ReportsWorkspace } from "@/components/ReportsWorkspace";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 
@@ -10,7 +11,7 @@ export default function ReportsPage() {
   });
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Visual &amp; Tabular Reports...</div>;
+    return <LoadingState label="Loading Visual & Tabular Reports..." />;
   }
 
   const canAllFaculty = userHasPermission(user, "reports_all_faculty");

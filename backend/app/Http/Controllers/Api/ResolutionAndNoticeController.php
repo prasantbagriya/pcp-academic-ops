@@ -353,13 +353,14 @@ final class ResolutionAndNoticeController extends Controller
 
     public function facultyReportPdf(Request $request, Faculty $faculty): Response
     {
-        $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
-        if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
-            $date = '2026-12-08';
-        }
+        $dateParam = (string) ($request->query('date') ?? $request->query('date_to') ?? now('Asia/Kolkata')->toDateString());
+        $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : '2026-12-08';
+        $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
+        $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
 
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date);
-        $filename = "PCP_Report_{$faculty->faculty_code}_{$date}.pdf";
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo);
+        $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;
+        $filename = "PCP_Report_{$faculty->faculty_code}_{$rangeTag}.pdf";
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',

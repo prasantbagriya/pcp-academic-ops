@@ -531,31 +531,20 @@ export function AppShell({
                 </button>
               )}
 
-              <div className="inline-flex items-center gap-1 shrink-0">
-                <Link
-                  href="/profile"
-                  prefetch={!IS_STATIC_EXPORT}
-                  onClick={(e) => navigateClientHref("/profile", router, e)}
-                  aria-label="My Profile & Bio-Data"
-                  title="My Profile & Bio-Data"
-                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full border btn-tactile shrink-0 ${
-                    pathname === "/profile"
-                      ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                      : "bg-[#F6F8FA] border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
-                  }`}
-                >
-                  <UserCircle className="w-5 h-5" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  aria-label="Sign Out"
-                  title="Sign Out"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] bg-[#F6F8FA] hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-[#010440] hover:text-rose-800 btn-tactile shrink-0"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
+              <Link
+                href="/profile"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/profile", router, e)}
+                aria-label="My Profile & Bio-Data"
+                title="My Profile & Bio-Data"
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border btn-tactile shrink-0 ${
+                  pathname === "/profile"
+                    ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                    : "bg-[#F6F8FA] border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
+                }`}
+              >
+                <UserCircle className="w-5 h-5" />
+              </Link>
 
               {headerActions && <div className="hidden sm:flex items-center gap-2">{headerActions}</div>}
             </div>

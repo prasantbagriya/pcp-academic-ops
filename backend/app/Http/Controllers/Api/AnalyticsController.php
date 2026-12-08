@@ -141,12 +141,20 @@ final class AnalyticsController extends Controller
 
     public function exportDailyExcel(Request $request): StreamedResponse
     {
-        $date = (string) $request->query('date', '2026-12-08');
-        $analytics = $this->dutyService->buildDailyAnalytics($date);
+        $date = (string) ($request->query('date') ?? $request->query('date_to') ?? '2026-12-08');
+        $from = (string) ($request->query('date_from') ?? $date);
+        $to = (string) ($request->query('date_to') ?? $date);
+        if ($from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
+        $analytics = $this->dutyService->buildDailyAnalytics($to);
 
         $tasks = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'creditCampus', 'building', 'room'])
-            ->whereDate('schedule_date', $date)
+            ->whereDate('schedule_date', '>=', $from)
+            ->whereDate('schedule_date', '<=', $to)
+            ->orderBy('schedule_date')
             ->orderBy('campus_id')
             ->orderBy('start_time')
             ->get();
@@ -188,7 +196,7 @@ final class AnalyticsController extends Controller
         foreach ($tasks as $t) {
             $sheet2->fromArray([[
                 $t->id,
-                $date,
+                $t->schedule_date->toDateString(),
                 $t->campus?->code,
                 $t->creditCampus?->code,
                 $t->building?->code,
@@ -206,10 +214,12 @@ final class AnalyticsController extends Controller
             $r++;
         }
 
+        $rangeTag = $from !== $to ? "{$from}_to_{$to}" : $to;
+
         return response()->streamDownload(function () use ($spreadsheet): void {
             $writer = new Xlsx($spreadsheet);
             $writer->save('php://output');
-        }, "PCP_Unified_Daily_Audit_{$date}.xlsx", [
+        }, "PCP_Unified_Audit_{$rangeTag}.xlsx", [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ]);
     }

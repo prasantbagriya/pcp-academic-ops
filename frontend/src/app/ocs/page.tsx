@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
@@ -427,7 +428,7 @@ export default function OcsMatrixPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading OCS workspace...</div>;
+    return <LoadingState label="Loading OCS workspace..." />;
   }
 
   const normalizedSearch = gridSearch.trim().toLowerCase();
@@ -633,7 +634,7 @@ export default function OcsMatrixPage() {
 
         <div className="overflow-x-auto ocs-scroll max-h-[68vh]">
           {busy ? (
-            <div className="p-12 text-center text-sm text-slate-500">Loading matrix...</div>
+            <LoadingState label="Loading OCS matrix..." compact />
           ) : !matrix || visibleColumns.length === 0 ? (
             <div className="p-12 text-center space-y-2">
               <p className="text-sm font-medium text-slate-600">

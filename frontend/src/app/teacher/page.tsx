@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { SideDrawer } from "@/components/SideDrawer";
 import {
@@ -439,7 +440,7 @@ export default function TeacherPortalPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Teacher Portal...</div>;
+    return <LoadingState label="Loading Teacher Portal..." />;
   }
 
   const reportableTasks = (schedule?.tasks || []).filter((t) => t.task_type !== "LUNCH_BREAK");
@@ -496,7 +497,7 @@ export default function TeacherPortalPage() {
         </div>
       }
     >
-      <div className="max-w-4xl mx-auto space-y-4">
+      <div className="max-w-6xl mx-auto space-y-4">
         {/* Clean Faculty Identity Header */}
         <div className="card-clean rounded-xl p-5 bg-white">
           {schedule?.faculty ? (
@@ -703,9 +704,7 @@ export default function TeacherPortalPage() {
         {tab === "schedule" && (
           <>
             {busy && !schedule ? (
-              <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
-                Loading daily schedule...
-              </div>
+              <LoadingState label="Loading daily schedule..." compact />
             ) : !schedule || schedule.tasks.length === 0 ? (
               <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
                 No scheduled classes or duties found for {date}. Check{" "}
@@ -988,9 +987,7 @@ export default function TeacherPortalPage() {
             </div>
 
             {busy && !schedule ? (
-              <div className="card-clean rounded-xl p-8 text-center text-sm text-slate-500">
-                Loading Time Table cum DPR sheet...
-              </div>
+              <LoadingState label="Loading Time Table cum DPR sheet..." compact />
             ) : reportableTasks.length === 0 ? (
               <div className="card-clean rounded-xl p-8 text-center text-sm text-slate-500">
                 No classes or duties assigned on {date}. Choose a scheduled date to fill the evening DPR.

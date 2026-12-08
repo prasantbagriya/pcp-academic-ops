@@ -5,8 +5,12 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarRange,
+  CheckCircle2,
+  ClipboardCheck,
+  Eye,
+  EyeOff,
   KeyRound,
-  Lock,
   LogIn,
   Mail,
   Phone,
@@ -59,6 +63,7 @@ export default function LoginPage() {
   // Sign-in state
   const [identifier, setIdentifier] = useState("rkr@pcp.edu");
   const [password, setPassword] = useState("Pcp@2026");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
@@ -287,63 +292,85 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--surface-canvas)] flex items-center justify-center p-4 lg:p-8">
+    <div className="min-h-screen bg-[var(--surface-canvas)] flex flex-col justify-center p-3 sm:p-6 lg:p-8">
       <div id="firebase-recaptcha-box" />
 
-      <div className="max-w-4xl w-full grid md:grid-cols-12 bg-white rounded-2xl border border-slate-200 overflow-hidden">
-        <div className="md:col-span-5 bg-[#010440] text-white p-8 flex flex-col justify-between">
+      <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl md:rounded-2xl border border-slate-200 overflow-hidden">
+        {/* Compact Mobile Top Header Strip (keeps form immediately above fold on 375x812) */}
+        <div className="md:hidden bg-[#010440] text-white px-4 py-3.5 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#99A637] uppercase tracking-wider">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              PCP Academic Ops
+            </div>
+            <h1 className="text-sm font-bold text-white truncate mt-0.5">
+              Prince Eduhub Portal
+            </h1>
+          </div>
+          <span className="px-2 py-0.5 rounded bg-[#3B4FBF]/40 border border-white/15 text-[10px] font-mono text-[#CCD3D9] shrink-0">
+            Sikar
+          </span>
+        </div>
+
+        {/* Clean Desktop Left Brand Panel */}
+        <div className="hidden md:flex md:col-span-5 bg-[#010440] text-white p-8 flex-col justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#3B4FBF]/30 border border-[#4B71BF]/50 text-[#CCD3D9] font-mono text-xs font-bold">
-              <ShieldCheck className="w-4 h-4 text-[#99A637]" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-[4px] bg-[#3B4FBF]/30 border border-[#4B71BF]/40 text-[#CCD3D9] font-mono text-[11px] font-bold tracking-wide">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#99A637]" />
               PCP ACADEMIC OPS
             </div>
-            <h1 className="text-2xl font-bold mt-5 leading-snug heading-balance">
-              Prince Eduhub Operations Platform
+            <h1 className="text-2xl font-bold mt-6 leading-snug heading-balance">
+              Academic Schedule &amp; Operations Portal
             </h1>
             <p className="text-xs text-[#CCD3D9]/85 mt-3 leading-relaxed">
-              Unified workspace for 7 OCS Matrix Grids, Faculty DPR timelines, Floor Incharge
-              monitoring, and Academic Audits.
+              Manage institutional timetables, room arrival tracking, teacher evening DPR reports,
+              and printable performance records in one workspace.
             </p>
-            <div className="mt-7 space-y-2.5 text-xs text-[#CCD3D9]">
+            <div className="mt-8 space-y-3 text-xs text-[#CCD3D9]">
               <div className="flex items-center gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" />
-                Single Human Identity (emp_code) Clash Shield
+                <CalendarRange className="w-4 h-4 text-[#99A637] shrink-0" />
+                <span>7 OCS Timetable Matrix &amp; Clash Shield</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#4B71BF]" />
-                FCM Push Change-Audit & Brevo + Firebase Recovery
+                <CheckCircle2 className="w-4 h-4 text-[#4B71BF] shrink-0" />
+                <span>Live Floor Queue &amp; Duty Credit Accounting</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" />
-                Campus-Scoped Floor Monitoring + 10m Edit Lock
+                <ClipboardCheck className="w-4 h-4 text-[#99A637] shrink-0" />
+                <span>Evening Time Table cum DPR &amp; PDF Reports</span>
               </div>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-white/10 text-[11px] text-[#CCD3D9]/70">
-            Laravel API + MySQL / MariaDB + Next.js PWA
+          <div className="pt-6 border-t border-white/10 text-[11px] text-[#CCD3D9]/75 flex items-center justify-between">
+            <span>Prince Eduhub · Sikar</span>
+            <span className="font-mono text-[#99A637]">Operations v2</span>
           </div>
         </div>
 
-        <div className="md:col-span-7 p-7 lg:p-9">
+        <div className="md:col-span-7 p-5 sm:p-7 lg:p-9">
           {mode === "login" ? (
             <>
-              <h2 className="text-xl font-bold text-[#010440]">Sign in</h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Enter Email, Faculty Code, or Mobile Number (e.g.{" "}
-                <code className="font-mono text-[#3B4FBF]">rkr@pcp.edu</code> or{" "}
-                <code className="font-mono text-[#3B4FBF]">RSZ</code>)
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-bold text-[#010440]">Sign in to account</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Use Email, Faculty Code, or Registered Mobile (e.g.{" "}
+                    <code className="font-mono text-[#3B4FBF]">rkr@pcp.edu</code> /{" "}
+                    <code className="font-mono text-[#3B4FBF]">RSZ</code>)
+                  </p>
+                </div>
+              </div>
 
               {loginSuccessMsg && (
-                <div className="mt-4 p-3 rounded-xl bg-[#99A637]/15 border border-[#99A637] text-xs font-medium text-[#010440]">
+                <div className="mt-4 p-3 rounded-lg bg-[#99A637]/15 border border-[#99A637]/60 text-xs font-medium text-[#010440]">
                   {loginSuccessMsg}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 space-y-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#010440] mb-1">
                     Email, Faculty Code, or Mobile
                   </label>
                   <input
@@ -352,12 +379,12 @@ export default function LoginPage() {
                     onChange={(e) => setIdentifier(e.target.value)}
                     required
                     placeholder="rkr@pcp.edu, RSZ, or 98XXXXXXXX"
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                   />
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-semibold text-[#010440]">
                       Password
                     </label>
@@ -374,18 +401,25 @@ export default function LoginPage() {
                   </div>
                   <div className="relative">
                     <input
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3 py-2 pr-10 text-sm border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
-                    <Lock className="w-4 h-4 text-[#4B71BF] absolute right-3.5 top-3" />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-2.5 top-2 p-1 text-slate-400 hover:text-[#3B4FBF]"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
 
                 {error && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                  <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
                     {error}
                   </div>
                 )}
@@ -393,22 +427,22 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-xl btn-tactile disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-sm font-semibold rounded-lg btn-tactile disabled:opacity-60"
                 >
                   <LogIn className="w-4 h-4" />
                   {submitting ? "Signing in..." : "Sign In"}
                 </button>
               </form>
 
-              <div className="mt-7 pt-5 border-t border-slate-200/60">
-                <div className="flex items-center justify-between mb-3">
+              <div className="mt-5 pt-4 border-t border-slate-200/70">
+                <div className="flex items-center justify-between mb-2.5">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                     Quick Demo Access
                   </span>
                   <span className="text-[11px] font-mono text-slate-400">Pass: Pcp@2026</span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {QUICK_ACCOUNTS.map((acc) => (
                     <button
                       key={acc.identifier}
@@ -418,14 +452,14 @@ export default function LoginPage() {
                         setPassword("Pcp@2026");
                         void doLogin(acc.identifier, "Pcp@2026");
                       }}
-                      className="group text-left px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-[#3B4FBF]/45 hover:bg-[#F6F8FA] btn-tactile"
+                      className="group text-left px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 hover:bg-[#F6F8FA] btn-tactile"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[#010440] truncate flex items-center gap-1">
                           {acc.label}
                           <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-[#3B4FBF]" />
                         </span>
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#4B71BF]">
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#4B71BF] shrink-0">
                           {acc.badge}
                         </span>
                       </div>

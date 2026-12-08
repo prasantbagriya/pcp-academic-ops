@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Edit3, Plus, Search, Shield, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -204,7 +205,7 @@ export default function UsersAccessControlPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Super Admin Access Manager...</div>;
+    return <LoadingState label="Loading Super Admin Access Manager..." />;
   }
 
   const usersList = payload?.users || [];
@@ -305,7 +306,7 @@ export default function UsersAccessControlPage() {
           </div>
 
           {busy && usersList.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">Loading user accounts...</div>
+            <LoadingState label="Loading user accounts..." compact />
           ) : (
             <div className="overflow-x-auto ocs-scroll">
               <table className="w-full min-w-[980px] text-xs text-left tabular-nums">

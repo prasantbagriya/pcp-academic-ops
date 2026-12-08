@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Building2, Clock, Plus, Search, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type { BootstrapData, DprTaskItem, FacultySummary, TaskType } from "@/lib/types";
@@ -154,7 +155,7 @@ export default function FacultyDprPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Faculty DPR workspace...</div>;
+    return <LoadingState label="Loading Faculty DPR workspace..." />;
   }
 
   const rulerStart = 360;
@@ -258,9 +259,13 @@ export default function FacultyDprPage() {
         {/* Right Daily DPR Timeline */}
         <div className="lg:col-span-8 space-y-4">
           {busy || !dpr ? (
-            <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
-              {busy ? "Loading unified faculty DPR..." : "Select a faculty member."}
-            </div>
+            busy ? (
+              <LoadingState label="Loading unified faculty DPR..." compact />
+            ) : (
+              <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
+                Select a faculty member.
+              </div>
+            )
           ) : (
             <>
               <div className="card-clean rounded-xl p-5 space-y-4">

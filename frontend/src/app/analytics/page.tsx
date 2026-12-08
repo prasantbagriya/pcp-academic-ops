@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import {
@@ -199,7 +200,7 @@ export default function AnalyticsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading analytics...</div>;
+    return <LoadingState label="Loading analytics..." />;
   }
 
   const h = analytics?.headline;
@@ -388,7 +389,7 @@ export default function AnalyticsPage() {
         />
 
         <div className="p-4">
-          {busy && !analytics && <div className="text-sm text-slate-500">Loading data...</div>}
+          {busy && !analytics && <LoadingState label="Loading analytics data..." compact />}
 
           {tab === "clashes" && analytics && (
             <div className="overflow-x-auto ocs-scroll">

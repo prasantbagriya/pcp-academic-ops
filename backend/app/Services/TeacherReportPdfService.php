@@ -23,20 +23,50 @@ final class TeacherReportPdfService
     /**
      * @return array<string, mixed>
      */
-    public function buildReportData(Faculty $faculty, string $date): array
-    {
+    public function buildReportData(
+        Faculty $faculty,
+        string $date,
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+    ): array {
         $faculty->loadMissing(['homeCampus']);
-        $window = $this->windowService->windowForDate($date);
+
+        $anchorDate = Carbon::canBeCreatedFromFormat($date, 'Y-m-d') ? $date : now('Asia/Kolkata')->toDateString();
+        $resolvedTo = $dateTo !== null && Carbon::canBeCreatedFromFormat($dateTo, 'Y-m-d') ? $dateTo : $anchorDate;
+        $resolvedFrom = $dateFrom !== null && Carbon::canBeCreatedFromFormat($dateFrom, 'Y-m-d') ? $dateFrom : $resolvedTo;
+        if ($resolvedFrom > $resolvedTo) {
+            [$resolvedFrom, $resolvedTo] = [$resolvedTo, $resolvedFrom];
+        }
+
+        $window = $this->windowService->windowForDate($resolvedTo);
 
         $dailyTasks = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $date)
+            ->whereDate('schedule_date', $resolvedTo)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time')
             ->get();
 
-        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($date);
+        $periodTasks = FacultyDprTask::query()
+            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
+            ->where('faculty_id', $faculty->id)
+            ->whereDate('schedule_date', '>=', $resolvedFrom)
+            ->whereDate('schedule_date', '<=', $resolvedTo)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->orderBy('schedule_date')
+            ->orderBy('start_time')
+            ->get();
+
+        $periodSummary = [
+            'tasks_count' => $periodTasks->count(),
+            'held_count' => $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count(),
+            'eod_count' => $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count(),
+            'scheduled_hours' => round(((int) $periodTasks->sum('duration_minutes')) / 60, 2),
+            'credited_hours' => round(((int) $periodTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0))) / 60, 2),
+        ];
+
+        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
 
         $weekTasks = FacultyDprTask::query()
@@ -86,16 +116,20 @@ final class TeacherReportPdfService
         $dailyEodReport = TeacherDailyEodReport::query()
             ->with('submittedBy:id,name,role')
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $date)
+            ->whereDate('schedule_date', $resolvedTo)
             ->first();
 
         return [
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
             'faculty' => $faculty,
-            'date' => $date,
+            'date' => $resolvedTo,
+            'date_from' => $resolvedFrom,
+            'date_to' => $resolvedTo,
             'window' => $window,
             'daily_summary' => $dailySummary,
+            'period_summary' => $periodSummary,
             'daily_tasks' => $dailyTasks,
+            'period_tasks' => $periodTasks,
             'daily_eod_report' => $dailyEodReport,
             'weekly_days' => $weeklyDays,
             'objections' => $objections,
@@ -103,9 +137,13 @@ final class TeacherReportPdfService
         ];
     }
 
-    public function renderPdfBinary(Faculty $faculty, string $date): string
-    {
-        $data = $this->buildReportData($faculty, $date);
+    public function renderPdfBinary(
+        Faculty $faculty,
+        string $date,
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+    ): string {
+        $data = $this->buildReportData($faculty, $date, $dateFrom, $dateTo);
 
         return Pdf::loadView('pdf.teacher_report', $data)
             ->setPaper('a4', 'portrait')

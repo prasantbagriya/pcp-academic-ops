@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Flag, Lock, Plus, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest } from "@/lib/api";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
@@ -155,7 +156,7 @@ export default function ResolutionsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Resolutions Center...</div>;
+    return <LoadingState label="Loading Resolutions Center..." />;
   }
 
   const list = canApprove ? adminResolutions : teacherResolutions;
@@ -285,9 +286,7 @@ export default function ResolutionsPage() {
 
         {/* Requests Table (Compact Horizontal-Scroll) */}
         {busy && filteredList.length === 0 ? (
-          <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
-            Loading resolution records...
-          </div>
+          <LoadingState label="Loading resolution records..." compact />
         ) : filteredList.length === 0 ? (
           <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
             No resolution requests match the selected filters.

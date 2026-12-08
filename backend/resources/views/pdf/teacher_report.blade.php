@@ -112,7 +112,10 @@
         <div class="meta-line">
             EMP: {{ $faculty->emp_code ?: '—' }} · Campus: {{ $faculty->homeCampus?->code ?: '—' }} · Subject: {{ $faculty->subject ?: 'General' }}
             <br />
-            Daily Report Date: {{ $date }} ({{ $window['day_name'] }}) · Week: {{ $window['week_label'] }} · Resolution Cutoff: {{ $window['resolution_deadline_label'] }} ({{ $window['is_finalized'] ? 'FINALIZED' : 'OPEN' }})
+            @if (!empty($date_from) && !empty($date_to) && $date_from !== $date_to)
+                Selected Period: {{ $date_from }} to {{ $date_to }} ({{ $period_summary['tasks_count'] ?? 0 }} tasks · {{ $period_summary['scheduled_hours'] ?? 0 }}h sched / {{ $period_summary['credited_hours'] ?? 0 }}h cred) ·
+            @endif
+            Daily Date: {{ $date }} ({{ $window['day_name'] }}) · Week: {{ $window['week_label'] }} · Resolution Cutoff: {{ $window['resolution_deadline_label'] }} ({{ $window['is_finalized'] ? 'FINALIZED' : 'OPEN' }})
         </div>
     </div>
 
@@ -203,6 +206,47 @@
             <strong>Sign.:</strong> {{ $daily_eod_report->faculty_signature ?: $faculty->name }} ·
             <strong>Submitted:</strong> {{ $daily_eod_report->submitted_at?->setTimezone('Asia/Kolkata')->format('d M Y, h:i A') }} IST
         </div>
+    @endif
+
+    @if (!empty($date_from) && !empty($date_to) && $date_from !== $date_to && isset($period_tasks))
+        <h2>1B. Selected Period Task Breakdown ({{ $date_from }} to {{ $date_to }})</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Location &amp; Batch</th>
+                    <th>Floor Log</th>
+                    <th>EOD Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($period_tasks as $pt)
+                    <tr>
+                        <td>{{ $pt->schedule_date->toDateString() }}</td>
+                        <td>{{ substr((string) $pt->start_time, 0, 5) }}–{{ substr((string) $pt->end_time, 0, 5) }}</td>
+                        <td>{{ $pt->campus?->code }} {{ $pt->room?->room_no ? '· '.$pt->room->room_no : '' }} — {{ $pt->batch_display ?: $pt->task_type->label() }}</td>
+                        <td>
+                            @if ($pt->monitoringLog)
+                                {{ $pt->monitoringLog->status->value }} ({{ $pt->monitoringLog->credit_minutes }}m)
+                            @else
+                                Pending
+                            @endif
+                        </td>
+                        <td>
+                            @if ($pt->eodTeachingLog)
+                                {{ str_replace('_', ' ', $pt->eodTeachingLog->eod_status ?? 'COMPLETED') }}
+                                @if ($pt->eodTeachingLog->topic_name) · {{ $pt->eodTeachingLog->topic_name }} @endif
+                            @else
+                                —
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5">No tasks scheduled in selected period ({{ $date_from }} to {{ $date_to }}).</td></tr>
+                @endforelse
+            </tbody>
+        </table>
     @endif
 
     <h2>2. Weekly Report ({{ $window['week_label'] }} — Monday to Sunday)</h2>

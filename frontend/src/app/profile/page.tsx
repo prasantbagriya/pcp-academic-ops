@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Building2, IdCard, Search, Shield, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { SideDrawer } from "@/components/SideDrawer";
@@ -115,7 +116,7 @@ export default function ProfileAndDirectoryPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Profile & Bio-Data...</div>;
+    return <LoadingState label="Loading Profile & Bio-Data..." />;
   }
 
   return (

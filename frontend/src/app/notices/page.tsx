@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, FileText, Plus, Send } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest, downloadTeacherReportPdf } from "@/lib/api";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
@@ -110,7 +111,7 @@ export default function NoticesPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Notices &amp; PDFs...</div>;
+    return <LoadingState label="Loading Notices & PDFs..." />;
   }
 
   return (
@@ -189,9 +190,7 @@ export default function NoticesPage() {
         )}
 
         {busy && notices.length === 0 ? (
-          <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
-            Loading notices...
-          </div>
+          <LoadingState label="Loading notices..." compact />
         ) : notices.length === 0 ? (
           <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
             No official notices or complaints recorded yet.

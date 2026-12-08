@@ -146,22 +146,34 @@ export async function downloadAuthorizedFile(
   URL.revokeObjectURL(url);
 }
 
-export async function downloadExcelExport(date: string): Promise<void> {
+export async function downloadExcelExport(
+  date: string,
+  dateFrom?: string,
+  dateTo?: string
+): Promise<void> {
+  const qs = new URLSearchParams({ date });
+  if (dateFrom) qs.set("date_from", dateFrom);
+  if (dateTo) qs.set("date_to", dateTo);
+  const tag = dateFrom && dateTo && dateFrom !== dateTo ? `${dateFrom}_to_${dateTo}` : date;
   return downloadAuthorizedFile(
-    `/exports/daily-excel?date=${encodeURIComponent(date)}`,
-    `PCP_Unified_Daily_Audit_${date}.xlsx`
+    `/exports/daily-excel?${qs.toString()}`,
+    `PCP_Unified_Audit_${tag}.xlsx`
   );
 }
 
 export async function downloadTeacherReportPdf(
   date: string,
   facultyCode = "REPORT",
-  facultyId?: number
+  facultyId?: number,
+  dateFrom?: string,
+  dateTo?: string
 ): Promise<void> {
-  const path = facultyId
-    ? `/faculty/${facultyId}/report-pdf?date=${encodeURIComponent(date)}`
-    : `/teacher/report-pdf?date=${encodeURIComponent(date)}`;
-  return downloadAuthorizedFile(path, `PCP_Report_${facultyCode}_${date}.pdf`);
+  const qs = new URLSearchParams({ date });
+  if (dateFrom) qs.set("date_from", dateFrom);
+  if (dateTo) qs.set("date_to", dateTo);
+  const basePath = facultyId ? `/faculty/${facultyId}/report-pdf` : "/teacher/report-pdf";
+  const tag = dateFrom && dateTo && dateFrom !== dateTo ? `${dateFrom}_to_${dateTo}` : date;
+  return downloadAuthorizedFile(`${basePath}?${qs.toString()}`, `PCP_Report_${facultyCode}_${tag}.pdf`);
 }
 
 export async function downloadReportCsv(

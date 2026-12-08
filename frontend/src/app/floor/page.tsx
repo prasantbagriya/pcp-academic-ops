@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Building2, CheckCircle2, Clock, LayoutGrid, List, Lock, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -229,7 +230,7 @@ export default function FloorQueuePage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading Floor Incharge Queue...</div>;
+    return <LoadingState label="Loading Floor Incharge Queue..." />;
   }
 
   return (
@@ -401,7 +402,7 @@ export default function FloorQueuePage() {
       )}
 
       {busy ? (
-        <div className="p-10 text-center text-sm text-slate-500">Loading room &amp; teacher queue...</div>
+        <LoadingState label="Loading room & teacher queue..." compact />
       ) : visibleTasks.length === 0 ? (
         <div className="card-clean rounded-md p-10 text-center text-xs text-slate-500">
           No active room assignments match your current floor / time-window / teacher filter.

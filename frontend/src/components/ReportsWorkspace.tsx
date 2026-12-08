@@ -16,6 +16,7 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import {
   apiRequest,
@@ -490,13 +491,25 @@ export function ReportsWorkspace({
     ...(data?.visual_series.campus_comparison.map((c) => Math.max(c.scheduled_hours, c.credit_hours)) || [1])
   );
 
+  const activeDateFrom = dateFrom || data?.date_from || "2026-12-08";
+  const activeDateTo = dateTo || data?.date_to || "2026-12-08";
+
   const exportParams = {
     scope: !canAllFaculty || forcedFacultyId || scope === "INDIVIDUAL" ? "INDIVIDUAL" : "ALL",
     facultyId: effectiveFacultyId ? Number(effectiveFacultyId) : undefined,
     campusId: campusId ? Number(campusId) : undefined,
-    dateFrom: data?.date_from || dateFrom || undefined,
-    dateTo: data?.date_to || dateTo || undefined,
+    dateFrom: activeDateFrom,
+    dateTo: activeDateTo,
   };
+
+  async function runDownload(task: () => Promise<void>) {
+    setError(null);
+    try {
+      await task();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to download report.");
+    }
+  }
 
   const tabOptions = useMemo(() => {
     const items: Array<{ id: ReportSubTab; label: string }> = [
@@ -556,104 +569,121 @@ export function ReportsWorkspace({
       {/* Controls & Granularity Toolbar */}
       <div className="card-clean rounded-md p-3.5 bg-white space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center justify-start gap-1.5">
-            {canSwitchScope && (
-              <>
+          {canSwitchScope && (
+            <div className="flex flex-wrap items-center justify-start gap-1.5">
+              <button
+                type="button"
+                onClick={() => setScope("ALL")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                  scope === "ALL"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
+                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                All Faculty Combined
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope("INDIVIDUAL")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                  scope === "INDIVIDUAL"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
+                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                Individual Teacher
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 w-full lg:w-auto">
+            {(data?.selected_faculty || !canAllFaculty) && (
+              <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#010440] text-white text-xs font-semibold truncate min-w-0">
+                  {data?.selected_faculty
+                    ? `${data.selected_faculty.faculty_code} · ${data.selected_faculty.name}`
+                    : `${user.faculty?.faculty_code || "TEACHER"} · ${user.name}`}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setScope("ALL")}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
-                    scope === "ALL"
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                  }`}
+                  onClick={() =>
+                    void runDownload(() =>
+                      downloadTeacherReportPdf(
+                        activeDateTo,
+                        data?.selected_faculty?.faculty_code ||
+                          user.faculty?.faculty_code ||
+                          "REPORT",
+                        canAllFaculty && data?.selected_faculty
+                          ? data.selected_faculty.id
+                          : undefined,
+                        activeDateFrom,
+                        activeDateTo
+                      )
+                    )
+                  }
+                  className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap btn-tactile"
                 >
-                  <Users className="w-3.5 h-3.5" />
-                  All Faculty Combined
+                  <FileText className="w-3.5 h-3.5" />
+                  Individual PDF
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setScope("INDIVIDUAL")}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
-                    scope === "INDIVIDUAL"
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                  }`}
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  Individual Teacher
-                </button>
-              </>
+              </div>
             )}
 
-            {data?.selected_faculty && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#010440] text-white text-xs font-semibold">
-                {data.selected_faculty.faculty_code} · {data.selected_faculty.name}
-              </span>
-            )}
-          </div>
+            {(canMasterPdf || canExportExcel) && (
+              <div className="flex items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
+                {canMasterPdf && (
+                  <button
+                    type="button"
+                    onClick={() => void runDownload(() => downloadMasterReportPdf(exportParams))}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Master PDF
+                  </button>
+                )}
 
-          <div className="flex flex-wrap items-center justify-start gap-1.5">
-            {(!canAllFaculty || data?.selected_faculty) && (
-              <button
-                type="button"
-                onClick={() =>
-                  void downloadTeacherReportPdf(
-                    data?.date_to || "2026-12-08",
-                    data?.selected_faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
-                    canAllFaculty && data?.selected_faculty ? data.selected_faculty.id : undefined
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap btn-tactile"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                Individual PDF
-              </button>
-            )}
-
-            {canMasterPdf && (
-              <button
-                type="button"
-                onClick={() => void downloadMasterReportPdf(exportParams)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Master PDF
-              </button>
-            )}
-
-            {canExportExcel && (
-              <button
-                type="button"
-                onClick={() => void downloadExcelExport(data?.date_to || "2026-12-08")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap btn-tactile"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
-                Excel .xlsx
-              </button>
+                {canExportExcel && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runDownload(() =>
+                        downloadExcelExport(activeDateTo, activeDateFrom, activeDateTo)
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap btn-tactile"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
+                    Excel .xlsx
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
 
-        {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom */}
-        <div className="flex flex-wrap items-center justify-start gap-1.5 pt-2 border-t border-slate-200/60">
-          <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
+        {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom — STRICT 1 LINE ON MOBILE */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 pt-2 border-t border-slate-200/60">
+          <span className="text-[10px] font-bold uppercase text-[#4B71BF] shrink-0">
             Report Period:
           </span>
-          {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => applyPreset(p)}
-              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold capitalize border whitespace-nowrap btn-tactile ${
-                periodPreset === p
-                  ? "bg-[#010440] text-white border-[#010440]"
-                  : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-              }`}
-            >
-              {p}
-            </button>
-          ))}
+          <div className="grid grid-cols-4 gap-1 w-full sm:w-auto sm:flex sm:flex-wrap sm:gap-1.5">
+            {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => applyPreset(p)}
+                className={`px-1 sm:px-3 py-1.5 rounded-[4px] text-[11px] sm:text-xs font-semibold capitalize border text-center whitespace-nowrap btn-tactile ${
+                  periodPreset === p
+                    ? "bg-[#010440] text-white border-[#010440]"
+                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Selectors & Parallel Date Range Row */}
@@ -757,9 +787,7 @@ export function ReportsWorkspace({
       )}
 
       {loading && !data ? (
-        <div className="card-clean rounded-md p-10 text-center text-xs text-slate-500">
-          Building visual &amp; tabular reports...
-        </div>
+        <LoadingState label="Building visual & tabular reports..." compact />
       ) : (
         data &&
         k && (
@@ -993,7 +1021,7 @@ export function ReportsWorkspace({
 
                         <button
                           type="button"
-                          onClick={() => void downloadReportCsv(currentTab, exportParams)}
+                          onClick={() => void runDownload(() => downloadReportCsv(currentTab, exportParams))}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold btn-tactile"
                         >
                           <Download className="w-3.5 h-3.5" />

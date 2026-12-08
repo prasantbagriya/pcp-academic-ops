@@ -163,6 +163,12 @@ final class ReportBuilderTest extends TestCase
 
         // Teacher cannot access consolidated master PDF
         $this->get('/api/v1/reports/master-pdf')->assertStatus(403);
+
+        // Teacher can download date-range Individual PDF for any selected dates (even range spanning empty days)
+        $rangePdf = $this->get('/api/v1/teacher/report-pdf?date_from=2026-12-01&date_to=2026-12-08');
+        $rangePdf->assertOk();
+        $this->assertStringStartsWith('application/pdf', (string) $rangePdf->headers->get('Content-Type'));
+        $this->assertStringStartsWith('%PDF-', (string) $rangePdf->getContent());
     }
 
     public function test_admin_can_build_all_faculty_and_individual_teacher_reports_plus_master_pdf(): void
