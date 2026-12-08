@@ -221,7 +221,7 @@ export default function UsersAccessControlPage() {
         <button
           type="button"
           onClick={openCreateDrawer}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
         >
           <UserPlus className="w-3.5 h-3.5" />
           Add User / Staff
@@ -260,7 +260,7 @@ export default function UsersAccessControlPage() {
                 onClick={() => setRoleFilter(chip.id)}
                 className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
                   roleFilter === chip.id
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
                     : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                 }`}
               >
@@ -391,7 +391,7 @@ export default function UsersAccessControlPage() {
                           <button
                             type="button"
                             onClick={() => openEditDrawer(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold btn-tactile"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[11px] font-semibold btn-tactile"
                           >
                             <Edit3 className="w-3 h-3" />
                             Access
@@ -699,7 +699,7 @@ export default function UsersAccessControlPage() {
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               {saving ? "Saving..." : editingUser ? "Save Access Changes" : "Create Account"}
             </button>

@@ -223,7 +223,7 @@ export function ProfileBioCard({
               <button
                 type="button"
                 onClick={startEdit}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit Bio-Data
@@ -508,7 +508,7 @@ export function ProfileBioCard({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
               {saving ? "Saving..." : "Save Bio-Data"}

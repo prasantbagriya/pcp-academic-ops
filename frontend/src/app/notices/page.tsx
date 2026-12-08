@@ -134,7 +134,7 @@ export default function NoticesPage() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
             >
               <Plus className="w-3.5 h-3.5" />
               Issue Notice / Complaint
@@ -261,7 +261,7 @@ export default function NoticesPage() {
                         <button
                           type="button"
                           onClick={() => void acknowledgeNotice(n.id)}
-                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] font-semibold btn-tactile"
+                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 font-semibold btn-tactile"
                         >
                           Acknowledge
                         </button>
@@ -384,7 +384,7 @@ export default function NoticesPage() {
               <button
                 type="submit"
                 disabled={sending}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] font-semibold disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 font-semibold disabled:opacity-60"
               >
                 <Send className="w-3.5 h-3.5" />
                 {sending ? "Sending..." : "Send Email + PDF + Push"}

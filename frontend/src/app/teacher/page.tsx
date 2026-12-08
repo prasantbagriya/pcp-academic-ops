@@ -891,7 +891,7 @@ export default function TeacherPortalPage() {
                                     <button
                                       type="button"
                                       onClick={() => openEodDrawer(t)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
                                     >
                                       <BookOpenCheck className="w-3 h-3" />
                                       {t.eod_teaching_log ? "Edit EOD" : "Log EOD"}
@@ -1434,7 +1434,7 @@ export default function TeacherPortalPage() {
                               setDate(day.date);
                               setTab("schedule");
                             }}
-                            className="px-2.5 py-1 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                            className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
                           >
                             View Day
                           </button>
@@ -1568,7 +1568,7 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setEodTask(null)}
-                className="px-3.5 py-2 text-xs font-semibold border border-[#CCD3D9] hover:border-[#010440] bg-white rounded-[4px] btn-tactile"
+                className="px-3.5 py-2 text-xs font-semibold border border-[#CCD3D9] hover:border-[#3B4FBF]/70 bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
@@ -1675,14 +1675,14 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setResTask(null)}
-                className="px-3.5 py-2 text-xs font-semibold border border-[#CCD3D9] hover:border-[#010440] bg-white rounded-[4px] btn-tactile"
+                className="px-3.5 py-2 text-xs font-semibold border border-[#CCD3D9] hover:border-[#3B4FBF]/70 bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={resSubmitting}
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] border border-[#3B4FBF] hover:border-[#010440] text-white rounded-[4px] btn-tactile disabled:opacity-60"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#2d3fa6] border border-[#3B4FBF] hover:border-[#3B4FBF]/70 text-white rounded-[4px] btn-tactile disabled:opacity-60"
               >
                 {resSubmitting ? "Submitting..." : "Send to Admin Incharge"}
               </button>

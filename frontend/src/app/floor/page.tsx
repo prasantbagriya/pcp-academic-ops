@@ -351,7 +351,7 @@ export default function FloorQueuePage() {
                 onClick={() => setQueueFilter(f.id as typeof queueFilter)}
                 className={`px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                   queueFilter === f.id
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
                     : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                 }`}
               >
@@ -475,7 +475,7 @@ export default function FloorQueuePage() {
                           type="button"
                           disabled={blockedPremature || (locked && user.role !== "ADMIN_HEAD")}
                           onClick={() => openLogger(t)}
-                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {blockedPremature
                             ? `Starts ${t.start_time}`
@@ -563,7 +563,7 @@ export default function FloorQueuePage() {
                             type="button"
                             disabled={blockedPremature || (locked && user.role !== "ADMIN_HEAD")}
                             onClick={() => openLogger(t)}
-                            className="px-2.5 py-1 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             {blockedPremature
                               ? `Starts ${t.start_time}`
@@ -631,7 +631,7 @@ export default function FloorQueuePage() {
                       type="button"
                       disabled={blockedPremature || (locked && user.role !== "ADMIN_HEAD")}
                       onClick={() => openLogger(t)}
-                      className="px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50"
                     >
                       {blockedPremature
                         ? `Wait ${t.start_time}`
@@ -684,7 +684,7 @@ export default function FloorQueuePage() {
                     onClick={() => setStatus(opt.id)}
                     className={`py-2 px-3 rounded-[4px] text-xs font-semibold border btn-tactile ${
                       status === opt.id
-                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
                         : "bg-white text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                     }`}
                   >
@@ -797,7 +797,7 @@ export default function FloorQueuePage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] rounded-[4px] btn-tactile"
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 rounded-[4px] btn-tactile"
               >
                 Apply Directly
               </button>

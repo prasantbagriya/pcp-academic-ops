@@ -564,7 +564,7 @@ export function ReportsWorkspace({
                   onClick={() => setScope("ALL")}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                     scope === "ALL"
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
                       : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                   }`}
                 >
@@ -576,7 +576,7 @@ export function ReportsWorkspace({
                   onClick={() => setScope("INDIVIDUAL")}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                     scope === "INDIVIDUAL"
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
                       : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF]"
                   }`}
                 >
@@ -615,7 +615,7 @@ export function ReportsWorkspace({
               <button
                 type="button"
                 onClick={() => void downloadMasterReportPdf(exportParams)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
               >
                 <Download className="w-3.5 h-3.5" />
                 Master PDF
@@ -741,7 +741,7 @@ export function ReportsWorkspace({
             <button
               type="button"
               onClick={() => void loadReport()}
-              className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold whitespace-nowrap btn-tactile"
+              className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
             >
               <Filter className="w-3.5 h-3.5" />
               Generate Report
@@ -994,7 +994,7 @@ export function ReportsWorkspace({
                         <button
                           type="button"
                           onClick={() => void downloadReportCsv(currentTab, exportParams)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border border-[#010440] hover:border-[#3B4FBF] text-xs font-semibold btn-tactile"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold btn-tactile"
                         >
                           <Download className="w-3.5 h-3.5" />
                           Export CSV
@@ -1057,7 +1057,7 @@ export function ReportsWorkspace({
                                         setScope("INDIVIDUAL");
                                         setActiveTab("visuals");
                                       }}
-                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border border-[#3B4FBF] hover:border-[#010440] text-[10px] font-semibold btn-tactile"
+                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[10px] font-semibold btn-tactile"
                                     >
                                       Individual
                                     </button>

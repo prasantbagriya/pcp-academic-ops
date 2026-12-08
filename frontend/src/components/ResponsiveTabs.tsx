@@ -67,7 +67,7 @@ export function ResponsiveTabs<T extends string>({
             onClick={() => onChange(item.id)}
             className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
               active
-                ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
                 : "bg-[#F6F8FA] text-[#010440] border-[#CCD3D9] hover:border-[#3B4FBF] hover:bg-white"
             }`}
           >

@@ -381,7 +381,7 @@ export function AppShell({
                         title={isSlim ? item.label : undefined}
                         className={`relative flex items-center gap-2.5 px-3 min-h-[38px] py-2 rounded-[4px] text-xs font-semibold border btn-tactile ${
                           active
-                            ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#010440]"
+                            ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
                             : "text-[#010440] border-transparent hover:border-[#3B4FBF] hover:bg-[#F1F4F7]"
                         }`}
                       >
@@ -433,7 +433,7 @@ export function AppShell({
               onClick={handleLogout}
               title="Sign Out"
               aria-label="Sign Out"
-              className="p-2 rounded-[4px] bg-white border border-[#CCD3D9] text-[#010440] hover:border-[#010440] hover:bg-[#F1F4F7] btn-tactile shrink-0"
+              className="p-2 rounded-[4px] bg-white border border-[#CCD3D9] text-[#010440] hover:border-[#3B4FBF]/70 hover:bg-[#F1F4F7] btn-tactile shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -645,7 +645,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={triggerTestPush}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] hover:border-[#010440] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
               >
                 <Send className="w-3.5 h-3.5" />
                 Send Test Alert
