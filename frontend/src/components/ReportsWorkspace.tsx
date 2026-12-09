@@ -16,6 +16,10 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import {
+  AdminPunctualityFlagsPanel,
+  AdminWingBreakReportPanel,
+} from "@/components/AdminBreakAndFlagPanels";
 import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
@@ -45,6 +49,8 @@ type ReportSubTab =
   | "batch_summary"
   | "room_utilization"
   | "punctuality_proxy"
+  | "wing_breaks"
+  | "late_flags"
   | "eod"
   | "governance";
 
@@ -587,6 +593,20 @@ export function ReportsWorkspace({
     );
   }, [data, queryTerm]);
 
+  const filteredWingBreakRows = useMemo(() => {
+    const rows = data?.tables.wing_break_analysis?.rows || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.faculty_code} ${r.faculty_name} ${r.home_campus_code} ${r.wings_covered}`
+        .toLowerCase()
+        .includes(queryTerm)
+    );
+  }, [data, queryTerm]);
+
+  const lateFlagsCount =
+    (data?.punctuality_governance?.live_candidates.length || 0) +
+    (data?.punctuality_governance?.persisted_flags.filter((f) => f.status === "OPEN").length || 0);
+
   const k = data?.headline_kpis;
   const maxCampusHrs = Math.max(
     1,
@@ -638,6 +658,18 @@ export function ReportsWorkspace({
         label: `All Faculty (${filteredFacultyRows.length})`,
       });
     }
+    if (canAllFaculty && !forcedFacultyId) {
+      items.push(
+        {
+          id: "wing_breaks",
+          label: `Wing & Break Hours (${filteredWingBreakRows.length})`,
+        },
+        {
+          id: "late_flags",
+          label: `Late Flags (${lateFlagsCount})`,
+        }
+      );
+    }
     if (canFloorBuilding && !forcedFacultyId) {
       items.push({
         id: "floor_building",
@@ -653,6 +685,8 @@ export function ReportsWorkspace({
     forcedFacultyId,
     scope,
     filteredFacultyRows.length,
+    filteredWingBreakRows.length,
+    lateFlagsCount,
     filteredDailyRows.length,
     filteredWeeklyRows.length,
     filteredMonthlyRows.length,
@@ -1023,7 +1057,16 @@ export function ReportsWorkspace({
                         : "Select a period or click Generate Report to inspect Building & Floor oversight data."}
                     </div>
                   )
-                ) : !data || !k ? null : currentTab === "visuals" ? (
+                ) : !data || !k ? null : currentTab === "late_flags" ? (
+                  data.punctuality_governance ? (
+                    <AdminPunctualityFlagsPanel
+                      governance={data.punctuality_governance}
+                      facultyOptions={data.faculty_options || []}
+                      canEditSettings={userHasPermission(user, "user_access_management")}
+                      onReload={loadReport}
+                    />
+                  ) : null
+                ) : currentTab === "visuals" ? (
                   <div className="space-y-4">
                     {/* Row 1: Compliance Ring Gauges + Two Multi-Segment Circle Pie Charts */}
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -1690,6 +1733,13 @@ export function ReportsWorkspace({
                           </tbody>
                         </table>
                       </div>
+                    )}
+
+                    {currentTab === "wing_breaks" && data.tables.wing_break_analysis && (
+                      <AdminWingBreakReportPanel
+                        analysis={data.tables.wing_break_analysis}
+                        searchQuery={tableSearch}
+                      />
                     )}
 
                     {currentTab === "eod" && (

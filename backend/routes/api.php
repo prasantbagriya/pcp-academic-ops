@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\OcsMatrixController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\ResolutionAndNoticeController;
+use App\Http\Controllers\Api\SettingsAndGovernanceController;
 use App\Http\Controllers\Api\TeacherPortalController;
 use Illuminate\Support\Facades\Route;
 
@@ -35,6 +36,7 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/push-subscriptions/test', [AuthController::class, 'testPush']);
 
         Route::get('/meta/bootstrap', [MetaController::class, 'bootstrap']);
+        Route::get('/meta/policies', [SettingsAndGovernanceController::class, 'showSettings']);
         Route::get('/notifications', [AnalyticsController::class, 'notifications']);
 
         // Personal Bio-Data Profile (Own data for all users; directory & peer edit strictly gated by permission)
@@ -130,7 +132,20 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
         });
 
-        // Super Admin User, Role & Module Permission Management
+        // Super Admin User, Role, Module Permission & Operational Policy Settings
+        Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {
+            Route::get('/settings', [SettingsAndGovernanceController::class, 'showSettings']);
+            Route::put('/settings', [SettingsAndGovernanceController::class, 'updateSettings']);
+        });
+
+        // Academic Head Punctuality Flag Management (5m single / 3d-8m weekly / lunch break late alerts)
+        Route::get('/admin/punctuality-flags', [SettingsAndGovernanceController::class, 'indexPunctualityFlags'])
+            ->middleware('perm:resolutions_approval,reports_all_faculty,audit_alerts');
+        Route::post('/admin/punctuality-flags', [SettingsAndGovernanceController::class, 'storePunctualityFlag'])
+            ->middleware('perm:resolutions_approval,notices_dispatch');
+        Route::post('/admin/punctuality-flags/{flag}/resolve', [SettingsAndGovernanceController::class, 'resolvePunctualityFlag'])
+            ->middleware('perm:resolutions_approval');
+
         Route::middleware('perm:user_access_management')->prefix('admin/users')->group(function (): void {
             Route::get('/', [AdminUserController::class, 'index']);
             Route::post('/', [AdminUserController::class, 'store']);

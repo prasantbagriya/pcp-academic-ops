@@ -21,6 +21,8 @@ final class ReportBuilderService
 {
     public function __construct(
         private readonly ResolutionWindowService $windowService,
+        private readonly CrossWingBreakAnalysisService $breakAnalysisService,
+        private readonly PunctualityGovernanceService $governanceService,
     ) {}
 
     /**
@@ -184,6 +186,17 @@ final class ReportBuilderService
 
         $selectedFaculty = $facultyId !== null ? $faculties->get($facultyId) : null;
         $canPickFaculty = $viewer->hasPermission('reports_all_faculty', 'notices_dispatch', 'resolutions_approval', 'faculty_dpr');
+        $canAdminBreakAndFlags = $viewer->hasPermission('reports_all_faculty');
+
+        // Separate Cross-Wing & Mid-Break Working Hours Report strictly for Admin / Scheduler panel (NEVER Teachers)
+        $wingBreakAnalysis = $canAdminBreakAndFlags
+            ? $this->breakAnalysisService->buildPeriodReport($tasks)
+            : ['policy' => null, 'summary' => null, 'rows' => []];
+
+        // Academic Head Late Flags (5m single / 3d-8m weekly / Xm lunch break alert)
+        $punctualityGovernance = $canAdminBreakAndFlags
+            ? $this->governanceService->evaluateOverviewFlags($tasks, $dateFrom, $dateTo, $facultyId, $campusId)
+            : null;
 
         return [
             'scope' => $effectiveScope,
@@ -201,6 +214,7 @@ final class ReportBuilderService
             ] : null,
             'headline_kpis' => $headlineKpis,
             'visual_series' => $visualSeries,
+            'punctuality_governance' => $punctualityGovernance,
             'tables' => [
                 'all_faculty_summary' => $allFacultySummary,
                 'daily_attendance' => $dailyRows,
@@ -211,6 +225,7 @@ final class ReportBuilderService
                 'batch_summary' => $batchRows,
                 'room_utilization' => $roomRows,
                 'punctuality_proxy' => $punctualityRows,
+                'wing_break_analysis' => $wingBreakAnalysis,
                 'eod_coverage' => $eodRows,
                 'governance_log' => $governanceRows,
             ],

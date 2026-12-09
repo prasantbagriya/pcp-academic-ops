@@ -1,0 +1,387 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Enums\MonitoringStatus;
+use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
+use App\Enums\UserRole;
+use App\Models\Faculty;
+use App\Models\FacultyDprTask;
+use App\Models\MonitoringLog;
+use App\Models\OperationalPolicy;
+use App\Models\TeacherPunctualityFlag;
+use App\Models\User;
+use Illuminate\Support\Collection;
+
+final class PunctualityGovernanceService
+{
+    public function __construct(
+        private readonly ClashDetectionService $clashService,
+        private readonly ResolutionWindowService $windowService,
+        private readonly DualNotificationService $notificationService,
+    ) {}
+
+    /**
+     * Automatically evaluate single-class late, post-lunch late notification, and rolling weekly late flags
+     * whenever Floor Monitoring saves an attendance entry.
+     */
+    public function syncAndAlertForMonitoringLog(FacultyDprTask $task, MonitoringLog $log, User $actor): void
+    {
+        $task->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'room']);
+        $faculty = $task->faculty;
+        if ($faculty === null || $log->status !== MonitoringStatus::HELD || $log->teacher_arrived_on_time) {
+            return;
+        }
+
+        $lateMins = $this->computeGenuineLateMinutes($task, $log);
+        if ($lateMins <= 0) {
+            return;
+        }
+
+        $policy = OperationalPolicy::current();
+        $taskDate = $task->schedule_date->toDateString();
+        $win = $this->windowService->windowForDate($taskDate);
+        $weekStart = $win['week_start'];
+
+        // 1. Single-Class Late Flag (>= single_class_late_flag_minutes, default 5m)
+        if ($lateMins >= $policy->single_class_late_flag_minutes) {
+            $slotLabel = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+            TeacherPunctualityFlag::query()->updateOrCreate(
+                [
+                    'faculty_id' => $faculty->id,
+                    'flag_scope' => 'SINGLE_LATE',
+                    'flag_date' => $taskDate,
+                ],
+                [
+                    'trigger_mode' => 'AUTO_DETECTED',
+                    'week_start_date' => $weekStart,
+                    'late_days_count' => 1,
+                    'late_minutes_total' => $lateMins,
+                    'trigger_reason' => "Late by {$lateMins}m on {$slotLabel} (threshold ≥{$policy->single_class_late_flag_minutes}m)",
+                    'status' => 'OPEN',
+                ],
+            );
+        }
+
+        // 2. Post-Lunch Break Late Alert (>= lunch_break_late_alert_minutes, default 5m)
+        if ($lateMins >= $policy->lunch_break_late_alert_minutes && $this->isPostLunchTask($task, $policy)) {
+            $slotLabel = substr((string) $task->start_time, 0, 5);
+            $actualIn = $log->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : '—';
+            $reason = "Lunch break overrun: returned {$lateMins}m late for post-lunch slot {$slotLabel} (Actual In {$actualIn}, alert threshold ≥{$policy->lunch_break_late_alert_minutes}m).";
+
+            TeacherPunctualityFlag::query()->updateOrCreate(
+                [
+                    'faculty_id' => $faculty->id,
+                    'flag_scope' => 'LUNCH_LATE',
+                    'flag_date' => $taskDate,
+                ],
+                [
+                    'trigger_mode' => 'AUTO_DETECTED',
+                    'week_start_date' => $weekStart,
+                    'late_days_count' => 1,
+                    'late_minutes_total' => $lateMins,
+                    'trigger_reason' => $reason,
+                    'status' => 'OPEN',
+                ],
+            );
+
+            $adminHeads = User::query()
+                ->where('role', UserRole::ADMIN_HEAD->value)
+                ->where('is_active', true)
+                ->with('pushSubscriptions')
+                ->get();
+
+            foreach ($adminHeads as $head) {
+                $this->notificationService->notifyChange(
+                    faculty: $faculty,
+                    targetUser: $head,
+                    scheduleDate: $taskDate,
+                    eventType: 'LUNCH_BREAK_LATE_ALERT',
+                    eventLabel: 'Lunch Break Late Alert',
+                    title: "Lunch Late Alert: {$faculty->faculty_code} (+{$lateMins}m)",
+                    reason: $reason,
+                    changes: [
+                        ['field' => 'Post-Lunch Slot', 'old' => $slotLabel, 'new' => $actualIn],
+                        ['field' => 'Lunch Delay', 'old' => '0m', 'new' => "+{$lateMins}m (≥{$policy->lunch_break_late_alert_minutes}m)"],
+                    ],
+                    actor: $actor,
+                    targetUrl: '/reports',
+                );
+            }
+        }
+
+        // 3. Rolling Weekly Multi-Day Cumulative Flag (default: >= 3 late days / >= 8m total)
+        $weekTasks = FacultyDprTask::query()
+            ->with('monitoringLog')
+            ->where('faculty_id', $faculty->id)
+            ->whereDate('schedule_date', '>=', $win['week_start'])
+            ->whereDate('schedule_date', '<=', $win['week_end'])
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->get();
+
+        $lateDates = [];
+        $weeklyLateTotal = 0;
+        foreach ($weekTasks as $wt) {
+            if ($wt->monitoringLog === null) {
+                continue;
+            }
+            $wm = $this->computeGenuineLateMinutes($wt, $wt->monitoringLog);
+            if ($wm > 0) {
+                $lateDates[$wt->schedule_date->toDateString()] = true;
+                $weeklyLateTotal += $wm;
+            }
+        }
+
+        $lateDaysCount = count($lateDates);
+        $shouldFlagWeekly = $this->shouldTriggerWeeklyFlag($lateDaysCount, $weeklyLateTotal, $policy);
+
+        if ($shouldFlagWeekly) {
+            TeacherPunctualityFlag::query()->updateOrCreate(
+                [
+                    'faculty_id' => $faculty->id,
+                    'flag_scope' => 'WEEKLY_LATE',
+                    'week_start_date' => $weekStart,
+                ],
+                [
+                    'trigger_mode' => 'AUTO_DETECTED',
+                    'flag_date' => $taskDate,
+                    'late_days_count' => $lateDaysCount,
+                    'late_minutes_total' => $weeklyLateTotal,
+                    'trigger_reason' => "Weekly cumulative late: {$lateDaysCount} days, {$weeklyLateTotal}m total (rule: {$policy->weekly_late_days_threshold}d / {$policy->weekly_late_total_minutes_threshold}m)",
+                    'status' => 'OPEN',
+                ],
+            );
+        }
+    }
+
+    /**
+     * Evaluate live flag candidates & merge with persisted TeacherPunctualityFlag rows for Academic Head.
+     *
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return array<string, mixed>
+     */
+    public function evaluateOverviewFlags(
+        Collection $tasks,
+        string $dateFrom,
+        string $dateTo,
+        ?int $facultyId = null,
+        ?int $campusId = null,
+    ): array {
+        $policy = OperationalPolicy::current();
+
+        $computedCandidates = [];
+        $weeklyBuckets = [];
+
+        foreach ($tasks as $t) {
+            $log = $t->monitoringLog;
+            $fac = $t->faculty;
+            if ($log === null || $fac === null) {
+                continue;
+            }
+            $lateMins = $this->computeGenuineLateMinutes($t, $log);
+            if ($lateMins <= 0) {
+                continue;
+            }
+
+            $dStr = $t->schedule_date->toDateString();
+            $win = $this->windowService->windowForDate($dStr);
+            $wk = $win['week_start'];
+
+            if ($lateMins >= $policy->single_class_late_flag_minutes) {
+                $slotLabel = substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5);
+                $computedCandidates[] = [
+                    'candidate_key' => "SINGLE_LATE::{$fac->id}::{$dStr}::{$t->id}",
+                    'faculty_id' => $fac->id,
+                    'faculty_code' => $fac->faculty_code,
+                    'faculty_name' => $fac->name,
+                    'campus_code' => $fac->homeCampus?->code ?? ($t->campus?->code ?? 'NA'),
+                    'flag_scope' => 'SINGLE_LATE',
+                    'flag_date' => $dStr,
+                    'week_start_date' => $wk,
+                    'week_label' => $win['week_label'],
+                    'late_days_count' => 1,
+                    'late_minutes_total' => $lateMins,
+                    'trigger_reason' => "Single class late +{$lateMins}m on {$slotLabel} (≥{$policy->single_class_late_flag_minutes}m)",
+                ];
+            }
+
+            if ($lateMins >= $policy->lunch_break_late_alert_minutes && $this->isPostLunchTask($t, $policy)) {
+                $slotStart = substr((string) $t->start_time, 0, 5);
+                $actualIn = substr((string) $log->actual_in_time, 0, 5);
+                $computedCandidates[] = [
+                    'candidate_key' => "LUNCH_LATE::{$fac->id}::{$dStr}::{$t->id}",
+                    'faculty_id' => $fac->id,
+                    'faculty_code' => $fac->faculty_code,
+                    'faculty_name' => $fac->name,
+                    'campus_code' => $fac->homeCampus?->code ?? ($t->campus?->code ?? 'NA'),
+                    'flag_scope' => 'LUNCH_LATE',
+                    'flag_date' => $dStr,
+                    'week_start_date' => $wk,
+                    'week_label' => $win['week_label'],
+                    'late_days_count' => 1,
+                    'late_minutes_total' => $lateMins,
+                    'trigger_reason' => "Post-lunch late +{$lateMins}m at {$actualIn} for {$slotStart} (alert ≥{$policy->lunch_break_late_alert_minutes}m)",
+                ];
+            }
+
+            $wbKey = "{$fac->id}::{$wk}";
+            if (! isset($weeklyBuckets[$wbKey])) {
+                $weeklyBuckets[$wbKey] = [
+                    'faculty' => $fac,
+                    'campus_code' => $fac->homeCampus?->code ?? ($t->campus?->code ?? 'NA'),
+                    'week_start' => $wk,
+                    'week_label' => $win['week_label'],
+                    'last_date' => $dStr,
+                    'late_dates' => [],
+                    'late_minutes' => 0,
+                ];
+            }
+            $weeklyBuckets[$wbKey]['late_dates'][$dStr] = true;
+            $weeklyBuckets[$wbKey]['late_minutes'] += $lateMins;
+            if ($dStr > $weeklyBuckets[$wbKey]['last_date']) {
+                $weeklyBuckets[$wbKey]['last_date'] = $dStr;
+            }
+        }
+
+        foreach ($weeklyBuckets as $wb) {
+            $daysCount = count($wb['late_dates']);
+            $minsTotal = (int) $wb['late_minutes'];
+            if ($this->shouldTriggerWeeklyFlag($daysCount, $minsTotal, $policy)) {
+                /** @var Faculty $fac */
+                $fac = $wb['faculty'];
+                $computedCandidates[] = [
+                    'candidate_key' => "WEEKLY_LATE::{$fac->id}::{$wb['week_start']}",
+                    'faculty_id' => $fac->id,
+                    'faculty_code' => $fac->faculty_code,
+                    'faculty_name' => $fac->name,
+                    'campus_code' => $wb['campus_code'],
+                    'flag_scope' => 'WEEKLY_LATE',
+                    'flag_date' => $wb['last_date'],
+                    'week_start_date' => $wb['week_start'],
+                    'week_label' => $wb['week_label'],
+                    'late_days_count' => $daysCount,
+                    'late_minutes_total' => $minsTotal,
+                    'trigger_reason' => "Weekly late breach: {$daysCount} day(s), {$minsTotal}m total (policy: {$policy->weekly_late_days_threshold}d / {$policy->weekly_late_total_minutes_threshold}m)",
+                ];
+            }
+        }
+
+        $persistedFlags = TeacherPunctualityFlag::query()
+            ->with(['faculty.homeCampus', 'flaggedBy:id,name', 'resolvedBy:id,name'])
+            ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->when($campusId !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)))
+            ->where(function ($q) use ($dateFrom, $dateTo): void {
+                $q->whereDate('flag_date', '>=', $dateFrom)
+                    ->whereDate('flag_date', '<=', $dateTo);
+            })
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (TeacherPunctualityFlag $f): array => [
+                'id' => $f->id,
+                'faculty_id' => $f->faculty_id,
+                'faculty_code' => $f->faculty?->faculty_code,
+                'faculty_name' => $f->faculty?->name,
+                'campus_code' => $f->faculty?->homeCampus?->code ?? 'NA',
+                'flag_scope' => $f->flag_scope,
+                'trigger_mode' => $f->trigger_mode,
+                'flag_date' => $f->flag_date->toDateString(),
+                'week_start_date' => $f->week_start_date->toDateString(),
+                'late_days_count' => $f->late_days_count,
+                'late_minutes_total' => $f->late_minutes_total,
+                'trigger_reason' => $f->trigger_reason,
+                'status' => $f->status,
+                'flagged_by_name' => $f->flaggedBy?->name ?? 'System Rule',
+                'resolved_by_name' => $f->resolvedBy?->name,
+                'resolution_note' => $f->resolution_note,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'thresholds' => [
+                'single_class_late_flag_minutes' => $policy->single_class_late_flag_minutes,
+                'weekly_late_days_threshold' => $policy->weekly_late_days_threshold,
+                'weekly_late_total_minutes_threshold' => $policy->weekly_late_total_minutes_threshold,
+                'weekly_flag_require_both' => $policy->weekly_flag_require_both,
+                'lunch_break_late_alert_minutes' => $policy->lunch_break_late_alert_minutes,
+                'lunch_window' => "{$policy->lunch_window_start}–{$policy->lunch_window_end}",
+            ],
+            'live_candidates' => $computedCandidates,
+            'persisted_flags' => $persistedFlags,
+        ];
+    }
+
+    public function computeGenuineLateMinutes(FacultyDprTask $task, MonitoringLog $log): int
+    {
+        if ($log->teacher_arrived_on_time || $log->status !== MonitoringStatus::HELD || $log->actual_in_time === null) {
+            return 0;
+        }
+
+        $schedStart = $this->clashService->toMinutes((string) $task->start_time);
+        $actualIn = $this->clashService->toMinutes((string) $log->actual_in_time);
+
+        return max(0, $actualIn - $schedStart);
+    }
+
+    public function isPostLunchTask(FacultyDprTask $task, OperationalPolicy $policy): bool
+    {
+        if ($task->faculty_id === null || $task->task_type === TaskType::LUNCH_BREAK) {
+            return false;
+        }
+
+        $dateStr = $task->schedule_date->toDateString();
+        $dayTasks = FacultyDprTask::query()
+            ->where('faculty_id', $task->faculty_id)
+            ->whereDate('schedule_date', $dateStr)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->orderBy('start_time')
+            ->get();
+
+        $lunchTasks = $dayTasks->filter(fn (FacultyDprTask $dt): bool => $dt->task_type === TaskType::LUNCH_BREAK);
+        if ($lunchTasks->isNotEmpty()) {
+            /** @var FacultyDprTask $lunch */
+            $lunch = $lunchTasks->sortBy('start_time')->first();
+            $lunchStart = $this->clashService->toMinutes((string) $lunch->start_time);
+            $lunchEnd = $this->clashService->toMinutes((string) $lunch->end_time);
+        } else {
+            $lunchStart = $this->clashService->toMinutes($policy->lunch_window_start.':00');
+            $lunchEnd = $this->clashService->toMinutes($policy->lunch_window_end.':00');
+        }
+
+        $dutyTasks = $dayTasks
+            ->filter(fn (FacultyDprTask $dt): bool => $dt->task_type->countsTowardDutyHours())
+            ->sortBy('start_time')
+            ->values();
+
+        $hasMorningWork = $lunchTasks->isNotEmpty() || $dutyTasks->contains(
+            fn (FacultyDprTask $dt): bool => $this->clashService->toMinutes((string) $dt->end_time) <= $lunchEnd
+        );
+
+        if (! $hasMorningWork) {
+            return false;
+        }
+
+        $firstPostLunch = $dutyTasks->first(function (FacultyDprTask $dt) use ($lunchStart, $lunchEnd): bool {
+            $s = $this->clashService->toMinutes((string) $dt->start_time);
+
+            return $s >= $lunchStart && $s <= ($lunchEnd + 60);
+        });
+
+        return $firstPostLunch !== null && $firstPostLunch->id === $task->id;
+    }
+
+    public function shouldTriggerWeeklyFlag(int $lateDays, int $lateMinutesTotal, OperationalPolicy $policy): bool
+    {
+        $daysHit = $lateDays >= $policy->weekly_late_days_threshold;
+        $minsHit = $lateMinutesTotal >= $policy->weekly_late_total_minutes_threshold;
+
+        if ($policy->weekly_flag_require_both) {
+            return $daysHit && $minsHit;
+        }
+
+        return ($daysHit && $minsHit) || $minsHit;
+    }
+}

@@ -207,6 +207,7 @@ export async function downloadReportCsv(
     | "batch_summary"
     | "room_utilization"
     | "punctuality_proxy"
+    | "wing_breaks"
     | "eod"
     | "governance",
   params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}

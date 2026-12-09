@@ -9,11 +9,14 @@ use App\Enums\TaskType;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\OperationalPolicy;
 use Illuminate\Support\Collection;
 
 final class DutyHoursCalculatorService
 {
-    public function __construct(private readonly ClashDetectionService $clashService) {}
+    public function __construct(
+        private readonly CrossWingBreakAnalysisService $breakService,
+    ) {}
 
     /**
      * Global human-level duty audit across ALL campuses (deduplicated by emp_code/faculty_id),
@@ -24,6 +27,8 @@ final class DutyHoursCalculatorService
      */
     public function buildDailyAnalytics(string $scheduleDate): array
     {
+        $policy = OperationalPolicy::current();
+
         /** @var Collection<int, FacultyDprTask> $allTasks */
         $allTasks = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'creditCampus'])
@@ -61,7 +66,7 @@ final class DutyHoursCalculatorService
             }
 
             $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours());
-            $effective = $this->calculateMergedDuty($dutyTasks);
+            $effective = $this->breakService->analyzeDayTasks($tasks, $policy);
 
             $campusCodes = $tasks->pluck('campus.code')->filter()->unique()->values()->all();
             $creditCampusCodes = $tasks->pluck('creditCampus.code')->filter()->unique()->values()->all();
@@ -69,14 +74,14 @@ final class DutyHoursCalculatorService
 
             $auditedForNorm = $faculty->include_in_low_duty_audit && ! $faculty->is_hod_excluded;
             $deficitMinutes = $auditedForNorm
-                ? max(0, $faculty->min_daily_duty_minutes - $effective['effective_minutes'])
+                ? max(0, $faculty->min_daily_duty_minutes - $effective['admin_effective_working_minutes'])
                 : 0;
 
             $category = null;
             if ($auditedForNorm && $deficitMinutes > 0) {
-                if ($effective['effective_minutes'] < 420) {
+                if ($effective['admin_effective_working_minutes'] < 420) {
                     $category = 'A';
-                } elseif ($effective['effective_minutes'] < 465) {
+                } elseif ($effective['admin_effective_working_minutes'] < 465) {
                     $category = 'B';
                 } else {
                     $category = 'C';
@@ -89,7 +94,7 @@ final class DutyHoursCalculatorService
                         $taskBreakdownMinutes[$typeKey] += $mins;
                     }
                 }
-                $totalGapMinutes += $effective['gap_credit_minutes'];
+                $totalGapMinutes += $effective['mid_break_working_minutes'];
             }
 
             $row = [
@@ -101,12 +106,17 @@ final class DutyHoursCalculatorService
                 'home_campus' => $faculty->homeCampus?->code,
                 'scheduled_campuses' => $campusCodes,
                 'credit_campuses' => $creditCampusCodes,
+                'is_multi_wing' => $effective['is_multi_wing'],
+                'cross_wing_hops' => $effective['cross_wing_hops'],
                 'task_count' => $dutyTasks->count(),
                 'raw_scheduled_minutes' => $effective['raw_minutes'],
+                'pure_class_minutes' => $effective['active_unique_minutes'],
                 'overlap_deducted_minutes' => $effective['overlap_deducted_minutes'],
-                'gap_credit_minutes' => $effective['gap_credit_minutes'],
-                'effective_duty_minutes' => $effective['effective_minutes'],
-                'effective_duty_hours' => round($effective['effective_minutes'] / 60, 2),
+                'gap_credit_minutes' => $effective['mid_break_working_minutes'],
+                'excluded_pre_lunch_minutes' => $effective['excluded_pre_lunch_minutes'],
+                'excess_uncredited_minutes' => $effective['excess_uncredited_minutes'],
+                'effective_duty_minutes' => $effective['admin_effective_working_minutes'],
+                'effective_duty_hours' => round($effective['admin_effective_working_minutes'] / 60, 2),
                 'norm_minutes' => $faculty->min_daily_duty_minutes,
                 'deficit_minutes' => $deficitMinutes,
                 'deficit_hours' => round($deficitMinutes / 60, 2),
@@ -152,6 +162,7 @@ final class DutyHoursCalculatorService
 
         return [
             'schedule_date' => $scheduleDate,
+            'wing_break_analysis' => $this->breakService->buildPeriodReport($allTasks, $policy),
             'headline' => [
                 'unique_human_faculty_scheduled' => count($facultyAudits),
                 'audited_faculty_count' => $auditedCount,
@@ -171,108 +182,6 @@ final class DutyHoursCalculatorService
             'campus_summary' => $campusSummary,
             'low_duty_defaulters' => $lowDutyList,
             'faculty_audits' => $facultyAudits,
-        ];
-    }
-
-    /**
-     * Sweep-line interval merger applying priority rank when intervals overlap and granting <= 15m gap credits.
-     *
-     * @param  Collection<int, FacultyDprTask>  $tasks
-     * @return array{
-     *   raw_minutes: int,
-     *   overlap_deducted_minutes: int,
-     *   gap_credit_minutes: int,
-     *   effective_minutes: int,
-     *   by_type_minutes: array<string, int>
-     * }
-     */
-    private function calculateMergedDuty(Collection $tasks): array
-    {
-        if ($tasks->isEmpty()) {
-            return [
-                'raw_minutes' => 0,
-                'overlap_deducted_minutes' => 0,
-                'gap_credit_minutes' => 0,
-                'effective_minutes' => 0,
-                'by_type_minutes' => [],
-            ];
-        }
-
-        $segments = [];
-        $rawMinutes = 0;
-
-        foreach ($tasks as $task) {
-            $s = $this->clashService->toMinutes((string) $task->start_time);
-            $e = $this->clashService->toMinutes((string) $task->end_time);
-            if ($e <= $s) {
-                continue;
-            }
-            $rawMinutes += ($e - $s);
-            $segments[] = [
-                'start' => $s,
-                'end' => $e,
-                'type' => $task->task_type->value,
-                'priority' => $task->task_type->priorityRank(),
-            ];
-        }
-
-        if ($segments === []) {
-            return [
-                'raw_minutes' => 0,
-                'overlap_deducted_minutes' => 0,
-                'gap_credit_minutes' => 0,
-                'effective_minutes' => 0,
-                'by_type_minutes' => [],
-            ];
-        }
-
-        // Minute-by-minute priority attribution (exact for 1,440 minutes/day max)
-        $minuteWinner = [];
-        foreach ($segments as $seg) {
-            for ($m = $seg['start']; $m < $seg['end']; $m++) {
-                if (! isset($minuteWinner[$m]) || $seg['priority'] < $minuteWinner[$m]['priority']) {
-                    $minuteWinner[$m] = ['type' => $seg['type'], 'priority' => $seg['priority']];
-                }
-            }
-        }
-
-        $byType = [];
-        foreach ($minuteWinner as $winner) {
-            $byType[$winner['type']] = ($byType[$winner['type']] ?? 0) + 1;
-        }
-        $uniqueTaskMinutes = count($minuteWinner);
-
-        // Merge intervals to grant <= 15m gaps between active tasks
-        usort($segments, fn (array $a, array $b): int => [$a['start'], $a['end']] <=> [$b['start'], $b['end']]);
-        $merged = [];
-        foreach ($segments as $seg) {
-            if ($merged === []) {
-                $merged[] = [$seg['start'], $seg['end']];
-
-                continue;
-            }
-            $lastIdx = count($merged) - 1;
-            if ($seg['start'] <= $merged[$lastIdx][1]) {
-                $merged[$lastIdx][1] = max($merged[$lastIdx][1], $seg['end']);
-            } else {
-                $merged[] = [$seg['start'], $seg['end']];
-            }
-        }
-
-        $gapCreditMinutes = 0;
-        for ($i = 1; $i < count($merged); $i++) {
-            $gap = $merged[$i][0] - $merged[$i - 1][1];
-            if ($gap > 0 && $gap <= 15) {
-                $gapCreditMinutes += $gap;
-            }
-        }
-
-        return [
-            'raw_minutes' => $rawMinutes,
-            'overlap_deducted_minutes' => max(0, $rawMinutes - $uniqueTaskMinutes),
-            'gap_credit_minutes' => $gapCreditMinutes,
-            'effective_minutes' => $uniqueTaskMinutes + $gapCreditMinutes,
-            'by_type_minutes' => $byType,
         ];
     }
 }

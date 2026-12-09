@@ -92,6 +92,23 @@ final class ReportController extends Controller
             'batch_summary', 'batches' => $tables['batch_summary'] ?? [],
             'room_utilization', 'rooms' => $tables['room_utilization'] ?? [],
             'punctuality_proxy', 'punctuality' => $tables['punctuality_proxy'] ?? [],
+            'wing_breaks', 'wing_break_analysis' => array_map(
+                static fn (array $r): array => [
+                    'faculty_code' => $r['faculty_code'],
+                    'faculty_name' => $r['faculty_name'],
+                    'home_campus' => $r['home_campus_code'],
+                    'wings_covered' => $r['wings_covered'],
+                    'multi_wing' => $r['is_multi_wing'],
+                    'cross_wing_hops' => $r['cross_wing_hops'],
+                    'days_count' => $r['days_count'],
+                    'pure_class_minutes' => $r['pure_class_minutes'],
+                    'mid_break_working_minutes' => $r['mid_break_working_minutes'],
+                    'excluded_pre_lunch_minutes' => $r['excluded_pre_lunch_minutes'],
+                    'excess_uncredited_minutes' => $r['excess_uncredited_minutes'],
+                    'admin_working_minutes' => $r['admin_working_minutes'],
+                ],
+                $tables['wing_break_analysis']['rows'] ?? []
+            ),
             'eod' => $tables['eod_coverage'],
             'governance' => $tables['governance_log'],
             default => $tables['daily_attendance'],

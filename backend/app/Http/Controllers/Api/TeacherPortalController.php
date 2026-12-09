@@ -73,7 +73,15 @@ final class TeacherPortalController extends Controller
             ->get();
 
         $analytics = $this->dutyService->buildDailyAnalytics($date);
-        $summary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
+        $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
+        $summary = $rawSummary;
+        if (is_array($rawSummary)) {
+            // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
+            $pureMins = (int) ($rawSummary['pure_class_minutes'] ?? $rawSummary['effective_duty_minutes'] ?? 0);
+            $summary['effective_duty_minutes'] = $pureMins;
+            $summary['effective_duty_hours'] = round($pureMins / 60, 2);
+            $summary['gap_credit_minutes'] = 0;
+        }
 
         $alerts = NotificationLog::query()
             ->with(['faculty', 'user'])

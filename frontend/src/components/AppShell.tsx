@@ -18,6 +18,7 @@ import {
   Menu,
   PieChart,
   Search,
+  Settings,
   Shield,
   ShieldCheck,
   UserCircle,
@@ -136,6 +137,15 @@ const NAV_ITEMS: NavItem[] = [
     showOnMobileBar: false,
     group: "Account & Admin",
     icon: <Building2 className="w-4 h-4 shrink-0" />,
+    permissions: ["user_access_management"],
+  },
+  {
+    href: "/settings",
+    label: "Settings & Policies",
+    mobileLabel: "Settings",
+    showOnMobileBar: false,
+    group: "Account & Admin",
+    icon: <Settings className="w-4 h-4 shrink-0" />,
     permissions: ["user_access_management"],
   },
 ];

@@ -25,7 +25,8 @@ import {
   navigateClientHref,
 } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { NotificationLogItem } from "@/lib/types";
+import type { NotificationLogItem, WingBreakAnalysisPayload } from "@/lib/types";
+import { formatDurationMinutes } from "@/lib/formatDuration";
 
 interface DailyAnalytics {
   schedule_date: string;
@@ -41,6 +42,7 @@ interface DailyAnalytics {
     faculty_clash_tasks: number;
     room_clash_tasks: number;
   };
+  wing_break_analysis?: WingBreakAnalysisPayload;
   task_breakdown_hours: Record<string, number>;
   campus_summary: Array<{
     campus_id: number;
@@ -295,8 +297,54 @@ export default function AnalyticsPage() {
             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Notices &amp; PDF Dispatch
           </Link>
+          <Link
+            href="/reports"
+            prefetch={!IS_STATIC_EXPORT}
+            onClick={(e) => navigateClientHref("/reports", router, e)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] btn-tactile"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
+            Wing &amp; Break Report
+          </Link>
         </div>
       </div>
+
+      {analytics?.wing_break_analysis?.summary && (
+        <div className="mb-4 card-clean rounded-xl p-3.5 bg-white grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+          <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+            <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Live Class Time</div>
+            <div className="text-base font-bold text-[#010440] mt-0.5">
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_class_minutes)}
+            </div>
+            <div className="text-[10px] text-slate-500">Shown on Teacher Portal</div>
+          </div>
+          <div className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]">
+            <div className="text-[10px] font-bold uppercase text-[#010440]">
+              Mid-Break Working (≤{analytics.wing_break_analysis.policy?.mid_break_max_minutes ?? 40}m)
+            </div>
+            <div className="text-base font-bold text-[#010440] mt-0.5">
+              +{formatDurationMinutes(analytics.wing_break_analysis.summary.total_mid_break_working_minutes)}
+            </div>
+            <div className="text-[10px] text-[#495113]">Admin between-lecture credit</div>
+          </div>
+          <div className="p-2.5 rounded-[4px] bg-amber-50 border border-amber-200">
+            <div className="text-[10px] font-bold uppercase text-amber-800">Pre-Lunch Free (0m)</div>
+            <div className="text-base font-bold text-amber-900 mt-0.5">
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_pre_lunch_excluded_minutes)}
+            </div>
+            <div className="text-[10px] text-amber-800">Excluded before lunch</div>
+          </div>
+          <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+            <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Admin Working Total</div>
+            <div className="text-base font-bold text-[#3B4FBF] mt-0.5">
+              {formatDurationMinutes(analytics.wing_break_analysis.summary.total_admin_working_minutes)}
+            </div>
+            <div className="text-[10px] text-slate-500">
+              {analytics.wing_break_analysis.summary.multi_wing_faculty_count} multi-wing staff
+            </div>
+          </div>
+        </div>
+      )}
 
       {analytics && (
         <div className="card-clean rounded-xl p-4 mb-5">

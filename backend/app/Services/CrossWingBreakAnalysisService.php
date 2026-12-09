@@ -1,0 +1,340 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Enums\TaskType;
+use App\Models\FacultyDprTask;
+use App\Models\OperationalPolicy;
+use Illuminate\Support\Collection;
+
+final class CrossWingBreakAnalysisService
+{
+    public function __construct(private readonly ClashDetectionService $clashService) {}
+
+    /**
+     * Analyze a single faculty member's single-day tasks across ALL wings/campuses.
+     *
+     * Rules (driven by Super Admin OperationalPolicy):
+     * - Teacher View sees strictly `active_unique_minutes` (actual live class/duty hours only).
+     * - Pre-lunch free gaps (`before lunch_window_start`) receive 0 break working credit.
+     * - Mid-day / between-lectures gaps (up to `mid_break_max_minutes`, default 40m) count as
+     *   Admin working time in the separate Admin Cross-Wing & Break Working Hours Report.
+     *
+     * @param  Collection<int, FacultyDprTask>  $dayTasks
+     * @return array<string, mixed>
+     */
+    public function analyzeDayTasks(Collection $dayTasks, ?OperationalPolicy $policy = null): array
+    {
+        $policy ??= OperationalPolicy::current();
+
+        $lunchTasks = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::LUNCH_BREAK);
+        $dutyTasks = $dayTasks
+            ->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())
+            ->sortBy('start_time')
+            ->values();
+
+        if ($lunchTasks->isNotEmpty()) {
+            /** @var FacultyDprTask $firstLunch */
+            $firstLunch = $lunchTasks->sortBy('start_time')->first();
+            $lunchStart = $this->clashService->toMinutes((string) $firstLunch->start_time);
+            $lunchEnd = $this->clashService->toMinutes((string) $firstLunch->end_time);
+        } else {
+            $lunchStart = $this->clashService->toMinutes($policy->lunch_window_start.':00');
+            $lunchEnd = $this->clashService->toMinutes($policy->lunch_window_end.':00');
+        }
+
+        if ($dutyTasks->isEmpty()) {
+            return [
+                'raw_minutes' => 0,
+                'overlap_deducted_minutes' => 0,
+                'active_unique_minutes' => 0,
+                'mid_break_working_minutes' => 0,
+                'excluded_pre_lunch_minutes' => 0,
+                'excess_uncredited_minutes' => 0,
+                'admin_effective_working_minutes' => 0,
+                'by_type_minutes' => [],
+                'wings_covered' => [],
+                'is_multi_wing' => false,
+                'cross_wing_hops' => 0,
+                'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+                'gap_events' => [],
+            ];
+        }
+
+        $segments = [];
+        $rawMinutes = 0;
+        $wingsOrdered = [];
+
+        foreach ($dutyTasks as $task) {
+            $s = $this->clashService->toMinutes((string) $task->start_time);
+            $e = $this->clashService->toMinutes((string) $task->end_time);
+            if ($e <= $s) {
+                continue;
+            }
+            $wingCode = $task->campus?->code ?? 'MAIN';
+            $rawMinutes += ($e - $s);
+            $segments[] = [
+                'start' => $s,
+                'end' => $e,
+                'type' => $task->task_type->value,
+                'priority' => $task->task_type->priorityRank(),
+                'wing' => $wingCode,
+            ];
+            $wingsOrdered[] = $wingCode;
+        }
+
+        if ($segments === []) {
+            return [
+                'raw_minutes' => 0,
+                'overlap_deducted_minutes' => 0,
+                'active_unique_minutes' => 0,
+                'mid_break_working_minutes' => 0,
+                'excluded_pre_lunch_minutes' => 0,
+                'excess_uncredited_minutes' => 0,
+                'admin_effective_working_minutes' => 0,
+                'by_type_minutes' => [],
+                'wings_covered' => [],
+                'is_multi_wing' => false,
+                'cross_wing_hops' => 0,
+                'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+                'gap_events' => [],
+            ];
+        }
+
+        $minuteWinner = [];
+        foreach ($segments as $seg) {
+            for ($m = $seg['start']; $m < $seg['end']; $m++) {
+                if (! isset($minuteWinner[$m]) || $seg['priority'] < $minuteWinner[$m]['priority']) {
+                    $minuteWinner[$m] = ['type' => $seg['type'], 'priority' => $seg['priority']];
+                }
+            }
+        }
+
+        $byType = [];
+        foreach ($minuteWinner as $winner) {
+            $byType[$winner['type']] = ($byType[$winner['type']] ?? 0) + 1;
+        }
+        $uniqueClassMinutes = count($minuteWinner);
+
+        // Merge intervals while retaining start/end campus wings for cross-wing transition detection
+        usort($segments, fn (array $a, array $b): int => [$a['start'], $a['end']] <=> [$b['start'], $b['end']]);
+        $merged = [];
+        foreach ($segments as $seg) {
+            if ($merged === []) {
+                $merged[] = [
+                    'start' => $seg['start'],
+                    'end' => $seg['end'],
+                    'start_wing' => $seg['wing'],
+                    'end_wing' => $seg['wing'],
+                ];
+
+                continue;
+            }
+            $lastIdx = count($merged) - 1;
+            if ($seg['start'] <= $merged[$lastIdx]['end']) {
+                if ($seg['end'] >= $merged[$lastIdx]['end']) {
+                    $merged[$lastIdx]['end'] = $seg['end'];
+                    $merged[$lastIdx]['end_wing'] = $seg['wing'];
+                }
+            } else {
+                $merged[] = [
+                    'start' => $seg['start'],
+                    'end' => $seg['end'],
+                    'start_wing' => $seg['wing'],
+                    'end_wing' => $seg['wing'],
+                ];
+            }
+        }
+
+        $maxMidBreak = max(0, (int) $policy->mid_break_max_minutes);
+        $midBreakWorkingMinutes = 0;
+        $excludedPreLunchMinutes = 0;
+        $excessUncreditedMinutes = 0;
+        $crossWingHops = 0;
+        $gapEvents = [];
+
+        for ($i = 1; $i < count($merged); $i++) {
+            $prev = $merged[$i - 1];
+            $curr = $merged[$i];
+            if ($prev['end_wing'] !== $curr['start_wing']) {
+                $crossWingHops++;
+            }
+
+            $gStart = $prev['end'];
+            $gEnd = $curr['start'];
+            $gapTotal = $gEnd - $gStart;
+            if ($gapTotal <= 0) {
+                continue;
+            }
+
+            $preLunchSlice = $gStart < $lunchStart ? max(0, min($gEnd, $lunchStart) - $gStart) : 0;
+            $postLunchStart = max($gStart, $lunchStart);
+            $postLunchSlice = max(0, $gEnd - $postLunchStart);
+
+            $creditedHere = 0;
+            $excessHere = 0;
+
+            if ($preLunchSlice > 0) {
+                $excludedPreLunchMinutes += $preLunchSlice;
+            }
+
+            if ($postLunchSlice > 0) {
+                $touchesExplicitLunch = $lunchTasks->isNotEmpty()
+                    && $postLunchStart < $lunchEnd
+                    && $gEnd > $lunchStart;
+
+                if ($postLunchSlice <= $maxMidBreak) {
+                    $creditedHere = $postLunchSlice;
+                } elseif ($touchesExplicitLunch && $postLunchSlice <= ($maxMidBreak + 15)) {
+                    $creditedHere = $maxMidBreak;
+                    $excessHere = $postLunchSlice - $maxMidBreak;
+                } else {
+                    $excessHere = $postLunchSlice;
+                }
+
+                $midBreakWorkingMinutes += $creditedHere;
+                $excessUncreditedMinutes += $excessHere;
+            }
+
+            $gapEvents[] = [
+                'window' => $this->formatRange($gStart, $gEnd),
+                'total_minutes' => $gapTotal,
+                'from_wing' => $prev['end_wing'],
+                'to_wing' => $curr['start_wing'],
+                'cross_wing' => $prev['end_wing'] !== $curr['start_wing'],
+                'pre_lunch_excluded_minutes' => $preLunchSlice,
+                'mid_break_credited_minutes' => $creditedHere,
+                'excess_uncredited_minutes' => $excessHere,
+            ];
+        }
+
+        $wingsUnique = array_values(array_unique($wingsOrdered));
+
+        return [
+            'raw_minutes' => $rawMinutes,
+            'overlap_deducted_minutes' => max(0, $rawMinutes - $uniqueClassMinutes),
+            'active_unique_minutes' => $uniqueClassMinutes,
+            'mid_break_working_minutes' => $midBreakWorkingMinutes,
+            'excluded_pre_lunch_minutes' => $excludedPreLunchMinutes,
+            'excess_uncredited_minutes' => $excessUncreditedMinutes,
+            'admin_effective_working_minutes' => $uniqueClassMinutes + $midBreakWorkingMinutes,
+            'by_type_minutes' => $byType,
+            'wings_covered' => $wingsUnique,
+            'is_multi_wing' => count($wingsUnique) > 1,
+            'cross_wing_hops' => $crossWingHops,
+            'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+            'gap_events' => $gapEvents,
+        ];
+    }
+
+    /**
+     * Build Admin-only multi-wing break & working hours breakdown across a date range.
+     *
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return array<string, mixed>
+     */
+    public function buildPeriodReport(Collection $tasks, ?OperationalPolicy $policy = null): array
+    {
+        $policy ??= OperationalPolicy::current();
+
+        $byFaculty = $tasks->groupBy('faculty_id');
+        $rows = [];
+        $summary = [
+            'faculty_count' => 0,
+            'multi_wing_faculty_count' => 0,
+            'total_class_minutes' => 0,
+            'total_mid_break_working_minutes' => 0,
+            'total_pre_lunch_excluded_minutes' => 0,
+            'total_excess_uncredited_minutes' => 0,
+            'total_admin_working_minutes' => 0,
+        ];
+
+        foreach ($byFaculty as $facTasks) {
+            /** @var FacultyDprTask|null $sample */
+            $sample = $facTasks->first();
+            $faculty = $sample?->faculty;
+            if ($faculty === null) {
+                continue;
+            }
+
+            $byDate = $facTasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString());
+            $classMins = 0;
+            $midBreakMins = 0;
+            $preLunchExcl = 0;
+            $excessMins = 0;
+            $hops = 0;
+            $wingsSet = [];
+            $allGaps = [];
+
+            foreach ($byDate as $dStr => $dayTasks) {
+                $dayRes = $this->analyzeDayTasks($dayTasks, $policy);
+                $classMins += $dayRes['active_unique_minutes'];
+                $midBreakMins += $dayRes['mid_break_working_minutes'];
+                $preLunchExcl += $dayRes['excluded_pre_lunch_minutes'];
+                $excessMins += $dayRes['excess_uncredited_minutes'];
+                $hops += $dayRes['cross_wing_hops'];
+                foreach ($dayRes['wings_covered'] as $w) {
+                    $wingsSet[$w] = true;
+                }
+                foreach ($dayRes['gap_events'] as $gev) {
+                    $allGaps[] = array_merge($gev, ['date' => $dStr]);
+                }
+            }
+
+            if ($classMins === 0 && $midBreakMins === 0 && $preLunchExcl === 0) {
+                continue;
+            }
+
+            $wingsCovered = array_keys($wingsSet);
+            $isMultiWing = count($wingsCovered) > 1;
+            $adminTotal = $classMins + $midBreakMins;
+
+            $summary['faculty_count']++;
+            if ($isMultiWing) {
+                $summary['multi_wing_faculty_count']++;
+            }
+            $summary['total_class_minutes'] += $classMins;
+            $summary['total_mid_break_working_minutes'] += $midBreakMins;
+            $summary['total_pre_lunch_excluded_minutes'] += $preLunchExcl;
+            $summary['total_excess_uncredited_minutes'] += $excessMins;
+            $summary['total_admin_working_minutes'] += $adminTotal;
+
+            $rows[] = [
+                'faculty_id' => $faculty->id,
+                'faculty_code' => $faculty->faculty_code,
+                'faculty_name' => $faculty->name,
+                'home_campus_code' => $faculty->homeCampus?->code ?? 'NA',
+                'wings_covered' => implode(', ', $wingsCovered),
+                'is_multi_wing' => $isMultiWing,
+                'cross_wing_hops' => $hops,
+                'days_count' => $byDate->count(),
+                'pure_class_minutes' => $classMins,
+                'mid_break_working_minutes' => $midBreakMins,
+                'excluded_pre_lunch_minutes' => $preLunchExcl,
+                'excess_uncredited_minutes' => $excessMins,
+                'admin_working_minutes' => $adminTotal,
+                'gap_samples' => array_slice($allGaps, 0, 5),
+            ];
+        }
+
+        usort($rows, fn (array $a, array $b): int => $b['mid_break_working_minutes'] <=> $a['mid_break_working_minutes']);
+
+        return [
+            'policy' => [
+                'lunch_window' => "{$policy->lunch_window_start}–{$policy->lunch_window_end}",
+                'mid_break_max_minutes' => $policy->mid_break_max_minutes,
+            ],
+            'summary' => $summary,
+            'rows' => $rows,
+        ];
+    }
+
+    private function formatRange(int $startMin, int $endMin): string
+    {
+        $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+
+        return $fmt($startMin).'–'.$fmt($endMin);
+    }
+}

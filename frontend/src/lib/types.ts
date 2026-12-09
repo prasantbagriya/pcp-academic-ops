@@ -777,7 +777,9 @@ export interface ReportsOverviewData {
       status: string;
       outcome_note: string;
     }>;
+    wing_break_analysis?: WingBreakAnalysisPayload;
   };
+  punctuality_governance?: PunctualityGovernancePayload | null;
   campuses: Campus[];
   faculty_options: Array<{
     id: number;
@@ -785,6 +787,113 @@ export interface ReportsOverviewData {
     name: string;
     home_campus_code: string | null;
   }>;
+}
+
+export interface OperationalPolicySettings {
+  id: number;
+  lunch_window_start: string;
+  lunch_window_end: string;
+  mid_break_max_minutes: number;
+  lunch_break_late_alert_minutes: number;
+  single_class_late_flag_minutes: number;
+  weekly_late_days_threshold: number;
+  weekly_late_total_minutes_threshold: number;
+  weekly_flag_require_both: boolean;
+  updated_at?: string | null;
+  updated_by?: { id: number; name: string } | null;
+}
+
+export interface WingBreakGapSample {
+  date: string;
+  window: string;
+  total_minutes: number;
+  from_wing: string;
+  to_wing: string;
+  cross_wing: boolean;
+  pre_lunch_excluded_minutes: number;
+  mid_break_credited_minutes: number;
+  excess_uncredited_minutes: number;
+}
+
+export interface WingBreakAnalysisRow {
+  faculty_id: number;
+  faculty_code: string;
+  faculty_name: string;
+  home_campus_code: string;
+  wings_covered: string;
+  is_multi_wing: boolean;
+  cross_wing_hops: number;
+  days_count: number;
+  pure_class_minutes: number;
+  mid_break_working_minutes: number;
+  excluded_pre_lunch_minutes: number;
+  excess_uncredited_minutes: number;
+  admin_working_minutes: number;
+  gap_samples: WingBreakGapSample[];
+}
+
+export interface WingBreakAnalysisPayload {
+  policy: {
+    lunch_window: string;
+    mid_break_max_minutes: number;
+  } | null;
+  summary: {
+    faculty_count: number;
+    multi_wing_faculty_count: number;
+    total_class_minutes: number;
+    total_mid_break_working_minutes: number;
+    total_pre_lunch_excluded_minutes: number;
+    total_excess_uncredited_minutes: number;
+    total_admin_working_minutes: number;
+  } | null;
+  rows: WingBreakAnalysisRow[];
+}
+
+export interface PunctualityFlagCandidate {
+  candidate_key: string;
+  faculty_id: number;
+  faculty_code: string;
+  faculty_name: string;
+  campus_code: string;
+  flag_scope: "SINGLE_LATE" | "WEEKLY_LATE" | "LUNCH_LATE" | "MANUAL";
+  flag_date: string;
+  week_start_date: string;
+  week_label: string;
+  late_days_count: number;
+  late_minutes_total: number;
+  trigger_reason: string;
+}
+
+export interface TeacherPunctualityFlagItem {
+  id: number;
+  faculty_id: number;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  campus_code: string;
+  flag_scope: "SINGLE_LATE" | "WEEKLY_LATE" | "LUNCH_LATE" | "MANUAL";
+  trigger_mode: "AUTO_DETECTED" | "ACADEMIC_HEAD_FLAGGED";
+  flag_date: string;
+  week_start_date: string;
+  late_days_count: number;
+  late_minutes_total: number;
+  trigger_reason: string;
+  status: "OPEN" | "ACKNOWLEDGED" | "DISMISSED";
+  flagged_by_name: string;
+  resolved_by_name: string | null;
+  resolution_note: string | null;
+}
+
+export interface PunctualityGovernancePayload {
+  thresholds: {
+    single_class_late_flag_minutes: number;
+    weekly_late_days_threshold: number;
+    weekly_late_total_minutes_threshold: number;
+    weekly_flag_require_both: boolean;
+    lunch_break_late_alert_minutes: number;
+    lunch_window: string;
+  };
+  live_candidates: PunctualityFlagCandidate[];
+  persisted_flags: TeacherPunctualityFlagItem[];
 }
 
 export interface BuildingManagedItem {

@@ -1,0 +1,506 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, Building2, CheckCircle2, Flag, Settings } from "lucide-react";
+import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
+import { formatDurationMinutes } from "@/lib/formatDuration";
+import type {
+  PunctualityFlagCandidate,
+  PunctualityGovernancePayload,
+  WingBreakAnalysisPayload,
+} from "@/lib/types";
+
+export function AdminWingBreakReportPanel({
+  analysis,
+  searchQuery,
+}: {
+  analysis: WingBreakAnalysisPayload;
+  searchQuery: string;
+}) {
+  const q = searchQuery.trim().toLowerCase();
+  const rows = (analysis.rows || []).filter((r) => {
+    if (!q) return true;
+    return `${r.faculty_code} ${r.faculty_name} ${r.home_campus_code} ${r.wings_covered}`
+      .toLowerCase()
+      .includes(q);
+  });
+  const s = analysis.summary;
+
+  return (
+    <div className="space-y-4">
+      <div className="p-3 rounded-[4px] bg-indigo-50/70 border border-indigo-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-start gap-2">
+          <Building2 className="w-4 h-4 shrink-0 text-[#3B4FBF] mt-0.5" />
+          <div>
+            <strong>Admin Cross-Wing &amp; Mid-Break Working Hours Report:</strong>{" "}
+            Pre-lunch free gaps (before{" "}
+            <span className="font-mono font-semibold">
+              {analysis.policy?.lunch_window.split("–")[0] || "13:00"}
+            </span>
+            ) receive <strong>0m</strong> credit. Mid-shift / lunch breaks between two lectures up to{" "}
+            <span className="font-mono font-semibold text-[#3B4FBF]">
+              {analysis.policy?.mid_break_max_minutes ?? 40}m
+            </span>{" "}
+            count as Working Hours here (Teacher Portal stays strictly live class time).
+          </div>
+        </div>
+      </div>
+
+      {s && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 text-xs tabular-nums">
+          <div className="card-clean rounded-[4px] p-3 bg-white">
+            <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Multi-Wing Teachers</div>
+            <div className="text-lg font-bold text-[#010440] mt-0.5">
+              {s.multi_wing_faculty_count} / {s.faculty_count}
+            </div>
+            <div className="text-[10px] text-slate-500">Cross-wing faculty</div>
+          </div>
+          <div className="card-clean rounded-[4px] p-3 bg-white">
+            <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Live Class Time</div>
+            <div className="text-lg font-bold text-[#010440] mt-0.5">
+              {formatDurationMinutes(s.total_class_minutes)}
+            </div>
+            <div className="text-[10px] text-slate-500">Teacher live hours</div>
+          </div>
+          <div className="card-clean rounded-[4px] p-3 bg-[#99A637]/15 border-[#99A637]">
+            <div className="text-[10px] font-bold uppercase text-[#010440]">Mid-Break Working</div>
+            <div className="text-lg font-bold text-[#010440] mt-0.5">
+              {formatDurationMinutes(s.total_mid_break_working_minutes)}
+            </div>
+            <div className="text-[10px] text-[#495113] font-semibold">
+              ≤{analysis.policy?.mid_break_max_minutes ?? 40}m between lectures
+            </div>
+          </div>
+          <div className="card-clean rounded-[4px] p-3 bg-amber-50/70 border-amber-200">
+            <div className="text-[10px] font-bold uppercase text-amber-800">Pre-Lunch Free</div>
+            <div className="text-lg font-bold text-amber-900 mt-0.5">
+              {formatDurationMinutes(s.total_pre_lunch_excluded_minutes)}
+            </div>
+            <div className="text-[10px] text-amber-800">0m working credit</div>
+          </div>
+          <div className="card-clean rounded-[4px] p-3 bg-white">
+            <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Admin Total Working</div>
+            <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">
+              {formatDurationMinutes(s.total_admin_working_minutes)}
+            </div>
+            <div className="text-[10px] text-slate-500">Class + eligible breaks</div>
+          </div>
+        </div>
+      )}
+
+      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+        <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
+          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+            <tr>
+              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+              <th className="px-3 py-2 whitespace-nowrap">Wings Covered</th>
+              <th className="px-3 py-2 whitespace-nowrap text-center">Class Time</th>
+              <th className="px-3 py-2 whitespace-nowrap text-center">Pre-Lunch Free (0m)</th>
+              <th className="px-3 py-2 whitespace-nowrap text-center">Mid-Break Work</th>
+              <th className="px-3 py-2 whitespace-nowrap text-center">Admin Working Total</th>
+              <th className="px-3 py-2 whitespace-nowrap">Gap Breakdown</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#CCD3D9]/60">
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                  No matching faculty break analysis rows found in selected range.
+                </td>
+              </tr>
+            ) : (
+              rows.map((r) => (
+                <tr key={r.faculty_id} className="hover:bg-[#F6F8FA]">
+                  <td className="px-3 py-2">
+                    <div className="cell-2line max-w-[190px]">
+                      <div className="font-bold text-[#010440] truncate">
+                        <span className="font-mono text-[#3B4FBF] mr-1">{r.faculty_code}</span>
+                        {r.faculty_name}
+                      </div>
+                      <div className="text-[10px] text-slate-500">{r.days_count} active day(s)</div>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="cell-2line max-w-[160px]">
+                      <div className="font-semibold text-[#010440] truncate">{r.wings_covered}</div>
+                      <div className="text-[10px] text-[#3B4FBF]">
+                        {r.is_multi_wing ? `${r.cross_wing_hops} wing jump(s)` : "Single wing"}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 text-center font-semibold">
+                    {formatDurationMinutes(r.pure_class_minutes)}
+                  </td>
+                  <td className="px-3 py-2 text-center font-semibold text-amber-800">
+                    {formatDurationMinutes(r.excluded_pre_lunch_minutes)}
+                  </td>
+                  <td className="px-3 py-2 text-center font-bold text-[#495113]">
+                    +{formatDurationMinutes(r.mid_break_working_minutes)}
+                  </td>
+                  <td className="px-3 py-2 text-center font-bold text-[#3B4FBF]">
+                    {formatDurationMinutes(r.admin_working_minutes)}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="cell-2line max-w-[260px] text-[10px] text-slate-600">
+                      {r.gap_samples.length > 0
+                        ? r.gap_samples
+                            .slice(0, 2)
+                            .map(
+                              (g) =>
+                                `${g.window} (${g.from_wing}→${g.to_wing}): +${g.mid_break_credited_minutes}m / ${g.pre_lunch_excluded_minutes}m pre-lunch`
+                            )
+                            .join(" · ")
+                        : "Continuous blocks (no gaps)"}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function AdminPunctualityFlagsPanel({
+  governance,
+  facultyOptions,
+  canEditSettings,
+  onReload,
+}: {
+  governance: PunctualityGovernancePayload;
+  facultyOptions: Array<{ id: number; faculty_code: string; name: string; home_campus_code: string | null }>;
+  canEditSettings: boolean;
+  onReload: () => Promise<void>;
+}) {
+  const router = useRouter();
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [manualFacId, setManualFacId] = useState(
+    facultyOptions[0] ? String(facultyOptions[0].id) : ""
+  );
+  const [manualScope, setManualScope] = useState<"SINGLE_LATE" | "WEEKLY_LATE" | "LUNCH_LATE" | "MANUAL">(
+    "MANUAL"
+  );
+  const [manualReason, setManualReason] = useState("");
+  const [notifyTeacher, setNotifyTeacher] = useState(true);
+
+  const th = governance.thresholds;
+
+  async function confirmCandidateFlag(c: PunctualityFlagCandidate) {
+    setBusyKey(c.candidate_key);
+    setStatusMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        "/admin/punctuality-flags",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            faculty_id: c.faculty_id,
+            flag_scope: c.flag_scope,
+            flag_date: c.flag_date,
+            late_days_count: c.late_days_count,
+            late_minutes_total: c.late_minutes_total,
+            trigger_reason: c.trigger_reason,
+            notify_teacher: true,
+          }),
+        }
+      );
+      setStatusMsg(res.message || "Teacher flagged cleanly.");
+      await onReload();
+    } catch (err) {
+      setStatusMsg(err instanceof ApiError ? err.message : "Failed to save punctuality flag.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function raiseManualFlag(e: React.FormEvent) {
+    e.preventDefault();
+    if (!manualFacId || !manualReason.trim()) return;
+    setBusyKey("MANUAL_FORM");
+    setStatusMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        "/admin/punctuality-flags",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            faculty_id: Number(manualFacId),
+            flag_scope: manualScope,
+            trigger_reason: manualReason.trim(),
+            notify_teacher: notifyTeacher,
+          }),
+        }
+      );
+      setManualReason("");
+      setStatusMsg(res.message || "Punctuality flag recorded.");
+      await onReload();
+    } catch (err) {
+      setStatusMsg(err instanceof ApiError ? err.message : "Failed to raise flag.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function resolveFlag(id: number, status: "ACKNOWLEDGED" | "DISMISSED") {
+    setBusyKey(`RES_${id}`);
+    setStatusMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/admin/punctuality-flags/${id}/resolve`,
+        {
+          method: "POST",
+          body: JSON.stringify({ status }),
+        }
+      );
+      setStatusMsg(res.message || "Flag updated.");
+      await onReload();
+    } catch (err) {
+      setStatusMsg(err instanceof ApiError ? err.message : "Failed to update flag.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="p-3 rounded-[4px] bg-amber-50/80 border border-amber-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
+          <div>
+            <strong>Academic Head Late Flag Thresholds:</strong> Single class ≥{" "}
+            <strong className="font-mono">{th.single_class_late_flag_minutes}m</strong> · Weekly cumulative{" "}
+            <strong className="font-mono">
+              {th.weekly_late_days_threshold}d / {th.weekly_late_total_minutes_threshold}m
+            </strong>{" "}
+            · Post-lunch late alert ≥ <strong className="font-mono">{th.lunch_break_late_alert_minutes}m</strong>{" "}
+            (Teachers waiting outside on time are excluded).
+          </div>
+        </div>
+        {canEditSettings && (
+          <Link
+            href="/settings"
+            prefetch={!IS_STATIC_EXPORT}
+            onClick={(e) => navigateClientHref("/settings", router, e)}
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
+          >
+            <Settings className="w-3.5 h-3.5 text-[#3B4FBF]" />
+            Edit Thresholds
+          </Link>
+        )}
+      </div>
+
+      {statusMsg && (
+        <div className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440]">
+          {statusMsg}
+        </div>
+      )}
+
+      {/* Academic Head Manual Flag Form */}
+      <form
+        onSubmit={raiseManualFlag}
+        className="card-clean rounded-[4px] p-3.5 bg-[#F6F8FA] border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs items-end"
+      >
+        <label className="md:col-span-3 space-y-1">
+          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Teacher</span>
+          <select
+            value={manualFacId}
+            onChange={(e) => setManualFacId(e.target.value)}
+            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+          >
+            {facultyOptions.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.faculty_code} — {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="md:col-span-2 space-y-1">
+          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Flag Type</span>
+          <select
+            value={manualScope}
+            onChange={(e) => setManualScope(e.target.value as typeof manualScope)}
+            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+          >
+            <option value="SINGLE_LATE">Single Late (≥{th.single_class_late_flag_minutes}m)</option>
+            <option value="WEEKLY_LATE">Weekly Cumul. ({th.weekly_late_days_threshold}d/{th.weekly_late_total_minutes_threshold}m)</option>
+            <option value="LUNCH_LATE">Lunch Break Late</option>
+            <option value="MANUAL">Academic Head Flag</option>
+          </select>
+        </label>
+        <label className="md:col-span-4 space-y-1">
+          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Reason / Warning Note</span>
+          <input
+            type="text"
+            required
+            value={manualReason}
+            onChange={(e) => setManualReason(e.target.value)}
+            placeholder="e.g. Repeated 5m+ late entry this week"
+            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+          />
+        </label>
+        <div className="md:col-span-3 flex items-center justify-between gap-2">
+          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+            <input
+              type="checkbox"
+              checked={notifyTeacher}
+              onChange={(e) => setNotifyTeacher(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            Notify
+          </label>
+          <button
+            type="submit"
+            disabled={busyKey === "MANUAL_FORM"}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            Flag Teacher
+          </button>
+        </div>
+      </form>
+
+      {/* Auto-Detected Rule Breaches */}
+      <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+        <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
+          Live Rule Breaches ({governance.live_candidates.length})
+        </div>
+        <div className="overflow-x-auto ocs-scroll">
+          <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+            <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <tr>
+                <th className="px-3 py-2">Faculty</th>
+                <th className="px-3 py-2">Rule</th>
+                <th className="px-3 py-2">Date / Week</th>
+                <th className="px-3 py-2">Breach Detail</th>
+                <th className="px-3 py-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#CCD3D9]/60">
+              {governance.live_candidates.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
+                    No late-threshold breaches detected in this range.
+                  </td>
+                </tr>
+              ) : (
+                governance.live_candidates.map((c) => (
+                  <tr key={c.candidate_key} className="hover:bg-[#F6F8FA]">
+                    <td className="px-3 py-2 font-bold text-[#010440]">
+                      <span className="font-mono text-[#3B4FBF] mr-1">{c.faculty_code}</span>
+                      {c.faculty_name}
+                    </td>
+                    <td className="px-3 py-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                          c.flag_scope === "LUNCH_LATE"
+                            ? "bg-amber-50 border-amber-300 text-amber-900"
+                            : "bg-rose-50 border-rose-200 text-rose-800"
+                        }`}
+                      >
+                        {c.flag_scope}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 font-mono">{c.flag_date}</td>
+                    <td className="px-3 py-2">
+                      <div className="cell-2line max-w-[300px]">{c.trigger_reason}</div>
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        disabled={busyKey === c.candidate_key}
+                        onClick={() => void confirmCandidateFlag(c)}
+                        className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                      >
+                        Confirm Flag &amp; Alert
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Saved / Open Academic Head Flags */}
+      {governance.persisted_flags.length > 0 && (
+        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
+            Academic Head Punctuality Flag Log ({governance.persisted_flags.length})
+          </div>
+          <div className="overflow-x-auto ocs-scroll">
+            <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-3 py-2">Faculty</th>
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2">Date</th>
+                  <th className="px-3 py-2">Reason</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2 text-right">Resolve</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#CCD3D9]/60">
+                {governance.persisted_flags.map((f) => (
+                  <tr key={f.id} className="hover:bg-[#F6F8FA]">
+                    <td className="px-3 py-2 font-bold text-[#010440]">
+                      <span className="font-mono text-[#3B4FBF] mr-1">{f.faculty_code}</span>
+                      {f.faculty_name}
+                    </td>
+                    <td className="px-3 py-2 font-mono">{f.flag_scope}</td>
+                    <td className="px-3 py-2 font-mono">{f.flag_date}</td>
+                    <td className="px-3 py-2">
+                      <div className="cell-2line max-w-[260px]">{f.trigger_reason}</div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                          f.status === "OPEN"
+                            ? "bg-rose-50 border-rose-200 text-rose-800"
+                            : "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                        }`}
+                      >
+                        {f.status}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
+                      {f.status === "OPEN" ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyKey === `RES_${f.id}`}
+                            onClick={() => void resolveFlag(f.id, "ACKNOWLEDGED")}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[10px] font-bold text-[#010440] btn-tactile"
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> Ack
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey === `RES_${f.id}`}
+                            onClick={() => void resolveFlag(f.id, "DISMISSED")}
+                            className="px-2 py-1 rounded-[4px] bg-white border border-slate-200 text-[10px] font-semibold text-slate-600 btn-tactile"
+                          >
+                            Dismiss
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-slate-500">
+                          {f.resolved_by_name || "Resolved"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

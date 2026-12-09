@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\FloorAccountabilityReportService;
+use App\Services\PunctualityGovernanceService;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -31,6 +32,7 @@ final class FloorMonitoringController extends Controller
         private readonly ClashDetectionService $clashService,
         private readonly DualNotificationService $notificationService,
         private readonly FloorAccountabilityReportService $floorReportService,
+        private readonly PunctualityGovernanceService $governanceService,
     ) {}
 
     public function queue(Request $request): JsonResponse
@@ -640,6 +642,9 @@ final class FloorMonitoringController extends Controller
         }
 
         $freshLog = $log->fresh(['substituteFaculty.user.pushSubscriptions', 'creditFaculty.user.pushSubscriptions']);
+        if ($freshLog !== null) {
+            $this->governanceService->syncAndAlertForMonitoringLog($task, $freshLog, $user);
+        }
         $task->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'room']);
         $targetDate = $task->schedule_date->toDateString();
 
