@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\MonitoringStatus;
 use App\Enums\UserRole;
 use App\Models\Batch;
 use App\Models\Building;
 use App\Models\Campus;
+use App\Models\Faculty;
+use App\Models\MonitoringLog;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
@@ -75,9 +78,15 @@ final class InfrastructureManagementTest extends TestCase
             ->assertJsonPath('data.room.floor_number', 4);
         $roomId = (int) $createRoom->json('data.room.id');
 
-        // Building cannot be deleted while room exists
+        // Deleting Building while room exists archives cleanly instead of cascade-deleting the room
         $this->deleteJson("/api/v1/ocs/buildings/{$bldId}")
-            ->assertStatus(422);
+            ->assertOk()
+            ->assertJsonPath('archived', true);
+        $this->assertFalse((bool) Building::query()->findOrFail($bldId)->is_active);
+        $this->assertDatabaseHas('rooms', ['id' => $roomId]);
+
+        // Reactivate building for rest of flow
+        $this->putJson("/api/v1/ocs/buildings/{$bldId}", ['is_active' => true])->assertOk();
 
         // Filter rooms by floor_label
         $this->getJson("/api/v1/ocs/rooms?building_id={$bldId}&floor_label=".urlencode('4th Floor'))
@@ -234,9 +243,14 @@ final class InfrastructureManagementTest extends TestCase
             ->assertJsonPath('data.division.stream', 'PRE_FDN');
         $divId = (int) $divRes->json('data.division.id');
 
-        // Cannot delete Campus while Division belongs to it
+        // Deleting Campus while Division belongs to it archives Campus cleanly without dropping Division
         $this->deleteJson("/api/v1/ocs/campuses/{$campusId}")
-            ->assertStatus(422);
+            ->assertOk()
+            ->assertJsonPath('archived', true);
+        $this->assertFalse((bool) Campus::query()->findOrFail($campusId)->is_active);
+        $this->assertDatabaseHas('ocs_divisions', ['id' => $divId]);
+
+        $this->putJson("/api/v1/ocs/campuses/{$campusId}", ['is_active' => true])->assertOk();
 
         // Update OCS Division
         $this->putJson("/api/v1/ocs/divisions/{$divId}", [
@@ -256,7 +270,17 @@ final class InfrastructureManagementTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data.divisions');
 
-        // Deactivating campus hides it from bootstrap active list while keeping in setup index
+        // Deactivating division & campus hides them from bootstrap active list while keeping in setup index
+        $this->putJson("/api/v1/ocs/divisions/{$divId}", [
+            'is_active' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.division.is_active', false);
+
+        $divBootCodes = collect($this->getJson('/api/v1/meta/bootstrap')->json('data.ocs_divisions'))
+            ->pluck('code')
+            ->all();
+        $this->assertNotContains('KOTA_FDN', $divBootCodes);
+
         $this->putJson("/api/v1/ocs/campuses/{$campusId}", [
             'is_active' => false,
         ])->assertOk()
@@ -267,8 +291,61 @@ final class InfrastructureManagementTest extends TestCase
             ->all();
         $this->assertNotContains('KOTA', $bootCodes);
 
-        // Clean delete: delete division first, then empty campus
-        $this->deleteJson("/api/v1/ocs/divisions/{$divId}")->assertOk();
-        $this->deleteJson("/api/v1/ocs/campuses/{$campusId}")->assertOk();
+        // Clean delete: delete empty division first, then empty campus
+        $this->deleteJson("/api/v1/ocs/divisions/{$divId}")->assertOk()->assertJsonPath('archived', false);
+        $this->deleteJson("/api/v1/ocs/campuses/{$campusId}")->assertOk()->assertJsonPath('archived', false);
+    }
+
+    public function test_deleting_slot_with_historical_monitoring_or_eod_logs_is_blocked(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $b5 = Building::query()->where('campus_id', $this->parc->id)->where('code', 'B5')->firstOrFail();
+        $room = Room::query()->create([
+            'campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_no' => 'B5-HIST-LOCK',
+            'room_type' => 'CLASSROOM',
+            'floor_number' => 1,
+            'floor_label' => '1st Floor',
+            'is_active' => true,
+        ]);
+
+        $fac = Faculty::query()->create([
+            'faculty_code' => 'HIST99',
+            'name' => 'History Guard Teacher',
+            'subject' => 'Chemistry',
+            'home_campus_id' => $this->parc->id,
+        ]);
+
+        $slotRes = $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->parcJee->id,
+            'schedule_date' => '2026-12-08',
+            'campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_id' => $room->id,
+            'faculty_id' => $fac->id,
+            'batch_display' => 'J-Igniters Phase-Alpha (EM)',
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+        ])->assertCreated();
+
+        $slotId = (int) $slotRes->json('data.slot.id');
+        $taskId = (int) $slotRes->json('data.dpr_task.id');
+
+        MonitoringLog::query()->create([
+            'dpr_task_id' => $taskId,
+            'logged_by_user_id' => $this->admin->id,
+            'status' => MonitoringStatus::HELD->value,
+            'actual_in_time' => '08:00:00',
+        ]);
+
+        // Deleting OCS slot or DPR task must be blocked so historical monitoring record is preserved
+        $this->deleteJson("/api/v1/ocs/slots/{$slotId}")->assertStatus(422);
+        $this->deleteJson("/api/v1/dpr-tasks/{$taskId}")->assertStatus(422);
+
+        $this->assertDatabaseHas('ocs_slots', ['id' => $slotId]);
+        $this->assertDatabaseHas('monitoring_logs', ['dpr_task_id' => $taskId]);
     }
 }

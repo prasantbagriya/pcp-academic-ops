@@ -194,6 +194,17 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
+        if (
+            $task->monitoringLog()->exists()
+            || $task->eodTeachingLog()->exists()
+            || $task->objection()->exists()
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot delete this DPR task because historical Floor Monitoring, EOD Teaching, or Resolution records are linked to it.',
+            ], 422);
+        }
+
         $task->loadMissing(['faculty.user.pushSubscriptions', 'campus']);
         $date = $task->schedule_date->toDateString();
         $oldValues = $task->toArray();

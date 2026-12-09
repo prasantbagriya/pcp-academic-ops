@@ -402,7 +402,7 @@ export function AppShell({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto ocs-scroll px-2.5 py-4 space-y-5 bg-white">
+        <div className="flex-1 overflow-y-auto nav-scroll px-2.5 py-4 space-y-5 bg-white">
           {isMobileDrawer && canQuickJump && (
             <button
               type="button"

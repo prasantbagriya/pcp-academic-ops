@@ -211,7 +211,18 @@ final class BatchController extends Controller
     {
         $usedCount = OcsSlot::query()->where('batch_id', $batch->id)->count();
         if ($usedCount > 0) {
+            $oldValues = $batch->toArray();
             $batch->update(['is_active' => false]);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'Batch',
+                'entity_id' => $batch->id,
+                'action' => 'ARCHIVE_BATCH',
+                'old_values' => $oldValues,
+                'new_values' => ['is_active' => false],
+                'created_at' => now(),
+            ]);
 
             return response()->json([
                 'success' => true,

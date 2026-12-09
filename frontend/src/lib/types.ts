@@ -692,6 +692,7 @@ export interface BuildingManagedItem {
   code: string;
   name: string;
   stream: "NEET" | "JEE" | "MIXED" | "ALL" | string;
+  is_active?: boolean;
   sort_order: number;
   rooms_count?: number;
 }
@@ -733,6 +734,7 @@ export interface OcsDivisionManagedItem {
   code: string;
   name: string;
   stream: "NEET" | "JEE" | "PRE_FDN" | "MIXED" | "ALL" | string;
+  is_active?: boolean;
   sort_order: number;
   batches_count?: number;
   slots_count?: number;

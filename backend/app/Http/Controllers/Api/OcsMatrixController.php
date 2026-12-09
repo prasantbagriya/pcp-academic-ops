@@ -87,9 +87,16 @@ final class OcsMatrixController extends Controller
                 ->orderBy('slot_order')
                 ->get();
 
-        // Discover matching campus buildings for the division/campus/stream scope
+        // Discover matching campus buildings for the division/campus/stream scope (always include buildings present in date slots)
+        $slotBuildingIds = $slots->pluck('building_id')->filter()->unique()->values()->all();
         $buildings = Building::query()
             ->with('campus')
+            ->where(function ($q) use ($slotBuildingIds): void {
+                $q->where('is_active', true);
+                if ($slotBuildingIds !== []) {
+                    $q->orWhereIn('id', $slotBuildingIds);
+                }
+            })
             ->when($division !== null, function ($q) use ($division): void {
                 $q->where('campus_id', $division->campus_id)
                     ->where(function ($sub) use ($division): void {
@@ -589,7 +596,22 @@ final class OcsMatrixController extends Controller
 
     public function destroy(Request $request, OcsSlot $ocsSlot): JsonResponse
     {
-        $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room']);
+        $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);
+        $linkedTask = $ocsSlot->dprTask;
+        if (
+            $linkedTask !== null
+            && (
+                $linkedTask->monitoringLog()->exists()
+                || $linkedTask->eodTeachingLog()->exists()
+                || $linkedTask->objection()->exists()
+            )
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot delete this slot because historical Floor Monitoring, EOD Teaching, or Resolution records are linked to it. Historical records must stay saved.',
+            ], 422);
+        }
+
         $oldValues = $ocsSlot->toArray();
         $slotId = $ocsSlot->id;
         $faculty = $ocsSlot->faculty;

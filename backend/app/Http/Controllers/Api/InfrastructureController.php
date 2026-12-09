@@ -152,14 +152,19 @@ final class InfrastructureController extends Controller
             + Batch::query()->where('campus_id', $campus->id)->count()
             + User::query()->where('campus_id', $campus->id)->count()
             + Faculty::query()->where('home_campus_id', $campus->id)->count()
-            + OcsSlot::query()->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id)->count()
-            + FacultyDprTask::query()->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id)->count();
+            + OcsSlot::query()->where(fn ($q) => $q->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id))->count()
+            + FacultyDprTask::query()->where(fn ($q) => $q->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id))->count();
 
         if ($linked > 0) {
+            $oldValues = $campus->toArray();
+            $campus->update(['is_active' => false]);
+            $this->recordAudit($request->user()->id, 'Campus', $campus->id, 'ARCHIVE_CAMPUS', $oldValues, ['is_active' => false]);
+
             return response()->json([
-                'success' => false,
-                'message' => "Cannot delete campus '{$campus->code}' while {$linked} linked division(s)/building(s)/record(s) depend on it. Deactivate it via Edit instead.",
-            ], 422);
+                'success' => true,
+                'archived' => true,
+                'message' => "Campus '{$campus->code}' has {$linked} linked record(s), so it was deactivated instead of deleted. All past data remains saved.",
+            ]);
         }
 
         $oldValues = $campus->toArray();
@@ -171,6 +176,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
+            'archived' => false,
             'message' => "Campus '{$code}' removed cleanly.",
         ]);
     }
@@ -186,6 +192,7 @@ final class InfrastructureController extends Controller
         $divisions = OcsDivision::query()
             ->with('campus:id,code,name')
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->orderByDesc('is_active')
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
@@ -207,6 +214,7 @@ final class InfrastructureController extends Controller
                 'code' => $d->code,
                 'name' => $d->name,
                 'stream' => $d->stream,
+                'is_active' => (bool) ($d->is_active ?? true),
                 'sort_order' => (int) $d->sort_order,
                 'batches_count' => (int) ($batchCounts[$d->id] ?? 0),
                 'slots_count' => (int) ($slotCounts[$d->id] ?? 0),
@@ -234,6 +242,7 @@ final class InfrastructureController extends Controller
             'code' => ['required', 'string', 'max:32', Rule::unique('ocs_divisions', 'code')],
             'name' => ['required', 'string', 'max:120'],
             'stream' => ['required', Rule::in(['NEET', 'JEE', 'PRE_FDN', 'MIXED', 'ALL'])],
+            'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
@@ -243,6 +252,7 @@ final class InfrastructureController extends Controller
                 'code' => $validated['code'],
                 'name' => trim($validated['name']),
                 'stream' => $validated['stream'],
+                'is_active' => (bool) ($validated['is_active'] ?? true),
                 'sort_order' => (int) ($validated['sort_order'] ?? 20),
             ]);
 
@@ -272,6 +282,7 @@ final class InfrastructureController extends Controller
             'code' => ['sometimes', 'required', 'string', 'max:32', Rule::unique('ocs_divisions', 'code')->ignore($ocsDivision->id)],
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'stream' => ['sometimes', 'required', Rule::in(['NEET', 'JEE', 'PRE_FDN', 'MIXED', 'ALL'])],
+            'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
@@ -293,6 +304,7 @@ final class InfrastructureController extends Controller
             'code' => $validated['code'] ?? $ocsDivision->code,
             'name' => isset($validated['name']) ? trim($validated['name']) : $ocsDivision->name,
             'stream' => $validated['stream'] ?? $ocsDivision->stream,
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : ($ocsDivision->is_active ?? true),
             'sort_order' => array_key_exists('sort_order', $validated) ? (int) ($validated['sort_order'] ?? $ocsDivision->sort_order) : $ocsDivision->sort_order,
         ]);
 
@@ -310,10 +322,15 @@ final class InfrastructureController extends Controller
         $batchesCount = Batch::query()->where('ocs_division_id', $ocsDivision->id)->count();
         $slotsCount = OcsSlot::query()->where('ocs_division_id', $ocsDivision->id)->count();
         if (($batchesCount + $slotsCount) > 0) {
+            $oldValues = $ocsDivision->toArray();
+            $ocsDivision->update(['is_active' => false]);
+            $this->recordAudit($request->user()->id, 'OcsDivision', $ocsDivision->id, 'ARCHIVE_DIVISION', $oldValues, ['is_active' => false]);
+
             return response()->json([
-                'success' => false,
-                'message' => "Cannot remove OCS division '{$ocsDivision->code}' while {$batchesCount} batch(es) and {$slotsCount} slot(s) belong to it.",
-            ], 422);
+                'success' => true,
+                'archived' => true,
+                'message' => "OCS Division '{$ocsDivision->code}' has {$batchesCount} batch(es) and {$slotsCount} slot(s), so it was deactivated while keeping all past data saved.",
+            ]);
         }
 
         $oldValues = $ocsDivision->toArray();
@@ -325,6 +342,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
+            'archived' => false,
             'message' => "OCS Division '{$code}' removed cleanly.",
         ]);
     }
@@ -359,6 +377,7 @@ final class InfrastructureController extends Controller
         $buildings = Building::query()
             ->with('campus:id,code,name')
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->orderByDesc('is_active')
             ->orderBy('campus_id')
             ->orderBy('sort_order')
             ->orderBy('code')
@@ -381,6 +400,7 @@ final class InfrastructureController extends Controller
                 'code' => $b->code,
                 'name' => $b->name,
                 'stream' => $b->stream,
+                'is_active' => (bool) ($b->is_active ?? true),
                 'sort_order' => $b->sort_order,
                 'rooms_count' => (int) ($roomCounts[$b->id] ?? 0),
             ])
@@ -407,6 +427,7 @@ final class InfrastructureController extends Controller
             ],
             'name' => ['required', 'string', 'max:120'],
             'stream' => ['required', Rule::in(['NEET', 'JEE', 'MIXED', 'ALL'])],
+            'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
@@ -416,6 +437,7 @@ final class InfrastructureController extends Controller
                 'code' => strtoupper(trim($validated['code'])),
                 'name' => trim($validated['name']),
                 'stream' => strtoupper(trim($validated['stream'])),
+                'is_active' => (bool) ($validated['is_active'] ?? true),
                 'sort_order' => (int) ($validated['sort_order'] ?? 50),
             ]);
 
@@ -453,6 +475,7 @@ final class InfrastructureController extends Controller
             ],
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'stream' => ['sometimes', 'required', Rule::in(['NEET', 'JEE', 'MIXED', 'ALL'])],
+            'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
@@ -463,6 +486,7 @@ final class InfrastructureController extends Controller
             'code' => isset($validated['code']) ? strtoupper(trim($validated['code'])) : $building->code,
             'name' => isset($validated['name']) ? trim($validated['name']) : $building->name,
             'stream' => isset($validated['stream']) ? strtoupper(trim($validated['stream'])) : $building->stream,
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : ($building->is_active ?? true),
             'sort_order' => array_key_exists('sort_order', $validated) ? (int) ($validated['sort_order'] ?? 0) : $building->sort_order,
         ]);
 
@@ -485,12 +509,21 @@ final class InfrastructureController extends Controller
 
     public function destroyBuilding(Request $request, Building $building): JsonResponse
     {
-        $roomsCount = Room::query()->where('building_id', $building->id)->count();
-        if ($roomsCount > 0) {
+        $linkedCount = Room::query()->where('building_id', $building->id)->count()
+            + OcsSlot::query()->where('building_id', $building->id)->count()
+            + FacultyDprTask::query()->where('building_id', $building->id)->count()
+            + User::query()->where('assigned_building_id', $building->id)->count();
+
+        if ($linkedCount > 0) {
+            $oldValues = $building->toArray();
+            $building->update(['is_active' => false]);
+            $this->recordAudit($request->user()->id, 'Building', $building->id, 'ARCHIVE_BUILDING', $oldValues, ['is_active' => false]);
+
             return response()->json([
-                'success' => false,
-                'message' => "Cannot remove building '{$building->code}' while {$roomsCount} room(s) belong to it.",
-            ], 422);
+                'success' => true,
+                'archived' => true,
+                'message' => "Building '{$building->code}' has {$linkedCount} linked room(s)/record(s), so it was deactivated while keeping all past data saved.",
+            ]);
         }
 
         $oldValues = $building->toArray();
@@ -509,6 +542,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
+            'archived' => false,
             'message' => "Building '{$code}' removed cleanly.",
         ]);
     }
@@ -725,7 +759,9 @@ final class InfrastructureController extends Controller
             + FacultyDprTask::query()->where('room_id', $room->id)->count();
 
         if ($usedCount > 0) {
+            $oldValues = $room->toArray();
             $room->update(['is_active' => false]);
+            $this->recordAudit($request->user()->id, 'Room', $room->id, 'ARCHIVE_ROOM', $oldValues, ['is_active' => false]);
 
             return response()->json([
                 'success' => true,
