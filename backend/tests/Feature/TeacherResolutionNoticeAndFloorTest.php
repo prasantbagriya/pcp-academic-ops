@@ -349,6 +349,65 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             ->assertJsonPath('approval_mode', 'DIRECT_APPLIED')
             ->assertJsonPath('requires_admin_approval', false)
             ->assertJsonPath('data.credit_minutes', 78);
+
+        // Floor Manager marks another completed slot NAHI_HUA directly; Teacher disputes within the week;
+        // Academic Head approves HELD -> MonitoringLog (status, credit_minutes, credit_faculty_id) & Attendance Report update cleanly.
+        $disputedTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => '12th NEET Beta',
+            'short_class_label' => '12th NEET',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '10:00:00',
+            'end_time' => '11:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        $this->postJson("/api/v1/floor/dpr-tasks/{$disputedTask->id}/log", [
+            'status' => 'NAHI_HUA',
+            'hui_activity' => 'SELF_STUDY',
+            'remark' => 'Room looked empty at 10:02',
+        ])->assertOk()
+            ->assertJsonPath('approval_mode', 'DIRECT_APPLIED')
+            ->assertJsonPath('data.credit_minutes', 0)
+            ->assertJsonPath('data.credit_faculty_id', null);
+
+        Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
+        $objRes = $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $disputedTask->id,
+            'resolution_type' => 'STATUS_ERROR',
+            'reason_text' => 'Class was shifted to adjacent hall and held 10:00-11:20',
+            'requested_status' => 'HELD',
+            'requested_in_time' => '10:00',
+            'requested_out_time' => '11:20',
+        ])->assertCreated();
+        $disputedObjId = (int) $objRes->json('data.id');
+
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+        $this->postJson("/api/v1/admin/resolutions/{$disputedObjId}/resolve", [
+            'decision' => 'APPROVE',
+            'adjusted_status' => 'HELD',
+            'adjusted_in_time' => '10:00',
+            'adjusted_out_time' => '11:20',
+            'ah_resolution_note' => 'Verified attendance sheet with HOD',
+        ])->assertOk()
+            ->assertJsonPath('data.objection.status', 'CCTV_VERIFIED_APPROVED');
+
+        $updatedLog = MonitoringLog::query()->where('dpr_task_id', $disputedTask->id)->firstOrFail();
+        $this->assertSame('HELD', $updatedLog->status->value);
+        $this->assertSame(80, $updatedLog->credit_minutes);
+        $this->assertSame($this->rsz->id, $updatedLog->credit_faculty_id);
+
+        $reportRes = $this->getJson("/api/v1/reports/overview?scope=FACULTY&faculty_id={$this->rsz->id}&date_from=2026-12-08&date_to=2026-12-08")
+            ->assertOk();
+        $this->assertSame(2, $reportRes->json('data.headline_kpis.held_tasks'));
     }
 
     public function test_unauthenticated_api_request_without_json_accept_returns_401(): void

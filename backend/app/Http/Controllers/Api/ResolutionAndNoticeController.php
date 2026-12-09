@@ -184,6 +184,9 @@ final class ResolutionAndNoticeController extends Controller
                         'status' => $finalStatus->value,
                         'actual_in_time' => $finalIn,
                         'actual_out_time' => $finalOut,
+                        'credit_faculty_id' => $resolvedCreditMins > 0
+                            ? ($log->credit_faculty_id ?? $log->substitute_faculty_id ?? $task?->faculty_id)
+                            : null,
                         'credit_minutes' => $resolvedCreditMins,
                         'remark' => trim("Resolution approved: {$data['ah_resolution_note']}"),
                     ]);
