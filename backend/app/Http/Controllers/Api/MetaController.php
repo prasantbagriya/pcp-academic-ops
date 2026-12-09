@@ -20,6 +20,12 @@ final class MetaController extends Controller
     public function bootstrap(Request $request): JsonResponse
     {
         $user = $request->user()->loadMissing(['faculty', 'campus']);
+        if ($user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner operates isolated from academic schedules.',
+            ], 403);
+        }
         $canViewDirectoryData = $user->hasPermission(
             'ocs_scheduler',
             'faculty_dpr',

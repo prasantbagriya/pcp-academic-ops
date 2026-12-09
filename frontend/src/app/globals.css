@@ -148,6 +148,7 @@ body::-webkit-scrollbar-track,
 @media print {
   aside,
   header,
+  nav[aria-label="Mobile Bottom Navigation"],
   .no-print {
     display: none !important;
   }

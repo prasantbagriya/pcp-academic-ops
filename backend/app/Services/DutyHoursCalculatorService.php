@@ -10,6 +10,7 @@ use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OperationalPolicy;
+use App\Support\DateFilter;
 use Illuminate\Support\Collection;
 
 final class DutyHoursCalculatorService
@@ -25,18 +26,18 @@ final class DutyHoursCalculatorService
      *
      * @return array<string, mixed>
      */
-    public function buildDailyAnalytics(string $scheduleDate, ?int $campusId = null): array
+    public function buildDailyAnalytics(string $scheduleDate, ?int $campusId = null, ?int $facultyId = null): array
     {
         $policy = OperationalPolicy::current();
 
         /** @var Collection<int, FacultyDprTask> $allTasks */
-        $allTasks = FacultyDprTask::query()
+        $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'creditCampus'])
-            ->whereDate('schedule_date', $scheduleDate)
             ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $allTasks = DateFilter::eq($tasksQuery, 'schedule_date', $scheduleDate)->get();
 
         /** @var Collection<int, Campus> $campuses */
         $campuses = Campus::query()
@@ -61,7 +62,11 @@ final class DutyHoursCalculatorService
         $totalGapMinutes = 0;
 
         /** @var Collection<int, Faculty> $allFaculty */
-        $allFaculty = Faculty::query()->with('homeCampus')->get()->keyBy('id');
+        $allFaculty = Faculty::query()
+            ->with('homeCampus')
+            ->when($facultyId !== null, fn ($q) => $q->where('id', $facultyId))
+            ->get()
+            ->keyBy('id');
 
         foreach ($tasksByFaculty as $facId => $tasks) {
             /** @var Faculty|null $faculty */

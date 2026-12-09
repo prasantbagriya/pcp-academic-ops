@@ -197,6 +197,14 @@ final class FacultyDprController extends Controller
 
     public function destroyTask(Request $request, FacultyDprTask $task): JsonResponse
     {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $task->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only delete manual DPR tasks within their assigned wing.',
+            ], 403);
+        }
+
         if ($task->ocs_slot_id !== null) {
             return response()->json([
                 'success' => false,

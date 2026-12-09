@@ -73,6 +73,11 @@ export default function ResolutionsPage() {
         setTasks(schedRes.data.tasks || []);
         setTeacherResolutions(listRes.data || []);
       }
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to load resolutions.",
+      });
     } finally {
       setBusy(false);
     }

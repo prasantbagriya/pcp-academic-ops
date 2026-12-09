@@ -133,7 +133,7 @@ final class AuthController extends Controller
         $validated = $request->validate([
             'identifier' => ['required', 'string', 'max:160'],
             'otp' => ['required', 'string', 'digits:6'],
-            'password' => ['required', 'string', 'min:6', 'max:128', 'confirmed'],
+            'password' => ['required', 'string', 'min:8', 'max:128', 'confirmed'],
         ]);
 
         $user = $this->resolveUserByIdentifier(trim((string) $validated['identifier']));
@@ -192,12 +192,20 @@ final class AuthController extends Controller
         ]);
 
         $rawPhone = trim((string) $validated['phone']);
-        $user = $this->resolveUserByPhoneOrCode($rawPhone);
-
-        if ($user === null || ! $user->is_active) {
+        $digits = preg_replace('/\D+/', '', $rawPhone) ?: '';
+        if (strlen($digits) < 10) {
             return response()->json([
                 'success' => false,
-                'message' => 'No active account is linked to that mobile number or faculty code.',
+                'message' => 'Please enter your registered 10-digit mobile number to request a Firebase SMS OTP.',
+            ], 422);
+        }
+
+        $user = $this->resolveUserByPhone($rawPhone);
+
+        if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No active account is linked to that mobile number.',
             ], 404);
         }
 
@@ -215,7 +223,6 @@ final class AuthController extends Controller
             'success' => true,
             'message' => 'Registered mobile confirmed. Ready for Firebase SMS OTP.',
             'data' => [
-                'e164_phone' => $e164Phone,
                 'masked_phone' => $this->maskPhone($e164Phone),
                 'firebase_phone_ready' => $this->fcmService->isPhoneAuthConfigured(),
                 'firebase' => $this->publicFirebaseConfig(),
@@ -228,11 +235,13 @@ final class AuthController extends Controller
         $validated = $request->validate([
             'phone' => ['required', 'string', 'max:32'],
             'firebase_id_token' => ['required', 'string', 'min:20', 'max:4096'],
-            'password' => ['required', 'string', 'min:6', 'max:128', 'confirmed'],
+            'password' => ['required', 'string', 'min:8', 'max:128', 'confirmed'],
         ]);
 
-        $user = $this->resolveUserByPhoneOrCode(trim((string) $validated['phone']));
-        if ($user === null || ! $user->is_active) {
+        $rawPhone = trim((string) $validated['phone']);
+        $digits = preg_replace('/\D+/', '', $rawPhone) ?: '';
+        $user = strlen($digits) >= 10 ? $this->resolveUserByPhone($rawPhone) : null;
+        if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
                 'message' => 'No active account found for that mobile number.',
@@ -315,10 +324,11 @@ final class AuthController extends Controller
             ], 422);
         }
 
+        $userId = (int) $request->user()->id;
         $subscription = PushSubscription::query()->updateOrCreate(
-            ['endpoint_hash' => hash('sha256', $endpoint)],
+            ['endpoint_hash' => hash('sha256', $userId.'|'.$endpoint)],
             [
-                'user_id' => $request->user()->id,
+                'user_id' => $userId,
                 'endpoint' => $endpoint,
                 'public_key' => $fcmToken !== '' ? $fcmToken : ($validated['keys']['p256dh'] ?? null),
                 'auth_token' => $validated['keys']['auth'] ?? null,
@@ -335,6 +345,39 @@ final class AuthController extends Controller
                 'mode' => $subscription->content_encoding,
             ],
         ], 201);
+    }
+
+    public function unsubscribePush(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'endpoint' => ['nullable', 'string', 'max:1000'],
+            'fcm_token' => ['nullable', 'string', 'max:512'],
+        ]);
+
+        $userId = (int) $request->user()->id;
+        $endpoint = trim((string) ($validated['endpoint'] ?? ''));
+        $fcmToken = trim((string) ($validated['fcm_token'] ?? ''));
+        if ($endpoint === '' && $fcmToken !== '') {
+            $endpoint = "https://fcm.googleapis.com/fcm/send/{$fcmToken}";
+        }
+
+        if ($endpoint !== '') {
+            PushSubscription::query()
+                ->where('user_id', $userId)
+                ->where('endpoint_hash', hash('sha256', $userId.'|'.$endpoint))
+                ->delete();
+        } else {
+            $ua = substr((string) $request->userAgent(), 0, 255);
+            PushSubscription::query()
+                ->where('user_id', $userId)
+                ->when($ua !== '', fn ($q) => $q->where('user_agent', $ua))
+                ->delete();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Device push subscription cleared.',
+        ]);
     }
 
     public function testPush(Request $request): JsonResponse

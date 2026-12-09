@@ -5,8 +5,8 @@ import {
   signInWithPhoneNumber,
   type ConfirmationResult,
 } from "firebase/auth";
-import { getMessaging, getToken, onMessage } from "firebase/messaging";
-import { apiRequest } from "./api";
+import { getMessaging, getToken, deleteToken, onMessage } from "firebase/messaging";
+import { apiRequest, getStoredUser } from "./api";
 import type { ClientConfigResponse, FirebasePublicConfig } from "./types";
 
 const DEFAULT_VAPID_PUBLIC_KEY =
@@ -14,6 +14,7 @@ const DEFAULT_VAPID_PUBLIC_KEY =
 const DEFAULT_SENDER_ID = "811192298061";
 
 let cachedClientConfig: ClientConfigResponse | null = null;
+let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
 
 export async function fetchClientConfig(): Promise<ClientConfigResponse> {
   if (cachedClientConfig) return cachedClientConfig;
@@ -141,11 +142,12 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
     }
   }
 
+  const uid = getStoredUser()?.id ?? "guest";
   const finalEndpoint =
     endpoint ||
     (fcmToken
       ? `https://fcm.googleapis.com/fcm/send/${fcmToken}`
-      : `${window.location.origin}/push-device/in-app`);
+      : `${window.location.origin}/push-device/in-app/${uid}`);
 
   await apiRequest("/push-subscriptions", {
     method: "POST",
@@ -165,24 +167,85 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
   return { mode: "in_app", message: "In-app push & audit feed enabled on this device." };
 }
 
+export async function unsubscribeBrowserAndFcmPush(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const uid = getStoredUser()?.id ?? "guest";
+  let endpoint: string | null = null;
+  let fcmToken: string | null = null;
+
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && "pushManager" in reg) {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          endpoint = sub.endpoint;
+          await sub.unsubscribe().catch(() => {});
+        }
+      }
+    }
+    const clientCfg = await fetchClientConfig().catch(() => null);
+    const fbApp = getOrInitFirebaseApp(clientCfg?.firebase);
+    if (fbApp) {
+      const messaging = getMessaging(fbApp);
+      const tok = await getToken(messaging).catch(() => null);
+      if (tok) {
+        fcmToken = tok;
+        await deleteToken(messaging).catch(() => {});
+      }
+    }
+  } catch {
+    // non-fatal during logout
+  }
+
+  await apiRequest("/push-subscriptions", {
+    method: "DELETE",
+    body: JSON.stringify({
+      endpoint: endpoint || (fcmToken ? null : `${window.location.origin}/push-device/in-app/${uid}`),
+      fcm_token: fcmToken,
+    }),
+  }).catch(() => {});
+}
+
 export function listenForegroundFcmMessages(
   onNotify: (title: string, body: string) => void
 ): () => void {
+  let disposed = false;
   let unsubscribe = () => {};
   void fetchClientConfig()
     .then((cfg) => {
+      if (disposed) return;
       const fbApp = getOrInitFirebaseApp(cfg.firebase);
       if (!fbApp) return;
       const messaging = getMessaging(fbApp);
-      unsubscribe = onMessage(messaging, (payload) => {
+      const stop = onMessage(messaging, (payload) => {
         const title = payload.notification?.title || payload.data?.title || "PCP Schedule Update";
         const reason = payload.data?.reason || payload.notification?.body || "Schedule updated.";
         onNotify(title, reason);
       });
+      if (disposed) {
+        stop();
+      } else {
+        unsubscribe = stop;
+      }
     })
     .catch(() => {});
 
-  return () => unsubscribe();
+  return () => {
+    disposed = true;
+    unsubscribe();
+  };
+}
+
+export function clearFirebaseRecaptcha(): void {
+  if (activeRecaptchaVerifier) {
+    try {
+      activeRecaptchaVerifier.clear();
+    } catch {
+      // ignore stale DOM clear
+    }
+    activeRecaptchaVerifier = null;
+  }
 }
 
 export async function startFirebasePhoneOtp(
@@ -193,12 +256,17 @@ export async function startFirebasePhoneOtp(
   const fbApp = getOrInitFirebaseApp(serverCfg);
   if (!fbApp) {
     throw new Error(
-      "Firebase Web configuration (API Key, Project ID, App ID) is not yet configured on the server."
+      "Firebase mobile authentication is not enabled on the server yet. Please use Email OTP reset."
     );
   }
+  clearFirebaseRecaptcha();
+  if (typeof document !== "undefined") {
+    const container = document.getElementById(recaptchaContainerId);
+    if (container) container.innerHTML = "";
+  }
   const auth = getAuth(fbApp);
-  const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
+  activeRecaptchaVerifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
     size: "invisible",
   });
-  return signInWithPhoneNumber(auth, e164Phone, verifier);
+  return signInWithPhoneNumber(auth, e164Phone, activeRecaptchaVerifier);
 }

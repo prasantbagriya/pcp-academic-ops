@@ -8,6 +8,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -21,14 +22,32 @@ class AppServiceProvider extends ServiceProvider
     {
         Model::preventLazyLoading(! $this->app->isProduction());
 
-        RateLimiter::for('login', function (Request $request): Limit {
-            return Limit::perMinute(10)->by($request->ip().'|'.strtolower((string) $request->input('identifier')));
+        if ($this->app->environment('production')) {
+            URL::forceScheme('https');
+        }
+
+        RateLimiter::for('login', function (Request $request): array {
+            $identifier = strtolower((string) $request->input('identifier'));
+
+            return [
+                Limit::perMinute(10)->by($request->ip().'|'.$identifier),
+                Limit::perMinute(30)->by('login-ip|'.$request->ip()),
+            ];
         });
 
-        RateLimiter::for('otp', function (Request $request): Limit {
-            $key = $request->input('identifier') ?? $request->input('phone') ?? 'anon';
+        RateLimiter::for('otp', function (Request $request): array {
+            $key = strtolower((string) ($request->input('identifier') ?? $request->input('phone') ?? 'anon'));
 
-            return Limit::perMinute(8)->by($request->ip().'|'.strtolower((string) $key));
+            return [
+                Limit::perMinute(8)->by($request->ip().'|'.$key),
+                Limit::perMinute(20)->by('otp-ip|'.$request->ip()),
+            ];
+        });
+
+        RateLimiter::for('api', function (Request $request): Limit {
+            $actorKey = $request->user()?->id ? 'user|'.$request->user()->id : 'ip|'.$request->ip();
+
+            return Limit::perMinute(180)->by($actorKey);
         });
     }
 }

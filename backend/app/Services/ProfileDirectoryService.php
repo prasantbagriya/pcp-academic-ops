@@ -188,8 +188,11 @@ final class ProfileDirectoryService
                 ?: ($faculty?->subject ?: match ($user->role) {
                     UserRole::ADMIN_HEAD => 'Academic Administration',
                     UserRole::SCHEDULER => 'Timetable & Scheduling',
+                    UserRole::BUILDING_INCHARGE => 'Building & Campus Oversight',
                     UserRole::FLOOR_INCHARGE => 'Floor & Campus Operations',
                     UserRole::TEACHER => 'Academic Teaching',
+                    UserRole::PLATFORM_OWNER => 'Technical Support Desk',
+                    default => 'Academic Operations',
                 }),
             'designation' => $faculty?->designation ?: $user->designation ?: $user->role->label(),
             'qualification' => $faculty?->qualification ?: $user->qualification,

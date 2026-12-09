@@ -165,12 +165,12 @@ final class SupportTicketController extends Controller
             'user_message' => ['nullable', 'string', 'max:3000'],
             'error_details' => ['nullable', 'string', 'max:5000'],
             'page_url' => ['nullable', 'string', 'max:255'],
-            'technical_context' => ['nullable'],
+            'technical_context' => ['nullable', 'max:16384'],
             'reporter_name' => ['nullable', 'string', 'max:160'],
             'reporter_email' => ['nullable', 'email', 'max:160'],
             'reporter_phone' => ['nullable', 'string', 'max:32'],
-            'screenshot' => ['nullable', 'image', 'max:5120'],
-            'screenshot_data_url' => ['nullable', 'string'],
+            'screenshot' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
+            'screenshot_data_url' => ['nullable', 'string', 'max:7200000'],
         ]);
 
         $ticket = $this->service->createTicket($request, $validated, $reporter);

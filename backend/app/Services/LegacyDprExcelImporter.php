@@ -20,10 +20,12 @@ use App\Models\OcsSlot;
 use App\Models\Room;
 use App\Models\SchedulePublication;
 use App\Models\User;
+use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use RuntimeException;
 use SimpleXMLElement;
 use ZipArchive;
@@ -136,7 +138,9 @@ final class LegacyDprExcelImporter
             $this->buildingCache["{$cCode}:{$bCode}"] = $b;
         }
 
-        $this->defaultPasswordHash ??= Hash::make('Pcp@2026');
+        $configuredPass = trim((string) config('services.importer.default_password', ''));
+        $rawDefaultPassword = $configuredPass !== '' ? $configuredPass : Str::password(24);
+        $this->defaultPasswordHash ??= Hash::make($rawDefaultPassword);
 
         // Core Admin & Floor Incharge accounts
         $coreAccounts = [
@@ -171,7 +175,7 @@ final class LegacyDprExcelImporter
      * @param  list<array{path: string, home_campus: string, division: string, label: string}>  $workbookConfigs
      * @return array<string, mixed>
      */
-    public function importWorkbookSet(array $workbookConfigs, string $targetDate, ?int $actorUserId = null): array
+    public function importWorkbookSet(array $workbookConfigs, string $targetDate, ?int $actorUserId = null, ?int $restrictCampusId = null): array
     {
         $this->ensureTopologyAndBaseAccounts();
 
@@ -183,27 +187,43 @@ final class LegacyDprExcelImporter
         $totalOcsSlots = 0;
         $boardCounter = 1;
 
+        $scopedCampusIds = $restrictCampusId !== null
+            ? [$restrictCampusId]
+            : collect($workbookConfigs)
+                ->map(fn (array $cfg): ?int => $this->campusCache[$cfg['home_campus']]?->id)
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
         DB::transaction(function () use (
             $workbookConfigs,
             $targetDate,
             $targetWeekday,
             $actorUserId,
+            $scopedCampusIds,
             &$anomalies,
             &$totalSheets,
             &$totalTasks,
             &$totalOcsSlots,
             &$boardCounter,
         ): void {
-            // Clear existing imported records for $targetDate so re-imports are idempotent
-            OcsSlot::query()
-                ->whereDate('schedule_date', $targetDate)
-                ->where('source', 'LEGACY_IMPORT')
-                ->delete();
+            // Clear existing imported records only for the imported wing(s) on $targetDate
+            DateFilter::eq(
+                OcsSlot::query()
+                    ->where('source', 'LEGACY_IMPORT')
+                    ->when($scopedCampusIds !== [], fn ($q) => $q->whereIn('campus_id', $scopedCampusIds)),
+                'schedule_date',
+                $targetDate,
+            )->delete();
 
-            FacultyDprTask::query()
-                ->whereDate('schedule_date', $targetDate)
-                ->where('source', 'LEGACY_IMPORT')
-                ->delete();
+            DateFilter::eq(
+                FacultyDprTask::query()
+                    ->where('source', 'LEGACY_IMPORT')
+                    ->when($scopedCampusIds !== [], fn ($q) => $q->whereIn('campus_id', $scopedCampusIds)),
+                'schedule_date',
+                $targetDate,
+            )->delete();
 
             foreach ($workbookConfigs as $wbConfig) {
                 $path = $wbConfig['path'];
@@ -352,10 +372,21 @@ final class LegacyDprExcelImporter
             throw new RuntimeException("Unable to open ZIP archive: {$path}");
         }
 
+        $maxXmlBytes = 50 * 1024 * 1024;
+        $readZipEntry = static function (ZipArchive $archive, string $entryName) use ($maxXmlBytes): ?string {
+            $stat = $archive->statName($entryName);
+            if ($stat === false || ($stat['size'] ?? 0) > $maxXmlBytes) {
+                return null;
+            }
+            $raw = $archive->getFromName($entryName);
+
+            return is_string($raw) ? $raw : null;
+        };
+
         $sharedStrings = [];
-        $sstRaw = $zip->getFromName('xl/sharedStrings.xml');
-        if ($sstRaw !== false) {
-            $sst = @simplexml_load_string($sstRaw);
+        $sstRaw = $readZipEntry($zip, 'xl/sharedStrings.xml');
+        if ($sstRaw !== null) {
+            $sst = @simplexml_load_string($sstRaw, SimpleXMLElement::class, LIBXML_NONET);
             if ($sst instanceof SimpleXMLElement) {
                 foreach ($sst->si as $si) {
                     $txt = '';
@@ -368,8 +399,14 @@ final class LegacyDprExcelImporter
             }
         }
 
-        $wbXml = simplexml_load_string((string) $zip->getFromName('xl/workbook.xml'));
-        $relsXml = simplexml_load_string((string) $zip->getFromName('xl/_rels/workbook.xml.rels'));
+        $wbRaw = $readZipEntry($zip, 'xl/workbook.xml');
+        $relsRaw = $readZipEntry($zip, 'xl/_rels/workbook.xml.rels');
+        $wbXml = $wbRaw !== null ? @simplexml_load_string($wbRaw, SimpleXMLElement::class, LIBXML_NONET) : false;
+        $relsXml = $relsRaw !== null ? @simplexml_load_string($relsRaw, SimpleXMLElement::class, LIBXML_NONET) : false;
+        if (! $wbXml instanceof SimpleXMLElement || ! $relsXml instanceof SimpleXMLElement) {
+            $zip->close();
+            throw new RuntimeException('Invalid or corrupt Excel workbook XML structure.');
+        }
 
         $relMap = [];
         foreach ($relsXml->Relationship as $rel) {
@@ -394,12 +431,12 @@ final class LegacyDprExcelImporter
                 $target = 'xl/'.$target;
             }
 
-            $sheetRaw = $zip->getFromName($target);
-            if ($sheetRaw === false) {
+            $sheetRaw = $readZipEntry($zip, $target);
+            if ($sheetRaw === null) {
                 continue;
             }
 
-            $sheetXml = @simplexml_load_string($sheetRaw);
+            $sheetXml = @simplexml_load_string($sheetRaw, SimpleXMLElement::class, LIBXML_NONET);
             if (! $sheetXml instanceof SimpleXMLElement || ! isset($sheetXml->sheetData->row)) {
                 continue;
             }

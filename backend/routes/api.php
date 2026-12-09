@@ -30,9 +30,10 @@ Route::prefix('v1')->group(function (): void {
 
     Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
-    Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
+    Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function (): void {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/push-subscriptions', [AuthController::class, 'subscribePush']);
+        Route::delete('/push-subscriptions', [AuthController::class, 'unsubscribePush']);
         Route::post('/push-subscriptions/test', [AuthController::class, 'testPush']);
 
         Route::get('/meta/bootstrap', [MetaController::class, 'bootstrap']);

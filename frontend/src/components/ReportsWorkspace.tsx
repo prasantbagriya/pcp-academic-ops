@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Building2,
@@ -369,6 +369,7 @@ export function ReportsWorkspace({
     lockedWingCampusId ? String(lockedWingCampusId) : ""
   );
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("monthly");
+  const defaultFacultyPickedRef = useRef(false);
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
 
@@ -418,18 +419,17 @@ export function ReportsWorkspace({
       );
       setData(res.data);
 
-      if (!dateFrom && res.data.date_from) setDateFrom(res.data.date_from);
-      if (!dateTo && res.data.date_to) setDateTo(res.data.date_to);
-      if (!selectedFacultyId && res.data.faculty_options?.[0]) {
+      if (!defaultFacultyPickedRef.current && res.data.faculty_options?.[0]) {
+        defaultFacultyPickedRef.current = true;
         const rsz = res.data.faculty_options.find((f) => f.faculty_code === "RSZ");
-        setSelectedFacultyId(String(rsz?.id || res.data.faculty_options[0].id));
+        setSelectedFacultyId((prev) => prev || String(rsz?.id || res.data.faculty_options[0].id));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load report analytics.");
     } finally {
       setLoading(false);
     }
-  }, [isPureOversightMode, canAllFaculty, forcedFacultyId, scope, effectiveFacultyId, campusId, dateFrom, dateTo, selectedFacultyId]);
+  }, [isPureOversightMode, canAllFaculty, forcedFacultyId, scope, effectiveFacultyId, campusId, dateFrom, dateTo]);
 
   useEffect(() => {
     let cancelled = false;
@@ -930,7 +930,7 @@ export function ReportsWorkspace({
                 </span>
                 <input
                   type="date"
-                  value={dateFrom}
+                  value={dateFrom || data?.date_from || ""}
                   onChange={(e) => {
                     setPeriodPreset("custom");
                     setDateFrom(e.target.value);
@@ -945,7 +945,7 @@ export function ReportsWorkspace({
                 </span>
                 <input
                   type="date"
-                  value={dateTo}
+                  value={dateTo || data?.date_to || ""}
                   onChange={(e) => {
                     setPeriodPreset("custom");
                     setDateTo(e.target.value);

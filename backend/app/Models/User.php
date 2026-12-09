@@ -101,7 +101,9 @@ final class User extends Authenticatable
      */
     public function assignedBuildingIds(): array
     {
-        $ids = $this->assignedBuildings()->pluck('buildings.id')->map(fn ($id): int => (int) $id)->all();
+        $ids = $this->relationLoaded('assignedBuildings')
+            ? $this->assignedBuildings->pluck('id')->map(fn ($id): int => (int) $id)->all()
+            : $this->assignedBuildings()->pluck('buildings.id')->map(fn ($id): int => (int) $id)->all();
         if ($this->assigned_building_id !== null) {
             $ids[] = (int) $this->assigned_building_id;
         }

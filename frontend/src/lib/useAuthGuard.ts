@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiRequest, clearAuthSession, getStoredToken, getStoredUser } from "./api";
+import { ApiError, apiRequest, clearAuthSession, getStoredToken, getStoredUser, navigateClientHref } from "./api";
 import type { AuthUser, UserRole } from "./types";
 
 const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
@@ -113,7 +113,7 @@ export function useAuthGuard(
 
       const token = getStoredToken();
       if (!token) {
-        router.replace("/login");
+        navigateClientHref("/login", router);
         setLoading(false);
         return;
       }
@@ -121,7 +121,7 @@ export function useAuthGuard(
       const cached = getStoredUser();
       if (cached) {
         if (!isAuthorizedUser(cached, allowedSet, permSet)) {
-          router.replace(defaultRouteForUser(cached));
+          navigateClientHref(defaultRouteForUser(cached), router);
           setLoading(false);
           return;
         }
@@ -134,14 +134,19 @@ export function useAuthGuard(
         const fresh = res.data.user;
         window.localStorage.setItem("pcp_ops_user", JSON.stringify(fresh));
         if (!isAuthorizedUser(fresh, allowedSet, permSet)) {
-          router.replace(defaultRouteForUser(fresh));
+          navigateClientHref(defaultRouteForUser(fresh), router);
           return;
         }
         setUser(fresh);
-      } catch {
+      } catch (err) {
         if (cancelled) return;
-        clearAuthSession();
-        router.replace("/login");
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          clearAuthSession();
+          navigateClientHref("/login", router);
+        } else if (!cached) {
+          clearAuthSession();
+          navigateClientHref("/login", router);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }

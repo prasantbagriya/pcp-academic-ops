@@ -137,8 +137,13 @@ export function FloatingSupportWidget() {
       setScreenshotPreview(null);
       return;
     }
-    if (!file.type.startsWith("image/")) {
-      setSubmitErr("Please attach a valid image screenshot (PNG, JPG, WebP).");
+    const allowedMimes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+    if (!allowedMimes.includes(file.type.toLowerCase())) {
+      setSubmitErr("Please attach a valid screenshot (PNG, JPG, WebP only).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setSubmitErr("Screenshot must be 5 MB or smaller.");
       return;
     }
     setSubmitErr(null);
@@ -214,9 +219,9 @@ export function FloatingSupportWidget() {
 
       const ticketCode = json?.data?.ticket?.ticket_code || "BUG-SAVED";
       const contact = json?.data?.owner_contact || {
-        name: "Prasant Bagriya",
-        phone: "7877217768",
-        whatsapp_number: "917877217768",
+        name: "Technical Support Owner",
+        phone: "",
+        whatsapp_number: "",
       };
 
       setSubmitted({

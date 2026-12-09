@@ -65,4 +65,15 @@ return [
         'edit_lock_grace_minutes' => (int) env('FLOOR_EDIT_LOCK_GRACE_MINUTES', 10),
     ],
 
+    'support_desk' => [
+        'owner_name' => env('SUPPORT_OWNER_NAME', 'Prasant Bagriya'),
+        'owner_phone' => env('SUPPORT_OWNER_PHONE', '7877217768'),
+        'owner_email' => env('SUPPORT_OWNER_EMAIL', 'prasant@support.pcp'),
+        'owner_password' => env('SUPPORT_OWNER_PASSWORD'),
+    ],
+
+    'importer' => [
+        'default_password' => env('LEGACY_IMPORTER_DEFAULT_PASSWORD'),
+    ],
+
 ];

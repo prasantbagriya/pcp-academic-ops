@@ -10,7 +10,16 @@ final class CloneOcsSetRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->hasPermission('ocs_scheduler') ?? false;
+        $user = $this->user();
+        if ($user === null || ! $user->hasPermission('ocs_scheduler')) {
+            return false;
+        }
+
+        if ($this->boolean('force_replace_logged') && ! $user->isAdminHead()) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

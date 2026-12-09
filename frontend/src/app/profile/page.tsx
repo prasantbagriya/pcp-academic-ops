@@ -39,14 +39,20 @@ export default function ProfileAndDirectoryPage() {
   const [busyDir, setBusyDir] = useState(false);
 
   const [selectedProfile, setSelectedProfile] = useState<FullProfile | null>(null);
+  const [profileErr, setProfileErr] = useState<string | null>(null);
 
   const loadMine = useCallback(async () => {
-    const res = await apiRequest<{
-      success: boolean;
-      data: { profile: FullProfile; campuses: Campus[] };
-    }>("/profile");
-    setMyProfile(res.data.profile);
-    setCampuses(res.data.campuses || []);
+    setProfileErr(null);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: { profile: FullProfile; campuses: Campus[] };
+      }>("/profile");
+      setMyProfile(res.data.profile);
+      setCampuses(res.data.campuses || []);
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : "Failed to load your profile bio-data.");
+    }
   }, []);
 
   const loadDirectory = useCallback(async () => {
@@ -70,6 +76,8 @@ export default function ProfileAndDirectoryPage() {
       if (res.data.campuses?.length) {
         setCampuses(res.data.campuses);
       }
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : "Failed to load profile directory.");
     } finally {
       setBusyDir(false);
     }
@@ -105,7 +113,7 @@ export default function ProfileAndDirectoryPage() {
       body: JSON.stringify(payload),
     });
     setMyProfile(res.data.profile);
-    await loadDirectory();
+    void loadDirectory();
   }
 
   async function openDetail(item: FullProfile) {
@@ -183,6 +191,19 @@ export default function ProfileAndDirectoryPage() {
               </button>
             </div>
 
+            {profileErr && (
+              <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-2">
+                <span>{profileErr}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadMine()}
+                  className="px-2.5 py-1 rounded-[4px] bg-white border border-rose-300 text-rose-800 font-semibold"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             {myProfile ? (
               <ProfileBioCard
                 profile={myProfile}
@@ -191,7 +212,7 @@ export default function ProfileAndDirectoryPage() {
               />
             ) : (
               <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
-                Loading your profile bio-data...
+                {profileErr ? "Could not load profile bio-data." : "Loading your profile bio-data..."}
               </div>
             )}
           </div>

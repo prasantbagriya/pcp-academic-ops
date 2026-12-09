@@ -80,6 +80,7 @@ interface FloorTaskItem {
     hui_activity: string;
     actual_in_time: string | null;
     actual_out_time: string | null;
+    substitute_faculty_id?: number | null;
     substitute_faculty_code: string | null;
     credit_minutes: number;
     student_count?: number | null;
@@ -178,8 +179,10 @@ export default function FloorQueuePage() {
   const [teacherArrivedAt, setTeacherArrivedAt] = useState("");
   const [delayReason, setDelayReason] = useState("");
   const [waitingBusyId, setWaitingBusyId] = useState<number | null>(null);
+  const [savingLog, setSavingLog] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const isSuperHead = Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD");
 
   // Weekly Accountability Report state
   const [reportDate, setReportDate] = useState<string>(() => getTodayIstYmd());
@@ -199,14 +202,16 @@ export default function FloorQueuePage() {
           setCampusId(res.data.campuses[0].id);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        setBannerMsg(err instanceof Error ? err.message : "Failed to load floor setup metadata.");
+      });
   }, [user]);
 
   const loadQueue = useCallback(async () => {
     setBusy(true);
     try {
       const qs = new URLSearchParams({ date });
-      if (campusId > 0 && user?.role === "ADMIN_HEAD") qs.set("campus_id", String(campusId));
+      if (campusId > 0 && isSuperHead) qs.set("campus_id", String(campusId));
       if (buildingId > 0) qs.set("building_id", String(buildingId));
       if (floorLabel && floorLabel !== "ALL") qs.set("floor_label", floorLabel);
       if (timeWindow) qs.set("time_window", timeWindow);
@@ -260,10 +265,12 @@ export default function FloorQueuePage() {
       setRooms(res.data.rooms || []);
       setTimeWindows(res.data.time_windows || []);
       setTasks(res.data.tasks || []);
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to load live floor queue.");
     } finally {
       setBusy(false);
     }
-  }, [date, campusId, buildingId, floorLabel, timeWindow, onlyLive, includeCompleted, search, user?.role]);
+  }, [date, campusId, buildingId, floorLabel, timeWindow, onlyLive, includeCompleted, search, isSuperHead]);
 
   const loadWeeklyReport = useCallback(async () => {
     setReportBusy(true);
@@ -279,6 +286,8 @@ export default function FloorQueuePage() {
         `/floor/weekly-report?${qs.toString()}`
       );
       setWeeklyReport(res.data);
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to load floor accountability report.");
     } finally {
       setReportBusy(false);
     }
@@ -383,7 +392,11 @@ export default function FloorQueuePage() {
     setOutTime(
       task.monitoring_log?.actual_out_time || (shouldPrefillExit ? task.end_time : "")
     );
-    setSubstituteId("");
+    setSubstituteId(
+      task.monitoring_log?.substitute_faculty_id
+        ? String(task.monitoring_log.substitute_faculty_id)
+        : ""
+    );
     setStudentCount(task.monitoring_log?.student_count ? String(task.monitoring_log.student_count) : "");
     setRemark(task.monitoring_log?.remark || "");
     const waitingActive = Boolean(
@@ -464,7 +477,8 @@ export default function FloorQueuePage() {
 
   async function submitLog(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedTask) return;
+    if (!selectedTask || savingLog) return;
+    setSavingLog(true);
     setFeedback(null);
     try {
       const res = await apiRequest<{ success: boolean; message?: string }>(
@@ -497,6 +511,8 @@ export default function FloorQueuePage() {
       } else {
         setFeedback("Failed to save monitoring entry.");
       }
+    } finally {
+      setSavingLog(false);
     }
   }
 
@@ -594,7 +610,7 @@ export default function FloorQueuePage() {
         <>
           <div className="card-clean rounded-md p-3.5 mb-4 space-y-2.5 bg-white">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
-              {user.role === "ADMIN_HEAD" ? (
+              {isSuperHead ? (
                 <select
                   aria-label="Filter Campus"
                   value={campusId}
@@ -696,7 +712,7 @@ export default function FloorQueuePage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50">
               <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 tabular-nums w-full sm:w-auto pb-0.5 sm:pb-0">
-                {user.role === "ADMIN_HEAD" && (
+                {isSuperHead && (
                   <button
                     type="button"
                     onClick={() => {
@@ -840,8 +856,8 @@ export default function FloorQueuePage() {
                   <div className="divide-y divide-[#CCD3D9]/50 bg-white">
                     {roomGroup.tasks.map((t) => {
                       const locked = Boolean(t.monitoring_log?.is_locked);
-                      const blockedPremature = t.can_log_now === false && user.role !== "ADMIN_HEAD";
-                      const blockedPrior = Boolean(t.blocked_by_prior_task && user.role !== "ADMIN_HEAD");
+                      const blockedPremature = t.can_log_now === false && !isSuperHead;
+                      const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead);
                       const isOk = t.monitoring_log?.status === "HELD" && !t.exit_pending;
                       const isIssue =
                         t.monitoring_log &&
@@ -933,7 +949,7 @@ export default function FloorQueuePage() {
                                 disabled={
                                   blockedPremature ||
                                   blockedPrior ||
-                                  (locked && user.role !== "ADMIN_HEAD")
+                                  (locked && !isSuperHead)
                                 }
                                 onClick={() => openLogger(t)}
                                 className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -946,7 +962,7 @@ export default function FloorQueuePage() {
                                   ? "Finish Prior"
                                   : blockedPremature
                                   ? `Starts ${t.start_time}`
-                                  : locked && user.role !== "ADMIN_HEAD"
+                                  : locked && !isSuperHead
                                   ? "Locked"
                                   : t.exit_pending || (t.has_ended && !t.monitoring_log)
                                   ? "Submit Exit"
@@ -981,8 +997,8 @@ export default function FloorQueuePage() {
                     <tbody className="divide-y divide-[#CCD3D9]/60">
                       {visibleTasks.slice(0, 120).map((t) => {
                         const locked = Boolean(t.monitoring_log?.is_locked);
-                        const blockedPremature = t.can_log_now === false && user.role !== "ADMIN_HEAD";
-                        const blockedPrior = Boolean(t.blocked_by_prior_task && user.role !== "ADMIN_HEAD");
+                        const blockedPremature = t.can_log_now === false && !isSuperHead;
+                        const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead);
                         const isOk = t.monitoring_log?.status === "HELD" && !t.exit_pending;
                         const isIssue =
                           t.monitoring_log &&
@@ -1051,7 +1067,7 @@ export default function FloorQueuePage() {
                                   disabled={
                                     blockedPremature ||
                                     blockedPrior ||
-                                    (locked && user.role !== "ADMIN_HEAD")
+                                    (locked && !isSuperHead)
                                   }
                                   onClick={() => openLogger(t)}
                                   className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -1064,7 +1080,7 @@ export default function FloorQueuePage() {
                                     ? "Finish Prior"
                                     : blockedPremature
                                     ? `Starts ${t.start_time}`
-                                    : locked && user.role !== "ADMIN_HEAD"
+                                    : locked && !isSuperHead
                                     ? "Locked"
                                     : t.exit_pending || (t.has_ended && !t.monitoring_log)
                                     ? "Submit Exit"
@@ -1085,8 +1101,8 @@ export default function FloorQueuePage() {
               <div className="md:hidden grid grid-cols-1 gap-2.5">
                 {visibleTasks.slice(0, 60).map((t) => {
                   const locked = Boolean(t.monitoring_log?.is_locked);
-                  const blockedPremature = t.can_log_now === false && user.role !== "ADMIN_HEAD";
-                  const blockedPrior = Boolean(t.blocked_by_prior_task && user.role !== "ADMIN_HEAD");
+                  const blockedPremature = t.can_log_now === false && !isSuperHead;
+                  const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead);
                   const isOk = t.monitoring_log?.status === "HELD" && !t.exit_pending;
                   const isIssue =
                     t.monitoring_log &&
@@ -1144,7 +1160,7 @@ export default function FloorQueuePage() {
                             disabled={
                               blockedPremature ||
                               blockedPrior ||
-                              (locked && user.role !== "ADMIN_HEAD")
+                              (locked && !isSuperHead)
                             }
                             onClick={() => openLogger(t)}
                             className={`px-3 py-1.5 rounded-[4px] border-0 text-white text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-50 ${
@@ -1157,7 +1173,7 @@ export default function FloorQueuePage() {
                               ? `Wait ${t.start_time}`
                               : blockedPrior
                               ? "Finish Prior"
-                              : locked && user.role !== "ADMIN_HEAD"
+                              : locked && !isSuperHead
                               ? "Locked"
                               : t.exit_pending || (t.has_ended && !t.monitoring_log)
                               ? "Submit Exit"
@@ -1346,7 +1362,7 @@ export default function FloorQueuePage() {
                 <input
                   type="time"
                   value={outTime}
-                  required={status === "HELD" && Boolean(selectedTask.has_ended) && user.role !== "ADMIN_HEAD"}
+                  required={status === "HELD" && Boolean(selectedTask.has_ended) && !isSuperHead}
                   onChange={(e) => setOutTime(e.target.value)}
                   className={`w-full px-2.5 py-2 text-xs border rounded-lg tabular-nums ${
                     selectedTask.exit_pending ? "border-amber-400 bg-amber-50/40" : "border-slate-200"
@@ -1476,13 +1492,16 @@ export default function FloorQueuePage() {
               </button>
               <button
                 type="submit"
-                className={`px-4 py-2 text-xs font-semibold text-white border-0 rounded-[4px] btn-tactile ${
+                disabled={savingLog}
+                className={`px-4 py-2 text-xs font-semibold text-white border-0 rounded-[4px] btn-tactile disabled:opacity-50 ${
                   selectedTask.exit_pending || (status === "HELD" && outTime)
                     ? "bg-[#3B4FBF] hover:bg-[#010440]"
                     : "bg-amber-600 hover:bg-amber-700"
                 }`}
               >
-                {status === "HELD" && !outTime
+                {savingLog
+                  ? "Saving..."
+                  : status === "HELD" && !outTime
                   ? "Save Entry (Exit Pending)"
                   : selectedTask.exit_pending
                   ? "Submit Class Exit"

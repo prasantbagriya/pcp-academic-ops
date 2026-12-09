@@ -128,6 +128,11 @@ export default function UsersAccessControlPage() {
       if (resPage && resPage !== page) {
         setPage(resPage);
       }
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to load users list.",
+      });
     } finally {
       setBusy(false);
     }

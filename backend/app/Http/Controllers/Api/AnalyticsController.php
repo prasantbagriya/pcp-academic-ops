@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Campus;
 use App\Models\FacultyDprTask;
 use App\Models\ImportRun;
 use App\Models\NotificationLog;
@@ -12,6 +13,7 @@ use App\Models\SchedulePublication;
 use App\Services\DutyHoursCalculatorService;
 use App\Services\LegacyDprExcelImporter;
 use App\Services\SchedulePublicationService;
+use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -43,14 +45,14 @@ final class AnalyticsController extends Controller
         $date = (string) $request->query('date', '2026-12-08');
         $analytics = $this->dutyService->buildDailyAnalytics($date, $effectiveCampusId);
 
-        $clashes = FacultyDprTask::query()
+        $clashesQuery = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'building', 'room'])
-            ->whereDate('schedule_date', $date)
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->where(function ($q): void {
                 $q->where('has_fac_clash', true)->orWhere('has_room_clash', true);
             })
-            ->orderBy('start_time')
+            ->orderBy('start_time');
+        $clashes = DateFilter::eq($clashesQuery, 'schedule_date', $date)
             ->get()
             ->map(fn (FacultyDprTask $t): array => [
                 'task_id' => $t->id,
@@ -80,14 +82,21 @@ final class AnalyticsController extends Controller
     public function notifications(Request $request): JsonResponse
     {
         $user = $request->user();
+        if ($user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner operates isolated from institutional notifications.',
+            ], 403);
+        }
+
         $date = $request->query('date');
 
         $pubQuery = SchedulePublication::query()->with(['campus', 'publisher'])->orderByDesc('published_at');
         $logQuery = NotificationLog::query()->with(['faculty', 'user'])->orderByDesc('sent_at')->orderByDesc('id');
 
         if (is_string($date) && $date !== '') {
-            $pubQuery->whereDate('schedule_date', $date);
-            $logQuery->whereDate('schedule_date', $date);
+            DateFilter::eq($pubQuery, 'schedule_date', $date);
+            DateFilter::eq($logQuery, 'schedule_date', $date);
         }
 
         if (! $user->hasPermission('audit_alerts') && ! $user->hasPermission('floor_manager')) {
@@ -99,7 +108,11 @@ final class AnalyticsController extends Controller
                     $q->orWhere('faculty_id', $facultyId);
                 }
             });
-            $pubQuery->where('campus_id', $user->campus_id);
+            if ($user->campus_id === null) {
+                $pubQuery->whereRaw('1 = 0');
+            } else {
+                $pubQuery->where('campus_id', $user->campus_id);
+            }
         } elseif ($user->isFloorIncharge() && $user->campus_id !== null && ! $user->hasPermission('audit_alerts')) {
             $pubQuery->where(function ($q) use ($user): void {
                 $q->whereNull('campus_id')->orWhere('campus_id', $user->campus_id);
@@ -153,6 +166,17 @@ final class AnalyticsController extends Controller
             'schedule_date' => ['required', 'date_format:Y-m-d'],
         ]);
 
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null) {
+            $targetCampusId = Campus::query()->where('code', $validated['home_campus'])->value('id');
+            if ($targetCampusId === null || (int) $targetCampusId !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can only import legacy workbooks for their assigned wing.',
+                ], 403);
+            }
+        }
+
         $file = $validated['file'];
         $tempPath = $file->getRealPath();
 
@@ -163,7 +187,7 @@ final class AnalyticsController extends Controller
                 'division' => $validated['division'],
                 'label' => $file->getClientOriginalName(),
             ],
-        ], $validated['schedule_date'], $request->user()->id);
+        ], $validated['schedule_date'], $request->user()->id, $wingCampusId);
 
         return response()->json([
             'success' => true,
@@ -193,15 +217,24 @@ final class AnalyticsController extends Controller
 
         $analytics = $this->dutyService->buildDailyAnalytics($to, $effectiveCampusId);
 
-        $tasks = FacultyDprTask::query()
+        $tasksQuery = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'creditCampus', 'building', 'room'])
-            ->whereDate('schedule_date', '>=', $from)
-            ->whereDate('schedule_date', '<=', $to)
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderBy('schedule_date')
             ->orderBy('campus_id')
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $tasks = DateFilter::range($tasksQuery, 'schedule_date', $from, $to)->get();
+
+        $sanitizeFormula = static function (mixed $v): mixed {
+            if (! is_string($v)) {
+                return $v;
+            }
+            if ($v !== '' && in_array($v[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'".$v;
+            }
+
+            return $v;
+        };
 
         $spreadsheet = new Spreadsheet;
         $sheet1 = $spreadsheet->getActiveSheet();
@@ -214,16 +247,16 @@ final class AnalyticsController extends Controller
         $r = 2;
         foreach ($analytics['faculty_audits'] as $row) {
             $sheet1->fromArray([[
-                $row['emp_code'] ?? '',
-                $row['faculty_code'],
-                $row['name'],
-                $row['home_campus'] ?? '',
-                implode(', ', $row['credit_campuses']),
+                $sanitizeFormula($row['emp_code'] ?? ''),
+                $sanitizeFormula($row['faculty_code']),
+                $sanitizeFormula($row['name']),
+                $sanitizeFormula($row['home_campus'] ?? ''),
+                $sanitizeFormula(implode(', ', $row['credit_campuses'])),
                 $row['task_count'],
                 $row['effective_duty_hours'],
                 $row['norm_minutes'],
                 $row['deficit_minutes'],
-                $row['low_duty_category'] ?? 'OK',
+                $sanitizeFormula($row['low_duty_category'] ?? 'OK'),
                 $row['has_clash'] ? 'YES' : 'NO',
             ]], null, "A{$r}");
             $r++;
@@ -241,17 +274,17 @@ final class AnalyticsController extends Controller
             $sheet2->fromArray([[
                 $t->id,
                 $t->schedule_date->toDateString(),
-                $t->campus?->code,
-                $t->creditCampus?->code,
-                $t->building?->code,
-                $t->room?->room_no,
+                $sanitizeFormula($t->campus?->code),
+                $sanitizeFormula($t->creditCampus?->code),
+                $sanitizeFormula($t->building?->code),
+                $sanitizeFormula($t->room?->room_no),
                 $t->task_type->value,
                 substr((string) $t->start_time, 0, 5),
                 substr((string) $t->end_time, 0, 5),
                 $t->duration_minutes,
-                $t->faculty?->faculty_code,
-                $t->faculty?->name,
-                $t->batch_display,
+                $sanitizeFormula($t->faculty?->faculty_code),
+                $sanitizeFormula($t->faculty?->name),
+                $sanitizeFormula($t->batch_display),
                 $t->has_fac_clash ? 'CLASH' : '',
                 $t->has_room_clash ? 'CLASH' : '',
             ]], null, "A{$r}");

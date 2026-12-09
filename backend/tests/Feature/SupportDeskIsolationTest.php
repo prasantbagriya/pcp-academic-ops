@@ -66,7 +66,7 @@ final class SupportDeskIsolationTest extends TestCase
         // Same /login page authenticates owner cleanly by phone or email
         $loginRes = $this->postJson('/api/v1/auth/login', [
             'identifier' => '7877217768',
-            'password' => SupportDeskService::OWNER_DEFAULT_PASSWORD,
+            'password' => (string) config('services.support_desk.owner_password'),
         ])->assertOk();
         $loginRes->assertJsonPath('data.user.role', 'PLATFORM_OWNER');
 

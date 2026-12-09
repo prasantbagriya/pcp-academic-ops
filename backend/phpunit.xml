@@ -32,5 +32,7 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="SUPPORT_OWNER_PASSWORD" value="TestOwnerPass@99"/>
+        <env name="LEGACY_IMPORTER_DEFAULT_PASSWORD" value="Pcp@2026"/>
     </php>
 </phpunit>

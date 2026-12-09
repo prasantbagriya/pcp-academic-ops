@@ -25,6 +25,7 @@ use App\Services\DutyHoursCalculatorService;
 use App\Services\ProfileDirectoryService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherReportPdfService;
+use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,7 +57,7 @@ final class TeacherPortalController extends Controller
         $date = (string) $request->query('date', '2026-12-08');
         $window = $this->windowService->windowForDate($date);
 
-        $tasks = FacultyDprTask::query()
+        $tasksQuery = FacultyDprTask::query()
             ->with([
                 'campus',
                 'creditCampus',
@@ -67,12 +68,11 @@ final class TeacherPortalController extends Controller
                 'objections.reviewer',
             ])
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $date)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $tasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
 
-        $analytics = $this->dutyService->buildDailyAnalytics($date);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, null, $faculty->id);
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
@@ -95,11 +95,10 @@ final class TeacherPortalController extends Controller
             ->where('faculty_id', $faculty->id)
             ->count();
 
-        $dailyEodReport = TeacherDailyEodReport::query()
+        $dailyEodQuery = TeacherDailyEodReport::query()
             ->with('submittedBy:id,name,role')
-            ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $date)
-            ->first();
+            ->where('faculty_id', $faculty->id);
+        $dailyEodReport = DateFilter::eq($dailyEodQuery, 'schedule_date', $date)->first();
 
         return response()->json([
             'success' => true,
@@ -548,7 +547,7 @@ final class TeacherPortalController extends Controller
     public function submitEod(StoreEodLogRequest $request, FacultyDprTask $task): JsonResponse
     {
         $user = $request->user();
-        if ($user->isTeacher()) {
+        if (! $user->isAdminHead()) {
             $user->loadMissing('faculty');
             if ($user->faculty?->id !== $task->faculty_id) {
                 return response()->json([

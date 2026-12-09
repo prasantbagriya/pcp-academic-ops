@@ -34,7 +34,9 @@ import {
 import {
   listenForegroundFcmMessages,
   subscribeBrowserAndFcmPush,
+  unsubscribeBrowserAndFcmPush,
 } from "@/lib/firebaseClient";
+import { dismissRuntimeBug } from "@/support-desk/bugBus";
 import { defaultRouteForUser, userHasPermission } from "@/lib/useAuthGuard";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
 import type { AuthUser, BootstrapData, NotificationLogItem } from "@/lib/types";
@@ -197,6 +199,8 @@ export function AppShell({
   const [notifLoading, setNotifLoading] = useState(false);
 
   const [pushReady, setPushReady] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
 
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -304,6 +308,8 @@ export function AppShell({
   }, [quickMeta, cmdQuery]);
 
   async function enableWebPush() {
+    if (pushBusy) return;
+    setPushBusy(true);
     try {
       const res = await subscribeBrowserAndFcmPush();
       setPushReady(true);
@@ -313,17 +319,24 @@ export function AppShell({
     } catch (err) {
       setPushMsg(err instanceof Error ? err.message : "Unable to register push device.");
       setTimeout(() => setPushMsg(null), 4000);
+    } finally {
+      setPushBusy(false);
     }
   }
 
   async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
     try {
+      await unsubscribeBrowserAndFcmPush();
       await apiRequest("/auth/logout", { method: "POST" });
     } catch {
       // ignore offline logout
+    } finally {
+      dismissRuntimeBug();
+      clearAuthSession();
+      navigateClientHref("/login", router);
     }
-    clearAuthSession();
-    navigateClientHref("/login", router);
   }
 
   const visibleNav = NAV_ITEMS.filter(
@@ -459,15 +472,16 @@ export function AppShell({
           <div className={`flex items-center gap-2 ${isSlim ? "justify-center" : "justify-between"}`}>
             <button
               type="button"
+              disabled={loggingOut}
               onClick={handleLogout}
               title="Sign Out"
               aria-label="Sign Out"
-              className={`inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7] btn-tactile shrink-0 ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7] btn-tactile shrink-0 disabled:opacity-50 ${
                 isSlim ? "p-2" : "px-2.5 py-2 text-xs font-semibold"
               }`}
             >
               <LogOut className="w-4 h-4 shrink-0 text-[#010440]" />
-              {!isSlim && <span>Logout</span>}
+              {!isSlim && <span>{loggingOut ? "Signing out..." : "Logout"}</span>}
             </button>
 
             {!isSlim && (
@@ -665,6 +679,7 @@ export function AppShell({
               </div>
               <button
                 type="button"
+                aria-label="Close notifications panel"
                 onClick={() => setNotifOpen(false)}
                 className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] btn-tactile"
               >
@@ -675,10 +690,11 @@ export function AppShell({
             <div className="px-5 py-3 border-b border-slate-200/70 bg-white flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={pushBusy}
                 onClick={enableWebPush}
-                className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
+                className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile disabled:opacity-50"
               >
-                {pushReady ? "Device Push Active" : "Enable Device Push"}
+                {pushBusy ? "Enabling Push..." : pushReady ? "Device Push Active" : "Enable Device Push"}
               </button>
             </div>
 

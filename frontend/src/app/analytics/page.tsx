@@ -118,6 +118,9 @@ export default function AnalyticsPage() {
   const [notifications, setNotifications] = useState<NotificationsPayload | null>(null);
   const [imports, setImports] = useState<ImportRunItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [testPushBusy, setTestPushBusy] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
 
   // Import form
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -143,6 +146,7 @@ export default function AnalyticsPage() {
 
   const loadAll = useCallback(async () => {
     setBusy(true);
+    setLoadErr(null);
     try {
       const [aRes, nRes, iRes] = await Promise.all([
         apiRequest<{ success: boolean; data: DailyAnalytics }>(
@@ -156,6 +160,8 @@ export default function AnalyticsPage() {
       setAnalytics(aRes.data);
       setNotifications(nRes.data);
       setImports(iRes.data);
+    } catch (err) {
+      setLoadErr(err instanceof Error ? err.message : "Failed to load analytics.");
     } finally {
       setBusy(false);
     }
@@ -174,7 +180,8 @@ export default function AnalyticsPage() {
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
-    if (!uploadFile) return;
+    if (!uploadFile || uploading) return;
+    setUploading(true);
     setUploadMsg("Importing workbook...");
     const formData = new FormData();
     formData.append("file", uploadFile);
@@ -198,6 +205,8 @@ export default function AnalyticsPage() {
       await loadAll();
     } catch (err) {
       setUploadMsg(err instanceof Error ? err.message : "Upload failed.");
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -579,14 +588,24 @@ export default function AnalyticsPage() {
                 </div>
                 <button
                   type="button"
+                  disabled={testPushBusy}
                   onClick={async () => {
-                    await apiRequest("/push-subscriptions/test", { method: "POST" });
-                    await loadAll();
+                    if (testPushBusy) return;
+                    setTestPushBusy(true);
+                    setLoadErr(null);
+                    try {
+                      await apiRequest("/push-subscriptions/test", { method: "POST" });
+                      await loadAll();
+                    } catch (err) {
+                      setLoadErr(err instanceof Error ? err.message : "Test push failed.");
+                    } finally {
+                      setTestPushBusy(false);
+                    }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#2e40a6] text-white text-xs font-semibold btn-tactile"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#2e40a6] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  Send Test Push Alert
+                  {testPushBusy ? "Sending..." : "Send Test Push Alert"}
                 </button>
               </div>
               <NotificationFeedList
@@ -598,11 +617,16 @@ export default function AnalyticsPage() {
 
           {tab === "imports" && (
             <div className="space-y-5">
+              {loadErr && (
+                <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+                  {loadErr}
+                </div>
+              )}
               <form
                 onSubmit={handleUpload}
                 className="p-4 rounded-xl bg-[#F6F8FA] border border-slate-200 flex flex-wrap items-end gap-3"
               >
-                <div>
+                <div className="min-w-0 max-w-full">
                   <label className="block text-[11px] font-semibold text-[#010440] mb-1">
                     Upload Legacy DPR Workbook (.xlsx / .xlsm)
                   </label>
@@ -610,7 +634,7 @@ export default function AnalyticsPage() {
                     type="file"
                     accept=".xlsx,.xlsm"
                     onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
-                    className="text-xs"
+                    className="w-full max-w-full text-xs"
                   />
                 </div>
                 <div>
@@ -644,11 +668,11 @@ export default function AnalyticsPage() {
                 </div>
                 <button
                   type="submit"
-                  disabled={!uploadFile}
+                  disabled={!uploadFile || uploading}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Import Sheet Set
+                  {uploading ? "Importing..." : "Import Sheet Set"}
                 </button>
                 {uploadMsg && <span className="text-xs font-medium text-[#3B4FBF]">{uploadMsg}</span>}
               </form>

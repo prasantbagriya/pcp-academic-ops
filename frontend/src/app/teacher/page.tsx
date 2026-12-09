@@ -200,7 +200,12 @@ export default function TeacherPortalPage() {
         const rsz = res.data.faculty.find((f) => f.faculty_code === "RSZ");
         setPreviewFacultyId((prev) => prev || rsz?.id || res.data.faculty[0]?.id || 0);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setBanner({
+          type: "err",
+          text: err instanceof Error ? err.message : "Failed to load faculty directory.",
+        });
+      });
   }, [user, canPreviewFaculty]);
 
   const facultyQuerySuffix =
@@ -252,8 +257,12 @@ export default function TeacherPortalPage() {
       );
       setHistoryDays(histRes.data.daily_history || []);
       setHistoryWeeks(histRes.data.weekly_summaries || []);
-    } catch {
+    } catch (err) {
       setSchedule(null);
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to load teacher schedule.",
+      });
     } finally {
       setBusy(false);
     }
@@ -448,7 +457,7 @@ export default function TeacherPortalPage() {
   const eodDoneCount = reportableTasks.filter((t) => Boolean(t.eod_teaching_log)).length;
   const win = schedule?.window;
   const eodWindow = schedule?.eod_window;
-  const canEditEod = Boolean(eodWindow?.can_edit_eod);
+  const canEditEod = userHasPermission(user, "teacher_portal") && Boolean(eodWindow?.can_edit_eod);
   const canRaiseResolution = Boolean(schedule?.is_teacher_owner && win?.can_submit_resolution);
 
   return (

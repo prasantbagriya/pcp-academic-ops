@@ -66,7 +66,9 @@ export default function FacultyDprPage() {
         if (urlCode) setSearch(urlCode);
         if (res.data.campuses[0]) setCampusId(res.data.campuses[0].id);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setFormMsg(err instanceof Error ? err.message : "Failed to load faculty directory.");
+      });
   }, [user]);
 
   const filteredFaculty = useMemo(() => {
@@ -100,8 +102,9 @@ export default function FacultyDprPage() {
         `/faculty/${selectedFacultyId}/dpr?date=${encodeURIComponent(date)}`
       );
       setDpr(res.data);
-    } catch {
+    } catch (err) {
       setDpr(null);
+      setFormMsg(err instanceof Error ? err.message : "Failed to load DPR timeline.");
     } finally {
       setBusy(false);
     }

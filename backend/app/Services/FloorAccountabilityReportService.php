@@ -13,6 +13,7 @@ use App\Models\Building;
 use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
 use App\Models\User;
+use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -58,12 +59,14 @@ final class FloorAccountabilityReportService
         }
 
         $isAdminViewer = $viewer->isSuperAdmin() || $viewer->hasPermission('reports_all_faculty', 'audit_alerts');
+        $wingCampusId = $isAdminViewer ? $viewer->wingRestrictedCampusId() : null;
         $isBuildingViewer = ! $isAdminViewer && ($viewer->isBuildingIncharge() || $viewer->hasPermission('building_incharge'));
         $isFloorViewer = ! $isAdminViewer && ! $isBuildingViewer;
 
         $floorUsers = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
             ->where('role', UserRole::FLOOR_INCHARGE->value)
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->orderByDesc('is_active')
             ->orderBy('name')
             ->get();
@@ -71,6 +74,7 @@ final class FloorAccountabilityReportService
         $buildingIncharges = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
             ->where('role', UserRole::BUILDING_INCHARGE->value)
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->orderByDesc('is_active')
             ->orderBy('name')
             ->get();
@@ -91,13 +95,13 @@ final class FloorAccountabilityReportService
 
         $tasksQuery = FacultyDprTask::query()
             ->with(['campus', 'building', 'room', 'monitoringLog.logger'])
-            ->whereDate('schedule_date', '>=', $periodStart->toDateString())
-            ->whereDate('schedule_date', '<=', $periodEnd->toDateString())
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->orderBy('schedule_date')
             ->orderBy('start_time');
+        DateFilter::range($tasksQuery, 'schedule_date', $periodStart->toDateString(), $periodEnd->toDateString());
 
         if ($allowedBuildingIds !== null) {
             $tasksQuery->whereIn('building_id', $allowedBuildingIds);
@@ -141,7 +145,11 @@ final class FloorAccountabilityReportService
         }
 
         // Relevant buildings in scope
-        $buildingsQuery = Building::query()->with('campus:id,code')->orderBy('sort_order')->orderBy('code');
+        $buildingsQuery = Building::query()
+            ->with('campus:id,code')
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->orderBy('sort_order')
+            ->orderBy('code');
         if ($allowedBuildingIds !== null) {
             $buildingsQuery->whereIn('id', $allowedBuildingIds);
         }

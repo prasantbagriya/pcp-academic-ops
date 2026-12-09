@@ -14,8 +14,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { LoadingState } from "@/components/LoadingState";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest, clearAuthSession, navigateClientHref } from "@/lib/api";
+import { unsubscribeBrowserAndFcmPush } from "@/lib/firebaseClient";
+import { dismissRuntimeBug } from "@/support-desk/bugBus";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 
 interface SupportTicketRow {
@@ -64,10 +67,15 @@ export function SupportOwnerDashboard() {
   const [editStatus, setEditStatus] = useState<SupportTicketRow["status"]>("OPEN");
   const [ownerNotes, setOwnerNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [confirmDeleteTicket, setConfirmDeleteTicket] = useState<SupportTicketRow | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadTickets = useCallback(async () => {
     setBusy(true);
+    setErrorMsg(null);
     try {
       const qs = new URLSearchParams();
       if (statusFilter !== "ALL") qs.set("status", statusFilter);
@@ -77,6 +85,8 @@ export function SupportOwnerDashboard() {
         `/support-desk/admin/tickets?${qs.toString()}`
       );
       setData(res.data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load support tickets.");
     } finally {
       setBusy(false);
     }
@@ -112,8 +122,9 @@ export function SupportOwnerDashboard() {
 
   async function handleSaveTicket(e: React.FormEvent) {
     e.preventDefault();
-    if (!selected) return;
+    if (!selected || saving) return;
     setSaving(true);
+    setErrorMsg(null);
     try {
       const res = await apiRequest<{ success: boolean; message: string; data: SupportTicketRow }>(
         `/support-desk/admin/tickets/${selected.id}`,
@@ -128,29 +139,47 @@ export function SupportOwnerDashboard() {
       setBanner(res.message);
       setSelected(res.data);
       await loadTickets();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to update support ticket.");
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleDeleteTicket(id: number) {
-    const res = await apiRequest<{ success: boolean; message: string }>(
-      `/support-desk/admin/tickets/${id}`,
-      { method: "DELETE" }
-    );
-    setBanner(res.message);
-    if (selected?.id === id) setSelected(null);
-    await loadTickets();
+  async function handleConfirmDeleteTicket() {
+    if (!confirmDeleteTicket || deletingId !== null) return;
+    const target = confirmDeleteTicket;
+    setDeletingId(target.id);
+    setErrorMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>(
+        `/support-desk/admin/tickets/${target.id}`,
+        { method: "DELETE" }
+      );
+      setBanner(res.message);
+      if (selected?.id === target.id) setSelected(null);
+      setConfirmDeleteTicket(null);
+      await loadTickets();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete support ticket.");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
     try {
+      await unsubscribeBrowserAndFcmPush();
       await apiRequest("/auth/logout", { method: "POST" });
     } catch {
       // ignore offline logout
+    } finally {
+      dismissRuntimeBug();
+      clearAuthSession();
+      navigateClientHref("/login", router);
     }
-    clearAuthSession();
-    navigateClientHref("/login", router);
   }
 
   if (loading || !user) {
@@ -179,15 +208,24 @@ export function SupportOwnerDashboard() {
 
         <button
           type="button"
+          disabled={loggingOut}
           onClick={() => void handleLogout()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white/10 hover:bg-white/20 text-white border border-white/20 hover:border-[#3B4FBF]/45 text-xs font-semibold btn-tactile"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white/10 hover:bg-white/20 text-white border border-white/20 hover:border-[#3B4FBF]/45 text-xs font-semibold btn-tactile disabled:opacity-50"
         >
           <LogOut className="w-3.5 h-3.5" />
-          Sign Out
+          {loggingOut ? "Signing out..." : "Sign Out"}
         </button>
       </header>
 
       <main className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
+        {errorMsg && (
+          <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between">
+            <span>{errorMsg}</span>
+            <button type="button" onClick={() => setErrorMsg(null)} className="underline text-[11px]">
+              Dismiss
+            </button>
+          </div>
+        )}
         {banner && (
           <div className="p-3 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold flex items-center justify-between">
             <span>{banner}</span>
@@ -360,8 +398,10 @@ export function SupportOwnerDashboard() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleDeleteTicket(t.id)}
-                            className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 text-rose-700 bg-white btn-tactile"
+                            disabled={deletingId === t.id}
+                            onClick={() => setConfirmDeleteTicket(t)}
+                            aria-label={`Delete ticket ${t.ticket_code}`}
+                            className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 text-rose-700 bg-white btn-tactile disabled:opacity-50"
                             title="Delete Ticket"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -470,6 +510,21 @@ export function SupportOwnerDashboard() {
           </div>
         )}
       </SideDrawer>
+
+      <ConfirmActionModal
+        open={Boolean(confirmDeleteTicket)}
+        title="Delete Support Ticket?"
+        description={
+          confirmDeleteTicket
+            ? `Permanently delete ticket ${confirmDeleteTicket.ticket_code} (${confirmDeleteTicket.error_title})?`
+            : ""
+        }
+        confirmLabel={deletingId !== null ? "Deleting..." : "Delete Ticket"}
+        busy={deletingId !== null}
+        tone="danger"
+        onCancel={() => setConfirmDeleteTicket(null)}
+        onConfirm={() => void handleConfirmDeleteTicket()}
+      />
     </div>
   );
 }

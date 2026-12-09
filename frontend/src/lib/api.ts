@@ -93,7 +93,7 @@ export function clearAuthSession(): void {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { isFormData?: boolean } = {}
+  options: RequestInit & { isFormData?: boolean; timeoutMs?: number } = {}
 ): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers);
@@ -105,27 +105,38 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? 25000;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
   let res: Response;
   try {
     res = await fetch(`${getApiBaseUrl()}${path}`, {
       ...options,
       headers,
+      signal: options.signal ?? controller.signal,
     });
   } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === "AbortError";
     if (!path.startsWith("/support-desk")) {
       reportRuntimeBug({
-        title: `Network Error on ${path}`,
+        title: isAbort ? `Request Timeout on ${path}` : `Network Error on ${path}`,
         details: err instanceof Error ? err.stack || err.message : String(err),
-        technicalContext: { kind: "network", endpoint: path },
+        technicalContext: { kind: isAbort ? "timeout" : "network", endpoint: path },
       });
     }
-    throw err;
+    throw isAbort ? new Error("Request timed out. Please check your connection and try again.") : err;
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && typeof window !== "undefined") {
       clearAuthSession();
+      if (!path.startsWith("/auth/login") && !window.location.pathname.startsWith("/login")) {
+        window.location.replace("/login");
+      }
     }
     if (res.status >= 500 && !path.startsWith("/support-desk")) {
       reportRuntimeBug({
@@ -149,11 +160,28 @@ export async function downloadAuthorizedFile(
   fallbackFilename: string
 ): Promise<void> {
   const token = getStoredToken();
-  const res = await fetch(`${getApiBaseUrl()}${pathWithQuery}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}${pathWithQuery}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
   if (!res.ok) {
-    throw new Error(`Download failed (${res.status})`);
+    if (res.status === 401 && typeof window !== "undefined") {
+      clearAuthSession();
+      if (!window.location.pathname.startsWith("/login")) {
+        window.location.replace("/login");
+      }
+    }
+    const errJson = await res.json().catch(() => null);
+    throw new ApiError(errJson?.message || `Download failed (${res.status})`, res.status, errJson);
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -163,7 +191,7 @@ export async function downloadAuthorizedFile(
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function downloadExcelExport(

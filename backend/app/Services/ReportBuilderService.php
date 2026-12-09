@@ -13,6 +13,7 @@ use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -57,11 +58,10 @@ final class ReportBuilderService
 
         $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
-            ->whereDate('schedule_date', '>=', $dateFrom)
-            ->whereDate('schedule_date', '<=', $dateTo)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderByDesc('schedule_date')
             ->orderBy('start_time');
+        DateFilter::range($tasksQuery, 'schedule_date', $dateFrom, $dateTo);
 
         if ($facultyId !== null) {
             $tasksQuery->where('faculty_id', $facultyId);
@@ -112,6 +112,13 @@ final class ReportBuilderService
         if ($facultyId !== null) {
             $objectionsQuery->where('faculty_id', $facultyId);
             $noticesQuery->where('faculty_id', $facultyId);
+            if ($campusId !== null) {
+                $objectionsQuery->where(function ($q) use ($campusId): void {
+                    $q->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $campusId))
+                        ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId));
+                });
+                $noticesQuery->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId));
+            }
         } elseif ($campusId !== null) {
             $campusFacultyIds = $faculties->keys()->all();
             if ($campusFacultyIds === []) {
@@ -246,6 +253,12 @@ final class ReportBuilderService
                 ? []
                 : Faculty::query()
                     ->with('homeCampus')
+                    ->when($wingCampusId !== null, function ($fq) use ($wingCampusId): void {
+                        $fq->where(function ($q) use ($wingCampusId): void {
+                            $q->where('home_campus_id', $wingCampusId)
+                                ->orWhereHas('campusAssignments', fn ($ca) => $ca->where('campus_id', $wingCampusId));
+                        });
+                    })
                     ->orderBy('faculty_code')
                     ->get()
                     ->map(fn (Faculty $f): array => [

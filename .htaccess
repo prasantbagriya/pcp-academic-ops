@@ -8,14 +8,44 @@
 DirectoryIndex web/index.html index.html
 ErrorDocument 404 /web/404.html
 
+# Block direct HTTP access to env, configs, logs, database dumps, and markdown docs
+<FilesMatch "(^\.env|\.sqlite.*$|\.log$|^artisan$|^composer\.(json|lock)$|^package.*\.json$|^(README|AGENTS|CLAUDE)\.md$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://www.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://scheduler.coachingsinsikar.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://fcm.googleapis.com https://fcmregistrations.googleapis.com https://firebaseinstallations.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://www.google.com"
+
+    <FilesMatch "\.(html|txt)$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
+    <FilesMatch "^(sw\.js|manifest\.json)$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
+    <If "%{REQUEST_URI} =~ m#^/(_next/static|web/_next/static)/#">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </If>
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
     # Allow ACME / AutoSSL challenge files
     RewriteRule ^\.well-known/ - [L]
 
-    # Block direct HTTP access to VCS, source directories, env files, and configs
-    RewriteCond %{THE_REQUEST} \s+/+(?:\.(?!well-known/)|backend(?:/|$)|frontend(?:/|$)|cgi-bin(?:/|$)|README\.md|composer\.|package) [NC]
+    # Block direct HTTP access to VCS, source directories, static backing dir (/web/), data dumps (Resourse/), env files, and configs
+    RewriteCond %{THE_REQUEST} \s+/+(?:\.(?!well-known/)|web(?:/|$)|backend(?:/|$)|frontend(?:/|$)|Resourse(?:/|$)|cgi-bin(?:/|$)|(?:README|AGENTS|CLAUDE)\.md|composer\.|package) [NC]
     RewriteRule ^ - [F,L]
 
     # Pass Authorization and X-XSRF-Token headers to PHP

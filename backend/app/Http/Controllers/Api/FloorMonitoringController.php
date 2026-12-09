@@ -20,6 +20,7 @@ use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\FloorAccountabilityReportService;
 use App\Services\PunctualityGovernanceService;
+use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -323,6 +324,7 @@ final class FloorMonitoringController extends Controller
                             'hui_activity' => $log->hui_activity->value,
                             'actual_in_time' => $log->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null,
                             'actual_out_time' => $log->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null,
+                            'substitute_faculty_id' => $log->substitute_faculty_id,
                             'substitute_faculty_code' => $log->substituteFaculty?->faculty_code,
                             'credit_minutes' => $log->credit_minutes,
                             'student_count' => $log->student_count,
@@ -383,9 +385,38 @@ final class FloorMonitoringController extends Controller
     public function markWaiting(Request $request, FacultyDprTask $task): JsonResponse
     {
         $user = $request->user();
-        $task->loadMissing(['building', 'room']);
+        if (! $user->isFloorIncharge() && ! $user->isBuildingIncharge() && ! $user->isAdminHead()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Floor Incharge, Building Incharge, or Academic Head can mark waiting state.',
+            ], 403);
+        }
+
+        $task->loadMissing(['building', 'room', 'monitoringLog']);
         if ($denied = $this->authorizeTaskScope($user, $task)) {
             return $denied;
+        }
+
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
+        $taskDate = $task->schedule_date->toDateString();
+        $schedStartHis = substr((string) $task->start_time, 0, 8);
+
+        if (! $user->isAdminHead()) {
+            if ($taskDate > $todayIst || ($taskDate === $todayIst && $schedStartHis > $plus10His)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Conditional lock: Waiting On Time is enabled only within 10 minutes before scheduled start.',
+                ], 422);
+            }
+            $existingLog = $task->monitoringLog;
+            if ($existingLog !== null && ($existingLog->is_locked || ($existingLog->lock_at !== null && now()->greaterThan($existingLog->lock_at)))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Entry is locked after the post-class grace window.',
+                ], 423);
+            }
         }
 
         $validated = $request->validate([
@@ -394,7 +425,6 @@ final class FloorMonitoringController extends Controller
             'reason' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $nowIst = now('Asia/Kolkata');
         $enable = array_key_exists('waiting', $validated)
             ? filter_var($validated['waiting'], FILTER_VALIDATE_BOOLEAN)
             : true;
@@ -454,7 +484,18 @@ final class FloorMonitoringController extends Controller
         }
 
         $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
         $taskDate = $task->schedule_date->toDateString();
+        $schedStartHis = substr((string) $task->start_time, 0, 8);
+
+        if (! $user->isAdminHead() && ($taskDate > $todayIst || ($taskDate === $todayIst && $schedStartHis > $plus10His))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: Floor monitoring opens strictly within 10 minutes before scheduled class start.',
+            ], 422);
+        }
+
         $scheduledEnd = Carbon::createFromFormat(
             'Y-m-d H:i:s',
             $taskDate.' '.substr((string) $task->end_time, 0, 8),
@@ -466,15 +507,14 @@ final class FloorMonitoringController extends Controller
             $taskFloor = $task->room?->floor_label
                 ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label'];
 
-            $dayFloorTasks = FacultyDprTask::query()
+            $dayFloorQuery = FacultyDprTask::query()
                 ->with(['building', 'room', 'monitoringLog'])
-                ->whereDate('schedule_date', $taskDate)
                 ->where('campus_id', $task->campus_id)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
                 ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
-                ->orderBy('start_time')
-                ->get();
+                ->orderBy('start_time');
+            $dayFloorTasks = DateFilter::eq($dayFloorQuery, 'schedule_date', $taskDate)->get();
 
             $blockingPrior = $this->findBlockingPriorTask($task, $dayFloorTasks, $taskFloor, $nowIst);
             if ($blockingPrior !== null) {
@@ -505,9 +545,21 @@ final class FloorMonitoringController extends Controller
         $status = MonitoringStatus::from($data['status']);
         $activity = HuiActivity::from($data['hui_activity']);
 
-        $schedStartHis = substr((string) $task->start_time, 0, 8);
         $inTime = isset($data['actual_in_time']) ? $data['actual_in_time'].':00' : null;
         $outTime = isset($data['actual_out_time']) ? $data['actual_out_time'].':00' : null;
+
+        if ($existingNeedsExit && ! $user->isAdminHead()) {
+            $expiredGrace = $existing->lock_at !== null && now()->greaterThan($existing->lock_at);
+            if ($expiredGrace) {
+                $existingIn = $existing->actual_in_time ? substr((string) $existing->actual_in_time, 0, 8) : null;
+                if ($status !== $existing->status || $activity !== $existing->hui_activity || ($existingIn !== null && $inTime !== null && $inTime !== $existingIn)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Entry fields are locked after grace window; only Class Exit Out-Time may be completed.',
+                    ], 423);
+                }
+            }
+        }
 
         $teacherArrivedOnTime = array_key_exists('teacher_arrived_on_time', $data)
             ? filter_var($data['teacher_arrived_on_time'], FILTER_VALIDATE_BOOLEAN)
@@ -581,9 +633,22 @@ final class FloorMonitoringController extends Controller
                 ? $schedStartHis
                 : $inTime;
 
+            if ($inTime !== null && $outTime !== null && $outTime <= $inTime) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Class Exit (Out Time) must be strictly after Actual In-Time.',
+                ], 422);
+            }
+
             if ($status === MonitoringStatus::HELD && $outTime === null) {
                 $creditMinutes = $user->isAdminHead() ? $task->duration_minutes : 0;
-            } elseif ($effectiveCreditStartHis !== null && $outTime !== null && $outTime > $effectiveCreditStartHis) {
+            } elseif ($effectiveCreditStartHis !== null && $outTime !== null) {
+                if ($outTime <= $effectiveCreditStartHis) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Class Exit (Out Time) must be after effective start time.',
+                    ], 422);
+                }
                 $creditMinutes = $this->clashService->toMinutes($outTime) - $this->clashService->toMinutes($effectiveCreditStartHis);
             } else {
                 $creditMinutes = $task->duration_minutes;
@@ -603,6 +668,13 @@ final class FloorMonitoringController extends Controller
         if (! $missedBeforeNext && $isCompleteExit) {
             $missedBeforeNext = $this->wasSubmittedAfterNextClassStarted($task, $taskDate, $nowIst);
         }
+
+        $effectiveLockAt = $existing?->lock_at ?? $lockAt;
+        $shouldAutoLockAfterExit = ! $user->isAdminHead()
+            && $isCompleteExit
+            && $existingNeedsExit
+            && $effectiveLockAt !== null
+            && now()->greaterThan($effectiveLockAt);
 
         $log = MonitoringLog::query()->updateOrCreate(
             ['dpr_task_id' => $task->id],
@@ -624,8 +696,8 @@ final class FloorMonitoringController extends Controller
                 'teacher_arrived_at' => $teacherArrivedAtHis,
                 'delay_reason' => $delayReason !== '' ? $delayReason : null,
                 'late_room_join_minutes' => $lateRoomJoinMinutes,
-                'lock_at' => $existing?->lock_at ?? $lockAt,
-                'is_locked' => false,
+                'lock_at' => $effectiveLockAt,
+                'is_locked' => $shouldAutoLockAfterExit,
             ],
         );
 
@@ -737,11 +809,14 @@ final class FloorMonitoringController extends Controller
             if ($candFloor !== $taskFloorLabel) {
                 continue;
             }
-            if ((string) $candidate->end_time > (string) $task->start_time) {
+            $sameRoom = $task->room_id !== null && $candidate->room_id !== null && $candidate->room_id === $task->room_id;
+            if ($sameRoom) {
+                if ((string) $candidate->start_time >= (string) $task->start_time) {
+                    continue;
+                }
+            } elseif ((string) $candidate->end_time > (string) $task->start_time) {
                 continue;
             }
-
-            $sameRoom = $task->room_id !== null && $candidate->room_id !== null && $candidate->room_id === $task->room_id;
             if (! $sameRoom && (string) $candidate->end_time > $nowHis) {
                 continue;
             }
@@ -761,15 +836,15 @@ final class FloorMonitoringController extends Controller
         string $taskDate,
         Carbon $nowIst,
     ): bool {
-        $laterTasks = FacultyDprTask::query()
-            ->whereDate('schedule_date', $taskDate)
+        $laterQuery = FacultyDprTask::query()
             ->where('campus_id', $task->campus_id)
             ->when($task->building_id !== null, fn ($q) => $q->where('building_id', $task->building_id))
             ->where('id', '!=', $task->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
             ->where('start_time', '>=', $task->end_time)
-            ->orderBy('start_time')
+            ->orderBy('start_time');
+        $laterTasks = DateFilter::eq($laterQuery, 'schedule_date', $taskDate)
             ->get(['start_time', 'room_id', 'building_id']);
 
         if ($laterTasks->isEmpty()) {

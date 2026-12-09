@@ -382,6 +382,14 @@ final class OcsMatrixController extends Controller
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
         $resolvedMeta = $this->resolveBatchAndSubject($data);
 
+        if ($denied = $this->enforceWingScope(
+            $request->user(),
+            (int) $data['campus_id'],
+            isset($resolvedMeta['ocs_division_id']) ? (int) $resolvedMeta['ocs_division_id'] : null,
+        )) {
+            return $denied;
+        }
+
         $slot = OcsSlot::query()->create([
             'ocs_division_id' => $resolvedMeta['ocs_division_id'],
             'schedule_date' => $data['schedule_date'],
@@ -528,6 +536,14 @@ final class OcsMatrixController extends Controller
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
         $resolvedMeta = $this->resolveBatchAndSubject($data, $oldSlot);
+
+        if ($denied = $this->enforceWingScope(
+            $request->user(),
+            (int) $data['campus_id'],
+            $resolvedMeta['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
+        )) {
+            return $denied;
+        }
 
         $ocsSlot->update([
             'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $ocsSlot->ocs_division_id,

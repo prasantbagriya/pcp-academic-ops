@@ -21,6 +21,10 @@ final class ApplyOcsTextSetRequest extends FormRequest
             return false;
         }
 
+        if ($this->boolean('force_replace_logged') && ! $user->isAdminHead()) {
+            return false;
+        }
+
         return true;
     }
 

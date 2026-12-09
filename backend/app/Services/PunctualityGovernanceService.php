@@ -14,6 +14,7 @@ use App\Models\MonitoringLog;
 use App\Models\OperationalPolicy;
 use App\Models\TeacherPunctualityFlag;
 use App\Models\User;
+use App\Support\DateFilter;
 use Illuminate\Support\Collection;
 
 final class PunctualityGovernanceService
@@ -174,6 +175,9 @@ final class PunctualityGovernanceService
 
         $computedCandidates = [];
         $weeklyBuckets = [];
+        $dayTasksIndex = $tasks->groupBy(
+            fn (FacultyDprTask $t): string => ($t->faculty_id ?? 0).'::'.$t->schedule_date->toDateString()
+        );
 
         foreach ($tasks as $t) {
             $log = $t->monitoringLog;
@@ -208,7 +212,9 @@ final class PunctualityGovernanceService
                 ];
             }
 
-            if ($lateMins >= $policy->lunch_break_late_alert_minutes && $this->isPostLunchTask($t, $policy)) {
+            $dayGroupKey = "{$fac->id}::{$dStr}";
+            $preloadedDayTasks = $dayTasksIndex->get($dayGroupKey);
+            if ($lateMins >= $policy->lunch_break_late_alert_minutes && $this->isPostLunchTask($t, $policy, $preloadedDayTasks)) {
                 $slotStart = substr((string) $t->start_time, 0, 5);
                 $actualIn = substr((string) $log->actual_in_time, 0, 5);
                 $computedCandidates[] = [
@@ -269,15 +275,13 @@ final class PunctualityGovernanceService
             }
         }
 
-        $persistedFlags = TeacherPunctualityFlag::query()
+        $flagsQuery = TeacherPunctualityFlag::query()
             ->with(['faculty.homeCampus', 'flaggedBy:id,name', 'resolvedBy:id,name'])
             ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
             ->when($campusId !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)))
-            ->where(function ($q) use ($dateFrom, $dateTo): void {
-                $q->whereDate('flag_date', '>=', $dateFrom)
-                    ->whereDate('flag_date', '<=', $dateTo);
-            })
-            ->orderByDesc('id')
+            ->orderByDesc('id');
+        DateFilter::range($flagsQuery, 'flag_date', $dateFrom, $dateTo);
+        $persistedFlags = $flagsQuery
             ->get()
             ->map(fn (TeacherPunctualityFlag $f): array => [
                 'id' => $f->id,
@@ -326,19 +330,26 @@ final class PunctualityGovernanceService
         return max(0, $actualIn - $schedStart);
     }
 
-    public function isPostLunchTask(FacultyDprTask $task, OperationalPolicy $policy): bool
+    /**
+     * @param  Collection<int, FacultyDprTask>|null  $preloadedDayTasks
+     */
+    public function isPostLunchTask(FacultyDprTask $task, OperationalPolicy $policy, ?Collection $preloadedDayTasks = null): bool
     {
         if ($task->faculty_id === null || $task->task_type === TaskType::LUNCH_BREAK) {
             return false;
         }
 
         $dateStr = $task->schedule_date->toDateString();
-        $dayTasks = FacultyDprTask::query()
-            ->where('faculty_id', $task->faculty_id)
-            ->whereDate('schedule_date', $dateStr)
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->orderBy('start_time')
-            ->get();
+        $dayTasks = $preloadedDayTasks !== null
+            ? $preloadedDayTasks->sortBy('start_time')->values()
+            : DateFilter::eq(
+                FacultyDprTask::query()
+                    ->where('faculty_id', $task->faculty_id)
+                    ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                    ->orderBy('start_time'),
+                'schedule_date',
+                $dateStr,
+            )->get();
 
         $lunchTasks = $dayTasks->filter(fn (FacultyDprTask $dt): bool => $dt->task_type === TaskType::LUNCH_BREAK);
         if ($lunchTasks->isNotEmpty()) {

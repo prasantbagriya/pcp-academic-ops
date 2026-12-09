@@ -139,7 +139,14 @@ final class SettingsAndGovernanceController extends Controller
 
         /** @var Faculty $faculty */
         $faculty = Faculty::query()->with('user.pushSubscriptions')->findOrFail((int) $data['faculty_id']);
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $flagDate = (string) ($data['flag_date'] ?? now('Asia/Kolkata')->toDateString());
+        if ($wingCampusId !== null && (int) $faculty->home_campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can manage punctuality flags only for faculty in their assigned wing.',
+            ], 403);
+        }
         $win = $this->windowService->windowForDate($flagDate);
 
         $flag = TeacherPunctualityFlag::query()->create([
@@ -182,6 +189,15 @@ final class SettingsAndGovernanceController extends Controller
 
     public function resolvePunctualityFlag(Request $request, TeacherPunctualityFlag $flag): JsonResponse
     {
+        $flag->loadMissing('faculty');
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $flag->faculty?->home_campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can resolve flags only for faculty in their assigned wing.',
+            ], 403);
+        }
+
         $data = $request->validate([
             'status' => ['required', 'in:ACKNOWLEDGED,DISMISSED,OPEN'],
             'resolution_note' => ['nullable', 'string', 'max:500'],

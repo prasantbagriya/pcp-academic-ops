@@ -17,10 +17,20 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { ConfirmationResult } from "firebase/auth";
-import { ApiError, apiRequest, getStoredUser, setAuthSession } from "@/lib/api";
-import { startFirebasePhoneOtp } from "@/lib/firebaseClient";
-import { defaultRouteForRole } from "@/lib/useAuthGuard";
+import { ApiError, apiRequest, getStoredToken, getStoredUser, navigateClientHref, setAuthSession } from "@/lib/api";
+import { clearFirebaseRecaptcha, startFirebasePhoneOtp } from "@/lib/firebaseClient";
+import { defaultRouteForUser } from "@/lib/useAuthGuard";
 import type { AuthUser, FirebasePublicConfig } from "@/lib/types";
+
+const ENABLE_DEMO_LOGIN = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
+
+function normalizeIndiaPhone(raw: string): string {
+  const digits = raw.replace(/\D+/g, "");
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length > 10 && digits.startsWith("91")) return `+${digits}`;
+  if (raw.trim().startsWith("+")) return `+${digits}`;
+  return `+${digits}`;
+}
 
 const QUICK_ACCOUNTS = [
   {
@@ -60,9 +70,9 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "forgot">("login");
   const [resetMethod, setResetMethod] = useState<"email" | "phone">("email");
 
-  // Sign-in state
-  const [identifier, setIdentifier] = useState("rkr@pcp.edu");
-  const [password, setPassword] = useState("Pcp@2026");
+  // Sign-in state (never pre-fill default credentials in production builds)
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,24 +99,23 @@ export default function LoginPage() {
   const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
+    const token = getStoredToken();
     const existing = getStoredUser();
-    if (existing) {
-      router.replace(defaultRouteForRole(existing.role));
+    if (token && existing) {
+      navigateClientHref(defaultRouteForUser(existing), router);
       return;
     }
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const otpFromEmail = params.get("reset_otp");
       const idFromEmail = params.get("identifier");
-      if (otpFromEmail && idFromEmail) {
+      if (idFromEmail) {
         Promise.resolve().then(() => {
           setMode("forgot");
           setResetMethod("email");
           setEmailInput(idFromEmail);
-          setEmailOtp(otpFromEmail);
           setEmailStep("verify");
-          setEmailInfo("OTP pre-filled from email link. Set your new password below.");
+          setEmailInfo("Enter the 6-digit OTP from your email and choose a new password below.");
         });
       }
     }
@@ -129,7 +138,7 @@ export default function LoginPage() {
         }),
       });
       setAuthSession(res.data.token, res.data.user);
-      router.replace(defaultRouteForRole(res.data.user.role));
+      navigateClientHref(defaultRouteForUser(res.data.user), router);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -177,6 +186,14 @@ export default function LoginPage() {
 
   async function handleVerifyEmailReset(e: React.FormEvent) {
     e.preventDefault();
+    if (newPassword.length < 8) {
+      setResetError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setResetError("New password and confirm password do not match.");
+      return;
+    }
     setResetBusy(true);
     setResetError(null);
     try {
@@ -209,6 +226,11 @@ export default function LoginPage() {
 
   async function handleStartPhoneOtp(e: React.FormEvent) {
     e.preventDefault();
+    const digits = phoneInput.replace(/\D+/g, "");
+    if (digits.length < 10) {
+      setResetError("Please enter your registered 10-digit mobile number.");
+      return;
+    }
     setResetBusy(true);
     setResetError(null);
     setPhoneInfo(null);
@@ -217,7 +239,6 @@ export default function LoginPage() {
         success: boolean;
         message: string;
         data: {
-          e164_phone: string;
           masked_phone: string;
           firebase_phone_ready: boolean;
           firebase: FirebasePublicConfig;
@@ -227,16 +248,17 @@ export default function LoginPage() {
         body: JSON.stringify({ phone: phoneInput.trim() }),
       });
 
-      setPhoneE164(lookup.data.e164_phone);
+      const targetE164 = normalizeIndiaPhone(phoneInput);
+      setPhoneE164(targetE164);
       if (!lookup.data.firebase_phone_ready) {
         setResetError(
-          `Registered number ${lookup.data.masked_phone} verified on server. Add FIREBASE_WEB_API_KEY, FIREBASE_PROJECT_ID, and FIREBASE_APP_ID to server environment to send live SMS OTP (or use Email OTP reset now).`
+          `Registered number ${lookup.data.masked_phone} confirmed. Mobile SMS OTP is not active on server yet — please use Email OTP reset.`
         );
         return;
       }
 
       const confirm = await startFirebasePhoneOtp(
-        lookup.data.e164_phone,
+        targetE164,
         "firebase-recaptcha-box",
         lookup.data.firebase
       );
@@ -254,6 +276,14 @@ export default function LoginPage() {
     e.preventDefault();
     if (!phoneConfirm) {
       setResetError("Please request SMS OTP first.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setResetError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setResetError("New password and confirm password do not match.");
       return;
     }
     setResetBusy(true);
@@ -275,6 +305,7 @@ export default function LoginPage() {
         }
       );
 
+      clearFirebaseRecaptcha();
       setLoginSuccessMsg(res.message);
       setIdentifier(phoneInput.trim());
       setPassword("");
@@ -434,40 +465,42 @@ export default function LoginPage() {
                 </button>
               </form>
 
-              <div className="mt-5 pt-4 border-t border-slate-200/70">
-                <div className="flex items-center justify-between mb-2.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    Quick Demo Access
-                  </span>
-                  <span className="text-[11px] font-mono text-slate-400">Pass: Pcp@2026</span>
-                </div>
+              {ENABLE_DEMO_LOGIN && (
+                <div className="mt-5 pt-4 border-t border-slate-200/70">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Quick Demo Access
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400">Local Dev Only</span>
+                  </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {QUICK_ACCOUNTS.map((acc) => (
-                    <button
-                      key={acc.identifier}
-                      type="button"
-                      onClick={() => {
-                        setIdentifier(acc.identifier);
-                        setPassword("Pcp@2026");
-                        void doLogin(acc.identifier, "Pcp@2026");
-                      }}
-                      className="group text-left px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 hover:bg-[#F6F8FA] btn-tactile"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#010440] truncate flex items-center gap-1">
-                          {acc.label}
-                          <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-[#3B4FBF]" />
-                        </span>
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#4B71BF] shrink-0">
-                          {acc.badge}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5">{acc.sub}</div>
-                    </button>
-                  ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {QUICK_ACCOUNTS.map((acc) => (
+                      <button
+                        key={acc.identifier}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setIdentifier(acc.identifier);
+                          setPassword("");
+                        }}
+                        className="group text-left px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 hover:bg-[#F6F8FA] btn-tactile disabled:opacity-50"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#010440] truncate flex items-center gap-1">
+                            {acc.label}
+                            <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-[#3B4FBF]" />
+                          </span>
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#4B71BF] shrink-0">
+                            {acc.badge}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5">{acc.sub}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           ) : (
             <>
@@ -499,6 +532,8 @@ export default function LoginPage() {
                   onClick={() => {
                     setResetMethod("email");
                     setResetError(null);
+                    setNewPassword("");
+                    setConfirmPassword("");
                   }}
                   className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border btn-tactile ${
                     resetMethod === "email"
@@ -514,6 +549,8 @@ export default function LoginPage() {
                   onClick={() => {
                     setResetMethod("phone");
                     setResetError(null);
+                    setNewPassword("");
+                    setConfirmPassword("");
                   }}
                   className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border btn-tactile ${
                     resetMethod === "phone"
@@ -584,7 +621,7 @@ export default function LoginPage() {
                       <input
                         type="password"
                         required
-                        minLength={6}
+                        minLength={8}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
@@ -597,7 +634,7 @@ export default function LoginPage() {
                       <input
                         type="password"
                         required
-                        minLength={6}
+                        minLength={8}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
@@ -628,14 +665,14 @@ export default function LoginPage() {
                 <form onSubmit={handleStartPhoneOtp} className="mt-4 space-y-4">
                   <div>
                     <label className="block text-xs font-semibold text-[#010440] mb-1.5">
-                      Registered Mobile Number or Faculty Code
+                      Registered 10-Digit Mobile Number
                     </label>
                     <input
-                      type="text"
+                      type="tel"
                       required
                       value={phoneInput}
                       onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="10-digit mobile (e.g. 98290XXXXX) or RSZ"
+                      placeholder="10-digit mobile (e.g. 9829012345)"
                       className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
@@ -675,7 +712,7 @@ export default function LoginPage() {
                     <input
                       type="password"
                       required
-                      minLength={6}
+                      minLength={8}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
@@ -688,7 +725,7 @@ export default function LoginPage() {
                     <input
                       type="password"
                       required
-                      minLength={6}
+                      minLength={8}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
@@ -698,6 +735,8 @@ export default function LoginPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        clearFirebaseRecaptcha();
+                        setPhoneConfirm(null);
                         setPhoneStep("lookup");
                         setResetError(null);
                       }}

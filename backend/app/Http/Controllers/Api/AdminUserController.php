@@ -159,6 +159,12 @@ final class AdminUserController extends Controller
 
         $role = UserRole::from($validated['role']);
         $isSuperAdmin = (bool) ($validated['is_super_admin'] ?? ($role === UserRole::ADMIN_HEAD));
+        if (! $actor->isSuperAdmin() && ($isSuperAdmin || $role === UserRole::ADMIN_HEAD)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can create Super Admin or Academic Head accounts.',
+            ], 403);
+        }
         $useDefaults = (bool) ($validated['use_role_defaults'] ?? true);
 
         $buildingIds = [];
@@ -430,7 +436,7 @@ final class AdminUserController extends Controller
                 $targetUser->assignedBuildings()->sync($nextBuildingIds);
             }
 
-            if (! $nextActive) {
+            if (! $nextActive || ! empty($validated['password'])) {
                 $targetUser->tokens()->delete();
             }
 
@@ -583,6 +589,20 @@ final class AdminUserController extends Controller
         bool $nextActive,
         bool $isDeletion,
     ): ?JsonResponse {
+        if ($targetUser->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: isolated owner account is outside institute user management.',
+            ], 403);
+        }
+
+        if (! $actor->isSuperAdmin() && ($nextSuperAdmin || $nextRole === UserRole::ADMIN_HEAD)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can grant Super Admin or Academic Head privileges.',
+            ], 403);
+        }
+
         if ($actor->id === $targetUser->id && ($isDeletion || ! $nextActive)) {
             return response()->json([
                 'success' => false,

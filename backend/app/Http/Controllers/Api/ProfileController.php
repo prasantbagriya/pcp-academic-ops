@@ -68,9 +68,17 @@ final class ProfileController extends Controller
     {
         $viewer = $request->user()->loadMissing(['faculty', 'assignedBuilding', 'assignedBuildings']);
         $canBrowseDirectory = $viewer->hasPermission('profile_directory');
+        $wingCampusId = $viewer->wingRestrictedCampusId();
 
         if ($kind === 'user') {
             $target = User::query()->with(['assignedBuilding', 'assignedBuildings'])->findOrFail($id);
+            if ($target->isSupportOwner() && ! $viewer->isSupportOwner()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Support Owner account is outside institute profile access.',
+                ], 403);
+            }
+
             $canBuildingInchargeInspect = $viewer->isBuildingIncharge()
                 && $this->profileService->isFloorInchargeUnderBuildingIncharge($target, $viewer);
 
@@ -78,6 +86,18 @@ final class ProfileController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: you can only view your own profile or assigned Floor Incharges.',
+                ], 403);
+            }
+
+            if (
+                $wingCampusId !== null
+                && $viewer->id !== $id
+                && ! $target->isTeacher()
+                && (int) $target->campus_id !== $wingCampusId
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot view staff profiles from another wing.',
                 ], 403);
             }
 
@@ -150,10 +170,34 @@ final class ProfileController extends Controller
 
         if ($kind === 'user') {
             $targetUser = User::query()->with('faculty')->findOrFail($id);
+            if ($targetUser->isSupportOwner() && ! $actor->isSupportOwner()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Support Owner account is outside institute user management.',
+                ], 403);
+            }
+            $wingCampusId = $actor->wingRestrictedCampusId();
+            if (
+                $wingCampusId !== null
+                && $actor->id !== $targetUser->id
+                && ! $targetUser->isTeacher()
+                && (int) $targetUser->campus_id !== $wingCampusId
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot update staff profiles from another wing.',
+                ], 403);
+            }
             $targetFaculty = $targetUser->faculty;
         } elseif ($kind === 'faculty') {
             $targetFaculty = Faculty::query()->with('user')->findOrFail($id);
             $targetUser = $targetFaculty->user;
+            if ($targetUser?->isSupportOwner() && ! $actor->isSupportOwner()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Support Owner account is outside institute user management.',
+                ], 403);
+            }
         } else {
             return response()->json([
                 'success' => false,
@@ -168,7 +212,7 @@ final class ProfileController extends Controller
             targetUser: $targetUser,
             targetFaculty: $targetFaculty,
             data: $validated,
-            allowInstitutionalFields: true,
+            allowInstitutionalFields: $actor->isSuperAdmin(),
         );
 
         $freshProfile = $targetUser !== null

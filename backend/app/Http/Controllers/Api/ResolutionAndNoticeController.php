@@ -19,6 +19,7 @@ use App\Services\ClashDetectionService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherNoticeDispatchService;
 use App\Services\TeacherReportPdfService;
+use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -127,7 +128,8 @@ final class ResolutionAndNoticeController extends Controller
         $objection->loadMissing(['faculty.user.pushSubscriptions', 'dprTask', 'monitoringLog']);
         $wingCampusId = $admin->wingRestrictedCampusId();
 
-        if ($wingCampusId !== null && $objection->dprTask !== null && (int) $objection->dprTask->campus_id !== $wingCampusId) {
+        $taskCampusId = $objection->dprTask?->campus_id ?? $objection->faculty?->home_campus_id;
+        if ($wingCampusId !== null && (int) $taskCampusId !== $wingCampusId) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can only review resolutions for tasks inside their assigned wing.',
@@ -277,9 +279,11 @@ final class ResolutionAndNoticeController extends Controller
 
     public function indexNotices(Request $request): JsonResponse
     {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $facultyId = $request->query('faculty_id');
         $query = TeacherNotice::query()
             ->with(['faculty', 'issuer'])
+            ->when($wingCampusId !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId)))
             ->orderByDesc('id');
 
         if ($facultyId !== null && $facultyId !== '') {
@@ -306,6 +310,18 @@ final class ResolutionAndNoticeController extends Controller
         /** @var Faculty $faculty */
         $faculty = Faculty::query()->with(['user.pushSubscriptions', 'homeCampus'])->findOrFail((int) $data['faculty_id']);
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $faculty->home_campus_id !== $wingCampusId) {
+            $wingCheckQuery = FacultyDprTask::query()
+                ->where('faculty_id', $faculty->id)
+                ->where('campus_id', $wingCampusId);
+            if (! DateFilter::eq($wingCheckQuery, 'schedule_date', $noticeDate)->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can issue notices only for faculty stationed in or scheduled inside their wing.',
+                ], 403);
+            }
+        }
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
 
@@ -317,12 +333,11 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         if (in_array($data['category'], ['COMPLAINT', 'COMPLIANCE_WARNING'], true) && $noticeDate === $todayIst) {
-            $dayTasks = FacultyDprTask::query()
+            $dayTasksQuery = FacultyDprTask::query()
                 ->with('monitoringLog')
                 ->where('faculty_id', $faculty->id)
-                ->whereDate('schedule_date', $noticeDate)
-                ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
-                ->get();
+                ->where('task_type', '!=', TaskType::LUNCH_BREAK->value);
+            $dayTasks = DateFilter::eq($dayTasksQuery, 'schedule_date', $noticeDate)->get();
 
             if ($dayTasks->isNotEmpty()) {
                 $anyCompletedOrMonitored = $dayTasks->contains(function (FacultyDprTask $t) use ($nowIst, $noticeDate): bool {
@@ -366,10 +381,22 @@ final class ResolutionAndNoticeController extends Controller
 
     public function facultyReportPdf(Request $request, Faculty $faculty): Response
     {
-        $dateParam = (string) ($request->query('date') ?? $request->query('date_to') ?? now('Asia/Kolkata')->toDateString());
-        $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : '2026-12-08';
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $dateParam = (string) ($request->query('date') ?? $request->query('date_to') ?? $todayIst);
+        $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
         $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
         $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
+
+        if ($wingCampusId !== null && (int) $faculty->home_campus_id !== $wingCampusId) {
+            $wingCheck = FacultyDprTask::query()
+                ->where('faculty_id', $faculty->id)
+                ->where('campus_id', $wingCampusId);
+            DateFilter::range($wingCheck, 'schedule_date', $dateFrom ?: $date, $dateTo ?: $date);
+            if (! $wingCheck->exists()) {
+                abort(403, 'Forbidden: Wing Admin cannot export PDF reports for faculty outside their assigned wing.');
+            }
+        }
 
         $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo);
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;

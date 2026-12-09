@@ -52,6 +52,11 @@ export default function NoticesPage() {
         );
         setNotices(nRes.data || []);
       }
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to load notices.",
+      });
     } finally {
       setBusy(false);
     }

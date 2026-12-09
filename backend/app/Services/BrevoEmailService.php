@@ -38,7 +38,7 @@ final class BrevoEmailService
         }
 
         $frontendUrl = rtrim((string) config('app.url', 'https://scheduler.coachingsinsikar.com'), '/');
-        $resetUrl = $frontendUrl.'/login?reset_otp='.urlencode($otp).'&identifier='.urlencode($toEmail);
+        $resetUrl = $frontendUrl.'/login?identifier='.urlencode($toEmail);
 
         $html = view('emails.otp', [
             'user' => $user,
@@ -67,9 +67,9 @@ final class BrevoEmailService
                             'name' => $user->name,
                         ],
                     ],
-                    'subject' => "PCP Academic Ops Password Reset OTP: {$otp}",
+                    'subject' => 'PCP Academic Ops Password Reset Verification Code',
                     'htmlContent' => $html,
-                    'textContent' => "Hello {$user->name}, your PCP Academic Ops password reset OTP is {$otp}. Valid for 15 minutes. Reset link: {$resetUrl}",
+                    'textContent' => "Hello {$user->name}, your PCP Academic Ops password reset OTP is {$otp}. Valid for 15 minutes. Open reset page: {$resetUrl}",
                 ]);
 
                 if ($response->successful()) {
@@ -80,9 +80,9 @@ final class BrevoEmailService
                     ];
                 }
 
-                Log::warning("Brevo SMTP API failed for {$toEmail}: HTTP {$response->status()} ".$response->body());
+                Log::warning("Brevo SMTP API failed for user #{$user->id}: HTTP {$response->status()}");
             } catch (\Throwable $e) {
-                Log::warning("Brevo SMTP API exception for {$toEmail}: ".$e->getMessage());
+                Log::warning("Brevo SMTP API exception for user #{$user->id}: ".$e::class);
             }
         }
 
@@ -91,9 +91,9 @@ final class BrevoEmailService
                 'user' => $user,
                 'otp' => $otp,
                 'resetUrl' => $resetUrl,
-            ], function ($msg) use ($user, $toEmail, $otp): void {
+            ], function ($msg) use ($user, $toEmail): void {
                 $msg->to($toEmail, $user->name)
-                    ->subject("PCP Academic Ops Password Reset OTP: {$otp}");
+                    ->subject('PCP Academic Ops Password Reset Verification Code');
             });
 
             return [
@@ -102,7 +102,7 @@ final class BrevoEmailService
                 'message' => 'OTP email dispatched.',
             ];
         } catch (\Throwable $e) {
-            Log::warning("Laravel mail OTP fallback failed for {$toEmail}: ".$e->getMessage());
+            Log::warning("Laravel mail OTP fallback failed for user #{$user->id}: ".$e::class);
 
             return [
                 'success' => false,

@@ -153,7 +153,17 @@ final class ReportController extends Controller
             fputcsv($handle, array_keys($rows[0]));
             foreach ($rows as $row) {
                 fputcsv($handle, array_map(
-                    static fn ($v): string => is_bool($v) ? ($v ? 'YES' : 'NO') : (string) ($v ?? ''),
+                    static function ($v): string {
+                        if (is_bool($v)) {
+                            return $v ? 'YES' : 'NO';
+                        }
+                        $str = (string) ($v ?? '');
+                        if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                            return "'".$str;
+                        }
+
+                        return $str;
+                    },
                     array_values($row),
                 ));
             }

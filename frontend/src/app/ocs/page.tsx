@@ -221,6 +221,7 @@ export default function OcsMatrixPage() {
   const [formEndTime, setFormEndTime] = useState("09:20");
   const [allowClash, setAllowClash] = useState(false);
   const [clashPreview, setClashPreview] = useState<ClashDetails | null>(null);
+  const [slotFormErr, setSlotFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [publishStage, setPublishStage] = useState("TARGET_5PM");
@@ -520,6 +521,7 @@ export default function OcsMatrixPage() {
     }
     setAllowClash(false);
     setClashPreview(null);
+    setSlotFormErr(null);
     setDrawerOpen(true);
   }
 
@@ -539,13 +541,19 @@ export default function OcsMatrixPage() {
     setFormEndTime(slot.end_time);
     setAllowClash(false);
     setClashPreview(null);
+    setSlotFormErr(null);
     setDrawerOpen(true);
   }
 
   async function saveSlot(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeDrawerDivision) return;
+    if (!activeDrawerDivision || saving) return;
+    if (formEndTime <= formStartTime) {
+      setSlotFormErr("End time must be strictly after Start time.");
+      return;
+    }
     setSaving(true);
+    setSlotFormErr(null);
     setStatusBanner(null);
 
     const payload = {
@@ -581,6 +589,7 @@ export default function OcsMatrixPage() {
         });
       }
       setDrawerOpen(false);
+      setSlotFormErr(null);
       setStatusBanner({
         type: "ok",
         text: "OCS slot saved and synced to Faculty DPR.",
@@ -590,15 +599,9 @@ export default function OcsMatrixPage() {
       if (err instanceof ApiError && err.status === 409) {
         const clashData = (err.data as { data?: ClashDetails })?.data;
         if (clashData) setClashPreview(clashData);
-        setStatusBanner({
-          type: "err",
-          text: "Clash detected! Inspect details in drawer or confirm Override.",
-        });
+        setSlotFormErr("Clash detected — inspect conflict details above or tick Override Clash to proceed.");
       } else {
-        setStatusBanner({
-          type: "err",
-          text: err instanceof Error ? err.message : "Failed to save OCS slot.",
-        });
+        setSlotFormErr(err instanceof Error ? err.message : "Failed to save OCS slot.");
       }
     } finally {
       setSaving(false);
@@ -606,18 +609,16 @@ export default function OcsMatrixPage() {
   }
 
   async function deleteSlot() {
-    if (!editingSlot) return;
+    if (!editingSlot || saving) return;
     setSaving(true);
+    setSlotFormErr(null);
     try {
       await apiRequest(`/ocs/slots/${editingSlot.id}`, { method: "DELETE" });
       setDrawerOpen(false);
       setStatusBanner({ type: "ok", text: "Slot removed & Faculty DPR updated." });
       await loadMatrix();
     } catch (err) {
-      setStatusBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to delete slot.",
-      });
+      setSlotFormErr(err instanceof Error ? err.message : "Failed to delete slot.");
     } finally {
       setSaving(false);
     }
@@ -2337,21 +2338,31 @@ export default function OcsMatrixPage() {
                   <div />
                 )}
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDrawerOpen(false)}
-                    className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                  >
-                    {saving ? "Saving..." : "Save & Sync DPR"}
-                  </button>
+                <div className="flex flex-col items-end gap-2">
+                  {slotFormErr && (
+                    <div className="w-full p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+                      {slotFormErr}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        setSlotFormErr(null);
+                      }}
+                      className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                    >
+                      {saving ? "Saving..." : "Save & Sync DPR"}
+                    </button>
+                  </div>
                 </div>
               </div>
           </form>

@@ -192,8 +192,14 @@ final class PushAuditAndPasswordResetTest extends TestCase
             'phone' => '9829012345',
         ]);
         $lookupRes->assertOk()
-            ->assertJsonPath('data.e164_phone', '+919829012345')
+            ->assertJsonMissingPath('data.e164_phone')
+            ->assertJsonPath('data.masked_phone', '+91 ******2345')
             ->assertJsonPath('data.firebase_phone_ready', true);
+
+        // Bare faculty code lookup must NOT disclose private mobile numbers unauthenticated
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => 'RKR',
+        ])->assertStatus(422);
 
         Http::fake([
             'https://identitytoolkit.googleapis.com/*' => Http::sequence()

@@ -19,17 +19,16 @@ final class SupportDeskService
 
     public const OWNER_EMAIL = 'prasant@support.pcp';
 
-    public const OWNER_DEFAULT_PASSWORD = 'Prasant@7877';
-
     /**
      * Provision or retrieve the isolated Technical Support Owner login.
      * Completely separate from institutional Admin Head / school staff lists.
      */
     public function ensureOwnerAccount(): User
     {
-        $ownerEmail = trim((string) env('SUPPORT_OWNER_EMAIL', self::OWNER_EMAIL)) ?: self::OWNER_EMAIL;
-        $ownerPhone = trim((string) env('SUPPORT_OWNER_PHONE', self::OWNER_PHONE)) ?: self::OWNER_PHONE;
-        $ownerPassword = (string) env('SUPPORT_OWNER_PASSWORD', self::OWNER_DEFAULT_PASSWORD);
+        $ownerEmail = trim((string) config('services.support_desk.owner_email', self::OWNER_EMAIL)) ?: self::OWNER_EMAIL;
+        $ownerPhone = trim((string) config('services.support_desk.owner_phone', self::OWNER_PHONE)) ?: self::OWNER_PHONE;
+        $ownerName = trim((string) config('services.support_desk.owner_name', self::OWNER_NAME)) ?: self::OWNER_NAME;
+        $ownerPassword = trim((string) config('services.support_desk.owner_password', ''));
 
         $existing = User::query()
             ->where('email', $ownerEmail)
@@ -40,8 +39,15 @@ final class SupportDeskService
             return $existing;
         }
 
+        if ($ownerPassword === '') {
+            if (app()->environment('production')) {
+                throw new \RuntimeException('SUPPORT_OWNER_PASSWORD must be configured before provisioning the Support Owner account.');
+            }
+            $ownerPassword = Str::password(24);
+        }
+
         $owner = new User([
-            'name' => self::OWNER_NAME,
+            'name' => $ownerName,
             'email' => $ownerEmail,
             'phone' => $ownerPhone,
             'password' => $ownerPassword,
@@ -77,17 +83,21 @@ final class SupportDeskService
         } elseif (! empty($validated['screenshot_data_url']) && is_string($validated['screenshot_data_url'])) {
             if (preg_match('/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i', $validated['screenshot_data_url'], $m) === 1) {
                 $binary = base64_decode($m[2], true);
-                if (is_string($binary) && strlen($binary) <= 5 * 1024 * 1024) {
-                    $mime = strtolower($m[1]);
-                    $ext = match ($mime) {
-                        'image/jpeg', 'image/jpg' => 'jpg',
-                        'image/webp' => 'webp',
-                        default => 'png',
-                    };
-                    $relPath = 'support-screenshots/'.now('Asia/Kolkata')->format('Y-m').'/'.Str::random(24).".{$ext}";
-                    Storage::disk('local')->put($relPath, $binary);
-                    $screenshotPath = $relPath;
-                    $screenshotMime = $mime;
+                if (is_string($binary) && $binary !== '' && strlen($binary) <= 5 * 1024 * 1024) {
+                    $imgInfo = @getimagesizefromstring($binary);
+                    $allowedImgTypes = [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP];
+                    if (is_array($imgInfo) && in_array($imgInfo[2] ?? 0, $allowedImgTypes, true)) {
+                        $mime = (string) ($imgInfo['mime'] ?? strtolower($m[1]));
+                        $ext = match ($imgInfo[2]) {
+                            IMAGETYPE_JPEG => 'jpg',
+                            IMAGETYPE_WEBP => 'webp',
+                            default => 'png',
+                        };
+                        $relPath = 'support-screenshots/'.now('Asia/Kolkata')->format('Y-m').'/'.Str::random(24).".{$ext}";
+                        Storage::disk('local')->put($relPath, $binary);
+                        $screenshotPath = $relPath;
+                        $screenshotMime = $mime;
+                    }
                 }
             }
         }

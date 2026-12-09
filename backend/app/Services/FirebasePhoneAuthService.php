@@ -6,6 +6,7 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 final class FirebasePhoneAuthService
 {
@@ -85,11 +86,13 @@ final class FirebasePhoneAuthService
                     }
                 }
             } catch (\Throwable $e) {
+                Log::warning('Firebase identitytoolkit verification failed', ['exception' => $e::class]);
+
                 return [
                     'valid' => false,
                     'phone_number' => null,
                     'uid' => null,
-                    'error' => 'Firebase token verification failed: '.$e->getMessage(),
+                    'error' => 'Firebase phone verification failed. Please retry SMS OTP.',
                 ];
             }
         }
@@ -138,6 +141,14 @@ final class FirebasePhoneAuthService
 
         if ((int) ($claims['exp'] ?? 0) <= $now || empty($claims['sub'])) {
             return ['valid' => false, 'phone_number' => null, 'uid' => null, 'error' => 'Firebase token expired.'];
+        }
+
+        if (isset($claims['iat']) && (int) $claims['iat'] > $now + 60) {
+            return ['valid' => false, 'phone_number' => null, 'uid' => null, 'error' => 'Firebase token issued in the future.'];
+        }
+
+        if (isset($claims['auth_time']) && ($now - (int) $claims['auth_time']) > 3600) {
+            return ['valid' => false, 'phone_number' => null, 'uid' => null, 'error' => 'Firebase OTP verification expired; please request a fresh SMS OTP.'];
         }
 
         $phone = isset($claims['phone_number']) ? (string) $claims['phone_number'] : null;

@@ -10,6 +10,7 @@ use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
+use App\Support\DateFilter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 
@@ -41,23 +42,20 @@ final class TeacherReportPdfService
 
         $window = $this->windowService->windowForDate($resolvedTo);
 
-        $dailyTasks = FacultyDprTask::query()
+        $dailyQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $resolvedTo)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $dailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
 
-        $periodTasks = FacultyDprTask::query()
+        $periodQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', '>=', $resolvedFrom)
-            ->whereDate('schedule_date', '<=', $resolvedTo)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $periodTasks = DateFilter::range($periodQuery, 'schedule_date', $resolvedFrom, $resolvedTo)->get();
 
         $periodSummary = [
             'tasks_count' => $periodTasks->count(),
@@ -67,7 +65,7 @@ final class TeacherReportPdfService
             'credited_hours' => round(((int) $periodTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0))) / 60, 2),
         ];
 
-        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo);
+        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, null, $faculty->id);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         if ($teacherSelfView && is_array($dailySummary)) {
             $pureMins = (int) ($dailySummary['pure_class_minutes'] ?? $dailySummary['effective_duty_minutes'] ?? 0);
