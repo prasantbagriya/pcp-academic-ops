@@ -244,7 +244,7 @@ export default function ResolutionsPage() {
         {/* Filters */}
         <div className="card-clean rounded-md p-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           {canApprove ? (
-            <div className="flex flex-wrap items-center justify-start gap-1.5">
+            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 pb-0.5 sm:pb-0">
               {[
                 { id: "ALL", label: "All Requests" },
                 { id: "PENDING_AH", label: "Pending Review" },
@@ -255,7 +255,7 @@ export default function ResolutionsPage() {
                   key={s.id}
                   type="button"
                   onClick={() => setAdminStatus(s.id)}
-                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                     adminStatus === s.id
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                       : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"

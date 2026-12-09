@@ -46,6 +46,8 @@ final class OcsMatrixController extends Controller
 
     public function matrix(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
         $rawDiv = trim((string) $request->query('division_id', '0'));
         $campusId = (int) $request->query('campus_id', 0);
         $streamFilter = strtoupper(trim((string) $request->query('stream', '')));
@@ -53,11 +55,33 @@ final class OcsMatrixController extends Controller
         $isAllDivisions = strtoupper($rawDiv) === 'ALL' || $request->boolean('all');
         $divisionId = is_numeric($rawDiv) ? (int) $rawDiv : 0;
 
+        if ($wingCampusId !== null && $campusId > 0 && $campusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        if ($wingCampusId !== null) {
+            $campusId = $wingCampusId;
+        }
+
         $division = null;
         if (! $isAllDivisions) {
             $division = $divisionId > 0
                 ? OcsDivision::query()->with('campus')->findOrFail($divisionId)
-                : OcsDivision::query()->with('campus')->orderBy('sort_order')->first();
+                : OcsDivision::query()
+                    ->with('campus')
+                    ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                    ->orderBy('sort_order')
+                    ->first();
+
+            if ($division !== null && $wingCampusId !== null && (int) $division->campus_id !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: selected OCS Division belongs to another wing.',
+                ], 403);
+            }
 
             if ($division === null) {
                 return response()->json([
@@ -70,6 +94,7 @@ final class OcsMatrixController extends Controller
         $matchingDivisions = OcsDivision::query()
             ->with('campus')
             ->when($division !== null, fn ($q) => $q->where('id', $division->id))
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->when($division === null && in_array($streamFilter, ['NEET', 'JEE'], true), fn ($q) => $q->where('stream', $streamFilter))
             ->get();
@@ -279,6 +304,10 @@ final class OcsMatrixController extends Controller
             ? TaskType::tryFrom($validated['task_type'])
             : TaskType::OFFLINE_CLASS;
 
+        if ($denied = $this->enforceWingScope($request->user(), (int) $validated['campus_id'])) {
+            return $denied;
+        }
+
         $result = $this->clashService->detectForCandidate(
             scheduleDate: $validated['schedule_date'],
             facultyId: isset($validated['faculty_id']) ? (int) $validated['faculty_id'] : null,
@@ -300,6 +329,14 @@ final class OcsMatrixController extends Controller
     public function store(StoreOcsSlotRequest $request): JsonResponse
     {
         $data = $request->validated();
+        if ($denied = $this->enforceWingScope(
+            $request->user(),
+            (int) $data['campus_id'],
+            isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
+        )) {
+            return $denied;
+        }
+
         if (! $this->validateLocationHierarchy($data)) {
             return response()->json([
                 'success' => false,
@@ -422,7 +459,19 @@ final class OcsMatrixController extends Controller
 
     public function update(StoreOcsSlotRequest $request, OcsSlot $ocsSlot): JsonResponse
     {
+        if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id)) {
+            return $denied;
+        }
+
         $data = $request->validated();
+        if ($denied = $this->enforceWingScope(
+            $request->user(),
+            (int) $data['campus_id'],
+            isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
+        )) {
+            return $denied;
+        }
+
         if (! $this->validateLocationHierarchy($data)) {
             return response()->json([
                 'success' => false,
@@ -597,6 +646,10 @@ final class OcsMatrixController extends Controller
 
     public function destroy(Request $request, OcsSlot $ocsSlot): JsonResponse
     {
+        if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id)) {
+            return $denied;
+        }
+
         $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);
         $linkedTask = $ocsSlot->dprTask;
         if (
@@ -657,12 +710,18 @@ final class OcsMatrixController extends Controller
     public function publish(PublishScheduleRequest $request): JsonResponse
     {
         $data = $request->validated();
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+
+        if ($denied = $this->enforceWingScope($request->user(), $requestedCampusId)) {
+            return $denied;
+        }
 
         $publication = $this->publicationService->publishForDate(
             scheduleDate: $data['schedule_date'],
             stage: PublicationStage::from($data['stage']),
             actorUserId: (int) $request->user()->id,
-            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : null,
+            campusId: $wingCampusId ?? $requestedCampusId,
             notes: $data['notes'] ?? null,
         );
 
@@ -686,10 +745,15 @@ final class OcsMatrixController extends Controller
         $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : null;
         $buildingCode = isset($validated['building_code']) ? (string) $validated['building_code'] : null;
 
+        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode)) {
+            return $denied;
+        }
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $export = $this->textSetService->exportAsText(
             scheduleDate: $validated['schedule_date'],
             divisionId: $divisionId,
-            campusId: $campusId,
+            campusId: $wingCampusId ?? $campusId,
             buildingCode: $buildingCode,
         );
 
@@ -702,14 +766,22 @@ final class OcsMatrixController extends Controller
     public function cloneSet(CloneOcsSetRequest $request): JsonResponse
     {
         $data = $request->validated();
+        $divisionId = isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null;
+        $campusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+        $buildingCode = $data['building_code'] ?? null;
 
+        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode)) {
+            return $denied;
+        }
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $summary = $this->textSetService->cloneSet(
             sourceDate: $data['source_date'],
             targetDate: $data['target_date'],
             actorUserId: (int) $request->user()->id,
-            divisionId: isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
-            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : null,
-            buildingCode: $data['building_code'] ?? null,
+            divisionId: $divisionId,
+            campusId: $wingCampusId ?? $campusId,
+            buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
         );
@@ -723,6 +795,15 @@ final class OcsMatrixController extends Controller
     public function applyTextSet(ApplyOcsTextSetRequest $request): JsonResponse
     {
         $data = $request->validated();
+        $divisionId = isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null;
+        $campusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+        $buildingCode = $data['building_code'] ?? null;
+
+        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode)) {
+            return $denied;
+        }
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $publishStage = isset($data['publish_stage'])
             ? PublicationStage::from($data['publish_stage'])
             : null;
@@ -731,9 +812,9 @@ final class OcsMatrixController extends Controller
             targetDate: $data['target_date'],
             rawText: $data['raw_text'],
             actorUserId: (int) $request->user()->id,
-            divisionId: isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
-            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : null,
-            buildingCode: $data['building_code'] ?? null,
+            divisionId: $divisionId,
+            campusId: $wingCampusId ?? $campusId,
+            buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             dryRun: (bool) ($data['dry_run'] ?? false),
             forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
@@ -744,6 +825,47 @@ final class OcsMatrixController extends Controller
             'success' => true,
             'data' => $result,
         ]);
+    }
+
+    private function enforceWingScope(
+        User $user,
+        ?int $campusId,
+        ?int $divisionId = null,
+        ?string $buildingCode = null,
+    ): ?JsonResponse {
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId === null) {
+            return null;
+        }
+
+        if ($campusId !== null && $campusId > 0 && $campusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        if ($divisionId !== null && $divisionId > 0) {
+            $divCampusId = OcsDivision::query()->whereKey($divisionId)->value('campus_id');
+            if ($divCampusId !== null && (int) $divCampusId !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: selected OCS Division belongs to another wing.',
+                ], 403);
+            }
+        }
+
+        if ($buildingCode !== null && trim($buildingCode) !== '' && strtoupper(trim($buildingCode)) !== 'ALL') {
+            $bldCampusId = Building::query()->where('code', trim($buildingCode))->value('campus_id');
+            if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: selected Building belongs to another wing.',
+                ], 403);
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -510,6 +510,7 @@ final class AuthController extends Controller
             'role' => $user->role->value,
             'role_label' => $user->role->label(),
             'is_super_admin' => $user->isSuperAdmin(),
+            'wing_restricted_campus_id' => $user->wingRestrictedCampusId(),
             'permissions' => $user->resolvedPermissions(),
             'campus' => $user->campus ? [
                 'id' => $user->campus->id,

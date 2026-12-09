@@ -561,6 +561,20 @@ export function ProfileBioCard({
                 value={profile.joining_date}
                 icon={<Calendar className="w-3 h-3" />}
               />
+              {(profile.assigned_building || profile.assigned_floor || (profile.assigned_buildings && profile.assigned_buildings.length > 0)) && (
+                <BioItem
+                  label="Assigned Building / Floor"
+                  value={[
+                    profile.assigned_buildings && profile.assigned_buildings.length > 0
+                      ? profile.assigned_buildings.map((b) => b.code).join(", ")
+                      : profile.assigned_building?.code,
+                    profile.assigned_floor,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  icon={<Building2 className="w-3 h-3" />}
+                />
+              )}
             </div>
 
             {profile.assigned_campuses.length > 0 && (

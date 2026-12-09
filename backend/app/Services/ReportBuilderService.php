@@ -72,13 +72,19 @@ final class ReportBuilderService
 
         $tasks = $tasksQuery->get();
 
+        $taskFacultyIds = $tasks->pluck('faculty_id')->filter()->unique()->values()->all();
         $facultyQuery = Faculty::query()
             ->with(['homeCampus'])
             ->orderBy('faculty_code');
         if ($facultyId !== null) {
             $facultyQuery->where('id', $facultyId);
         } elseif ($campusId !== null) {
-            $facultyQuery->where('home_campus_id', $campusId);
+            $facultyQuery->where(function ($fq) use ($campusId, $taskFacultyIds): void {
+                $fq->where('home_campus_id', $campusId);
+                if ($taskFacultyIds !== []) {
+                    $fq->orWhereIn('id', $taskFacultyIds);
+                }
+            });
         }
         $faculties = $facultyQuery->get()->keyBy('id');
 
@@ -145,6 +151,7 @@ final class ReportBuilderService
         $offlineClasses = $tasks->where('task_type', TaskType::OFFLINE_CLASS);
         $heldTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
         $eodCount = $tasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+        $reportableCount = $tasks->where('task_type', '!=', TaskType::LUNCH_BREAK)->count();
         $scheduledMinutes = (int) $tasks->sum('duration_minutes');
         $creditedMinutes = (int) $tasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
         $clashCount = $tasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
@@ -161,7 +168,7 @@ final class ReportBuilderService
             'credited_hours' => round($creditedMinutes / 60, 2),
             'duty_attainment_pct' => $scheduledMinutes > 0 ? round(($creditedMinutes / $scheduledMinutes) * 100, 1) : 0.0,
             'eod_submitted_count' => $eodCount,
-            'eod_coverage_pct' => $offlineClasses->count() > 0 ? round(($eodCount / $offlineClasses->count()) * 100, 1) : 0.0,
+            'eod_coverage_pct' => $reportableCount > 0 ? min(100.0, round(($eodCount / $reportableCount) * 100, 1)) : 0.0,
             'clash_count' => $clashCount,
             'resolutions_total' => $objections->count(),
             'resolutions_pending' => $objections->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count(),
@@ -198,6 +205,8 @@ final class ReportBuilderService
             ? $this->governanceService->evaluateOverviewFlags($tasks, $dateFrom, $dateTo, $facultyId, $campusId)
             : null;
 
+        $wingCampusId = $viewer->wingRestrictedCampusId();
+
         return [
             'scope' => $effectiveScope,
             'date_from' => $dateFrom,
@@ -229,12 +238,14 @@ final class ReportBuilderService
                 'eod_coverage' => $eodRows,
                 'governance_log' => $governanceRows,
             ],
-            'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+            'campuses' => Campus::query()
+                ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+                ->orderBy('sort_order')
+                ->get(['id', 'code', 'name', 'short_name']),
             'faculty_options' => ! $canPickFaculty
                 ? []
                 : Faculty::query()
                     ->with('homeCampus')
-                    ->when($campusId !== null && ! $viewer->isSuperAdmin(), fn ($q) => $q->where('home_campus_id', $campusId))
                     ->orderBy('faculty_code')
                     ->get()
                     ->map(fn (Faculty $f): array => [
@@ -256,16 +267,19 @@ final class ReportBuilderService
         ?int $requestedCampusId,
     ): array {
         if (! $viewer->hasPermission('reports_all_faculty')) {
-            if ($viewer->hasPermission('floor_manager') && $viewer->campus_id !== null) {
-                $campusId = $viewer->campus_id;
-                if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
-                    return ['INDIVIDUAL', $requestedFacultyId, $campusId];
-                }
+            return ['INDIVIDUAL', $viewer->faculty?->id ?? -1, null];
+        }
 
-                return ['CAMPUS', null, $campusId];
+        $wingCampusId = $viewer->wingRestrictedCampusId();
+        if ($wingCampusId !== null) {
+            if ($requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+                abort(403, 'Wing Admin access is restricted to your assigned wing.');
+            }
+            if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
+                return ['INDIVIDUAL', $requestedFacultyId, $wingCampusId];
             }
 
-            return ['INDIVIDUAL', $viewer->faculty?->id ?? -1, null];
+            return ['ALL', null, $wingCampusId];
         }
 
         if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
@@ -283,13 +297,13 @@ final class ReportBuilderService
         $latestDate = FacultyDprTask::query()->max('schedule_date');
         $anchor = $latestDate ? Carbon::parse((string) $latestDate, 'Asia/Kolkata') : Carbon::parse('2026-12-08', 'Asia/Kolkata');
 
-        $resolvedTo = ($to !== null && $to !== '')
-            ? Carbon::parse($to, 'Asia/Kolkata')->toDateString()
+        $resolvedTo = ($to !== null && $to !== '' && Carbon::canBeCreatedFromFormat($to, 'Y-m-d'))
+            ? Carbon::createFromFormat('Y-m-d', $to, 'Asia/Kolkata')->toDateString()
             : $anchor->toDateString();
 
-        $resolvedFrom = ($from !== null && $from !== '')
-            ? Carbon::parse($from, 'Asia/Kolkata')->toDateString()
-            : Carbon::parse($resolvedTo, 'Asia/Kolkata')->subDays(30)->toDateString();
+        $resolvedFrom = ($from !== null && $from !== '' && Carbon::canBeCreatedFromFormat($from, 'Y-m-d'))
+            ? Carbon::createFromFormat('Y-m-d', $from, 'Asia/Kolkata')->toDateString()
+            : Carbon::createFromFormat('Y-m-d', $resolvedTo, 'Asia/Kolkata')->subDays(30)->toDateString();
 
         if ($resolvedFrom > $resolvedTo) {
             [$resolvedFrom, $resolvedTo] = [$resolvedTo, $resolvedFrom];

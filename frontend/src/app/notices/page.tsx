@@ -181,9 +181,9 @@ export default function NoticesPage() {
             <button
               type="button"
               onClick={() => void downloadTeacherReportPdf(date, user.faculty?.faculty_code || "REPORT")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap shrink-0 btn-tactile"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 shrink-0" />
               Download PDF ({date})
             </button>
           </div>

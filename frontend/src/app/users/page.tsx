@@ -372,7 +372,7 @@ export default function UsersAccessControlPage() {
         {/* Filter & Search Toolbar */}
         <div className="card-clean rounded-md p-3.5 bg-white space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap gap-1.5 pb-0.5 sm:pb-0">
               {[
                 { id: "ALL", label: `All (${usersList.length})` },
                 { id: "ADMIN_HEAD", label: "Super Admins" },
@@ -388,7 +388,7 @@ export default function UsersAccessControlPage() {
                     setRoleFilter(chip.id);
                     setPage(1);
                   }}
-                  className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                  className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                     roleFilter === chip.id
                       ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                       : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -399,7 +399,7 @@ export default function UsersAccessControlPage() {
               ))}
             </div>
 
-            <div className="inline-flex items-center gap-1">
+            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:inline-flex items-center gap-1 pb-0.5 sm:pb-0">
               {[
                 { id: "ALL", label: "All Status" },
                 { id: "ACTIVE", label: "Active" },
@@ -412,7 +412,7 @@ export default function UsersAccessControlPage() {
                     setStatusFilter(st.id as "ALL" | "ACTIVE" | "INACTIVE");
                     setPage(1);
                   }}
-                  className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
+                  className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                     statusFilter === st.id
                       ? st.id === "INACTIVE"
                         ? "bg-rose-700 !text-white border-rose-700"

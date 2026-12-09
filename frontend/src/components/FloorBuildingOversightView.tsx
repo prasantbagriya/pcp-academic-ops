@@ -71,11 +71,11 @@ export function FloorBuildingOversightView({
           (selectedFloorUserId > 0 && report.selected_incharge)) && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {onSelectBuildingId && report.assigned_buildings.length > 1 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 pb-0.5">
                 <button
                   type="button"
                   onClick={() => onSelectBuildingId(0)}
-                  className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                  className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
                     selectedBuildingId === 0
                       ? "bg-[#010440] !text-white border-[#010440]"
                       : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -88,7 +88,7 @@ export function FloorBuildingOversightView({
                     key={b.id}
                     type="button"
                     onClick={() => onSelectBuildingId(b.id)}
-                    className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                    className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
                       selectedBuildingId === b.id
                         ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
                         : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -107,7 +107,7 @@ export function FloorBuildingOversightView({
               <button
                 type="button"
                 onClick={() => onSelectFloorUserId(0)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] font-bold text-[#010440] btn-tactile"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
               >
                 <span>Filtered: {report.selected_incharge.name}</span>
                 <X className="w-3 h-3" />

@@ -108,6 +108,7 @@ export interface AuthUser {
   role: UserRole;
   role_label: string;
   is_super_admin?: boolean;
+  wing_restricted_campus_id?: number | null;
   permissions?: string[];
   campus: Campus | null;
   assigned_building?: { id: number; code: string; name: string } | null;
@@ -472,6 +473,10 @@ export interface FullProfile {
   city: string | null;
   bio_notes: string | null;
   home_campus: { id: number; code: string; name: string } | null;
+  assigned_building?: { id: number; code: string; name: string } | null;
+  assigned_buildings?: AssignedBuildingSummary[];
+  assigned_building_ids?: number[];
+  assigned_floor?: string | null;
   assigned_campuses: AssignedCampusInfo[];
   default_shift_start: string | null;
   default_shift_end: string | null;

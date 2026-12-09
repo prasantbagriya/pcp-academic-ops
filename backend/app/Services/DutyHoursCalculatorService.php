@@ -25,7 +25,7 @@ final class DutyHoursCalculatorService
      *
      * @return array<string, mixed>
      */
-    public function buildDailyAnalytics(string $scheduleDate): array
+    public function buildDailyAnalytics(string $scheduleDate, ?int $campusId = null): array
     {
         $policy = OperationalPolicy::current();
 
@@ -33,12 +33,17 @@ final class DutyHoursCalculatorService
         $allTasks = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'creditCampus'])
             ->whereDate('schedule_date', $scheduleDate)
+            ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time')
             ->get();
 
         /** @var Collection<int, Campus> $campuses */
-        $campuses = Campus::query()->orderBy('sort_order')->get()->keyBy('id');
+        $campuses = Campus::query()
+            ->when($campusId !== null, fn ($q) => $q->where('id', $campusId))
+            ->orderBy('sort_order')
+            ->get()
+            ->keyBy('id');
 
         $tasksByFaculty = $allTasks->groupBy('faculty_id');
         $facultyAudits = [];

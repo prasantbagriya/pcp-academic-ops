@@ -25,7 +25,7 @@ export function ResponsiveTabs<T extends string>({
     return (
       <div
         role="tablist"
-        className={`flex flex-wrap items-center border-b border-slate-200 bg-[#F6F8FA] p-1.5 sm:px-3 sm:pt-2 sm:pb-1.5 gap-1.5 ${className}`}
+        className={`flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center border-b border-slate-200 bg-[#F6F8FA] p-1.5 sm:px-3 sm:pt-2 sm:pb-1.5 gap-1.5 ${className}`}
       >
         {items.map((item) => {
           const active = activeId === item.id;
@@ -36,7 +36,7 @@ export function ResponsiveTabs<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 text-xs font-semibold rounded-[4px] border whitespace-nowrap btn-tactile ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 text-xs font-semibold rounded-[4px] border whitespace-nowrap shrink-0 btn-tactile ${
                 active
                   ? "bg-white text-[#3B4FBF] border-[#3B4FBF]"
                   : "bg-white/80 text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white"
@@ -54,7 +54,7 @@ export function ResponsiveTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`card-clean rounded-md p-1.5 flex flex-wrap items-center gap-1.5 bg-white ${className}`}
+      className={`card-clean rounded-md p-1.5 flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 bg-white ${className}`}
     >
       {items.map((item) => {
         const active = activeId === item.id;
@@ -65,7 +65,7 @@ export function ResponsiveTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.id)}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap btn-tactile ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[34px] py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile ${
               active
                 ? "bg-[#3B4FBF] !text-white border-0"
                 : "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white"

@@ -92,8 +92,18 @@ final class SettingsAndGovernanceController extends Controller
             [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
         }
 
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $facultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
-        $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        $campusId = $wingCampusId ?? $requestedCampusId;
 
         $tasks = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'monitoringLog'])

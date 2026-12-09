@@ -649,15 +649,15 @@ export default function TeacherPortalPage() {
             ]}
           />
 
-          <div className="flex flex-wrap items-center justify-start gap-1.5">
+          <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
             {userHasPermission(user, "resolutions_self", "resolutions_approval") && (
               <Link
                 href="/resolutions"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/resolutions", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
               >
-                <Flag className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                <Flag className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
                 Resolutions
               </Link>
             )}
@@ -666,9 +666,9 @@ export default function TeacherPortalPage() {
                 href="/notices"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/notices", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
               >
-                <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                <FileText className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
                 Notices &amp; PDF
               </Link>
             )}
@@ -677,9 +677,9 @@ export default function TeacherPortalPage() {
                 href="/reports"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/reports", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
               >
-                <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
                 Reports &amp; Charts
               </Link>
             )}
@@ -914,10 +914,10 @@ export default function TeacherPortalPage() {
           </>
         )}
 
-        {/* TAB 2: TIME TABLE CUM DPR (EVENING EOD PROGRESS REPORT — DESKTOP & MOBILE) */}
+        {/* TAB 2: TIME TABLE CUM DPR — EXACT OFFICIAL DPR EXCEL SHEET FORMAT */}
         {tab === "eod" && (
           <form onSubmit={submitDailyEodReport} className="space-y-4">
-            {/* Official Time Table cum DPR Sheet Banner */}
+            {/* Official Excel DPR Sheet Header Strip (Faculty Code | Dept | Name | Status=Present | Date) */}
             <div className="card-clean rounded-xl overflow-hidden bg-white">
               <div className="bg-[#010440] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -925,30 +925,41 @@ export default function TeacherPortalPage() {
                     Time Table cum DPR (Daily Progress Report)
                   </h3>
                   <p className="text-[11px] text-slate-300">
-                    End-of-day completion sheet across all assigned duties · Auto-Accepted (No Approval Queue)
+                    Schedule columns are pre-filled automatically — complete only the highlighted Status @ EOD &amp; Details cells
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-[4px] bg-[#99A637] text-[#010440] text-[11px] font-bold">
-                  Status: Present
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-2.5 py-1 rounded-[4px] bg-[#99A637] text-[#010440] text-[11px] font-bold whitespace-nowrap">
+                    Status = Present
+                  </span>
+                </div>
               </div>
 
-              <div className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-[#F6F8FA] border-b border-slate-200">
+              <div className="p-3.5 sm:p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs bg-[#F6F8FA] border-b border-slate-200">
                 <div>
                   <div className="text-[10px] uppercase text-slate-500 font-bold">Faculty Code</div>
                   <div className="font-mono font-bold text-[#3B4FBF]">
                     {schedule?.faculty?.faculty_code || "—"}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] uppercase text-slate-500 font-bold">Department / Subject</div>
+                <div className="sm:col-span-2 lg:col-span-2 min-w-0">
+                  <div className="text-[10px] uppercase text-slate-500 font-bold">Faculty &amp; Department</div>
                   <div className="font-semibold text-[#010440] truncate">
+                    {schedule?.faculty?.name || user.name} · Department of{" "}
                     {schedule?.faculty?.department || schedule?.faculty?.subject || "Academic"}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase text-slate-500 font-bold">Report Date</div>
-                  <div className="font-mono font-bold text-[#010440]">{date}</div>
+                  <div className="text-[10px] uppercase text-slate-500 font-bold">Home Wing</div>
+                  <div className="font-semibold text-[#010440]">
+                    {schedule?.faculty?.home_campus?.code || "PCP"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-slate-500 font-bold">Date &amp; Day</div>
+                  <div className="font-mono font-bold text-[#010440] truncate">
+                    {date} ({schedule?.window?.day_name || "Day"})
+                  </div>
                 </div>
                 <div>
                   <div className="text-[10px] uppercase text-slate-500 font-bold">Edit Window</div>
@@ -957,13 +968,13 @@ export default function TeacherPortalPage() {
                       canEditEod ? "text-[#010440]" : "text-rose-700"
                     }`}
                   >
-                    {canEditEod ? "Open Until 11:59 PM IST" : "Locked (Past 12:00 AM)"}
+                    {canEditEod ? "Open Till 11:59 PM" : "Locked (12 AM)"}
                   </div>
                 </div>
               </div>
 
               <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-slate-200/60">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 pb-0.5 sm:pb-0">
                   {EOD_STATUS_OPTIONS.map((opt) => {
                     const count = reportableTasks.filter(
                       (t) => (eodDrafts[t.id]?.eod_status || "COMPLETED") === opt.value
@@ -971,19 +982,47 @@ export default function TeacherPortalPage() {
                     return (
                       <span
                         key={opt.value}
-                        className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-bold tabular-nums ${opt.badgeClass}`}
+                        className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${opt.badgeClass}`}
                       >
                         {opt.label}: {count}
                       </span>
                     );
                   })}
                 </div>
-                {!canEditEod && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700">
-                    <Lock className="w-3.5 h-3.5" />
-                    Read-only archive: same-day edits close at 12:00 AM midnight.
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {canEditEod && reportableTasks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEodDrafts((prev) => {
+                          const updated = { ...prev };
+                          for (const t of reportableTasks) {
+                            const base = updated[t.id] || {
+                              dpr_task_id: t.id,
+                              eod_status: "COMPLETED" as EodStatus,
+                              topic_name: "",
+                              lecture_no: "",
+                              test_name: "",
+                              students_count: "",
+                              remarks: "",
+                            };
+                            updated[t.id] = { ...base, eod_status: "COMPLETED" };
+                          }
+                          return updated;
+                        });
+                      }}
+                      className="px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                    >
+                      Mark All Completed
+                    </button>
+                  )}
+                  {!canEditEod && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 whitespace-nowrap">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      Read-only after 12:00 AM midnight.
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -995,21 +1034,28 @@ export default function TeacherPortalPage() {
               </div>
             ) : (
               <>
-                {/* Desktop Wide Sheet View */}
+                {/* Desktop Official DPR Excel Sheet Layout:
+                    Time | Task | Campus | Room No. | Day | Scheduled (Pre-filled) + Status @ EOD | Details (Fillable Blank Cells) */}
                 <div className="hidden md:block card-clean rounded-xl overflow-hidden">
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
+                    <table className="w-full min-w-[1160px] text-xs text-left tabular-nums border-collapse">
                       <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                         <tr>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Time</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Task &amp; Location</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Scheduled Batch / Work</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Status @ EOD</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Topic / Lecture No.</th>
-                          <th className="px-3 py-2.5 whitespace-nowrap">Test Name / Students / Remarks</th>
+                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Time</th>
+                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Task</th>
+                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Campus</th>
+                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Room No.</th>
+                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Day</th>
+                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Scheduled</th>
+                          <th className="px-2.5 py-2.5 whitespace-nowrap bg-[#3B4FBF] text-white border-r border-white/15">
+                            Status @ EOD (Fill)
+                          </th>
+                          <th className="px-3 py-2.5 whitespace-nowrap bg-[#3B4FBF] text-white">
+                            Details (Topic / Lecture No. / Test Name / No. of Students) — Fill
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#CCD3D9]/70 bg-white">
+                      <tbody className="divide-y divide-[#CCD3D9]/80 bg-white">
                         {reportableTasks.map((t) => {
                           const draft = eodDrafts[t.id] || {
                             dpr_task_id: t.id,
@@ -1020,26 +1066,49 @@ export default function TeacherPortalPage() {
                             students_count: "",
                             remarks: "",
                           };
+                          const taskShort =
+                            t.task_type === "OFFLINE_CLASS"
+                              ? "Class"
+                              : t.task_type === "DOUBT_CLEARING"
+                              ? "DC"
+                              : t.task_type === "VIDEO_RECORDING"
+                              ? "Video"
+                              : t.task_label || t.task_type;
+                          const dayLabel = schedule?.window?.day_name || "—";
+                          const isBlankFill =
+                            !t.eod_teaching_log &&
+                            !draft.topic_name.trim() &&
+                            !draft.lecture_no.trim() &&
+                            !draft.test_name.trim() &&
+                            !draft.remarks.trim();
+
                           return (
-                            <tr key={t.id} className="align-top hover:bg-[#F6F8FA]/70">
-                              <td className="px-3 py-2.5 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
+                            <tr key={t.id} className="align-top hover:bg-[#F6F8FA]/60">
+                              <td className="px-2.5 py-2.5 font-mono font-bold text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
                                 {t.start_time}–{t.end_time}
                               </td>
-                              <td className="px-3 py-2.5">
-                                <div className="cell-2line max-w-[170px] font-semibold text-[#010440]">
-                                  {t.task_label || t.task_type}
-                                  <div className="text-[11px] font-normal text-slate-500">
-                                    {t.campus_code}
-                                    {t.room_no ? ` · ${t.room_no}` : ""}
-                                  </div>
+                              <td className="px-2.5 py-2.5 font-semibold text-[#3B4FBF] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                                {taskShort}
+                              </td>
+                              <td className="px-2.5 py-2.5 font-mono font-semibold text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                                {t.campus_code || "—"}
+                              </td>
+                              <td className="px-2.5 py-2.5 font-mono text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                                {t.room_no || "COMMON"}
+                              </td>
+                              <td className="px-2.5 py-2.5 text-slate-700 bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                                {dayLabel}
+                              </td>
+                              <td className="px-2.5 py-2.5 font-medium text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200">
+                                <div className="cell-2line max-w-[165px]">
+                                  {t.batch_display || t.short_class_label || t.subject || "—"}
                                 </div>
                               </td>
-                              <td className="px-3 py-2.5">
-                                <div className="cell-2line max-w-[175px] font-medium text-[#010440]">
-                                  {t.batch_display || t.short_class_label || "—"}
-                                </div>
-                              </td>
-                              <td className="px-3 py-2.5 whitespace-nowrap">
+                              <td
+                                className={`px-2.5 py-2.5 whitespace-nowrap border-r border-slate-200 ${
+                                  canEditEod && isBlankFill ? "bg-amber-50/60" : "bg-white"
+                                }`}
+                              >
                                 <select
                                   aria-label={`Status at EOD for ${t.start_time}`}
                                   disabled={!canEditEod}
@@ -1047,7 +1116,7 @@ export default function TeacherPortalPage() {
                                   onChange={(ev) =>
                                     updateDraftField(t.id, "eod_status", ev.target.value as EodStatus)
                                   }
-                                  className="px-2 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-200 focus:border-[#3B4FBF] bg-white disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                                  className="px-2 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-300 focus:border-[#3B4FBF] bg-white disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                                 >
                                   {EOD_STATUS_OPTIONS.map((opt) => (
                                     <option key={opt.value} value={opt.value}>
@@ -1056,7 +1125,11 @@ export default function TeacherPortalPage() {
                                   ))}
                                 </select>
                               </td>
-                              <td className="px-3 py-2.5 min-w-[230px]">
+                              <td
+                                className={`px-3 py-2.5 min-w-[360px] ${
+                                  canEditEod && isBlankFill ? "bg-amber-50/50" : "bg-white"
+                                }`}
+                              >
                                 <div className="space-y-1.5">
                                   <input
                                     type="text"
@@ -1065,56 +1138,54 @@ export default function TeacherPortalPage() {
                                     onChange={(ev) =>
                                       updateDraftField(t.id, "topic_name", ev.target.value)
                                     }
-                                    placeholder="Topic / work covered today"
-                                    className="w-full px-2 py-1 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    placeholder="Fill Topic / Syllabus / Class Work Done today..."
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
                                   />
-                                  <input
-                                    type="text"
-                                    disabled={!canEditEod}
-                                    value={draft.lecture_no}
-                                    onChange={(ev) =>
-                                      updateDraftField(t.id, "lecture_no", ev.target.value)
-                                    }
-                                    placeholder="Lecture No. (e.g. L-05)"
-                                    className="w-full px-2 py-1 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                  />
+                                  <div className="grid grid-cols-12 gap-1.5">
+                                    <input
+                                      type="text"
+                                      disabled={!canEditEod}
+                                      value={draft.lecture_no}
+                                      onChange={(ev) =>
+                                        updateDraftField(t.id, "lecture_no", ev.target.value)
+                                      }
+                                      placeholder="Lec No."
+                                      className="col-span-3 px-2 py-1 text-[11px] border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    />
+                                    <input
+                                      type="text"
+                                      disabled={!canEditEod}
+                                      value={draft.test_name}
+                                      onChange={(ev) =>
+                                        updateDraftField(t.id, "test_name", ev.target.value)
+                                      }
+                                      placeholder="Test Name"
+                                      className="col-span-4 px-2 py-1 text-[11px] border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    />
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={5000}
+                                      disabled={!canEditEod}
+                                      value={draft.students_count}
+                                      onChange={(ev) =>
+                                        updateDraftField(t.id, "students_count", ev.target.value)
+                                      }
+                                      placeholder="Students"
+                                      className="col-span-2 px-2 py-1 text-[11px] border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    />
+                                    <input
+                                      type="text"
+                                      disabled={!canEditEod}
+                                      value={draft.remarks}
+                                      onChange={(ev) =>
+                                        updateDraftField(t.id, "remarks", ev.target.value)
+                                      }
+                                      placeholder="Note"
+                                      className="col-span-3 px-2 py-1 text-[11px] border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                    />
+                                  </div>
                                 </div>
-                              </td>
-                              <td className="px-3 py-2.5 min-w-[250px]">
-                                <div className="grid grid-cols-3 gap-1.5 mb-1.5">
-                                  <input
-                                    type="text"
-                                    disabled={!canEditEod}
-                                    value={draft.test_name}
-                                    onChange={(ev) =>
-                                      updateDraftField(t.id, "test_name", ev.target.value)
-                                    }
-                                    placeholder="Test name (optional)"
-                                    className="col-span-2 px-2 py-1 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                  />
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={5000}
-                                    disabled={!canEditEod}
-                                    value={draft.students_count}
-                                    onChange={(ev) =>
-                                      updateDraftField(t.id, "students_count", ev.target.value)
-                                    }
-                                    placeholder="Students"
-                                    className="px-2 py-1 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                  />
-                                </div>
-                                <input
-                                  type="text"
-                                  disabled={!canEditEod}
-                                  value={draft.remarks}
-                                  onChange={(ev) =>
-                                    updateDraftField(t.id, "remarks", ev.target.value)
-                                  }
-                                  placeholder="Pending / in-process / completion remark"
-                                  className="w-full px-2 py-1 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
-                                />
                               </td>
                             </tr>
                           );
@@ -1124,7 +1195,7 @@ export default function TeacherPortalPage() {
                   </div>
                 </div>
 
-                {/* Mobile Touch-Friendly Card Stack View */}
+                {/* Mobile Touch-Friendly Card Stack Matching Official DPR Columns */}
                 <div className="md:hidden space-y-3">
                   {reportableTasks.map((t) => {
                     const draft = eodDrafts[t.id] || {
@@ -1136,29 +1207,56 @@ export default function TeacherPortalPage() {
                       students_count: "",
                       remarks: "",
                     };
+                    const taskShort =
+                      t.task_type === "OFFLINE_CLASS"
+                        ? "Class"
+                        : t.task_type === "DOUBT_CLEARING"
+                        ? "DC"
+                        : t.task_type === "VIDEO_RECORDING"
+                        ? "Video"
+                        : t.task_label || t.task_type;
+                    const dayLabel = schedule?.window?.day_name || "—";
+
                     return (
                       <div key={t.id} className="card-clean rounded-xl p-3.5 bg-white space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-xs text-[#3B4FBF] tabular-nums">
-                            {t.start_time} – {t.end_time}
-                          </span>
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#010440]">
-                            {t.campus_code} {t.room_no ? `· ${t.room_no}` : ""}
-                          </span>
-                        </div>
-
-                        <div className="text-xs font-bold text-[#010440]">
-                          {t.task_label || t.task_type} —{" "}
-                          <span className="font-semibold text-[#3B4FBF]">
-                            {t.batch_display || t.short_class_label || "Assigned Duty"}
-                          </span>
-                        </div>
-
-                        <div>
-                          <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1.5">
-                            Status @ EOD
+                        {/* Pre-filled 6-Field Excel Read-Only Block */}
+                        <div className="rounded-[4px] bg-[#F6F8FA] border border-slate-200 p-2.5 grid grid-cols-3 gap-2 text-[11px]">
+                          <div>
+                            <div className="text-[9px] font-bold uppercase text-slate-500">Time</div>
+                            <div className="font-mono font-bold text-[#3B4FBF] tabular-nums">
+                              {t.start_time}–{t.end_time}
+                            </div>
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5">
+                          <div>
+                            <div className="text-[9px] font-bold uppercase text-slate-500">Task</div>
+                            <div className="font-bold text-[#010440]">{taskShort}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] font-bold uppercase text-slate-500">Campus</div>
+                            <div className="font-semibold text-[#010440]">{t.campus_code || "—"}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] font-bold uppercase text-slate-500">Room No.</div>
+                            <div className="font-mono text-[#010440]">{t.room_no || "COMMON"}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] font-bold uppercase text-slate-500">Day</div>
+                            <div className="text-slate-700">{dayLabel}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] font-bold uppercase text-slate-500">Scheduled</div>
+                            <div className="font-semibold text-[#010440] truncate">
+                              {t.batch_display || t.short_class_label || t.subject || "—"}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Blank/Fillable Status @ EOD */}
+                        <div>
+                          <div className="text-[10px] uppercase tracking-wider font-bold text-[#3B4FBF] mb-1.5">
+                            Status @ EOD (Fill)
+                          </div>
+                          <div className="flex flex-nowrap overflow-x-auto ocs-scroll gap-1.5 pb-0.5">
                             {EOD_STATUS_OPTIONS.map((opt) => {
                               const active = draft.eod_status === opt.value;
                               return (
@@ -1167,7 +1265,7 @@ export default function TeacherPortalPage() {
                                   type="button"
                                   disabled={!canEditEod}
                                   onClick={() => updateDraftField(t.id, "eod_status", opt.value)}
-                                  className={`px-2.5 py-2 rounded-[4px] border text-xs font-bold transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                                  className={`px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60 disabled:cursor-not-allowed ${
                                     active
                                       ? opt.activeClass
                                       : "bg-white border-slate-200 text-[#010440]"
@@ -1180,10 +1278,11 @@ export default function TeacherPortalPage() {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {/* Blank/Fillable Unified Details Block */}
+                        <div className="space-y-2 p-2.5 rounded-[4px] bg-amber-50/40 border border-amber-200/80">
                           <div>
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              Topic / Work Covered
+                            <label className="block text-[10px] font-bold text-[#010440] mb-0.5">
+                              Details — Topic / Work Covered (Fill)
                             </label>
                             <input
                               type="text"
@@ -1192,11 +1291,11 @@ export default function TeacherPortalPage() {
                               onChange={(ev) =>
                                 updateDraftField(t.id, "topic_name", ev.target.value)
                               }
-                              placeholder="Topic taught or duty work"
-                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                              placeholder="Topic taught or duty work covered"
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
                             />
                           </div>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-3 gap-2">
                             <div>
                               <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
                                 Lecture No.
@@ -1208,8 +1307,23 @@ export default function TeacherPortalPage() {
                                 onChange={(ev) =>
                                   updateDraftField(t.id, "lecture_no", ev.target.value)
                                 }
-                                placeholder="e.g. L-05"
-                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                                placeholder="L-05"
+                                className="w-full px-2 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                Test Name
+                              </label>
+                              <input
+                                type="text"
+                                disabled={!canEditEod}
+                                value={draft.test_name}
+                                onChange={(ev) =>
+                                  updateDraftField(t.id, "test_name", ev.target.value)
+                                }
+                                placeholder="MT-07"
+                                className="w-full px-2 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
                               />
                             </div>
                             <div>
@@ -1226,28 +1340,13 @@ export default function TeacherPortalPage() {
                                   updateDraftField(t.id, "students_count", ev.target.value)
                                 }
                                 placeholder="Count"
-                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
+                                className="w-full px-2 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
                               />
                             </div>
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              Test Name (if test / evaluation)
-                            </label>
-                            <input
-                              type="text"
-                              disabled={!canEditEod}
-                              value={draft.test_name}
-                              onChange={(ev) =>
-                                updateDraftField(t.id, "test_name", ev.target.value)
-                              }
-                              placeholder="Optional test / assessment name"
-                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                              Slot Remarks
+                              Slot Remark / Pending Note
                             </label>
                             <input
                               type="text"
@@ -1256,7 +1355,7 @@ export default function TeacherPortalPage() {
                               onChange={(ev) =>
                                 updateDraftField(t.id, "remarks", ev.target.value)
                               }
-                              placeholder="Any pending work or note"
+                              placeholder="Optional note or pending follow-up"
                               className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
                             />
                           </div>
@@ -1266,7 +1365,7 @@ export default function TeacherPortalPage() {
                   })}
                 </div>
 
-                {/* Official DPR Footer Sign-Off */}
+                {/* Official DPR Footer Sign-Off (Remarks by Faculty | Sign. | Date) */}
                 <div className="card-clean rounded-xl p-4 bg-white space-y-3">
                   <div>
                     <label className="block text-xs font-bold text-[#010440] mb-1">
@@ -1282,10 +1381,10 @@ export default function TeacherPortalPage() {
                     />
                   </div>
 
-                  <div className="grid sm:grid-cols-2 gap-3 items-end">
+                  <div className="grid sm:grid-cols-3 gap-3 items-end">
                     <div>
                       <label className="block text-xs font-bold text-[#010440] mb-1">
-                        Faculty Sign. (Full Name / Code)
+                        Sign. (Faculty Name / Code)
                       </label>
                       <input
                         type="text"
@@ -1296,33 +1395,39 @@ export default function TeacherPortalPage() {
                         className="w-full px-3 py-2 text-xs font-semibold border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100 disabled:text-slate-500"
                       />
                     </div>
+                    <div>
+                      <label className="block text-xs font-bold text-[#010440] mb-1">Date</label>
+                      <div className="w-full px-3 py-2 text-xs font-mono font-bold border border-slate-200 rounded-[4px] bg-[#F6F8FA] text-[#010440]">
+                        {date}
+                      </div>
+                    </div>
                     <div className="flex flex-col sm:items-end justify-end gap-1.5">
                       {canEditEod ? (
                         <button
                           type="submit"
                           disabled={savingDailyEod}
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile disabled:opacity-60"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
                           {savingDailyEod
-                            ? "Saving Report..."
+                            ? "Saving DPR..."
                             : schedule?.daily_eod_report
-                              ? "Update Daily EOD Report (Auto-Accepted)"
-                              : "Submit Daily EOD Report (Auto-Accepted)"}
+                              ? "Update DPR Sheet"
+                              : "Submit DPR Sheet"}
                         </button>
                       ) : (
                         <button
                           type="button"
                           disabled
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border border-slate-200 bg-slate-100 text-slate-500 text-xs font-bold cursor-not-allowed"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border border-slate-200 bg-slate-100 text-slate-500 text-xs font-bold whitespace-nowrap cursor-not-allowed"
                         >
-                          <Lock className="w-3.5 h-3.5" />
-                          Locked After 12:00 AM Midnight
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          Locked After 12 AM
                         </button>
                       )}
                       {schedule?.daily_eod_report && (
                         <span className="text-[11px] text-slate-500">
-                          Last saved:{" "}
+                          Saved:{" "}
                           <strong className="text-[#010440]">
                             {new Date(
                               schedule.daily_eod_report.last_edited_at ||

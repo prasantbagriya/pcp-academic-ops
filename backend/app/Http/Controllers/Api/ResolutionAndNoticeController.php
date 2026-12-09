@@ -38,6 +38,7 @@ final class ResolutionAndNoticeController extends Controller
     {
         $status = $request->query('status');
         $facultyId = $request->query('faculty_id');
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
 
         $query = PunctualityObjection::query()
             ->with([
@@ -47,6 +48,7 @@ final class ResolutionAndNoticeController extends Controller
                 'monitoringLog',
                 'reviewer',
             ])
+            ->when($wingCampusId !== null, fn ($q) => $q->whereHas('dprTask', fn ($dq) => $dq->where('campus_id', $wingCampusId)))
             ->orderByRaw("CASE WHEN status = 'PENDING_AH' THEN 0 ELSE 1 END")
             ->orderByDesc('id');
 
@@ -123,6 +125,14 @@ final class ResolutionAndNoticeController extends Controller
 
         $admin = $request->user();
         $objection->loadMissing(['faculty.user.pushSubscriptions', 'dprTask', 'monitoringLog']);
+        $wingCampusId = $admin->wingRestrictedCampusId();
+
+        if ($wingCampusId !== null && $objection->dprTask !== null && (int) $objection->dprTask->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only review resolutions for tasks inside their assigned wing.',
+            ], 403);
+        }
 
         if ($objection->status !== ObjectionStatus::PENDING_AH) {
             return response()->json([

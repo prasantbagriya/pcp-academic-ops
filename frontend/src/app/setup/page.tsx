@@ -1138,7 +1138,7 @@ export default function SetupMasterPage() {
       <div className="w-full space-y-4">
         {/* Category Tabs + Single Create Drawer Trigger */}
         <div className="card-clean rounded-md p-3 bg-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+          <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap gap-1.5 pb-0.5 sm:pb-0">
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -1148,7 +1148,7 @@ export default function SetupMasterPage() {
                   setDrawerOpen(false);
                   setFeedback(null);
                 }}
-                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                   activeTab === t.id
                     ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
                     : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"

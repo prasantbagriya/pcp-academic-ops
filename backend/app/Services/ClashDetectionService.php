@@ -170,7 +170,7 @@ final class ClashDetectionService
     {
         /** @var Collection<int, FacultyDprTask> $tasks */
         $tasks = FacultyDprTask::query()
-            ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,room_type'])
+            ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,room_type', 'faculty:id,faculty_code'])
             ->whereDate('schedule_date', $scheduleDate)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time')

@@ -364,7 +364,10 @@ export function ReportsWorkspace({
   const [selectedFacultyId, setSelectedFacultyId] = useState<string>(
     forcedFacultyId ? String(forcedFacultyId) : ""
   );
-  const [campusId, setCampusId] = useState<string>("");
+  const lockedWingCampusId = user.wing_restricted_campus_id ?? null;
+  const [campusId, setCampusId] = useState<string>(
+    lockedWingCampusId ? String(lockedWingCampusId) : ""
+  );
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("monthly");
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
@@ -741,29 +744,29 @@ export function ReportsWorkspace({
         {showTopActionRow && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           {canSwitchScope && (
-            <div className="flex flex-wrap items-center justify-start gap-1.5">
+            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 pb-0.5 sm:pb-0">
               <button
                 type="button"
                 onClick={() => setScope("ALL")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                   scope === "ALL"
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                     : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <Users className="w-3.5 h-3.5" />
+                <Users className="w-3.5 h-3.5 shrink-0" />
                 All Faculty Combined
               </button>
               <button
                 type="button"
                 onClick={() => setScope("INDIVIDUAL")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                   scope === "INDIVIDUAL"
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                     : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <UserCheck className="w-3.5 h-3.5" />
+                <UserCheck className="w-3.5 h-3.5 shrink-0" />
                 Individual Teacher
               </button>
             </div>
@@ -796,21 +799,21 @@ export function ReportsWorkspace({
                   }
                   className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap btn-tactile"
                 >
-                  <FileText className="w-3.5 h-3.5" />
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
                   Individual PDF
                 </button>
               </div>
             )}
 
             {(canMasterPdf || canExportExcel) && (
-              <div className="flex items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
+              <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
                 {canMasterPdf && (
                   <button
                     type="button"
                     onClick={() => void runDownload(() => downloadMasterReportPdf(exportParams))}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5 shrink-0" />
                     Master PDF
                   </button>
                 )}
@@ -823,9 +826,9 @@ export function ReportsWorkspace({
                         downloadExcelExport(activeDateTo, activeDateFrom, activeDateTo)
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap btn-tactile"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113] shrink-0" />
                     Excel .xlsx
                   </button>
                 )}
@@ -860,20 +863,30 @@ export function ReportsWorkspace({
             {canAllFaculty && !forcedFacultyId && (
               <label className="space-y-1 sm:col-span-1 lg:col-span-2">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                  Campus Filter
+                  {lockedWingCampusId ? "Assigned Wing Scope" : "Campus Filter"}
                 </span>
-                <select
-                  value={campusId}
-                  onChange={(e) => setCampusId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
-                >
-                  <option value="">All Campuses</option>
-                  {(data?.campuses || []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.name}
-                    </option>
-                  ))}
-                </select>
+                {lockedWingCampusId ? (
+                  <div className="w-full px-2.5 py-1.5 text-xs border border-[#3B4FBF]/30 rounded-[4px] bg-[#3B4FBF]/5 text-[#010440] font-semibold">
+                    {data?.campuses?.[0]
+                      ? `${data.campuses[0].code} — ${data.campuses[0].name} (Wing Locked)`
+                      : user.campus
+                      ? `${user.campus.code} — ${user.campus.name} (Wing Locked)`
+                      : "Assigned Wing Only"}
+                  </div>
+                ) : (
+                  <select
+                    value={campusId}
+                    onChange={(e) => setCampusId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+                  >
+                    <option value="">All Campuses</option>
+                    {(data?.campuses || []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} — {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </label>
             )}
           </div>
@@ -1309,7 +1322,7 @@ export function ReportsWorkspace({
                         <button
                           type="button"
                           onClick={() => void runDownload(() => downloadReportCsv(currentTab, exportParams))}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold btn-tactile"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                         >
                           <Download className="w-3.5 h-3.5" />
                           Export CSV
@@ -1375,7 +1388,7 @@ export function ReportsWorkspace({
                                         setScope("INDIVIDUAL");
                                         setActiveTab("visuals");
                                       }}
-                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[10px] font-semibold btn-tactile"
+                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[10px] font-semibold whitespace-nowrap shrink-0 btn-tactile"
                                     >
                                       Individual
                                     </button>
@@ -1777,7 +1790,12 @@ export function ReportsWorkspace({
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{r.time_slot}</td>
                                 <td className="px-3 py-2 font-semibold text-[#010440]">
                                   <div className="cell-2line max-w-[240px]">
-                                    {r.topic_name || r.remarks || "Pending EOD Entry"}
+                                    {r.topic_name ||
+                                      r.test_name ||
+                                      r.remarks ||
+                                      (r.eod_status && r.eod_status !== "PENDING"
+                                        ? "Logged @ EOD"
+                                        : "Pending EOD Entry")}
                                   </div>
                                 </td>
                                 <td className="px-3 py-2">

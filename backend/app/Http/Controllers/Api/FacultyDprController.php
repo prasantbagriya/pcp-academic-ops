@@ -41,16 +41,18 @@ final class FacultyDprController extends Controller
         }
 
         $date = (string) $request->query('date', '2026-12-08');
+        $wingCampusId = $user->wingRestrictedCampusId();
 
         $tasks = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->whereDate('schedule_date', $date)
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time')
             ->get();
 
-        $analytics = $this->dutyService->buildDailyAnalytics($date);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusId);
         $facultyAudit = collect($analytics['faculty_audits'])
             ->firstWhere('faculty_id', $faculty->id);
 
@@ -100,6 +102,14 @@ final class FacultyDprController extends Controller
         }
 
         $data = $request->validated();
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only assign DPR slots in their assigned wing.',
+            ], 403);
+        }
+
         $taskType = TaskType::from($data['task_type']);
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';

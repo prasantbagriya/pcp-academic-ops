@@ -14,7 +14,10 @@ import type { Campus, FullProfile } from "@/lib/types";
 
 export default function ProfileAndDirectoryPage() {
   const { user, loading } = useAuthGuard();
-  const canViewDirectory = userHasPermission(user, "profile_directory");
+  const canFullDirectory = userHasPermission(user, "profile_directory");
+  const isBuildingInchargeTeamViewer =
+    !canFullDirectory && Boolean(user && (user.role === "BUILDING_INCHARGE" || userHasPermission(user, "building_incharge")));
+  const canViewDirectory = canFullDirectory || isBuildingInchargeTeamViewer;
   const [tab, setTab] = useState<"mine" | "directory">("mine");
   const [myProfile, setMyProfile] = useState<FullProfile | null>(null);
   const [campuses, setCampuses] = useState<Campus[]>([]);
@@ -124,10 +127,18 @@ export default function ProfileAndDirectoryPage() {
   return (
     <AppShell
       user={user}
-      title={canViewDirectory ? "Profiles & Complete Bio-Data" : "My Profile & Bio-Data"}
+      title={
+        canFullDirectory
+          ? "Profiles & Complete Bio-Data"
+          : isBuildingInchargeTeamViewer
+          ? "My Profile & Floor Incharge Team"
+          : "My Profile & Bio-Data"
+      }
       subtitle={
-        canViewDirectory
+        canFullDirectory
           ? "Manage your own bio-data and inspect permitted staff & faculty directory profiles"
+          : isBuildingInchargeTeamViewer
+          ? "Manage your own bio-data and inspect Floor Incharge profiles in your assigned buildings"
           : "Your complete personal and institutional bio-data record"
       }
     >
@@ -144,7 +155,9 @@ export default function ProfileAndDirectoryPage() {
               },
               {
                 id: "directory",
-                label: `All Profiles (${counts.ALL})`,
+                label: isBuildingInchargeTeamViewer
+                  ? `Floor Incharge Team (${counts.ALL})`
+                  : `All Profiles (${counts.ALL})`,
                 icon: <Users className="w-3.5 h-3.5" />,
               },
             ]}
@@ -163,7 +176,7 @@ export default function ProfileAndDirectoryPage() {
               <button
                 type="button"
                 onClick={openProfileSupportEnquiry}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-xs font-semibold btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
               >
                 <Headset className="w-3.5 h-3.5 text-[#99A637]" />
                 Technical Support / Enquiry
@@ -187,33 +200,46 @@ export default function ProfileAndDirectoryPage() {
         {canViewDirectory && tab === "directory" && (
           <div className="space-y-4">
             <div className="card-clean rounded-xl p-3.5 bg-white space-y-3">
-              {/* Mobile-Responsive Role Filter Grid (All buttons fit neatly on screen) */}
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
-                {[
-                  { id: "ALL", label: `All (${counts.ALL})` },
-                  { id: "TEACHER", label: `Teachers (${counts.TEACHER})` },
-                  { id: "FLOOR_INCHARGE", label: `Floor Incharges (${counts.FLOOR_INCHARGE})` },
-                  {
-                    id: "BUILDING_INCHARGE",
-                    label: `Building Incharges (${counts.BUILDING_INCHARGE || 0})`,
-                  },
-                  { id: "SCHEDULER", label: `Schedulers (${counts.SCHEDULER})` },
-                  { id: "ADMIN_HEAD", label: `Admin Heads (${counts.ADMIN_HEAD})` },
-                ].map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setRoleGroup(r.id as typeof roleGroup)}
-                    className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
-                      roleGroup === r.id
-                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
-                        : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                ))}
-              </div>
+              {/* Mobile-Responsive Role Filter Strip (hidden when Building Incharge views only assigned Floor Incharges) */}
+              {canFullDirectory ? (
+                <div className="flex items-center gap-1.5 overflow-x-auto ocs-scroll pb-0.5 sm:flex-wrap">
+                  {[
+                    { id: "ALL", label: `All (${counts.ALL})` },
+                    { id: "TEACHER", label: `Teachers (${counts.TEACHER})` },
+                    { id: "FLOOR_INCHARGE", label: `Floor Incharges (${counts.FLOOR_INCHARGE})` },
+                    {
+                      id: "BUILDING_INCHARGE",
+                      label: `Building Incharges (${counts.BUILDING_INCHARGE || 0})`,
+                    },
+                    { id: "SCHEDULER", label: `Schedulers (${counts.SCHEDULER})` },
+                    { id: "ADMIN_HEAD", label: `Admin Heads (${counts.ADMIN_HEAD})` },
+                  ].map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setRoleGroup(r.id as typeof roleGroup)}
+                      className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
+                        roleGroup === r.id
+                          ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
+                          : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#010440] bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-3 py-2">
+                  <span className="font-semibold">
+                    Assigned Building Floor Incharges ({counts.ALL})
+                  </span>
+                  {user.assigned_buildings && user.assigned_buildings.length > 0 && (
+                    <span className="text-[11px] font-mono text-[#3B4FBF]">
+                      {user.assigned_buildings.map((b) => b.code).join(", ")}
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <div className="relative flex-1">
@@ -222,23 +248,29 @@ export default function ProfileAndDirectoryPage() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search name, code (RSZ, MKPC), EMP ID, qualification, subject, city..."
+                    placeholder={
+                      isBuildingInchargeTeamViewer
+                        ? "Search Floor Incharge name, EMP ID, city..."
+                        : "Search name, code (RSZ, MKPC), EMP ID, qualification, subject, city..."
+                    }
                     className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                   />
                 </div>
 
-                <select
-                  value={campusId}
-                  onChange={(e) => setCampusId(e.target.value)}
-                  className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium text-[#010440] sm:w-56"
-                >
-                  <option value="">All Campuses</option>
-                  {campuses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.name}
-                    </option>
-                  ))}
-                </select>
+                {canFullDirectory && (
+                  <select
+                    value={campusId}
+                    onChange={(e) => setCampusId(e.target.value)}
+                    className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium text-[#010440] sm:w-56"
+                  >
+                    <option value="">All Campuses</option>
+                    {campuses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} — {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
@@ -268,7 +300,13 @@ export default function ProfileAndDirectoryPage() {
                             </span>
                           ) : (
                             <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-[#010440] text-white">
-                              {p.role === "ADMIN_HEAD" ? "ADMIN" : "FLOOR"}
+                              {p.role === "ADMIN_HEAD"
+                                ? "ADMIN"
+                                : p.role === "BUILDING_INCHARGE"
+                                ? "BLDG"
+                                : p.role === "SCHEDULER"
+                                ? "WING"
+                                : "FLOOR"}
                             </span>
                           )}
                           {(p.emp_code || p.employee_code) && (
@@ -279,12 +317,14 @@ export default function ProfileAndDirectoryPage() {
                         </div>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#99A637]/20 text-[#010440]">
                           {p.home_campus?.code || "PCP"}
+                          {p.assigned_building?.code ? ` · ${p.assigned_building.code}` : ""}
                         </span>
                       </div>
 
                       <div className="text-sm font-bold text-[#010440] truncate">{p.name}</div>
                       <div className="text-xs text-slate-600 truncate">
                         {p.designation || p.role_label} · {p.department || p.subject || "PCP"}
+                        {p.assigned_floor ? ` · ${p.assigned_floor}` : ""}
                       </div>
                       <div className="text-[11px] text-[#4B71BF] truncate">
                         {p.qualification || "View full bio-data"}

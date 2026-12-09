@@ -535,7 +535,7 @@ final class TeacherPortalController extends Controller
         $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
         $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
 
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo);
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, $user->isTeacher());
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;
         $filename = "PCP_Report_{$faculty->faculty_code}_{$rangeTag}.pdf";
 

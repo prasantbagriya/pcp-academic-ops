@@ -28,6 +28,7 @@ final class TeacherReportPdfService
         string $date,
         ?string $dateFrom = null,
         ?string $dateTo = null,
+        bool $teacherSelfView = false,
     ): array {
         $faculty->loadMissing(['homeCampus']);
 
@@ -68,6 +69,12 @@ final class TeacherReportPdfService
 
         $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
+        if ($teacherSelfView && is_array($dailySummary)) {
+            $pureMins = (int) ($dailySummary['pure_class_minutes'] ?? $dailySummary['effective_duty_minutes'] ?? 0);
+            $dailySummary['effective_duty_minutes'] = $pureMins;
+            $dailySummary['effective_duty_hours'] = round($pureMins / 60, 2);
+            $dailySummary['gap_credit_minutes'] = 0;
+        }
 
         $weekTasks = FacultyDprTask::query()
             ->with(['monitoringLog', 'eodTeachingLog'])
@@ -142,8 +149,9 @@ final class TeacherReportPdfService
         string $date,
         ?string $dateFrom = null,
         ?string $dateTo = null,
+        bool $teacherSelfView = false,
     ): string {
-        $data = $this->buildReportData($faculty, $date, $dateFrom, $dateTo);
+        $data = $this->buildReportData($faculty, $date, $dateFrom, $dateTo, $teacherSelfView);
 
         return Pdf::loadView('pdf.teacher_report', $data)
             ->setPaper('a4', 'portrait')

@@ -43,7 +43,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/profile', [ProfileController::class, 'me']);
         Route::put('/profile', [ProfileController::class, 'updateMe']);
         Route::get('/profiles', [ProfileController::class, 'directory'])
-            ->middleware('perm:profile_directory');
+            ->middleware('perm:profile_directory,building_incharge');
         Route::get('/profiles/{kind}/{id}', [ProfileController::class, 'show'])
             ->whereIn('kind', ['user', 'faculty']);
         Route::put('/profiles/{kind}/{id}', [ProfileController::class, 'updateTarget'])

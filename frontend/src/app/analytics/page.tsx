@@ -214,8 +214,16 @@ export default function AnalyticsPage() {
   return (
     <AppShell
       user={user}
-      title="Executive Daily Audit & Imports"
-      subtitle="Human-deduplicated duty audit, clash detection, push alerts & workbook import logs"
+      title={
+        user.wing_restricted_campus_id && user.campus
+          ? `${user.campus.code} Wing Audit & Imports`
+          : "Executive Daily Audit & Imports"
+      }
+      subtitle={
+        user.wing_restricted_campus_id && user.campus
+          ? `Wing-scoped duty audit, clashes & alerts strictly for ${user.campus.code} (${user.campus.name})`
+          : "Human-deduplicated duty audit, clash detection, push alerts & workbook import logs"
+      }
       headerActions={
         <div className="flex items-center gap-1.5 w-full xl:w-auto">
           <input
@@ -278,12 +286,12 @@ export default function AnalyticsPage() {
         <div className="text-xs font-semibold text-[#010440]">
           Teacher correction approvals and formal email/PDF notices have dedicated workspaces:
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-2 w-full sm:w-auto pb-0.5 sm:pb-0">
           <Link
             href="/resolutions"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/resolutions", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF] bg-white hover:bg-[#3B4FBF] hover:text-white text-xs font-bold text-[#3B4FBF] whitespace-nowrap shrink-0 btn-tactile"
           >
             <Flag className="w-3.5 h-3.5" />
             Resolution Queue
@@ -292,7 +300,7 @@ export default function AnalyticsPage() {
             href="/notices"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/notices", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
           >
             <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
             Notices &amp; PDF Dispatch
@@ -301,7 +309,7 @@ export default function AnalyticsPage() {
             href="/reports"
             prefetch={!IS_STATIC_EXPORT}
             onClick={(e) => navigateClientHref("/reports", router, e)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] btn-tactile"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
             Wing &amp; Break Report

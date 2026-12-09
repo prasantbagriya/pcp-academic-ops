@@ -12,7 +12,7 @@ final class StoreDprTaskRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdminHead() ?? false;
+        return $this->user()?->hasPermission('faculty_dpr', 'ocs_scheduler') ?? false;
     }
 
     /**

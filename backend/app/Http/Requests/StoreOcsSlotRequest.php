@@ -12,7 +12,7 @@ final class StoreOcsSlotRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdminHead() ?? false;
+        return $this->user()?->hasPermission('ocs_scheduler') ?? false;
     }
 
     /**

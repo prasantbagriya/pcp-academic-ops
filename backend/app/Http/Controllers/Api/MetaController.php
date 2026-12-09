@@ -31,11 +31,39 @@ final class MetaController extends Controller
             'profile_directory',
         );
         $canViewTopology = $user->hasPermission('ocs_scheduler', 'floor_manager', 'faculty_dpr');
+        $wingCampusId = $user->wingRestrictedCampusId();
 
-        $campuses = Campus::query()->where('is_active', true)->orderBy('sort_order')->orderBy('name')->get();
-        $buildings = $canViewTopology ? Building::query()->with('campus')->where('is_active', true)->orderBy('sort_order')->get() : [];
-        $rooms = $canViewTopology ? Room::query()->with(['campus', 'building'])->where('is_active', true)->orderBy('room_no')->get() : [];
-        $divisions = $canViewTopology ? OcsDivision::query()->with('campus')->where('is_active', true)->orderBy('sort_order')->get() : [];
+        $campuses = Campus::query()
+            ->where('is_active', true)
+            ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+        $buildings = $canViewTopology
+            ? Building::query()
+                ->with('campus')
+                ->where('is_active', true)
+                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->orderBy('sort_order')
+                ->get()
+            : [];
+        $rooms = $canViewTopology
+            ? Room::query()
+                ->with(['campus', 'building'])
+                ->where('is_active', true)
+                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->orderBy('room_no')
+                ->get()
+            : [];
+        $divisions = $canViewTopology
+            ? OcsDivision::query()
+                ->with('campus')
+                ->where('is_active', true)
+                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->orderBy('sort_order')
+                ->get()
+            : [];
+        // Batches and Teachers remain centralized across all wings for cross-wing scheduling.
         $batches = $canViewTopology
             ? Batch::query()
                 ->with(['campus:id,code', 'ocsDivision:id,code,name'])

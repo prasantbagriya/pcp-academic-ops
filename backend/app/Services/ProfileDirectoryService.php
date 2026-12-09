@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
+use App\Models\Building;
 use App\Models\EodTeachingLog;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
@@ -15,6 +16,34 @@ use App\Models\User;
 
 final class ProfileDirectoryService
 {
+    public function isFloorInchargeUnderBuildingIncharge(User $floorUser, User $buildingIncharge): bool
+    {
+        if ($floorUser->role !== UserRole::FLOOR_INCHARGE || ! $floorUser->is_active) {
+            return false;
+        }
+
+        $buildingIncharge->loadMissing(['assignedBuilding', 'assignedBuildings']);
+        $floorUser->loadMissing(['assignedBuilding', 'assignedBuildings']);
+
+        $biBuildingIds = $buildingIncharge->assignedBuildingIds();
+        if ($biBuildingIds === []) {
+            return false;
+        }
+
+        $fiBuildingIds = $floorUser->assignedBuildingIds();
+        if ($fiBuildingIds !== []) {
+            return array_intersect($biBuildingIds, $fiBuildingIds) !== [];
+        }
+
+        $biCampusIds = Building::query()
+            ->whereIn('id', $biBuildingIds)
+            ->pluck('campus_id')
+            ->unique()
+            ->all();
+
+        return $floorUser->campus_id !== null && in_array($floorUser->campus_id, $biCampusIds, true);
+    }
+
     /**
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
@@ -25,24 +54,36 @@ final class ProfileDirectoryService
         $campusId = isset($filters['campus_id']) && (int) $filters['campus_id'] > 0 ? (int) $filters['campus_id'] : null;
         $search = strtolower(trim((string) ($filters['search'] ?? '')));
 
+        $isFullDirectory = $viewer->hasPermission('profile_directory');
+        $isBuildingTeamOnly = ! $isFullDirectory && $viewer->isBuildingIncharge();
+
         $users = User::query()
-            ->with(['campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
+            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->where('is_active', true)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
+            ->when($isBuildingTeamOnly, fn ($q) => $q->where('role', UserRole::FLOOR_INCHARGE->value))
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'BUILDING_INCHARGE' THEN 2 WHEN 'FLOOR_INCHARGE' THEN 3 ELSE 4 END")
             ->orderBy('name')
             ->get();
 
+        if ($isBuildingTeamOnly) {
+            $users = $users
+                ->filter(fn (User $u): bool => $this->isFloorInchargeUnderBuildingIncharge($u, $viewer))
+                ->values();
+        }
+
         $linkedFacultyIds = $users->pluck('faculty.id')->filter()->values()->all();
 
-        $standaloneFaculty = Faculty::query()
-            ->with(['homeCampus', 'campusAssignments.campus'])
-            ->when(
-                count($linkedFacultyIds) > 0,
-                fn ($q) => $q->whereNotIn('id', $linkedFacultyIds)
-            )
-            ->orderBy('faculty_code')
-            ->get();
+        $standaloneFaculty = $isBuildingTeamOnly
+            ? collect()
+            : Faculty::query()
+                ->with(['homeCampus', 'campusAssignments.campus'])
+                ->when(
+                    count($linkedFacultyIds) > 0,
+                    fn ($q) => $q->whereNotIn('id', $linkedFacultyIds)
+                )
+                ->orderBy('faculty_code')
+                ->get();
 
         $allProfiles = collect();
 
@@ -109,11 +150,17 @@ final class ProfileDirectoryService
      */
     public function serializeUserProfile(User $user, User $viewer, bool $includeStats = false): array
     {
-        $user->loadMissing(['campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus']);
+        $user->loadMissing([
+            'campus',
+            'assignedBuilding',
+            'assignedBuildings.campus',
+            'faculty.homeCampus',
+            'faculty.campusAssignments.campus',
+        ]);
 
         $isOwnProfile = $viewer->id === $user->id;
         $canViewPrivate = $isOwnProfile || $viewer->isAdminHead();
-        $canViewWorkPhone = $canViewPrivate || $viewer->isFloorIncharge();
+        $canViewWorkPhone = $canViewPrivate || $viewer->isFloorIncharge() || $viewer->isBuildingIncharge();
 
         $faculty = $user->faculty;
         $homeCampus = $faculty?->homeCampus ?? $user->campus;
@@ -161,6 +208,20 @@ final class ProfileDirectoryService
                 'code' => $homeCampus->code,
                 'name' => $homeCampus->name,
             ] : null,
+            'assigned_building' => $user->assignedBuilding ? [
+                'id' => $user->assignedBuilding->id,
+                'code' => $user->assignedBuilding->code,
+                'name' => $user->assignedBuilding->name,
+            ] : null,
+            'assigned_buildings' => $user->assignedBuildings->map(fn ($b): array => [
+                'id' => $b->id,
+                'code' => $b->code,
+                'name' => $b->name,
+                'campus_id' => $b->campus_id,
+                'campus_code' => $b->campus?->code,
+            ])->values()->all(),
+            'assigned_building_ids' => $user->assignedBuildingIds(),
+            'assigned_floor' => $user->assigned_floor,
             'assigned_campuses' => $assignedCampuses,
             'default_shift_start' => $faculty?->default_shift_start ? substr((string) $faculty->default_shift_start, 0, 5) : null,
             'default_shift_end' => $faculty?->default_shift_end ? substr((string) $faculty->default_shift_end, 0, 5) : null,

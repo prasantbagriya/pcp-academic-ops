@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Services\FloorAccountabilityReportService;
 use App\Services\ReportBuilderService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -55,7 +56,14 @@ final class ReportController extends Controller
 
     public function overview(Request $request): JsonResponse
     {
-        $user = $request->user();
+        $user = $request->user()->loadMissing('faculty');
+        if ($this->isPureOversightUser($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Floor and Building Oversight users can only access Floor & Building Accountability reports.',
+            ], 403);
+        }
+
         $data = $this->reportService->buildOverview($user, $request->only([
             'scope',
             'faculty_id',
@@ -70,9 +78,16 @@ final class ReportController extends Controller
         ]);
     }
 
-    public function exportCsv(Request $request): StreamedResponse
+    public function exportCsv(Request $request): StreamedResponse|JsonResponse
     {
-        $user = $request->user();
+        $user = $request->user()->loadMissing('faculty');
+        if ($this->isPureOversightUser($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Floor and Building Oversight users cannot export teacher faculty reports.',
+            ], 403);
+        }
+
         $reportType = strtolower(trim((string) $request->query('report_type', 'daily')));
         $overview = $this->reportService->buildOverview($user, $request->only([
             'scope',
@@ -171,5 +186,12 @@ final class ReportController extends Controller
         $filename = "PCP_Master_Operations_Report_{$overview['date_from']}_to_{$overview['date_to']}.pdf";
 
         return $pdf->download($filename);
+    }
+
+    private function isPureOversightUser(User $user): bool
+    {
+        return ! $user->hasPermission('reports_all_faculty')
+            && ($user->hasPermission('floor_manager') || $user->hasPermission('building_incharge'))
+            && $user->faculty === null;
     }
 }

@@ -134,6 +134,22 @@ final class User extends Authenticatable
         return $this->role === UserRole::SCHEDULER;
     }
 
+    public function wingRestrictedCampusId(): ?int
+    {
+        if ($this->isSuperAdmin() || $this->campus_id === null) {
+            return null;
+        }
+
+        if (
+            $this->role === UserRole::SCHEDULER
+            || $this->hasPermission('ocs_scheduler', 'reports_all_faculty', 'audit_alerts')
+        ) {
+            return (int) $this->campus_id;
+        }
+
+        return null;
+    }
+
     public function isBuildingIncharge(): bool
     {
         return $this->role === UserRole::BUILDING_INCHARGE;

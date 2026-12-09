@@ -35,7 +35,10 @@ final class ProfileController extends Controller
     public function directory(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (! $user->hasPermission('profile_directory')) {
+        $isFullDirectory = $user->hasPermission('profile_directory');
+        $isBuildingInchargeViewer = $user->isBuildingIncharge();
+
+        if (! $isFullDirectory && ! $isBuildingInchargeViewer) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: staff directory access is restricted.',
@@ -43,7 +46,9 @@ final class ProfileController extends Controller
         }
 
         $payload = $this->profileService->buildDirectoryPayload($user, [
-            'role_group' => $request->query('role_group', 'ALL'),
+            'role_group' => $isBuildingInchargeViewer && ! $isFullDirectory
+                ? 'FLOOR_INCHARGE'
+                : $request->query('role_group', 'ALL'),
             'campus_id' => $request->query('campus_id'),
             'search' => $request->query('search', ''),
         ]);
@@ -51,6 +56,7 @@ final class ProfileController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
+                'directory_mode' => $isFullDirectory ? 'FULL_DIRECTORY' : 'BUILDING_FLOOR_TEAM',
                 'profiles' => $payload['profiles'],
                 'counts' => $payload['counts'],
                 'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
@@ -60,18 +66,20 @@ final class ProfileController extends Controller
 
     public function show(Request $request, string $kind, int $id): JsonResponse
     {
-        $viewer = $request->user()->loadMissing('faculty');
+        $viewer = $request->user()->loadMissing(['faculty', 'assignedBuilding', 'assignedBuildings']);
         $canBrowseDirectory = $viewer->hasPermission('profile_directory');
 
         if ($kind === 'user') {
-            if (! $canBrowseDirectory && $viewer->id !== $id) {
+            $target = User::query()->with(['assignedBuilding', 'assignedBuildings'])->findOrFail($id);
+            $canBuildingInchargeInspect = $viewer->isBuildingIncharge()
+                && $this->profileService->isFloorInchargeUnderBuildingIncharge($target, $viewer);
+
+            if (! $canBrowseDirectory && $viewer->id !== $id && ! $canBuildingInchargeInspect) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: you can only view your own profile.',
+                    'message' => 'Forbidden: you can only view your own profile or assigned Floor Incharges.',
                 ], 403);
             }
-
-            $target = User::query()->findOrFail($id);
 
             return response()->json([
                 'success' => true,

@@ -255,6 +255,11 @@ export default function OcsMatrixPage() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
+    if (user.wing_restricted_campus_id) {
+      Promise.resolve().then(() => {
+        if (!cancelled) setSelectedCampusFilter(String(user.wing_restricted_campus_id));
+      });
+    }
     apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap")
       .then((res) => {
         if (cancelled) return;
@@ -985,25 +990,35 @@ export default function OcsMatrixPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-12 gap-2.5 items-end text-xs">
           <label className="space-y-1 xl:col-span-2">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-              Campus / Wing
+              {user.wing_restricted_campus_id ? "Assigned Wing" : "Campus / Wing"}
             </span>
-            <select
-              value={selectedCampusFilter}
-              onChange={(e) => {
-                setSelectedCampusFilter(e.target.value);
-                setSelectedDivId("ALL");
-                setSelectedBuildingCode("ALL");
-                setSelectedFloorLabel("ALL");
-              }}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
-            >
-              <option value="ALL">All Campuses ({meta?.campuses.length || 0})</option>
-              {(meta?.campuses || []).map((c) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
+            {user.wing_restricted_campus_id ? (
+              <div className="w-full px-2.5 py-1.5 text-xs border border-[#3B4FBF]/30 rounded-[4px] bg-[#3B4FBF]/5 text-[#010440] font-semibold truncate">
+                {meta?.campuses?.[0]
+                  ? `${meta.campuses[0].code} — ${meta.campuses[0].name}`
+                  : user.campus
+                  ? `${user.campus.code} — ${user.campus.name}`
+                  : "Assigned Wing"}
+              </div>
+            ) : (
+              <select
+                value={selectedCampusFilter}
+                onChange={(e) => {
+                  setSelectedCampusFilter(e.target.value);
+                  setSelectedDivId("ALL");
+                  setSelectedBuildingCode("ALL");
+                  setSelectedFloorLabel("ALL");
+                }}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+              >
+                <option value="ALL">All Campuses ({meta?.campuses.length || 0})</option>
+                {(meta?.campuses || []).map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </label>
 
           <label className="space-y-1 xl:col-span-2">
@@ -1181,13 +1196,12 @@ export default function OcsMatrixPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
               {viewMode === "pdf" && (
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                 >
                   <Printer className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   Print Sheet
@@ -1197,7 +1211,7 @@ export default function OcsMatrixPage() {
               <button
                 type="button"
                 onClick={handleQuickCopySet}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile ${
                   copiedQuick
                     ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
                     : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
@@ -1214,12 +1228,11 @@ export default function OcsMatrixPage() {
               <button
                 type="button"
                 onClick={() => openSetDrawer("text")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
               >
                 <FileText className="w-3.5 h-3.5" />
                 Text Editor & Clone
               </button>
-            </div>
           </div>
         </div>
       </div>

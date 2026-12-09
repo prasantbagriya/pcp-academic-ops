@@ -150,15 +150,16 @@ final class FloorAccountabilityReportService
         // Filter Floor Incharges relevant to allowed buildings
         $relevantFloorUsers = $isBuildingViewer
             ? $floorUsers->filter(function (User $fi) use ($allowedBuildingIds, $buildings, $periodTasks): bool {
-                if ($fi->assigned_building_id !== null && in_array($fi->assigned_building_id, $allowedBuildingIds ?? [], true)) {
-                    return true;
+                $fiBuildingIds = $fi->assignedBuildingIds();
+                if ($fiBuildingIds !== []) {
+                    return array_intersect($fiBuildingIds, $allowedBuildingIds ?? []) !== [];
                 }
                 if ($periodTasks->contains(fn (FacultyDprTask $t): bool => $t->monitoringLog?->logged_by_user_id === $fi->id)) {
                     return true;
                 }
                 $buildingCampusIds = $buildings->pluck('campus_id')->unique()->all();
 
-                return $fi->assigned_building_id === null && $fi->campus_id !== null && in_array($fi->campus_id, $buildingCampusIds, true);
+                return $fi->campus_id !== null && in_array($fi->campus_id, $buildingCampusIds, true);
             })->values()
             : $floorUsers;
 

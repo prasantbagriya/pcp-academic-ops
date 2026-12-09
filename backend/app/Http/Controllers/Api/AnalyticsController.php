@@ -28,12 +28,25 @@ final class AnalyticsController extends Controller
 
     public function daily(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
         $date = (string) $request->query('date', '2026-12-08');
-        $analytics = $this->dutyService->buildDailyAnalytics($date);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, $effectiveCampusId);
 
         $clashes = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'building', 'room'])
             ->whereDate('schedule_date', $date)
+            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->where(function ($q): void {
                 $q->where('has_fac_clash', true)->orWhere('has_room_clash', true);
             })
@@ -95,14 +108,22 @@ final class AnalyticsController extends Controller
                 $q->where('user_id', $user->id)
                     ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $user->campus_id));
             });
+        } elseif ($user->wingRestrictedCampusId() !== null) {
+            $wingCampusId = $user->wingRestrictedCampusId();
+            $pubQuery->where('campus_id', $wingCampusId);
+            $logQuery->where(function ($q) use ($user, $wingCampusId): void {
+                $q->where('user_id', $user->id)
+                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
+            });
         }
 
         $statusDate = (is_string($date) && $date !== '')
             ? $date
             : now('Asia/Kolkata')->toDateString();
 
+        $wingCampusId = $user->wingRestrictedCampusId();
         $publicationStatus = $user->hasPermission('ocs_scheduler', 'audit_alerts')
-            ? $this->publicationService->recommendedStageForDate($statusDate)
+            ? $this->publicationService->recommendedStageForDate($statusDate, $wingCampusId)
             : null;
 
         return response()->json([
@@ -150,8 +171,19 @@ final class AnalyticsController extends Controller
         ], 201);
     }
 
-    public function exportDailyExcel(Request $request): StreamedResponse
+    public function exportDailyExcel(Request $request): StreamedResponse|JsonResponse
     {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
         $date = (string) ($request->query('date') ?? $request->query('date_to') ?? '2026-12-08');
         $from = (string) ($request->query('date_from') ?? $date);
         $to = (string) ($request->query('date_to') ?? $date);
@@ -159,12 +191,13 @@ final class AnalyticsController extends Controller
             [$from, $to] = [$to, $from];
         }
 
-        $analytics = $this->dutyService->buildDailyAnalytics($to);
+        $analytics = $this->dutyService->buildDailyAnalytics($to, $effectiveCampusId);
 
         $tasks = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'creditCampus', 'building', 'room'])
             ->whereDate('schedule_date', '>=', $from)
             ->whereDate('schedule_date', '<=', $to)
+            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderBy('schedule_date')
             ->orderBy('campus_id')
             ->orderBy('start_time')
