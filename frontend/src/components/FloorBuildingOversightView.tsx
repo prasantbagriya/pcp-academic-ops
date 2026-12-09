@@ -240,25 +240,25 @@ export function FloorBuildingOversightView({
             <span>Building Incharge Supervision Summary</span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-2">Building Incharge</th>
-                  <th className="px-3 py-2">Assigned Buildings</th>
-                  <th className="px-3 py-2 text-center">Floor Team</th>
-                  <th className="px-3 py-2 text-center">Assigned Slots</th>
-                  <th className="px-3 py-2 text-center">Completed</th>
-                  <th className="px-3 py-2 text-center">Not Submitted</th>
-                  <th className="px-3 py-2 text-center">Out-Time Pending</th>
-                  <th className="px-3 py-2 text-center">Resolutions (Time)</th>
-                  <th className="px-3 py-2 text-right">Compliance</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Building Incharge</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Assigned Buildings</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Floor Team</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Assigned Slots</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Completed</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Not Submitted</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Out-Time Pending</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Resolutions (Time)</th>
+                  <th className="px-3 py-2 text-right whitespace-nowrap">Compliance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
                 {report.building_incharges_comparison.map((row) => (
                   <tr key={row.incharge.id} className="hover:bg-[#F6F8FA]">
                     <td className="px-3 py-2">
-                      <div className="cell-2line max-w-[200px]">
+                      <div className="max-w-[200px]">
                         <div className="font-bold text-[#010440] truncate">{row.incharge.name}</div>
                         <div className="text-[10px] text-slate-500 truncate">
                           {row.incharge.is_active ? "Active Building Incharge" : "Inactive"}
@@ -266,7 +266,7 @@ export function FloorBuildingOversightView({
                       </div>
                     </td>
                     <td className="px-3 py-2">
-                      <div className="cell-2line max-w-[220px]">
+                      <div className="max-w-[220px]">
                         <div className="font-semibold text-[#3B4FBF] truncate">
                           {row.assigned_buildings.length > 0
                             ? row.assigned_buildings.map((b) => b.code).join(", ")
@@ -311,17 +311,17 @@ export function FloorBuildingOversightView({
             <span>Building-Wise Floor Accountability</span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[740px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-2">Building / Block</th>
-                  <th className="px-3 py-2 text-center">Floor Incharges</th>
-                  <th className="px-3 py-2 text-center">Assigned Slots</th>
-                  <th className="px-3 py-2 text-center">Completed</th>
-                  <th className="px-3 py-2 text-center">Not Submitted</th>
-                  <th className="px-3 py-2 text-center">Out-Time Pending</th>
-                  <th className="px-3 py-2 text-center">Resolutions</th>
-                  <th className="px-3 py-2 text-right">Compliance</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Building / Block</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Floor Incharges</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Assigned Slots</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Completed</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Not Submitted</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Out-Time Pending</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Resolutions</th>
+                  <th className="px-3 py-2 text-right whitespace-nowrap">Compliance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -339,7 +339,7 @@ export function FloorBuildingOversightView({
                       }`}
                     >
                       <td className="px-3 py-2">
-                        <div className="cell-2line max-w-[220px]">
+                        <div className="max-w-[220px]">
                           <div className="font-bold text-[#010440] truncate">
                             {b.campus_code ? `${b.campus_code} · ` : ""}
                             {b.building_code}
@@ -409,7 +409,7 @@ export function FloorBuildingOversightView({
                       }`}
                     >
                       <td className="px-3 py-2">
-                        <div className="cell-2line max-w-[220px]">
+                        <div className="max-w-[220px]">
                           <div className="font-bold text-[#010440] truncate">{row.incharge.name}</div>
                           <div className="text-[10px] text-slate-500 truncate">
                             {[row.incharge.campus_code, row.incharge.building_code, row.incharge.floor_label]
@@ -499,28 +499,26 @@ export function FloorBuildingOversightView({
             Floor Submissions &amp; Out-Time Ledger (Latest {report.floor_logs_ledger.length} entries)
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-2">Date &amp; Slot</th>
-                  <th className="px-3 py-2">Building · Room · Floor</th>
-                  <th className="px-3 py-2">Batch / Activity</th>
-                  <th className="px-3 py-2">Floor Incharge</th>
-                  <th className="px-3 py-2">Entry / Exit Log</th>
-                  <th className="px-3 py-2 text-right">Errors (Time)</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Batch / Activity</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Floor Incharge</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Entry / Exit Log</th>
+                  <th className="px-3 py-2 text-right whitespace-nowrap">Errors (Time)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
                 {report.floor_logs_ledger.map((item) => (
                   <tr key={item.task_id} className="hover:bg-[#F6F8FA]">
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="cell-2line">
-                        <div className="font-mono font-semibold text-[#010440]">{item.date}</div>
-                        <div className="text-[10px] font-mono text-slate-500">{item.time}</div>
-                      </div>
+                      <div className="font-mono font-semibold text-[#010440]">{item.date}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{item.time}</div>
                     </td>
                     <td className="px-3 py-2">
-                      <div className="cell-2line max-w-[180px]">
+                      <div className="max-w-[190px]">
                         <div className="font-bold text-[#010440] truncate">
                           {item.building_code ? `${item.building_code} · ` : ""}
                           {item.room_no}
@@ -528,18 +526,18 @@ export function FloorBuildingOversightView({
                         <div className="text-[10px] text-slate-500 truncate">{item.floor_label}</div>
                       </div>
                     </td>
-                    <td className="px-3 py-2 max-w-[170px]">
-                      <div className="font-medium text-[#010440] truncate">{item.batch_display}</div>
+                    <td className="px-3 py-2 max-w-[190px]">
+                      <div className="font-medium text-[#010440] cell-2line">{item.batch_display}</div>
                     </td>
-                    <td className="px-3 py-2">
-                      <div className="font-semibold text-[#3B4FBF] truncate max-w-[160px]">
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <div className="font-semibold text-[#3B4FBF] truncate max-w-[170px]">
                         {item.logged_by_name}
                       </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="cell-2line">
+                      <div className="max-w-[260px]">
                         <div
-                          className={`text-[10px] font-bold ${
+                          className={`text-[11px] font-bold truncate ${
                             item.status === "UNLOGGED"
                               ? "text-rose-700"
                               : item.exit_pending
@@ -547,17 +545,18 @@ export function FloorBuildingOversightView({
                               : "text-emerald-700"
                           }`}
                         >
-                          {item.exit_pending ? "EXIT PENDING" : item.status}
-                          {item.missed_before_next_class ? " · LATE" : ""}
+                          {item.exit_pending ? "EXIT PENDING" : item.status} ·{" "}
+                          <span className="font-mono font-semibold text-[#010440]">
+                            {item.actual_in_time || "--:--"} → {item.actual_out_time || "--:--"}
+                          </span>
                         </div>
-                        <div className="text-[10px] font-mono text-slate-500">
-                          {item.actual_in_time || "--:--"} → {item.actual_out_time || "--:--"}
+                        <div className="text-[10px] truncate text-slate-500">
+                          {item.teacher_arrived_on_time && (item.late_room_join_minutes ?? 0) > 0
+                            ? `+${item.late_room_join_minutes}m wait · ${item.delay_reason || "Room wait"}`
+                            : item.missed_before_next_class
+                            ? "Submitted after next class start"
+                            : "Logged within window"}
                         </div>
-                        {item.teacher_arrived_on_time && (item.late_room_join_minutes ?? 0) > 0 && (
-                          <div className="text-[10px] text-[#3B4FBF] font-semibold truncate max-w-[230px]">
-                            +{item.late_room_join_minutes}m wait · {item.delay_reason || "Room wait"}
-                          </div>
-                        )}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -584,27 +583,25 @@ export function FloorBuildingOversightView({
             Delayed Room Joins — Teacher Arrived On Time ({report.room_delay_events?.length})
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-2">Date &amp; Slot</th>
-                  <th className="px-3 py-2">Building · Room · Floor</th>
-                  <th className="px-3 py-2">Teacher Arrival</th>
-                  <th className="px-3 py-2">Room Joined (+Delay)</th>
-                  <th className="px-3 py-2">Floor Delay Reason</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Teacher Arrival</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Room Joined (+Delay)</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Floor Delay Reason</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
                 {(report.room_delay_events || []).map((ev) => (
                   <tr key={ev.task_id} className="hover:bg-[#F6F8FA]">
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="cell-2line">
-                        <div className="font-mono font-semibold text-[#010440]">{ev.date}</div>
-                        <div className="text-[10px] font-mono text-slate-500">{ev.scheduled_slot}</div>
-                      </div>
+                      <div className="font-mono font-semibold text-[#010440]">{ev.date}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{ev.scheduled_slot}</div>
                     </td>
                     <td className="px-3 py-2">
-                      <div className="cell-2line max-w-[180px]">
+                      <div className="max-w-[180px]">
                         <div className="font-bold text-[#010440] truncate">
                           {ev.building_code ? `${ev.building_code} · ` : ""}
                           {ev.room_no}

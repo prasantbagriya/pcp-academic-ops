@@ -903,13 +903,13 @@ export function ReportsWorkspace({
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] shrink-0 whitespace-nowrap">
               <span className="hidden xl:inline sm:inline lg:hidden">Report </span>Period:
             </span>
-            <div className="grid grid-cols-4 gap-1 w-full sm:w-auto sm:flex sm:items-center sm:gap-1">
+            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:inline-flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
               {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => applyPreset(p)}
-                  className={`px-1 sm:px-2.5 lg:px-2 xl:px-2.5 py-1.5 rounded-[4px] text-[11px] sm:text-xs font-semibold capitalize border text-center whitespace-nowrap btn-tactile ${
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold capitalize border text-center whitespace-nowrap shrink-0 btn-tactile ${
                     periodPreset === p
                       ? "bg-[#010440] text-white border-[#010440]"
                       : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -1332,7 +1332,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "all_faculty" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -1350,7 +1350,7 @@ export function ReportsWorkspace({
                             {filteredFacultyRows.slice(0, 120).map((r) => (
                               <tr key={r.faculty_id} className="hover:bg-[#F6F8FA]">
                                 <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[230px]">
+                                  <div className="cell-2line max-w-[240px]">
                                     <span className="font-mono font-bold text-[#3B4FBF]">
                                       {r.faculty_code}
                                     </span>{" "}
@@ -1359,7 +1359,7 @@ export function ReportsWorkspace({
                                 </td>
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{r.emp_code || "—"}</td>
                                 <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[180px]">
+                                  <div className="cell-2line max-w-[210px]">
                                     {r.home_campus_code} · {r.department}
                                   </div>
                                 </td>
@@ -1388,7 +1388,7 @@ export function ReportsWorkspace({
                                         setScope("INDIVIDUAL");
                                         setActiveTab("visuals");
                                       }}
-                                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[10px] font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                                      className="px-3 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                                     >
                                       Individual
                                     </button>
@@ -1403,7 +1403,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "daily" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
@@ -1559,7 +1559,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "subject_summary" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Subject</th>
@@ -1575,20 +1575,22 @@ export function ReportsWorkspace({
                           <tbody className="divide-y divide-[#CCD3D9]/60">
                             {filteredSubjectRows.map((sub) => (
                               <tr key={sub.subject} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-bold text-[#010440]">{sub.subject}</td>
-                                <td className="px-3 py-2">{sub.faculty_count}</td>
-                                <td className="px-3 py-2">{sub.batches_count}</td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 font-bold text-[#010440]">
+                                  <div className="cell-2line max-w-[220px]">{sub.subject}</div>
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">{sub.faculty_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">{sub.batches_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {sub.held_count} / {sub.tasks_count}
                                 </td>
-                                <td className="px-3 py-2 font-mono">
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">
                                   {formatDurationMinutes(sub.scheduled_minutes)}
                                 </td>
-                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF]">
+                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
                                   {formatDurationMinutes(sub.credited_minutes)}
                                 </td>
-                                <td className="px-3 py-2 font-mono">{sub.eod_coverage_pct}%</td>
-                                <td className="px-3 py-2 font-mono font-bold">{sub.attainment_pct}%</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{sub.eod_coverage_pct}%</td>
+                                <td className="px-3 py-2 font-mono font-bold whitespace-nowrap">{sub.attainment_pct}%</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1598,7 +1600,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "batch_summary" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Batch / Division</th>
@@ -1613,21 +1615,25 @@ export function ReportsWorkspace({
                           <tbody className="divide-y divide-[#CCD3D9]/60">
                             {filteredBatchRows.map((bat) => (
                               <tr key={bat.batch_display} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-bold text-[#010440]">{bat.batch_display}</td>
-                                <td className="px-3 py-2 font-mono">{bat.campus_codes}</td>
-                                <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[220px]">{bat.subjects}</div>
-                                </td>
-                                <td className="px-3 py-2">
-                                  {bat.held_count} / {bat.tasks_count}
+                                <td className="px-3 py-2 font-bold text-[#010440]">
+                                  <div className="cell-2line max-w-[220px]">{bat.batch_display}</div>
                                 </td>
                                 <td className="px-3 py-2 font-mono">
+                                  <div className="cell-2line max-w-[160px]">{bat.campus_codes}</div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="cell-2line max-w-[240px]">{bat.subjects}</div>
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {bat.held_count} / {bat.tasks_count}
+                                </td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">
                                   {formatDurationMinutes(bat.scheduled_minutes)}
                                 </td>
-                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF]">
+                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
                                   {formatDurationMinutes(bat.credited_minutes)}
                                 </td>
-                                <td className="px-3 py-2 font-mono">{bat.eod_coverage_pct}%</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{bat.eod_coverage_pct}%</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1637,7 +1643,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "room_utilization" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Room</th>
@@ -1655,27 +1661,27 @@ export function ReportsWorkspace({
                                 key={`${rm.campus_code}-${rm.building_code}-${rm.room_no}`}
                                 className="hover:bg-[#F6F8FA]"
                               >
-                                <td className="px-3 py-2 font-bold text-[#010440]">
+                                <td className="px-3 py-2 font-bold text-[#010440] whitespace-nowrap">
                                   {rm.campus_code} · {rm.room_no}
                                 </td>
                                 <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[180px]">
+                                  <div className="cell-2line max-w-[200px]">
                                     {rm.building_code} · {rm.floor_label}
                                   </div>
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {rm.held_count} / {rm.tasks_count}
                                 </td>
-                                <td className="px-3 py-2">
+                                <td className="px-3 py-2 whitespace-nowrap">
                                   {rm.not_held_count} NH · {rm.substitute_count} Sub
                                 </td>
-                                <td className="px-3 py-2 font-mono">
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">
                                   {formatDurationMinutes(rm.scheduled_minutes)}
                                 </td>
-                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF]">
+                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
                                   {formatDurationMinutes(rm.credited_minutes)}
                                 </td>
-                                <td className="px-3 py-2 font-mono font-bold">{rm.utilization_pct}%</td>
+                                <td className="px-3 py-2 font-mono font-bold whitespace-nowrap">{rm.utilization_pct}%</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1685,7 +1691,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "punctuality_proxy" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[1020px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
@@ -1757,7 +1763,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "eod" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[1080px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[1140px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
@@ -1835,7 +1841,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "governance" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[1020px] text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>

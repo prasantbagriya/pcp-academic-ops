@@ -468,7 +468,7 @@ export default function UsersAccessControlPage() {
             <LoadingState label="Loading user accounts..." compact />
           ) : (
             <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[980px] text-xs text-left tabular-nums">
+              <table className="w-full min-w-[1060px] text-xs text-left tabular-nums">
                 <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                   <tr>
                     <th className="px-3 py-2.5 whitespace-nowrap">Name &amp; Code</th>
@@ -484,7 +484,7 @@ export default function UsersAccessControlPage() {
                   {usersList.map((u) => (
                     <tr key={u.id} className="hover:bg-[#F6F8FA]">
                       <td className="px-3 py-2.5">
-                        <div className="cell-2line max-w-[260px]">
+                        <div className="max-w-[260px]">
                           <div className="font-bold text-[#010440] flex items-center gap-1.5 truncate">
                             {u.faculty?.faculty_code && (
                               <span className="font-mono px-1.5 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white text-[10px] shrink-0">
@@ -500,7 +500,7 @@ export default function UsersAccessControlPage() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
-                        <div className="cell-2line max-w-[220px]">
+                        <div className="max-w-[220px]">
                           <div className="font-medium text-[#010440] truncate">{u.email}</div>
                           <div className="text-[11px] text-slate-500 font-mono truncate">
                             {u.phone || "—"}

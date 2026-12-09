@@ -1147,30 +1147,30 @@ export default function OcsMatrixPage() {
               />
             </div>
 
-            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto">
+            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:inline-flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
               <button
                 type="button"
                 onClick={() => setViewMode("matrix")}
-                className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-[4px] text-[10px] sm:text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                   viewMode === "matrix"
                     ? "bg-[#010440] !text-white border-[#010440] hover:border-[#3B4FBF]/45"
                     : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <LayoutGrid className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span className="truncate">Compact Matrix</span>
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                <span>Compact Matrix</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode("pdf")}
-                className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-[4px] text-[10px] sm:text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                   viewMode === "pdf"
                     ? "bg-[#010440] !text-white border-[#010440] hover:border-[#3B4FBF]/45"
                     : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <Table2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                <span className="truncate">PDF Format View</span>
+                <Table2 className="w-3.5 h-3.5 shrink-0" />
+                <span>PDF Format View</span>
               </button>
               <button
                 type="button"
@@ -1178,7 +1178,7 @@ export default function OcsMatrixPage() {
                   if (viewMode === "pdf") setViewMode("matrix");
                   setShowEmptyRooms((v) => !v);
                 }}
-                className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-[4px] text-[10px] sm:text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
                   viewMode === "matrix" && showEmptyRooms
                     ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                     : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
@@ -1189,9 +1189,9 @@ export default function OcsMatrixPage() {
                   readOnly
                   checked={viewMode === "matrix" && showEmptyRooms}
                   tabIndex={-1}
-                  className="pointer-events-none w-3 h-3 rounded border-slate-300 accent-[#99A637] shrink-0"
+                  className="pointer-events-none w-3.5 h-3.5 rounded border-slate-300 accent-[#99A637] shrink-0"
                 />
-                <span className="truncate">Show Empty Rooms</span>
+                <span>Show Empty Rooms</span>
               </button>
             </div>
           </div>
@@ -1581,16 +1581,14 @@ export default function OcsMatrixPage() {
                                                           {cell.subject ||
                                                             (isRec ? "Recording" : "Class")}
                                                         </div>
-                                                        <div className="font-mono font-bold text-[11px] text-[#3B4FBF]">
-                                                          {cell.faculty_code || "UNASSIGNED"}
+                                                        <div className="flex items-center justify-center gap-1 font-mono font-bold text-[11px] text-[#3B4FBF] truncate">
+                                                          <span className="truncate">{cell.faculty_code || "UNASSIGNED"}</span>
+                                                          {isChanged && (
+                                                            <span className="text-[9px] font-sans font-bold text-amber-800 uppercase shrink-0">
+                                                              · {cell.status === "DRAFT" ? "Draft" : "Edited"}
+                                                            </span>
+                                                          )}
                                                         </div>
-                                                        {isChanged && (
-                                                          <div className="text-[9px] font-bold text-amber-800 uppercase">
-                                                            {cell.status === "DRAFT"
-                                                              ? "Draft"
-                                                              : "Changed"}
-                                                          </div>
-                                                        )}
                                                       </button>
                                                     );
                                                   })}
@@ -1744,14 +1742,14 @@ export default function OcsMatrixPage() {
                     </span>
                   </div>
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[780px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[900px] text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] uppercase text-[#010440]">
                         <tr>
-                          <th className="px-3 py-2">Time</th>
-                          <th className="px-3 py-2">Faculty</th>
-                          <th className="px-3 py-2">Type</th>
-                          <th className="px-3 py-2">Location &amp; Floor</th>
-                          <th className="px-3 py-2">Duty / Batch / Subject</th>
+                          <th className="px-3 py-2 whitespace-nowrap">Time</th>
+                          <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                          <th className="px-3 py-2 whitespace-nowrap">Type</th>
+                          <th className="px-3 py-2 whitespace-nowrap">Location &amp; Floor</th>
+                          <th className="px-3 py-2 whitespace-nowrap">Duty / Batch / Subject</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200/70">
@@ -1760,24 +1758,30 @@ export default function OcsMatrixPage() {
                             <td className="px-3 py-1.5 font-mono font-semibold text-[#3B4FBF] whitespace-nowrap">
                               {d.start_time}–{d.end_time}
                             </td>
-                            <td className="px-3 py-1.5 whitespace-nowrap">
-                              <span className="font-mono font-bold text-[#010440]">
-                                {d.faculty_code}
-                              </span>{" "}
-                              <span className="text-slate-600">{d.faculty_name}</span>
+                            <td className="px-3 py-1.5">
+                              <div className="cell-2line max-w-[230px]">
+                                <span className="font-mono font-bold text-[#010440]">
+                                  {d.faculty_code}
+                                </span>{" "}
+                                <span className="text-slate-600">{d.faculty_name}</span>
+                              </div>
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
-                              <span className="px-1.5 py-0.5 rounded bg-[#99A637]/15 text-[#495113] text-[10px] font-semibold">
+                              <span className="px-1.5 py-0.5 rounded bg-[#99A637]/15 text-[#495113] text-[10px] font-semibold whitespace-nowrap">
                                 {d.task_label}
                               </span>
                             </td>
-                            <td className="px-3 py-1.5 whitespace-nowrap text-slate-700">
-                              {[d.campus_code, d.building_code, d.floor_label, d.room_no]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            <td className="px-3 py-1.5 text-slate-700">
+                              <div className="cell-2line max-w-[240px]">
+                                {[d.campus_code, d.building_code, d.floor_label, d.room_no]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
                             </td>
                             <td className="px-3 py-1.5 text-[#010440]">
-                              {[d.batch_display, d.subject].filter(Boolean).join(" · ") || "—"}
+                              <div className="cell-2line max-w-[250px]">
+                                {[d.batch_display, d.subject].filter(Boolean).join(" · ") || "—"}
+                              </div>
                             </td>
                           </tr>
                         ))}

@@ -365,7 +365,7 @@ export default function AnalyticsPage() {
             </span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] text-slate-500 uppercase tracking-wider text-[10px]">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Campus</th>
@@ -401,19 +401,19 @@ export default function AnalyticsPage() {
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <span className="font-mono font-bold text-[#3B4FBF] w-14 text-right">
+                          <span className="font-mono font-bold text-[#3B4FBF] w-14 text-right whitespace-nowrap">
                             {c.credit_hours} h
                           </span>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-3 py-2.5 whitespace-nowrap">
                         {c.faculty_clash_count + c.room_clash_count > 0 ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold whitespace-nowrap">
                             <AlertTriangle className="w-3 h-3" />
                             {c.faculty_clash_count}F / {c.room_clash_count}R
                           </span>
                         ) : (
-                          <span className="text-[#495113] font-semibold">Clean</span>
+                          <span className="text-[#495113] font-semibold whitespace-nowrap">Clean</span>
                         )}
                       </td>
                     </tr>
@@ -449,7 +449,7 @@ export default function AnalyticsPage() {
 
           {tab === "clashes" && analytics && (
             <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+              <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -482,8 +482,10 @@ export default function AnalyticsPage() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5 font-mono whitespace-nowrap">{c.emp_code || "—"}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        {c.campus_code} {c.building_code || ""} {c.room_no || ""}
+                      <td className="px-3 py-2.5">
+                        <div className="cell-2line max-w-[220px]">
+                          {[c.campus_code, c.building_code, c.room_no].filter(Boolean).join(" ")}
+                        </div>
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{c.task_type}</td>
                       <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">{c.time}</td>
@@ -512,7 +514,7 @@ export default function AnalyticsPage() {
 
           {tab === "lowduty" && analytics && (
             <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
+              <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Category</th>
@@ -554,7 +556,9 @@ export default function AnalyticsPage() {
                       <td className="px-3 py-2.5 font-medium">
                         <div className="cell-2line max-w-[200px]">{d.name}</div>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{d.scheduled_campuses.join(", ")}</td>
+                      <td className="px-3 py-2.5">
+                        <div className="cell-2line max-w-[180px]">{d.scheduled_campuses.join(", ")}</div>
+                      </td>
                       <td className="px-3 py-2.5 font-semibold whitespace-nowrap">{d.effective_duty_hours} h</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{(d.norm_minutes / 60).toFixed(1)} h</td>
                       <td className="px-3 py-2.5 font-bold text-rose-700 whitespace-nowrap">-{d.deficit_hours} h</td>

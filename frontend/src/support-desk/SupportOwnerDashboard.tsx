@@ -273,15 +273,15 @@ export function SupportOwnerDashboard() {
         {/* Tickets Table */}
         <div className="card-clean rounded-[4px] overflow-hidden bg-white">
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                 <tr>
-                  <th className="px-3 py-2.5">Ticket &amp; Source</th>
-                  <th className="px-3 py-2.5">Reporter &amp; Role</th>
-                  <th className="px-3 py-2.5">Issue Summary &amp; Page</th>
-                  <th className="px-3 py-2.5">Screenshot</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5 text-right">Manage</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Ticket &amp; Source</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Reporter &amp; Role</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Issue Summary &amp; Page</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Screenshot</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Status</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Manage</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -309,7 +309,7 @@ export function SupportOwnerDashboard() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
-                        <div className="cell-2line max-w-[190px]">
+                        <div className="max-w-[200px]">
                           <div className="font-bold text-[#010440] truncate">
                             {t.reporter_name || "Guest"}
                           </div>
@@ -319,7 +319,7 @@ export function SupportOwnerDashboard() {
                         </div>
                       </td>
                       <td className="px-3 py-2.5">
-                        <div className="cell-2line max-w-[260px]">
+                        <div className="max-w-[260px]">
                           <div className="font-semibold text-[#010440] truncate">{t.error_title}</div>
                           <div className="text-[10px] font-mono text-slate-500 truncate">
                             {t.page_url || "/"}

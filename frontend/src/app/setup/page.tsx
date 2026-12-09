@@ -1237,27 +1237,29 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[880px] text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                         <tr>
-                          <th className="px-3 py-2.5">Code &amp; Name</th>
-                          <th className="px-3 py-2.5 text-center">Divisions</th>
-                          <th className="px-3 py-2.5 text-center">Buildings</th>
-                          <th className="px-3 py-2.5 text-center">Rooms</th>
-                          <th className="px-3 py-2.5 text-center">Batches</th>
-                          <th className="px-3 py-2.5 text-center">Status</th>
-                          <th className="px-3 py-2.5 text-right">Actions</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Divisions</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Buildings</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Batches</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
                         {filteredCampuses.map((c) => (
                           <tr key={c.id} className={c.is_active ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}>
                             <td className="px-3 py-2.5">
-                              <div className="font-bold text-[#010440]">
-                                {c.code}{" "}
-                                <span className="font-normal text-slate-500">({c.short_name})</span>
+                              <div className="max-w-[240px]">
+                                <div className="font-bold text-[#010440] truncate">
+                                  {c.code}{" "}
+                                  <span className="font-normal text-slate-500">({c.short_name})</span>
+                                </div>
+                                <div className="text-[11px] text-slate-600 truncate">{c.name}</div>
                               </div>
-                              <div className="text-[11px] text-slate-600">{c.name}</div>
                             </td>
                             <td className="px-3 py-2.5 text-center font-semibold text-[#010440]">
                               {c.divisions_count ?? 0}
@@ -1363,16 +1365,16 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[920px] text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                         <tr>
-                          <th className="px-3 py-2.5">Division Name &amp; Code</th>
-                          <th className="px-3 py-2.5">Campus / Wing</th>
-                          <th className="px-3 py-2.5">Stream</th>
-                          <th className="px-3 py-2.5 text-center">Batches</th>
-                          <th className="px-3 py-2.5 text-center">Slots</th>
-                          <th className="px-3 py-2.5 text-center">Status</th>
-                          <th className="px-3 py-2.5 text-right">Actions</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Division Name &amp; Code</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Campus / Wing</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Stream</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Batches</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1381,12 +1383,14 @@ export default function SetupMasterPage() {
                           return (
                             <tr key={d.id} className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}>
                               <td className="px-3 py-2.5">
-                                <div className="font-bold text-[#010440]">{d.name}</div>
-                                <div className="text-[11px] font-mono text-slate-500">
-                                  {d.code} · order {d.sort_order}
+                                <div className="max-w-[240px]">
+                                  <div className="font-bold text-[#010440] truncate">{d.name}</div>
+                                  <div className="text-[11px] font-mono text-slate-500 truncate">
+                                    {d.code} · order {d.sort_order}
+                                  </div>
                                 </div>
                               </td>
-                              <td className="px-3 py-2.5 font-semibold text-[#010440]">
+                              <td className="px-3 py-2.5 font-semibold text-[#010440] whitespace-nowrap">
                                 {d.campus_code || d.campus_name || d.campus_id}
                               </td>
                               <td className="px-3 py-2.5">
@@ -1493,15 +1497,15 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[860px] text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                         <tr>
-                          <th className="px-3 py-2.5">Code &amp; Name</th>
-                          <th className="px-3 py-2.5">Campus</th>
-                          <th className="px-3 py-2.5">Stream</th>
-                          <th className="px-3 py-2.5 text-center">Rooms</th>
-                          <th className="px-3 py-2.5 text-center">Status</th>
-                          <th className="px-3 py-2.5 text-right">Actions</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Campus</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Stream</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1510,10 +1514,12 @@ export default function SetupMasterPage() {
                           return (
                             <tr key={b.id} className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}>
                               <td className="px-3 py-2.5">
-                                <div className="font-bold text-[#010440]">{b.code}</div>
-                                <div className="text-[11px] text-slate-600">{b.name}</div>
+                                <div className="max-w-[240px]">
+                                  <div className="font-bold text-[#010440] truncate">{b.code}</div>
+                                  <div className="text-[11px] text-slate-600 truncate">{b.name}</div>
+                                </div>
                               </td>
-                              <td className="px-3 py-2.5 font-semibold text-[#010440]">
+                              <td className="px-3 py-2.5 font-semibold text-[#010440] whitespace-nowrap">
                                 {b.campus_code || b.campus_name || b.campus_id}
                               </td>
                               <td className="px-3 py-2.5">
@@ -1648,16 +1654,16 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[920px] text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                         <tr>
-                          <th className="px-3 py-2.5">Room No.</th>
-                          <th className="px-3 py-2.5">Building &amp; Campus</th>
-                          <th className="px-3 py-2.5">Floor</th>
-                          <th className="px-3 py-2.5">Type</th>
-                          <th className="px-3 py-2.5 text-center">Slots</th>
-                          <th className="px-3 py-2.5 text-center">Status</th>
-                          <th className="px-3 py-2.5 text-right">Actions</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Room No.</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Building &amp; Campus</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Floor</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Type</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1668,13 +1674,13 @@ export default function SetupMasterPage() {
                               key={r.id}
                               className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}
                             >
-                              <td className="px-3 py-2.5">
+                              <td className="px-3 py-2.5 whitespace-nowrap">
                                 <div className="font-bold text-[#010440]">{r.room_no}</div>
                                 <div className="text-[11px] text-slate-500">
                                   {r.capacity ? `Cap ${r.capacity}` : "Cap N/A"}
                                 </div>
                               </td>
-                              <td className="px-3 py-2.5">
+                              <td className="px-3 py-2.5 whitespace-nowrap">
                                 <div className="font-semibold text-[#010440]">
                                   {r.building_code || r.building_id}
                                 </div>
@@ -1682,12 +1688,12 @@ export default function SetupMasterPage() {
                                   {r.campus_code || r.campus_id}
                                 </div>
                               </td>
-                              <td className="px-3 py-2.5">
+                              <td className="px-3 py-2.5 whitespace-nowrap">
                                 <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
                                   {r.floor_label}
                                 </span>
                               </td>
-                              <td className="px-3 py-2.5 font-semibold text-slate-700">
+                              <td className="px-3 py-2.5 font-semibold text-slate-700 whitespace-nowrap">
                                 {r.room_type}
                               </td>
                               <td className="px-3 py-2.5 text-center font-semibold text-[#010440]">
@@ -1807,15 +1813,15 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[960px] text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                         <tr>
-                          <th className="px-3 py-2.5">Batch &amp; Code</th>
-                          <th className="px-3 py-2.5">Campus / OCS Division</th>
-                          <th className="px-3 py-2.5">Class Label</th>
-                          <th className="px-3 py-2.5 text-center">Slots</th>
-                          <th className="px-3 py-2.5 text-center">Status</th>
-                          <th className="px-3 py-2.5 text-right">Actions</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Batch &amp; Code</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Campus / OCS Division</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Class Label</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Slots</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1827,18 +1833,22 @@ export default function SetupMasterPage() {
                               className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}
                             >
                               <td className="px-3 py-2.5">
-                                <div className="font-bold text-[#010440]">{b.name}</div>
-                                <div className="text-[11px] font-mono text-slate-500">{b.code}</div>
-                              </td>
-                              <td className="px-3 py-2.5">
-                                <div className="font-semibold text-[#010440]">
-                                  {b.ocs_division_name || "Unassigned Division"}
-                                </div>
-                                <div className="text-[11px] text-slate-500">
-                                  Campus: {b.campus_code || b.campus_id}
+                                <div className="max-w-[260px]">
+                                  <div className="font-bold text-[#010440] truncate">{b.name}</div>
+                                  <div className="text-[11px] font-mono text-slate-500 truncate">{b.code}</div>
                                 </div>
                               </td>
                               <td className="px-3 py-2.5">
+                                <div className="max-w-[240px]">
+                                  <div className="font-semibold text-[#010440] truncate">
+                                    {b.ocs_division_name || "Unassigned Division"}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 truncate">
+                                    Campus: {b.campus_code || b.campus_id}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 whitespace-nowrap">
                                 <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
                                   {b.short_class_label}
                                 </span>

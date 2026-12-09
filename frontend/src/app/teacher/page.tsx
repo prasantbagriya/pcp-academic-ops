@@ -730,7 +730,7 @@ export default function TeacherPortalPage() {
                   </span>
                 </div>
                 <div className="overflow-x-auto ocs-scroll">
-                  <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
+                  <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
                     <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                       <tr>
                         <th className="px-3 py-2 whitespace-nowrap">Time</th>
@@ -779,7 +779,7 @@ export default function TeacherPortalPage() {
                             </td>
 
                             <td className="px-3 py-2">
-                              <div className="cell-2line max-w-[200px]">
+                              <div className="cell-2line max-w-[230px]">
                                 <span className="font-semibold text-[#010440]">
                                   {t.task_label || t.task_type}
                                 </span>
@@ -1497,7 +1497,7 @@ export default function TeacherPortalPage() {
                 Daily Schedule History (Click any date to inspect slots & request resolution)
               </div>
               <div className="overflow-x-auto ocs-scroll">
-                <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+                <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
                   <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
                     <tr>
                       <th className="px-3.5 py-2.5 whitespace-nowrap">Date</th>

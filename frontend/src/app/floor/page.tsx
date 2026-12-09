@@ -447,7 +447,7 @@ export default function FloorQueuePage() {
             : "Tick if teacher arrived on time and is waiting for prior class exit"
         }
         className={`inline-flex items-center gap-1 rounded-[4px] border font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-50 ${
-          compact ? "px-2 py-1 text-[10px]" : "px-2.5 py-1 text-[11px]"
+          compact ? "px-2.5 py-1 text-[11px]" : "px-3 py-1.5 text-xs"
         } ${
           isWaiting
             ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
@@ -967,7 +967,7 @@ export default function FloorQueuePage() {
             <>
               <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
                 <div className="overflow-x-auto ocs-scroll">
-                  <table className="w-full min-w-[960px] text-xs text-left tabular-nums">
+                  <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
                     <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                       <tr>
                         <th className="px-3 py-2.5 whitespace-nowrap">Slot</th>
@@ -998,7 +998,7 @@ export default function FloorQueuePage() {
                               )}
                             </td>
                             <td className="px-3 py-2">
-                              <div className="cell-2line max-w-[200px]">
+                              <div className="cell-2line max-w-[230px]">
                                 <span className="font-mono font-bold text-[#010440]">
                                   {t.faculty_code}
                                 </span>{" "}
@@ -1016,7 +1016,7 @@ export default function FloorQueuePage() {
                               )}
                             </td>
                             <td className="px-3 py-2">
-                              <div className="cell-2line max-w-[210px]">
+                              <div className="cell-2line max-w-[230px]">
                                 {t.batch_display || t.short_class_label || t.task_type}
                               </div>
                             </td>
@@ -1054,7 +1054,7 @@ export default function FloorQueuePage() {
                                     (locked && user.role !== "ADMIN_HEAD")
                                   }
                                   onClick={() => openLogger(t)}
-                                  className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
                                     t.exit_pending || t.exit_required_now
                                       ? "bg-amber-600 hover:bg-amber-700 text-white"
                                       : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
@@ -1435,7 +1435,7 @@ export default function FloorQueuePage() {
                             key={preset}
                             type="button"
                             onClick={() => setDelayReason(preset)}
-                            className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-[10px] font-medium text-[#010440]"
+                            className="px-2.5 py-1 rounded-[4px] bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-[11px] font-medium whitespace-nowrap text-[#010440]"
                           >
                             {preset}
                           </button>
