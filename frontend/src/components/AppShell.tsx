@@ -469,34 +469,81 @@ export function AppShell({
         </div>
 
         <div className="mt-auto p-3 border-t border-slate-200 bg-[#F6F8FA] shrink-0">
-          <div className={`flex items-center gap-2 ${isSlim ? "justify-center" : "justify-between"}`}>
-            <button
-              type="button"
-              disabled={loggingOut}
-              onClick={handleLogout}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className={`inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7] btn-tactile shrink-0 disabled:opacity-50 ${
-                isSlim ? "p-2" : "px-2.5 py-2 text-xs font-semibold"
-              }`}
-            >
-              <LogOut className="w-4 h-4 shrink-0 text-[#010440]" />
-              {!isSlim && <span>{loggingOut ? "Signing out..." : "Logout"}</span>}
-            </button>
+          {isSlim ? (
+            <div className="flex flex-col items-center gap-2">
+              <Link
+                href="/profile"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/profile", router, e)}
+                title={`${user.name} (${user.role_label}) — Profile`}
+                aria-label="Open Profile & Bio-Data"
+                className={`p-2 rounded-[4px] border btn-tactile ${
+                  pathname === "/profile"
+                    ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
+                }`}
+              >
+                <UserCircle className="w-4 h-4 shrink-0" />
+              </Link>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                title="Sign Out"
+                aria-label="Sign Out"
+                className="p-2 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7] btn-tactile disabled:opacity-50"
+              >
+                <LogOut className="w-4 h-4 shrink-0 text-[#010440]" />
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Link
+                href="/profile"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => {
+                  if (isMobileDrawer) setMobileNavOpen(false);
+                  navigateClientHref("/profile", router, e);
+                }}
+                title="Open Profile & Bio-Data"
+                className={`block w-full px-2.5 py-2 rounded-[4px] border text-left btn-tactile ${
+                  pathname === "/profile"
+                    ? "bg-[#EEF2FF] border-[#3B4FBF]/50"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7]"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 text-xs font-bold text-[#010440] leading-snug line-clamp-2 break-words">
+                    {user.faculty?.faculty_code ? `${user.faculty.faculty_code} · ` : ""}
+                    {user.name}
+                  </div>
+                  <UserCircle className="w-4 h-4 text-[#4B71BF] shrink-0 mt-0.5" />
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-medium text-[#4B71BF] leading-tight">
+                    {user.role_label}
+                  </span>
+                  {user.campus && (
+                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#EEF2FF] text-[#3B4FBF] font-mono text-[10px] font-semibold leading-none shrink-0">
+                      {user.campus.code}
+                    </span>
+                  )}
+                </div>
+              </Link>
 
-            {!isSlim && (
-              <div className="min-w-0 leading-tight text-right">
-                <div className="text-xs font-bold text-[#010440] truncate">
-                  {user.faculty?.faculty_code ? `${user.faculty.faculty_code} · ` : ""}
-                  {user.name}
-                </div>
-                <div className="text-[10px] font-medium text-[#4B71BF] truncate mt-0.5">
-                  {user.role_label}
-                  {user.campus ? ` (${user.campus.code})` : ""}
-                </div>
-              </div>
-            )}
-          </div>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                title="Sign Out"
+                aria-label="Sign Out"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7] btn-tactile text-xs font-semibold disabled:opacity-50"
+              >
+                <LogOut className="w-4 h-4 shrink-0 text-[#010440]" />
+                <span>{loggingOut ? "Signing out..." : "Logout"}</span>
+              </button>
+            </div>
+          )}
         </div>
       </>
     );
