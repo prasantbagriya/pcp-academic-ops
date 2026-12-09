@@ -93,6 +93,10 @@ final class FloorAccountabilityReportService
             $allowedBuildingIds = [$buildingFilterId];
         }
 
+        $queryEndDate = (! $isAdminViewer && $periodEnd->toDateString() > $nowIst->toDateString())
+            ? $nowIst->toDateString()
+            : $periodEnd->toDateString();
+
         $tasksQuery = FacultyDprTask::query()
             ->with(['campus', 'building', 'room', 'monitoringLog.logger'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -101,7 +105,11 @@ final class FloorAccountabilityReportService
             ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->orderBy('schedule_date')
             ->orderBy('start_time');
-        DateFilter::range($tasksQuery, 'schedule_date', $periodStart->toDateString(), $periodEnd->toDateString());
+        if ($periodStart->toDateString() <= $queryEndDate) {
+            DateFilter::range($tasksQuery, 'schedule_date', $periodStart->toDateString(), $queryEndDate);
+        } else {
+            $tasksQuery->whereRaw('1 = 0');
+        }
 
         if ($allowedBuildingIds !== null) {
             $tasksQuery->whereIn('building_id', $allowedBuildingIds);

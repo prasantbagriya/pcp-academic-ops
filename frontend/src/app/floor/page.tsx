@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -15,13 +17,23 @@ import {
   Lock,
   LogOut,
   Search,
+  UserCircle,
+  Users,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
 import { LoadingState } from "@/components/LoadingState";
+import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
-import { ApiError, apiRequest } from "@/lib/api";
-import { useAuthGuard } from "@/lib/useAuthGuard";
+import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
+import {
+  clampMaxDateYmd,
+  formatShortIstDate,
+  getIstGreeting,
+  getTodayIstYmd,
+  shiftDateYmd,
+} from "@/lib/dateIst";
+import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type { BootstrapData, FloorBuildingOversightPayload } from "@/lib/types";
 
 interface FloorBuilding {
@@ -102,28 +114,10 @@ function hhmmToMinutes(hhmm: string): number {
   return h * 60 + m;
 }
 
-function getTodayIstYmd(): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  } catch {
-    return "2026-12-09";
-  }
-}
-
-function shiftDateYmd(baseYmd: string, deltaDays: number): string {
-  const [y, m, d] = baseYmd.split("-").map(Number);
-  if (!y || !m || !d) return baseYmd;
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  return dt.toISOString().slice(0, 10);
-}
-
 export default function FloorQueuePage() {
+  const router = useRouter();
   const { user, loading } = useAuthGuard({ permissions: ["floor_manager", "building_incharge"] });
+  const todayIst = getTodayIstYmd();
   const [activeTab, setActiveTab] = useState<"queue" | "weekly_report">("queue");
 
   const [meta, setMeta] = useState<BootstrapData | null>(null);
@@ -521,12 +515,29 @@ export default function FloorQueuePage() {
   }
 
   const isStrictFloorMode = liveWindowMode === "STRICT_10M_PRESTART_AND_PENDING_EXITS";
+  const activeDateStr = activeTab === "queue" ? date : reportDate;
+  const isViewingToday = activeDateStr === todayIst;
+  const isBuildingRole = Boolean(stationedScope?.is_building_incharge || user.role === "BUILDING_INCHARGE");
+  const canTeamDirectory = isSuperHead || isBuildingRole || userHasPermission(user, "profile_directory");
+  const floorScopeLabel = isSuperHead
+    ? `${user.campus?.code || "ALL"} · All Buildings & Floors`
+    : isBuildingRole
+    ? `Assigned: ${(stationedScope?.assigned_buildings || user.assigned_buildings || []).map((b) => b.code).join(", ") || buildings.map((b) => b.code).join(", ") || "Building Oversight"}`
+    : [user.campus?.code || "CAMPUS", stationedScope?.building_code, stationedScope?.floor_label || "All Floors"]
+        .filter(Boolean)
+        .join(" · ");
+
+  function selectFloorDate(nextDate: string) {
+    const safe = isSuperHead ? nextDate : clampMaxDateYmd(nextDate, todayIst);
+    if (activeTab === "queue") setDate(safe);
+    else setReportDate(safe);
+  }
 
   return (
     <AppShell
       user={user}
-      title="Floor & House Incharge — Room Monitor & Weekly Report"
-      subtitle="10-min pre-start live queue, mandatory class exit submission, and anonymous weekly accountability"
+      title={isBuildingRole ? "Building & Floor Live Monitor" : "Floor Manager Home — Room Monitor"}
+      subtitle="10-min pre-start live queue, mandatory class exit submission & weekly accountability"
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
           {liveTimeIst && (
@@ -534,76 +545,137 @@ export default function FloorQueuePage() {
               IST {liveTimeIst}
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => selectFloorDate(shiftDateYmd(activeDateStr, -1))}
+            aria-label="Previous Day"
+            className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] btn-tactile shrink-0"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
           <input
             type="date"
-            value={activeTab === "queue" ? date : reportDate}
-            onChange={(e) => {
-              if (activeTab === "queue") setDate(e.target.value);
-              else setReportDate(e.target.value);
-            }}
+            max={isSuperHead ? undefined : todayIst}
+            value={activeDateStr}
+            onChange={(e) => selectFloorDate(e.target.value)}
             className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
+          {!isViewingToday && (
+            <button
+              type="button"
+              onClick={() => selectFloorDate(todayIst)}
+              className="px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
+            >
+              Today
+            </button>
+          )}
         </div>
       }
     >
-      {/* Top Workspace Tabs */}
-      <div className="card-clean rounded-md p-2 mb-4 bg-white flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab("queue")}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
-              activeTab === "queue"
-                ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
-                : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-            }`}
-          >
-            <Building2 className="w-3.5 h-3.5 shrink-0" />
-            <span>Live Floor Queue</span>
-            {(stats.pending + stats.exitPending) > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded-[3px] font-mono text-[10px] tabular-nums ${
-                  activeTab === "queue"
-                    ? "bg-white/20 !text-white"
-                    : "bg-amber-100 text-amber-900"
-                }`}
+      {/* Unified App Home Hero for Floor & Building Incharge */}
+      <div className="mb-4">
+        <RoleAppHomeHero
+          monogram={getInitialsMonogram(user.name, isBuildingRole ? "BH" : "FLR")}
+          eyebrow={`${getIstGreeting()} · ${
+            isBuildingRole ? "Building Incharge Live Desk" : isSuperHead ? "Admin Floor Monitor" : "Floor Incharge Home"
+          }`}
+          title={user.name}
+          subtitle={`${floorScopeLabel} · ${formatShortIstDate(activeDateStr)}`}
+          badges={[
+            ...(user.campus?.code ? [{ label: user.campus.code, accent: "olive" as const }] : []),
+            ...(liveTimeIst ? [{ label: `IST ${liveTimeIst}`, accent: "cobalt" as const }] : []),
+            { label: isViewingToday ? "TODAY LIVE" : "PAST LOGS", accent: "dark" },
+          ]}
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+              {overdueExitTasks.length > 0 && activeTab === "queue" && (
+                <button
+                  type="button"
+                  onClick={() => openLogger(overdueExitTasks[0])}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Submit Exit ({overdueExitTasks[0].room_no || overdueExitTasks[0].start_time})</span>
+                </button>
+              )}
+              <Link
+                href="/profile"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/profile", router, e)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold whitespace-nowrap btn-tactile"
               >
-                {stats.pending + stats.exitPending}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("weekly_report")}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
-              activeTab === "weekly_report"
-                ? "bg-[#010440] !text-white border-[#010440]"
-                : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-            <span>Weekly Floor Report</span>
-          </button>
-        </div>
-
-        {queueSummary && activeTab === "queue" && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
-            <span className="px-2 py-1 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/40 text-[#010440]">
-              Completed: {queueSummary.completed_count}/{queueSummary.total_day_slots}
-            </span>
-            {queueSummary.pending_exit_count > 0 && (
-              <span className="px-2 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-900">
-                Exit Pending: {queueSummary.pending_exit_count}
-              </span>
-            )}
-            {queueSummary.unsubmitted_overdue_count > 0 && (
-              <span className="px-2 py-1 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800">
-                Overdue: {queueSummary.unsubmitted_overdue_count}
-              </span>
-            )}
-          </div>
-        )}
+                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" />
+                <span>My Profile</span>
+              </Link>
+            </div>
+          }
+          stats={[
+            {
+              label: "Visible Queue",
+              value: `${stats.total} Slots`,
+              sub: `${stats.pending} Pending entry`,
+              tone: stats.pending > 0 ? "cobalt" : "default",
+            },
+            {
+              label: "Exit Due Now",
+              value: `${stats.exitPending}`,
+              sub: overdueExitTasks.length > 0 ? "Submit Out-Time now" : "All rooms cleared",
+              tone: stats.exitPending > 0 ? "amber" : "default",
+            },
+            {
+              label: "Completed Today",
+              value: queueSummary
+                ? `${queueSummary.completed_count}/${queueSummary.total_day_slots}`
+                : `${stats.logged}`,
+              sub: "Logged & exited",
+              tone: "olive",
+            },
+            {
+              label: "Overdue Slots",
+              value: `${queueSummary?.unsubmitted_overdue_count ?? 0}`,
+              sub: isStrictFloorMode ? "Strict 10m window" : "Direct log mode",
+              tone: (queueSummary?.unsubmitted_overdue_count ?? 0) > 0 ? "rose" : "default",
+            },
+          ]}
+          actions={[
+            {
+              label: `Live Floor Queue${stats.pending + stats.exitPending > 0 ? ` (${stats.pending + stats.exitPending})` : ""}`,
+              icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
+              active: activeTab === "queue",
+              onClick: () => setActiveTab("queue"),
+            },
+            {
+              label: "Weekly Floor Report",
+              icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" />,
+              active: activeTab === "weekly_report",
+              onClick: () => setActiveTab("weekly_report"),
+            },
+            ...(isBuildingRole
+              ? [
+                  {
+                    label: "Building Oversight",
+                    icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
+                    href: "/reports",
+                  },
+                ]
+              : [
+                  {
+                    label: "Accountability Reports",
+                    icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
+                    href: "/reports",
+                  },
+                ]),
+            ...(canTeamDirectory
+              ? [
+                  {
+                    label: isBuildingRole ? "Floor Team Profiles" : "Profiles",
+                    icon: <Users className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
+                    href: isBuildingRole ? "/profile?tab=directory" : "/profile",
+                  },
+                ]
+              : []),
+          ]}
+        />
       </div>
 
       {activeTab === "queue" ? (

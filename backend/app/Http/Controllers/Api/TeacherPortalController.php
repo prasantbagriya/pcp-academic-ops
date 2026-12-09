@@ -54,8 +54,48 @@ final class TeacherPortalController extends Controller
             ], 404);
         }
 
-        $date = (string) $request->query('date', '2026-12-08');
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $requestedDate = trim((string) $request->query('date', ''));
+        $date = ($requestedDate !== '' && Carbon::canBeCreatedFromFormat($requestedDate, 'Y-m-d'))
+            ? $requestedDate
+            : $todayIst;
+        $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
+        $isFutureLocked = $isTeacherViewer && $date > $todayIst;
+
         $window = $this->windowService->windowForDate($date);
+
+        $alerts = NotificationLog::query()
+            ->with(['faculty', 'user'])
+            ->where('faculty_id', $faculty->id)
+            ->orderByDesc('sent_at')
+            ->orderByDesc('id')
+            ->limit(15)
+            ->get();
+
+        $noticesCount = TeacherNotice::query()
+            ->where('faculty_id', $faculty->id)
+            ->count();
+
+        if ($isFutureLocked) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'schedule_date' => $date,
+                    'today_ist' => $todayIst,
+                    'future_locked' => true,
+                    'is_teacher_owner' => $user->isTeacher(),
+                    'window' => $this->serializeWindow($window),
+                    'eod_window' => $this->windowService->eodWindowForDate($date),
+                    'daily_eod_report' => null,
+                    'faculty' => $faculty,
+                    'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
+                    'summary' => null,
+                    'notices_count' => $noticesCount,
+                    'tasks' => [],
+                    'alerts' => $alerts,
+                ],
+            ]);
+        }
 
         $tasksQuery = FacultyDprTask::query()
             ->with([
@@ -83,18 +123,6 @@ final class TeacherPortalController extends Controller
             $summary['gap_credit_minutes'] = 0;
         }
 
-        $alerts = NotificationLog::query()
-            ->with(['faculty', 'user'])
-            ->where('faculty_id', $faculty->id)
-            ->orderByDesc('sent_at')
-            ->orderByDesc('id')
-            ->limit(15)
-            ->get();
-
-        $noticesCount = TeacherNotice::query()
-            ->where('faculty_id', $faculty->id)
-            ->count();
-
         $dailyEodQuery = TeacherDailyEodReport::query()
             ->with('submittedBy:id,name,role')
             ->where('faculty_id', $faculty->id);
@@ -104,6 +132,8 @@ final class TeacherPortalController extends Controller
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
+                'today_ist' => $todayIst,
+                'future_locked' => false,
                 'is_teacher_owner' => $user->isTeacher(),
                 'window' => $this->serializeWindow($window),
                 'eod_window' => $this->windowService->eodWindowForDate($date),
@@ -190,23 +220,31 @@ final class TeacherPortalController extends Controller
             ], 404);
         }
 
-        $tasks = FacultyDprTask::query()
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
+
+        $tasksQuery = FacultyDprTask::query()
             ->with(['monitoringLog', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderByDesc('schedule_date')
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        if ($isTeacherViewer) {
+            DateFilter::lte($tasksQuery, 'schedule_date', $todayIst);
+        }
+        $tasks = $tasksQuery->get();
 
         $objectionsByDate = PunctualityObjection::query()
             ->where('faculty_id', $faculty->id)
             ->get()
-            ->groupBy(fn (PunctualityObjection $o): string => $o->task_date?->toDateString() ?? $o->week_start_date->toDateString());
+            ->groupBy(fn (PunctualityObjection $o): string => $o->task_date?->toDateString() ?? $o->week_start_date->toDateString())
+            ->when($isTeacherViewer, fn ($c) => $c->filter(fn ($_, string $d): bool => $d <= $todayIst));
 
         $noticesByDate = TeacherNotice::query()
             ->where('faculty_id', $faculty->id)
             ->get()
-            ->groupBy(fn (TeacherNotice $n): string => $n->notice_date->toDateString());
+            ->groupBy(fn (TeacherNotice $n): string => $n->notice_date->toDateString())
+            ->when($isTeacherViewer, fn ($c) => $c->filter(fn ($_, string $d): bool => $d <= $todayIst));
 
         $groupedTasks = $tasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString());
         $allDates = $groupedTasks->keys()
@@ -529,10 +567,21 @@ final class TeacherPortalController extends Controller
             ], 404);
         }
 
-        $dateParam = (string) ($request->query('date') ?? $request->query('date_to') ?? now('Asia/Kolkata')->toDateString());
-        $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : '2026-12-08';
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $dateParam = (string) ($request->query('date') ?? $request->query('date_to') ?? $todayIst);
+        $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
         $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
         $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
+        $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
+
+        if ($isTeacherViewer && ($date > $todayIst || ($dateTo !== null && $dateTo > $todayIst))) {
+            $blockedDate = ($dateTo !== null && $dateTo > $todayIst) ? $dateTo : $date;
+
+            return response()->json([
+                'success' => false,
+                'message' => "Schedule & report for {$blockedDate} opens on {$blockedDate} (IST).",
+            ], 422);
+        }
 
         $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, $user->isTeacher());
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;

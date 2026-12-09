@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest, downloadTeacherReportPdf } from "@/lib/api";
+import { clampMaxDateYmd, getTodayIstYmd } from "@/lib/dateIst";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type { BootstrapData, TeacherNoticeItem } from "@/lib/types";
 
@@ -16,8 +17,9 @@ export default function NoticesPage() {
 
   const canDispatch = userHasPermission(user, "notices_dispatch");
   const isTeacher = user?.role === "TEACHER";
+  const todayIst = getTodayIstYmd();
 
-  const [date, setDate] = useState("2026-12-08");
+  const [date, setDate] = useState(() => getTodayIstYmd());
   const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [busy, setBusy] = useState(true);
@@ -132,8 +134,9 @@ export default function NoticesPage() {
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
           <input
             type="date"
+            max={!canDispatch ? todayIst : undefined}
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => setDate(canDispatch ? e.target.value : clampMaxDateYmd(e.target.value, todayIst))}
             className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
           />
           {canDispatch ? (

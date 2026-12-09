@@ -39,4 +39,19 @@ final class DateFilter
 
         return $query->where($column, '>=', $from)->where($column, '<=', $to);
     }
+
+    /**
+     * Filter a DATE column up to an upper-bound date (<= maxDate) across MySQL/MariaDB and SQLite.
+     *
+     * @param  Builder<Model>  $query
+     * @return Builder<Model>
+     */
+    public static function lte(Builder $query, string $column, string $maxDate): Builder
+    {
+        if ($query->getConnection()->getDriverName() === 'sqlite') {
+            return $query->whereDate($column, '<=', $maxDate);
+        }
+
+        return $query->where($column, '<=', $maxDate);
+    }
 }

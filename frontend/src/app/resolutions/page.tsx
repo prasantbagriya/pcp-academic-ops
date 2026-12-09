@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest } from "@/lib/api";
+import { clampMaxDateYmd, getTodayIstYmd } from "@/lib/dateIst";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type { DprTaskItem, ResolutionWindowMeta, TeacherResolutionItem } from "@/lib/types";
 
@@ -16,9 +17,10 @@ export default function ResolutionsPage() {
 
   const canApprove = userHasPermission(user, "resolutions_approval");
   const canSubmitSelf = user?.role === "TEACHER" && userHasPermission(user, "resolutions_self");
+  const todayIst = getTodayIstYmd();
 
   // Teacher own submissions state
-  const [date, setDate] = useState("2026-12-08");
+  const [date, setDate] = useState(() => getTodayIstYmd());
   const [windowMeta, setWindowMeta] = useState<ResolutionWindowMeta | null>(null);
   const [tasks, setTasks] = useState<DprTaskItem[]>([]);
   const [teacherResolutions, setTeacherResolutions] = useState<TeacherResolutionItem[]>([]);
@@ -187,8 +189,9 @@ export default function ResolutionsPage() {
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
             <input
               type="date"
+              max={!canApprove ? todayIst : undefined}
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => setDate(canApprove ? e.target.value : clampMaxDateYmd(e.target.value, todayIst))}
               className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
             />
             {windowMeta?.can_submit_resolution && (

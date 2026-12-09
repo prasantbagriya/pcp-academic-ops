@@ -16,6 +16,12 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import {
+  getInitialsMonogram,
+  RoleAppHomeHero,
+  type HeroActionItem,
+} from "@/components/RoleAppHomeHero";
+import { getIstGreeting } from "@/lib/dateIst";
 import type { FullProfile } from "@/lib/types";
 
 export interface ProfileUpdatePayload {
@@ -64,11 +70,13 @@ function BioItem({
 export function ProfileBioCard({
   profile,
   isAdminViewer = false,
+  quickActions = [],
   onSave,
 }: {
   profile: FullProfile;
   isAdminViewer?: boolean;
   reportDate?: string;
+  quickActions?: HeroActionItem[];
   onSave?: (payload: ProfileUpdatePayload) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -172,109 +180,123 @@ export function ProfileBioCard({
     ? `${(profile.min_daily_duty_minutes / 60).toFixed(1)} hrs/day`
     : "Role Standard";
 
+  const buildingSummary =
+    profile.assigned_buildings && profile.assigned_buildings.length > 0
+      ? profile.assigned_buildings.map((b) => b.code).join(", ")
+      : profile.assigned_building?.code;
+  const heroRoleCode =
+    profile.faculty_code ||
+    (profile.role === "BUILDING_INCHARGE"
+      ? "BI"
+      : profile.role === "FLOOR_INCHARGE"
+      ? "FLR"
+      : profile.role === "SCHEDULER"
+      ? "SCH"
+      : profile.role === "ADMIN_HEAD"
+      ? "AH"
+      : undefined);
+
   return (
     <div className="space-y-4">
-      {/* Header Identity Banner */}
-      <div className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="space-y-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {profile.faculty_code && (
-                <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded bg-[#3B4FBF] text-white">
-                  {profile.faculty_code}
-                </span>
-              )}
-              {(profile.emp_code || profile.employee_code) && (
-                <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#010440] tabular-nums">
-                  ID {profile.emp_code || profile.employee_code}
-                </span>
-              )}
-              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637] text-[#010440]">
-                {profile.role_label}
-              </span>
-              {profile.is_hod_excluded && (
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#010440] text-white">
-                  HOD / Leadership
-                </span>
-              )}
+      {/* App-Style Profile Home Identity Hero */}
+      <RoleAppHomeHero
+        monogram={getInitialsMonogram(profile.name, heroRoleCode)}
+        eyebrow={`${getIstGreeting()} · ${profile.role_label}`}
+        title={profile.name}
+        subtitle={`${profile.designation || profile.role_label} · ${
+          profile.department || profile.subject || "PCP Institute"
+        }${profile.home_campus ? ` · ${profile.home_campus.code}` : ""}${
+          buildingSummary ? ` · ${buildingSummary}` : ""
+        }${profile.assigned_floor ? ` · ${profile.assigned_floor}` : ""}`}
+        badges={[
+          ...(profile.faculty_code ? [{ label: profile.faculty_code, accent: "cobalt" as const }] : []),
+          ...(profile.emp_code || profile.employee_code
+            ? [{ label: `ID ${profile.emp_code || profile.employee_code}`, accent: "dark" as const }]
+            : []),
+          ...(profile.home_campus ? [{ label: profile.home_campus.code, accent: "olive" as const }] : []),
+          ...(profile.is_hod_excluded ? [{ label: "HOD / Leadership", accent: "dark" as const }] : []),
+        ]}
+        rightSlot={
+          profile.can_edit && onSave && !editing ? (
+            <button
+              type="button"
+              onClick={startEdit}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              Edit Bio-Data
+            </button>
+          ) : undefined
+        }
+        stats={
+          profile.stats
+            ? [
+                {
+                  label: "Total Duties",
+                  value: String(profile.stats.total_scheduled_tasks),
+                  sub: dutyHours,
+                },
+                {
+                  label: "EOD Logs",
+                  value: String(profile.stats.eod_submitted_count),
+                  sub: profile.role === "TEACHER" ? "Daily DPR" : "Logged entries",
+                  tone: "olive",
+                },
+                {
+                  label: "Open Resolutions",
+                  value: String(profile.stats.open_resolutions_count),
+                  sub: "Pending review",
+                  tone: profile.stats.open_resolutions_count > 0 ? "amber" : "default",
+                },
+                {
+                  label: "Notices",
+                  value: String(profile.stats.notices_count),
+                  sub: profile.city || "Sikar",
+                },
+              ]
+            : [
+                {
+                  label: "Role",
+                  value: profile.role_label,
+                  sub: profile.department || profile.subject || "PCP Operations",
+                  tone: "cobalt",
+                },
+                {
+                  label: "Campus / Scope",
+                  value: profile.home_campus?.code || "PCP",
+                  sub: buildingSummary || profile.assigned_floor || "Assigned",
+                  tone: "olive",
+                },
+                {
+                  label: "Contact",
+                  value: profile.phone || "Not set",
+                  sub: profile.email || undefined,
+                },
+                {
+                  label: "City / Shift",
+                  value: profile.city || "Sikar",
+                  sub:
+                    profile.default_shift_start && profile.default_shift_end
+                      ? `${profile.default_shift_start}–${profile.default_shift_end}`
+                      : dutyHours,
+                },
+              ]
+        }
+        actions={quickActions}
+        footerNote={
+          saveFeedback ? (
+            <div
+              className={`px-3 py-2 rounded-[4px] border text-xs font-semibold ${
+                saveFeedback.type === "ok"
+                  ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                  : "bg-rose-50 border-rose-300 text-rose-800"
+              }`}
+            >
+              {saveFeedback.text}
             </div>
-
-            <h2 className="text-lg sm:text-xl font-bold text-[#010440] break-words">
-              {profile.name}
-            </h2>
-
-            <p className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>{profile.designation || profile.role_label}</span>
-              <span>·</span>
-              <span>{profile.department || profile.subject || "PCP Institute"}</span>
-              {profile.home_campus && (
-                <>
-                  <span>·</span>
-                  <span className="font-semibold text-[#3B4FBF]">
-                    {profile.home_campus.code} — {profile.home_campus.name}
-                  </span>
-                </>
-              )}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {profile.can_edit && onSave && !editing && (
-              <button
-                type="button"
-                onClick={startEdit}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                Edit Bio-Data
-              </button>
-            )}
-          </div>
-        </div>
-
-        {saveFeedback && (
-          <div
-            className={`px-3.5 py-2.5 rounded-lg border text-xs font-semibold ${
-              saveFeedback.type === "ok"
-                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
-                : "bg-rose-50 border-rose-300 text-rose-800"
-            }`}
-          >
-            {saveFeedback.text}
-          </div>
-        )}
-
-        {profile.stats && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200/60 tabular-nums">
-            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-              <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Total Duties</div>
-              <div className="text-base font-bold text-[#010440]">
-                {profile.stats.total_scheduled_tasks}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-[#99A637]/15 border border-[#99A637]">
-              <div className="text-[10px] font-bold uppercase text-[#010440]">EOD Logs</div>
-              <div className="text-base font-bold text-[#010440]">
-                {profile.stats.eod_submitted_count}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-              <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                Open Resolutions
-              </div>
-              <div className="text-base font-bold text-[#010440]">
-                {profile.stats.open_resolutions_count}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-              <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Notices</div>
-              <div className="text-base font-bold text-[#010440]">
-                {profile.stats.notices_count}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+          ) : undefined
+        }
+      />
 
       {editing ? (
         <form onSubmit={handleSave} className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-4">

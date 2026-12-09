@@ -14,6 +14,7 @@ import {
   Search,
   TrendingUp,
   UserCheck,
+  UserCircle,
   Users,
 } from "lucide-react";
 import {
@@ -23,6 +24,7 @@ import {
 import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
+import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import {
   apiRequest,
   downloadExcelExport,
@@ -30,6 +32,7 @@ import {
   downloadReportCsv,
   downloadTeacherReportPdf,
 } from "@/lib/api";
+import { clampMaxDateYmd, getIstGreeting, getTodayIstYmd } from "@/lib/dateIst";
 import {
   formatDurationHours,
   formatDurationMinutes,
@@ -478,7 +481,7 @@ export function ReportsWorkspace({
 
   function applyPreset(preset: PeriodPreset) {
     setPeriodPreset(preset);
-    const anchorStr = dateTo || floorOversight?.week_end || data?.date_to || "2026-12-08";
+    const anchorStr = dateTo || floorOversight?.week_end || data?.date_to || getTodayIstYmd();
     const anchor = new Date(`${anchorStr}T00:00:00Z`);
     if (Number.isNaN(anchor.getTime())) return;
 
@@ -616,8 +619,9 @@ export function ReportsWorkspace({
     ...(data?.visual_series.campus_comparison.map((c) => Math.max(c.scheduled_hours, c.credit_hours)) || [1])
   );
 
-  const activeDateFrom = dateFrom || data?.date_from || "2026-12-08";
-  const activeDateTo = dateTo || data?.date_to || "2026-12-08";
+  const todayIst = getTodayIstYmd();
+  const activeDateFrom = dateFrom || data?.date_from || todayIst;
+  const activeDateTo = dateTo || data?.date_to || todayIst;
 
   const exportParams = {
     scope: !canAllFaculty || forcedFacultyId || scope === "INDIVIDUAL" ? "INDIVIDUAL" : "ALL",
@@ -739,6 +743,75 @@ export function ReportsWorkspace({
 
   return (
     <div className="space-y-4">
+      {isPureOversightMode && (
+        <RoleAppHomeHero
+          monogram={getInitialsMonogram(user.name, isPureBuildingOversight ? "BH" : "FLR")}
+          eyebrow={`${getIstGreeting()} · ${
+            isPureBuildingOversight ? "Building Incharge Home" : "Floor Incharge Accountability"
+          }`}
+          title={user.name}
+          subtitle={`${
+            isPureBuildingOversight
+              ? `${floorOversight?.assigned_buildings.length ? `Assigned: ${floorOversight.assigned_buildings.map((b) => b.code).join(", ")}` : "Assigned Building Oversight"}`
+              : `${user.campus?.code || "Campus"} Floor Report`
+          } · ${floorOversight?.week_label || todayIst}`}
+          badges={[
+            ...(user.campus?.code ? [{ label: user.campus.code, accent: "olive" as const }] : []),
+            { label: isPureBuildingOversight ? "BUILDING HEAD" : "FLOOR MGR", accent: "cobalt" },
+          ]}
+          stats={
+            floorOversight
+              ? [
+                  {
+                    label: "Assigned Slots",
+                    value: `${floorOversight.kpis.total_assigned_slots}`,
+                    sub: `Elapsed: ${floorOversight.kpis.elapsed_slots}`,
+                  },
+                  {
+                    label: isPureBuildingOversight ? "Completed Exits" : "Logs Completed",
+                    value: `${floorOversight.kpis.completed_submissions_count}`,
+                    sub: `${floorOversight.kpis.compliance_rate_pct}% Compliance`,
+                    tone: "olive",
+                  },
+                  {
+                    label: "Out-Time Pending",
+                    value: `${floorOversight.kpis.missing_exit_count}`,
+                    sub: `${floorOversight.kpis.not_submitted_count} Not submitted`,
+                    tone: floorOversight.kpis.missing_exit_count > 0 ? "amber" : "default",
+                  },
+                  {
+                    label: "Resolutions / Errors",
+                    value: `${floorOversight.kpis.resolutions_raised_count}`,
+                    sub: `${floorOversight.kpis.approved_corrections_count} Corrections (${floorOversight.kpis.accuracy_rate_pct}% Acc.)`,
+                    tone: floorOversight.kpis.approved_corrections_count > 0 ? "rose" : "default",
+                  },
+                ]
+              : []
+          }
+          actions={[
+            {
+              label: "Live Floor Queue",
+              icon: <Building2 className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />,
+              href: "/floor",
+            },
+            ...(isPureBuildingOversight
+              ? [
+                  {
+                    label: "Floor Team Profiles",
+                    icon: <Users className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />,
+                    href: "/profile?tab=directory",
+                  },
+                ]
+              : []),
+            {
+              label: "My Profile & Bio-Data",
+              icon: <UserCircle className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />,
+              href: "/profile",
+            },
+          ]}
+        />
+      )}
+
       {/* Controls & Granularity Toolbar */}
       <div className="card-clean rounded-md p-3.5 bg-white space-y-2.5">
         {showTopActionRow && (
@@ -930,10 +1003,11 @@ export function ReportsWorkspace({
                 </span>
                 <input
                   type="date"
+                  max={!canAllFaculty ? todayIst : undefined}
                   value={dateFrom || data?.date_from || ""}
                   onChange={(e) => {
                     setPeriodPreset("custom");
-                    setDateFrom(e.target.value);
+                    setDateFrom(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
                   }}
                   className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs"
                 />
@@ -945,10 +1019,11 @@ export function ReportsWorkspace({
                 </span>
                 <input
                   type="date"
+                  max={!canAllFaculty ? todayIst : undefined}
                   value={dateTo || data?.date_to || ""}
                   onChange={(e) => {
                     setPeriodPreset("custom");
-                    setDateTo(e.target.value);
+                    setDateTo(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
                   }}
                   className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs"
                 />

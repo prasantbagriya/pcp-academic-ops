@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, Headset, IdCard, Search, Shield, Users } from "lucide-react";
+import { BarChart3, Building2, CalendarDays, Headset, IdCard, Search, Shield, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
@@ -9,7 +9,7 @@ import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest } from "@/lib/api";
 import { openProfileSupportEnquiry } from "@/support-desk/bugBus";
-import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
+import { defaultRouteForUser, userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type { Campus, FullProfile } from "@/lib/types";
 
 export default function ProfileAndDirectoryPage() {
@@ -173,24 +173,7 @@ export default function ProfileAndDirectoryPage() {
         )}
 
         {(tab === "mine" || !canViewDirectory) && (
-          <div className="space-y-3">
-            <div className="card-clean rounded-[4px] p-3 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-[#010440]">
-                <Headset className="w-4 h-4 text-[#3B4FBF] shrink-0" />
-                <span>
-                  Need technical help or want to send an enquiry / screenshot to Support?
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={openProfileSupportEnquiry}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <Headset className="w-3.5 h-3.5 text-[#99A637]" />
-                Technical Support / Enquiry
-              </button>
-            </div>
-
+          <div className="space-y-4">
             {profileErr && (
               <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-2">
                 <span>{profileErr}</span>
@@ -208,6 +191,42 @@ export default function ProfileAndDirectoryPage() {
               <ProfileBioCard
                 profile={myProfile}
                 isAdminViewer={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
+                quickActions={[
+                  {
+                    label: "Role Home",
+                    icon: <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                    href: defaultRouteForUser(user),
+                  },
+                  ...(userHasPermission(user, "floor_manager", "building_incharge")
+                    ? [
+                        {
+                          label: "Floor Queue",
+                          icon: <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                          href: "/floor",
+                        },
+                      ]
+                    : []),
+                  ...(userHasPermission(user, "reports_self", "reports_all_faculty", "building_incharge", "floor_manager")
+                    ? [
+                        {
+                          label: "Visual Reports",
+                          icon: <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                          href: "/reports",
+                        },
+                      ]
+                    : []),
+                  ...(canViewDirectory
+                    ? [
+                        {
+                          label: isBuildingInchargeTeamViewer
+                            ? `Floor Team (${counts.ALL})`
+                            : `Directory (${counts.ALL})`,
+                          icon: <Users className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                          onClick: () => setTab("directory"),
+                        },
+                      ]
+                    : []),
+                ]}
                 onSave={saveMyBio}
               />
             ) : (
@@ -215,6 +234,23 @@ export default function ProfileAndDirectoryPage() {
                 {profileErr ? "Could not load profile bio-data." : "Loading your profile bio-data..."}
               </div>
             )}
+
+            <div className="card-clean rounded-md p-3.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-[#010440]">
+                <Headset className="w-4 h-4 text-[#3B4FBF] shrink-0" />
+                <span>
+                  Need technical help or want to send an enquiry / screenshot to Support?
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={openProfileSupportEnquiry}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+              >
+                <Headset className="w-3.5 h-3.5 text-[#99A637]" />
+                Technical Support / Enquiry
+              </button>
+            </div>
           </div>
         )}
 

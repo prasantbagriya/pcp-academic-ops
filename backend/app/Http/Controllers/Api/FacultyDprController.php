@@ -40,7 +40,7 @@ final class FacultyDprController extends Controller
             }
         }
 
-        $date = (string) $request->query('date', '2026-12-08');
+        $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
         $wingCampusId = $user->wingRestrictedCampusId();
 
         $tasks = FacultyDprTask::query()

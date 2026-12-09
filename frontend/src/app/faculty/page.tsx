@@ -5,6 +5,7 @@ import { AlertTriangle, Building2, Clock, Plus, Search, Trash2 } from "lucide-re
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest } from "@/lib/api";
+import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type { BootstrapData, DprTaskItem, FacultySummary, TaskType } from "@/lib/types";
 
@@ -36,7 +37,7 @@ export default function FacultyDprPage() {
   const [search, setSearch] = useState("");
   const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL">("ALL");
   const [selectedFacultyId, setSelectedFacultyId] = useState<number>(0);
-  const [date, setDate] = useState("2026-12-08");
+  const [date, setDate] = useState(() => getTodayIstYmd());
   const [dpr, setDpr] = useState<FacultyDprResponse | null>(null);
   const [busy, setBusy] = useState(false);
 

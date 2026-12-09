@@ -42,7 +42,7 @@ final class AnalyticsController extends Controller
         }
 
         $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
-        $date = (string) $request->query('date', '2026-12-08');
+        $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
         $analytics = $this->dutyService->buildDailyAnalytics($date, $effectiveCampusId);
 
         $clashesQuery = FacultyDprTask::query()
@@ -208,7 +208,7 @@ final class AnalyticsController extends Controller
         }
 
         $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
-        $date = (string) ($request->query('date') ?? $request->query('date_to') ?? '2026-12-08');
+        $date = (string) ($request->query('date') ?? $request->query('date_to') ?? now('Asia/Kolkata')->toDateString());
         $from = (string) ($request->query('date_from') ?? $date);
         $to = (string) ($request->query('date_to') ?? $date);
         if ($from > $to) {

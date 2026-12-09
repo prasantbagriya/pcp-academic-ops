@@ -360,6 +360,96 @@ final class EccSecurityAuditRegressionTest extends TestCase
         $this->assertStringContainsString("'=CMD(", $content);
     }
 
+    public function test_teacher_defaults_to_today_and_locks_future_dates_until_next_day(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 9, 10, 0, 0, 'Asia/Kolkata'));
+
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->facParc->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomB409->id,
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'batch_display' => 'Yesterday Batch',
+            'start_time' => '09:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-09',
+            'faculty_id' => $this->facParc->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomB409->id,
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'batch_display' => 'Today Batch 9 Dec',
+            'start_time' => '11:00:00',
+            'end_time' => '12:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-10',
+            'faculty_id' => $this->facParc->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomB409->id,
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'batch_display' => 'Tomorrow Batch 10 Dec',
+            'start_time' => '12:00:00',
+            'end_time' => '13:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        Sanctum::actingAs($this->teacherA, [UserRole::TEACHER->value]);
+
+        // On Dec 9: default schedule shows Dec 9 (NOT Dec 8)
+        $todayRes = $this->getJson('/api/v1/teacher/schedule')
+            ->assertOk()
+            ->assertJsonPath('data.schedule_date', '2026-12-09')
+            ->assertJsonPath('data.future_locked', false);
+        $this->assertSame('Today Batch 9 Dec', $todayRes->json('data.tasks.0.batch_display'));
+
+        // Teacher CAN inspect past Dec 8 schedule
+        $pastRes = $this->getJson('/api/v1/teacher/schedule?date=2026-12-08')
+            ->assertOk()
+            ->assertJsonPath('data.future_locked', false);
+        $this->assertSame('Yesterday Batch', $pastRes->json('data.tasks.0.batch_display'));
+
+        // Teacher CANNOT view future Dec 10 schedule or PDF on Dec 9; History & Meta exclude Dec 10
+        $this->getJson('/api/v1/teacher/schedule?date=2026-12-10')
+            ->assertOk()
+            ->assertJsonPath('data.future_locked', true)
+            ->assertJsonCount(0, 'data.tasks');
+
+        $this->getJson('/api/v1/teacher/report-pdf?date=2026-12-10')->assertStatus(422);
+
+        $histDates = collect($this->getJson('/api/v1/teacher/history')->assertOk()->json('data.daily_history'))
+            ->pluck('date')
+            ->all();
+        $this->assertContains('2026-12-09', $histDates);
+        $this->assertNotContains('2026-12-10', $histDates);
+
+        $metaDates = $this->getJson('/api/v1/meta/bootstrap')->assertOk()->json('data.available_dates');
+        $this->assertNotContains('2026-12-10', $metaDates);
+
+        // Once clock reaches Dec 10: Dec 10 automatically becomes default & visible
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 8, 30, 0, 'Asia/Kolkata'));
+        $nextDayRes = $this->getJson('/api/v1/teacher/schedule')
+            ->assertOk()
+            ->assertJsonPath('data.schedule_date', '2026-12-10')
+            ->assertJsonPath('data.future_locked', false);
+        $this->assertSame('Tomorrow Batch 10 Dec', $nextDayRes->json('data.tasks.0.batch_display'));
+    }
+
     protected function tearDown(): void
     {
         Carbon::setTestNow();

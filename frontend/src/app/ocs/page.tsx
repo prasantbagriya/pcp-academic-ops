@@ -31,6 +31,7 @@ import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
+import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
@@ -187,7 +188,7 @@ export default function OcsMatrixPage() {
   const divInitializedRef = useRef(false);
   const [selectedDivId, setSelectedDivId] = useState<string>("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [scheduleDate, setScheduleDate] = useState("2026-12-08");
+  const [scheduleDate, setScheduleDate] = useState(() => getTodayIstYmd());
   const [matrix, setMatrix] = useState<MatrixResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -235,7 +236,7 @@ export default function OcsMatrixPage() {
   const [textEditorFilename, setTextEditorFilename] = useState("pcp-ocs-set.txt");
   const [textEditorScopeLabel, setTextEditorScopeLabel] = useState("All Divisions");
   const [textEditorSlotsCount, setTextEditorSlotsCount] = useState(0);
-  const [textTargetDate, setTextTargetDate] = useState("2026-12-08");
+  const [textTargetDate, setTextTargetDate] = useState(() => getTodayIstYmd());
   const [textMode, setTextMode] = useState<"REPLACE_SCOPE" | "MERGE_LINES">("REPLACE_SCOPE");
   const [textPublishStage, setTextPublishStage] = useState("TARGET_5PM");
   const [applyingText, setApplyingText] = useState(false);
@@ -247,8 +248,8 @@ export default function OcsMatrixPage() {
     details?: string[];
   } | null>(null);
 
-  const [cloneSourceDate, setCloneSourceDate] = useState("2026-12-08");
-  const [cloneTargetDate, setCloneTargetDate] = useState("2026-12-09");
+  const [cloneSourceDate, setCloneSourceDate] = useState(() => getTodayIstYmd());
+  const [cloneTargetDate, setCloneTargetDate] = useState(() => shiftDateYmd(getTodayIstYmd(), 1));
   const [cloneScope, setCloneScope] = useState<"CURRENT" | "ALL">("CURRENT");
   const [cloneMode, setCloneMode] = useState<"REPLACE_SCOPE" | "APPEND_ONLY">("REPLACE_SCOPE");
   const [cloning, setCloning] = useState(false);
@@ -272,11 +273,13 @@ export default function OcsMatrixPage() {
             res.data.ocs_divisions?.[0];
           setSelectedDivId(firstDiv ? String(firstDiv.id) : "ALL");
         }
+        const todayIst = getTodayIstYmd();
         if (
           res.data.available_dates.length > 0 &&
-          !res.data.available_dates.includes("2026-12-08")
+          !res.data.available_dates.includes(todayIst)
         ) {
-          setScheduleDate(res.data.available_dates[0]);
+          const latestNonFuture = res.data.available_dates.find((d) => d <= todayIst);
+          setScheduleDate(latestNonFuture || res.data.available_dates[0]);
         }
       })
       .catch(() => {});

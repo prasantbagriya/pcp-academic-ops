@@ -25,6 +25,7 @@ import {
   navigateClientHref,
 } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
+import { getTodayIstYmd } from "@/lib/dateIst";
 import type { NotificationLogItem, WingBreakAnalysisPayload } from "@/lib/types";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 
@@ -112,7 +113,7 @@ interface ImportRunItem {
 export default function AnalyticsPage() {
   const router = useRouter();
   const { user, loading } = useAuthGuard({ permissions: ["audit_alerts"] });
-  const [date, setDate] = useState("2026-12-08");
+  const [date, setDate] = useState(() => getTodayIstYmd());
   const [tab, setTab] = useState<"clashes" | "lowduty" | "alerts" | "imports">("clashes");
   const [analytics, setAnalytics] = useState<DailyAnalytics | null>(null);
   const [notifications, setNotifications] = useState<NotificationsPayload | null>(null);

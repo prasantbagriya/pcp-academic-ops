@@ -51,9 +51,12 @@ final class ReportBuilderService
             requestedCampusId: $requestedCampusId,
         );
 
+        $capAtToday = ! $viewer->hasPermission('ocs_scheduler', 'reports_all_faculty');
+
         [$dateFrom, $dateTo] = $this->resolveDateRange(
             from: isset($params['date_from']) ? trim((string) $params['date_from']) : null,
             to: isset($params['date_to']) ? trim((string) $params['date_to']) : null,
+            capAtToday: $capAtToday,
         );
 
         $tasksQuery = FacultyDprTask::query()
@@ -305,14 +308,25 @@ final class ReportBuilderService
     /**
      * @return array{0: string, 1: string}
      */
-    private function resolveDateRange(?string $from, ?string $to): array
+    private function resolveDateRange(?string $from, ?string $to, bool $capAtToday = false): array
     {
-        $latestDate = FacultyDprTask::query()->max('schedule_date');
-        $anchor = $latestDate ? Carbon::parse((string) $latestDate, 'Asia/Kolkata') : Carbon::parse('2026-12-08', 'Asia/Kolkata');
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $latestQuery = FacultyDprTask::query();
+        if ($capAtToday) {
+            DateFilter::lte($latestQuery, 'schedule_date', $todayIst);
+        }
+        $latestDate = $latestQuery->max('schedule_date');
+        $anchor = $latestDate
+            ? Carbon::parse((string) $latestDate, 'Asia/Kolkata')
+            : now('Asia/Kolkata');
 
         $resolvedTo = ($to !== null && $to !== '' && Carbon::canBeCreatedFromFormat($to, 'Y-m-d'))
             ? Carbon::createFromFormat('Y-m-d', $to, 'Asia/Kolkata')->toDateString()
             : $anchor->toDateString();
+
+        if ($capAtToday && $resolvedTo > $todayIst) {
+            $resolvedTo = $todayIst;
+        }
 
         $resolvedFrom = ($from !== null && $from !== '' && Carbon::canBeCreatedFromFormat($from, 'Y-m-d'))
             ? Carbon::createFromFormat('Y-m-d', $from, 'Asia/Kolkata')->toDateString()

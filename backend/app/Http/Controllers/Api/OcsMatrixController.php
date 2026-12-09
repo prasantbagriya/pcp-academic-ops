@@ -51,7 +51,7 @@ final class OcsMatrixController extends Controller
         $rawDiv = trim((string) $request->query('division_id', '0'));
         $campusId = (int) $request->query('campus_id', 0);
         $streamFilter = strtoupper(trim((string) $request->query('stream', '')));
-        $date = (string) $request->query('date', '2026-12-08');
+        $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
         $isAllDivisions = strtoupper($rawDiv) === 'ALL' || $request->boolean('all');
         $divisionId = is_numeric($rawDiv) ? (int) $rawDiv : 0;
 

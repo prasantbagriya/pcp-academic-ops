@@ -120,11 +120,11 @@ final class FloorMonitoringController extends Controller
 
         // Strict 10-minute pre-start visibility for Floor Incharge:
         // Show ONLY batches starting within next 10m / live right now + any incomplete/exit-pending slots from earlier today.
-        $eligibleWindowTasks = $allScopedTasks->filter(function (FacultyDprTask $t) use ($isFloorViewer, $onlyLive, $includeCompleted, $timeWindow, $date, $todayIst, $nowHis, $plus10His): bool {
+        $eligibleWindowTasks = $allScopedTasks->filter(function (FacultyDprTask $t) use ($isFloorViewer, $isBuildingViewer, $onlyLive, $includeCompleted, $timeWindow, $date, $todayIst, $nowHis, $plus10His): bool {
+            if (($isFloorViewer || $isBuildingViewer) && $date > $todayIst) {
+                return false;
+            }
             if ($isFloorViewer) {
-                if ($date > $todayIst) {
-                    return false;
-                }
                 if ($date === $todayIst) {
                     if ((string) $t->start_time > $plus10His) {
                         return false;

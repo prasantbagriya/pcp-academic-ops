@@ -9,6 +9,7 @@ import {
   BookOpenCheck,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
   ClipboardCheck,
   Clock,
   Download,
@@ -17,11 +18,12 @@ import {
   History,
   Lock,
   MapPin,
+  UserCircle,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
-import { ResponsiveTabs } from "@/components/ResponsiveTabs";
+import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
 import {
   apiRequest,
@@ -29,6 +31,14 @@ import {
   IS_STATIC_EXPORT,
   navigateClientHref,
 } from "@/lib/api";
+import {
+  clampMaxDateYmd,
+  formatShortIstDate,
+  getCurrentIstHhmm,
+  getIstGreeting,
+  getTodayIstYmd,
+  shiftDateYmd,
+} from "@/lib/dateIst";
 import { formatDurationHours } from "@/lib/formatDuration";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
@@ -46,6 +56,8 @@ import type {
 
 interface TeacherScheduleResponse {
   schedule_date: string;
+  today_ist?: string;
+  future_locked?: boolean;
   is_teacher_owner: boolean;
   window: ResolutionWindowMeta;
   eod_window?: EodWindowMeta;
@@ -122,7 +134,8 @@ export default function TeacherPortalPage() {
     permissions: ["teacher_portal", "faculty_dpr", "ocs_scheduler"],
   });
   const [tab, setTab] = useState<"schedule" | "eod" | "history">("schedule");
-  const [date, setDate] = useState("2026-12-08");
+  const todayIst = getTodayIstYmd();
+  const [date, setDate] = useState(() => getTodayIstYmd());
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [previewFacultyId, setPreviewFacultyId] = useState<number>(0);
 
@@ -162,6 +175,19 @@ export default function TeacherPortalPage() {
   const canPreviewFaculty = user
     ? userHasPermission(user, "faculty_dpr", "ocs_scheduler")
     : false;
+
+  const selectScheduleDate = useCallback(
+    (nextDate: string) => {
+      setDate(canPreviewFaculty ? nextDate : clampMaxDateYmd(nextDate, todayIst));
+    },
+    [canPreviewFaculty, todayIst]
+  );
+
+  useEffect(() => {
+    if (user && !canPreviewFaculty && date > todayIst) {
+      Promise.resolve().then(() => setDate(todayIst));
+    }
+  }, [user, canPreviewFaculty, date, todayIst]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -459,12 +485,26 @@ export default function TeacherPortalPage() {
   const eodWindow = schedule?.eod_window;
   const canEditEod = userHasPermission(user, "teacher_portal") && Boolean(eodWindow?.can_edit_eod);
   const canRaiseResolution = Boolean(schedule?.is_teacher_owner && win?.can_submit_resolution);
+  const nowHhmm = getCurrentIstHhmm();
+  const isViewingToday = date === todayIst;
+  const liveTask = isViewingToday
+    ? reportableTasks.find((t) => nowHhmm >= t.start_time && nowHhmm <= t.end_time)
+    : undefined;
+  const nextTask = isViewingToday
+    ? reportableTasks.find((t) => t.start_time > nowHhmm)
+    : undefined;
+  const activeFacultyName = schedule?.faculty?.name || user.name;
+  const activeFacultyCode = schedule?.faculty?.faculty_code || user.faculty?.faculty_code || "";
+  const activeEmpCode = schedule?.faculty?.emp_code || user.faculty?.emp_code || "";
+  const activeSubject = schedule?.faculty?.subject || user.faculty?.subject || "Faculty";
+  const activeCampusCode =
+    schedule?.faculty?.home_campus?.code || user.campus?.code || "PCP";
 
   return (
     <AppShell
       user={user}
-      title="Schedule, EOD Topics & History"
-      subtitle="Daily classes, EOD teaching submissions, past schedule history & direct correction triggers"
+      title="Faculty Home — Schedule & EOD"
+      subtitle="Today's classes, Evening DPR submission, past history & direct corrections"
       headerActions={
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           {canPreviewFaculty && meta && (
@@ -481,13 +521,32 @@ export default function TeacherPortalPage() {
             </select>
           )}
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => selectScheduleDate(shiftDateYmd(date, -1))}
+              title="Previous Day"
+              aria-label="Previous Day"
+              className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] btn-tactile shrink-0"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
             <input
               type="date"
+              max={!canPreviewFaculty ? todayIst : undefined}
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => selectScheduleDate(e.target.value)}
               className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
             />
-            {schedule?.faculty && (
+            {!isViewingToday && (
+              <button
+                type="button"
+                onClick={() => selectScheduleDate(todayIst)}
+                className="px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
+              >
+                Today
+              </button>
+            )}
+            {schedule?.faculty && !schedule?.future_locked && (
               <button
                 type="button"
                 onClick={() =>
@@ -497,10 +556,10 @@ export default function TeacherPortalPage() {
                     canPreviewFaculty ? schedule.faculty.id : undefined
                   )
                 }
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
-                PDF Report
+                PDF
               </button>
             )}
           </div>
@@ -508,192 +567,166 @@ export default function TeacherPortalPage() {
       }
     >
       <div className="w-full space-y-4">
-        {/* Clean Faculty Identity Header */}
-        <div className="card-clean rounded-xl p-5 bg-white">
-          {schedule?.faculty ? (
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded bg-[#3B4FBF] text-white">
-                    {schedule.faculty.faculty_code}
-                  </span>
-                  {schedule.faculty.emp_code && (
-                    <span className="font-mono text-xs text-[#4B71BF] font-semibold tabular-nums">
-                      EMP {schedule.faculty.emp_code}
-                    </span>
-                  )}
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#010440]">
-                    {schedule.faculty.home_campus?.name || "Campus"}
-                  </span>
-                </div>
-                <h2 className="text-lg font-bold text-[#010440] mt-2">
-                  {schedule.faculty.name}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {schedule.faculty.subject || "Faculty"} · Active Date:{" "}
-                  <span className="font-mono font-semibold text-[#010440]">{date}</span>
-                </p>
-              </div>
-
-              <div className="grid grid-cols-3 w-full sm:w-auto items-center gap-2 tabular-nums">
-                <div className="px-3 py-2 rounded-xl bg-[#F6F8FA] border border-slate-200 text-center">
-                  <div className="text-[10px] uppercase text-[#4B71BF] font-bold">Duty</div>
-                  <div className="text-sm sm:text-base font-bold text-[#010440]">
-                    {formatDurationHours(schedule.summary?.effective_duty_hours ?? 0)}
-                  </div>
-                </div>
-                <div className="px-3 py-2 rounded-xl bg-[#99A637]/15 border border-[#99A637] text-center">
-                  <div className="text-[10px] uppercase text-[#010440] font-bold">EOD</div>
-                  <div className="text-sm sm:text-base font-bold text-[#010440]">
-                    {eodDoneCount}/{reportableTasks.length}
-                  </div>
-                </div>
-                <div className="px-3 py-2 rounded-xl bg-[#F6F8FA] border border-slate-200 text-center">
-                  <div className="text-[10px] uppercase text-[#4B71BF] font-bold">Notices</div>
-                  <div className="text-sm sm:text-base font-bold text-[#010440]">
-                    {schedule.notices_count ?? 0}
-                  </div>
-                </div>
-              </div>
+        {/* App-Style Teacher Home Hero */}
+        <RoleAppHomeHero
+          monogram={getInitialsMonogram(activeFacultyName, activeFacultyCode)}
+          eyebrow={`${getIstGreeting("Good Evening")} · ${
+            canPreviewFaculty && !schedule?.is_teacher_owner ? "Faculty Preview" : "Teacher Home"
+          }`}
+          title={activeFacultyName}
+          subtitle={`${activeSubject}${activeEmpCode ? ` · EMP ${activeEmpCode}` : ""} · ${formatShortIstDate(date)}`}
+          badges={[
+            { label: activeCampusCode, accent: "olive" },
+            ...(activeFacultyCode ? [{ label: activeFacultyCode, accent: "cobalt" as const }] : []),
+            { label: isViewingToday ? "TODAY" : date < todayIst ? "PAST HISTORY" : "LOCKED", accent: "dark" },
+          ]}
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+              <Link
+                href="/profile"
+                prefetch={!IS_STATIC_EXPORT}
+                onClick={(e) => navigateClientHref("/profile", router, e)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+              >
+                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" />
+                <span>My Profile</span>
+              </Link>
+              {canEditEod && reportableTasks.length > 0 && tab !== "eod" && (
+                <button
+                  type="button"
+                  onClick={() => setTab("eod")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <span>Submit EOD</span>
+                </button>
+              )}
             </div>
-          ) : (
-            <div className="text-xs text-slate-600">
-              Select a faculty member above or sign in as a Teacher account (e.g.{" "}
-              <code className="font-mono text-[#3B4FBF]">RSZ</code> or{" "}
-              <code className="font-mono text-[#3B4FBF]">MKPC</code>).
-            </div>
-          )}
-
-          {/* Monday-Sunday Resolution Cutoff Banner */}
-          {win && (
-            <div
-              className={`mt-4 pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                win.is_finalized ? "text-rose-700" : "text-[#010440]"
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {win.is_finalized ? (
-                  <Lock className="w-3.5 h-3.5 shrink-0 text-rose-600" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#99A637]" />
-                )}
-                <span>
-                  Week <strong>{win.week_label}</strong> (Mon–Sun) ·{" "}
+          }
+          stats={
+            schedule?.faculty
+              ? [
+                  {
+                    label: isViewingToday ? (liveTask ? "Live Class Now" : nextTask ? "Next Upcoming" : "Today Status") : "Classes Loaded",
+                    value: isViewingToday
+                      ? liveTask
+                        ? `${liveTask.start_time} · ${liveTask.room_no || liveTask.campus_code}`
+                        : nextTask
+                        ? `${nextTask.start_time} · ${nextTask.room_no || nextTask.campus_code}`
+                        : reportableTasks.length > 0
+                        ? `${reportableTasks.length} Done`
+                        : "No Classes"
+                      : `${reportableTasks.length} Classes`,
+                    sub:
+                      liveTask?.batch_display ||
+                      nextTask?.batch_display ||
+                      (schedule.future_locked ? `Opens on ${date}` : `${schedule.tasks.length} total slots`),
+                    tone: liveTask ? "olive" : nextTask ? "cobalt" : "default",
+                  },
+                  {
+                    label: "Effective Duty",
+                    value: formatDurationHours(schedule.summary?.effective_duty_hours ?? 0),
+                    sub: schedule.summary?.norm_minutes
+                      ? `Daily Norm ${formatDurationHours(schedule.summary.norm_minutes / 60)}`
+                      : "Verified duty hours",
+                  },
+                  {
+                    label: "Evening EOD DPR",
+                    value: `${eodDoneCount}/${reportableTasks.length}`,
+                    sub: schedule.daily_eod_report
+                      ? "Auto-Accepted"
+                      : canEditEod
+                      ? "Open till 11:59 PM"
+                      : "Locked after 12 AM",
+                    tone: canEditEod ? "olive" : "default",
+                  },
+                  {
+                    label: "Notices & Window",
+                    value: `${schedule.notices_count ?? 0} Notices`,
+                    sub: win
+                      ? win.is_finalized
+                        ? `Week ${win.week_label} Finalized`
+                        : `Resolve till ${win.resolution_deadline_label}`
+                      : "Schedule Audit",
+                    tone: win?.is_finalized ? "rose" : "default",
+                  },
+                ]
+              : []
+          }
+          actions={[
+            {
+              label: "Daily Schedule",
+              icon: <CalendarDays className="w-3.5 h-3.5 shrink-0" />,
+              active: tab === "schedule",
+              onClick: () => setTab("schedule"),
+            },
+            {
+              label: `Evening EOD (${eodDoneCount}/${reportableTasks.length})`,
+              icon: <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />,
+              active: tab === "eod",
+              onClick: () => setTab("eod"),
+            },
+            {
+              label: `Past History (${historyDays.length})`,
+              icon: <History className="w-3.5 h-3.5 shrink-0" />,
+              active: tab === "history",
+              onClick: () => setTab("history"),
+            },
+            ...(userHasPermission(user, "resolutions_self", "resolutions_approval")
+              ? [
+                  {
+                    label: "Resolutions",
+                    icon: <Flag className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
+                    href: "/resolutions",
+                  },
+                ]
+              : []),
+            ...(userHasPermission(user, "notices_self", "notices_dispatch")
+              ? [
+                  {
+                    label: "Notices & PDF",
+                    icon: <FileText className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
+                    href: "/notices",
+                  },
+                ]
+              : []),
+            ...(userHasPermission(user, "reports_self", "reports_all_faculty")
+              ? [
+                  {
+                    label: "Visual Reports",
+                    icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
+                    href: "/reports",
+                  },
+                ]
+              : []),
+          ]}
+          footerNote={
+            win ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
                   {win.is_finalized ? (
-                    <strong>Finalized & Locked (Cutoff passed: {win.resolution_deadline_label})</strong>
+                    <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                   ) : (
-                    <span>
-                      Resolution requests open until{" "}
-                      <strong>{win.resolution_deadline_label}</strong>
-                    </span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#99A637] shrink-0" />
                   )}
-                </span>
-              </div>
-
-              {!schedule?.is_teacher_owner && (
-                <span className="px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[11px] font-medium text-[#4B71BF]">
-                  Admin Preview (Only Teacher submits resolutions)
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* Same-Day Midnight Lock Status for Evening DPR */}
-          {eodWindow && (
-            <div
-              className={`mt-2.5 pt-2.5 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                canEditEod ? "text-[#010440]" : "text-slate-600"
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {canEditEod ? (
-                  <ClipboardCheck className="w-3.5 h-3.5 shrink-0 text-[#99A637]" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+                  <span>
+                    Week <strong>{win.week_label}</strong>:{" "}
+                    {win.is_finalized ? (
+                      <strong className="text-rose-700">Finalized ({win.resolution_deadline_label})</strong>
+                    ) : (
+                      <span>Resolutions open until <strong>{win.resolution_deadline_label}</strong></span>
+                    )}
+                  </span>
+                </div>
+                {eodWindow && (
+                  <span className={canEditEod ? "font-semibold text-[#010440]" : "font-semibold text-rose-700"}>
+                    EOD ({date}): {canEditEod ? `Open till ${eodWindow.eod_deadline_label}` : "Locked at 12:00 AM"}
+                  </span>
                 )}
-                <span>
-                  Evening EOD DPR ({date}) ·{" "}
-                  {canEditEod ? (
-                    <span>
-                      Auto-Accepted &amp; editable until{" "}
-                      <strong>{eodWindow.eod_deadline_label}</strong>
-                    </span>
-                  ) : (
-                    <strong className="text-rose-700">
-                      Locked after 12:00 AM Midnight ({eodWindow.eod_deadline_label})
-                    </strong>
-                  )}
-                </span>
               </div>
-              {schedule?.daily_eod_report && (
-                <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[10px] font-bold text-[#010440]">
-                  DPR Submitted · Auto-Accepted
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Mobile-Responsive Section Tabs & Dedicated Module Links */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <ResponsiveTabs
-            activeId={tab}
-            onChange={setTab}
-            items={[
-              {
-                id: "schedule",
-                label: "Daily Schedule",
-                icon: <CalendarDays className="w-3.5 h-3.5" />,
-              },
-              {
-                id: "eod",
-                label: `Evening EOD (${eodDoneCount}/${reportableTasks.length})`,
-                icon: <ClipboardCheck className="w-3.5 h-3.5" />,
-              },
-              {
-                id: "history",
-                label: `History (${historyDays.length})`,
-                icon: <History className="w-3.5 h-3.5" />,
-              },
-            ]}
-          />
-
-          <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
-            {userHasPermission(user, "resolutions_self", "resolutions_approval") && (
-              <Link
-                href="/resolutions"
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => navigateClientHref("/resolutions", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <Flag className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
-                Resolutions
-              </Link>
-            )}
-            {userHasPermission(user, "notices_self", "notices_dispatch") && (
-              <Link
-                href="/notices"
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => navigateClientHref("/notices", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <FileText className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
-                Notices &amp; PDF
-              </Link>
-            )}
-            {userHasPermission(user, "reports_self", "reports_all_faculty") && (
-              <Link
-                href="/reports"
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => navigateClientHref("/reports", router, e)}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[11px] font-semibold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
-                Reports &amp; Charts
-              </Link>
-            )}
-          </div>
-        </div>
+            ) : undefined
+          }
+        />
 
         {banner && (
           <div
@@ -715,6 +748,32 @@ export default function TeacherPortalPage() {
           <>
             {busy && !schedule ? (
               <LoadingState label="Loading daily schedule..." compact />
+            ) : schedule?.future_locked ? (
+              <div className="card-clean rounded-xl p-8 text-center space-y-3 bg-white">
+                <Lock className="w-6 h-6 text-[#3B4FBF] mx-auto" />
+                <div className="text-sm font-bold text-[#010440]">
+                  Schedule for {date} unlocks on {formatShortIstDate(date)}
+                </div>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Next-day timetables only appear on their active day (IST). You can view today ({todayIst}) or any past date in History.
+                </p>
+                <div className="flex justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectScheduleDate(todayIst)}
+                    className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                  >
+                    Go to Today ({todayIst})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("history")}
+                    className="px-3.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold btn-tactile"
+                  >
+                    Past History
+                  </button>
+                </div>
+              </div>
             ) : !schedule || schedule.tasks.length === 0 ? (
               <div className="card-clean rounded-xl p-10 text-center text-sm text-slate-500">
                 No scheduled classes or duties found for {date}. Check{" "}
@@ -728,18 +787,162 @@ export default function TeacherPortalPage() {
                 to view earlier scheduled days.
               </div>
             ) : (
-              <div className="card-clean rounded-md overflow-hidden bg-white">
-                <div className="px-3.5 py-2 border-b border-slate-200/70 bg-[#F6F8FA] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                  <span>
-                    Scroll horizontally right on the table to submit <strong>Resolution</strong> or{" "}
-                    <strong>EOD</strong> actions (resolutions unlock only after a slot finishes).
-                  </span>
-                  <span className="font-mono font-semibold text-[#010440]">
-                    {schedule.tasks.length} slots
-                  </span>
+              <>
+                {/* Mobile App Timeline Feed (Zero horizontal scroll needed on mobile phones) */}
+                <div className="md:hidden space-y-2.5">
+                  {schedule.tasks.map((t) => {
+                    const clash = t.has_fac_clash || t.has_room_clash;
+                    const latestObj = t.objections?.[0];
+                    const isBreak = t.task_type === "LUNCH_BREAK";
+                    const slotAllowRes =
+                      schedule.is_teacher_owner &&
+                      Boolean(t.can_raise_resolution ?? canRaiseResolution);
+                    const floorOk = t.monitoring_log?.status === "HELD";
+                    const floorIssue =
+                      t.monitoring_log &&
+                      ["NAHI_HUA", "CANCELLED"].includes(t.monitoring_log.status);
+                    const isLiveSlot =
+                      isViewingToday && nowHhmm >= t.start_time && nowHhmm <= t.end_time && !isBreak;
+
+                    return (
+                      <div
+                        key={t.id}
+                        className={`card-clean rounded-xl p-3.5 bg-white space-y-2.5 ${
+                          isLiveSlot ? "border-[#3B4FBF] bg-[#EEF2FF]/35" : clash ? "border-rose-300 bg-rose-50/30" : ""
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {t.start_time}–{t.end_time}
+                            </span>
+                            <span className="text-[10px] font-normal text-slate-500">
+                              ({t.duration_minutes}m)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {isLiveSlot && (
+                              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#99A637] text-[#010440] text-[10px] font-bold">
+                                LIVE
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
+                              <MapPin className="w-2.5 h-2.5 text-[#4B71BF] shrink-0" />
+                              {t.campus_code}
+                              {t.room_no ? ` · ${t.room_no}` : ""}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="cell-2line text-xs text-[#010440]">
+                          <span className="font-bold">{t.task_label || t.task_type}</span>
+                          {t.batch_display || t.short_class_label ? (
+                            <span className="text-slate-600">
+                              {" · "}
+                              {t.batch_display || t.short_class_label}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {t.monitoring_log ? (
+                            <span
+                              className={`px-2 py-0.5 rounded-[4px] border font-semibold ${
+                                floorOk
+                                  ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                  : floorIssue
+                                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                                  : "bg-amber-50 border-amber-200 text-amber-900"
+                              }`}
+                            >
+                              {t.monitoring_log.status} · {t.monitoring_log.actual_in_time || "—"} (
+                              {t.monitoring_log.credit_minutes}m)
+                            </span>
+                          ) : !isBreak ? (
+                            <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 font-semibold text-amber-900">
+                              Pending Floor Log
+                            </span>
+                          ) : null}
+
+                          {!isBreak &&
+                            (t.eod_teaching_log ? (
+                              <span
+                                className={`px-2 py-0.5 rounded-[4px] border font-bold ${
+                                  getEodMeta(t.eod_teaching_log.eod_status).badgeClass
+                                }`}
+                              >
+                                EOD: {getEodMeta(t.eod_teaching_log.eod_status).label}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 border border-slate-200 font-semibold text-slate-600">
+                                Pending EOD
+                              </span>
+                            ))}
+
+                          {latestObj && (
+                            <span className="px-2 py-0.5 rounded-[4px] bg-indigo-50 border border-indigo-200 font-bold text-[#3B4FBF]">
+                              {latestObj.status === "PENDING_AH"
+                                ? "Res Pending"
+                                : latestObj.status === "CCTV_VERIFIED_APPROVED"
+                                ? "Res Approved"
+                                : "Res Rejected"}
+                            </span>
+                          )}
+                        </div>
+
+                        {!isBreak && (
+                          <div className="pt-2 border-t border-slate-200/60 flex items-center gap-2">
+                            {canEditEod ? (
+                              <button
+                                type="button"
+                                onClick={() => openEodDrawer(t)}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                              >
+                                <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />
+                                {t.eod_teaching_log ? "Edit EOD" : "Log EOD"}
+                              </button>
+                            ) : (
+                              <span className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] font-semibold text-slate-500">
+                                <Lock className="w-3 h-3" /> EOD Locked
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={!slotAllowRes}
+                              title={t.resolution_block_reason || "Request correction"}
+                              onClick={() => openResolutionModal(t)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <Flag className="w-3 h-3 text-[#3B4FBF] shrink-0" />
+                              {slotAllowRes
+                                ? "Resolve"
+                                : t.resolution_block_reason?.startsWith("Wait")
+                                ? t.resolution_block_reason
+                                : win?.is_finalized
+                                ? "Finalized"
+                                : "Locked"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-                <div className="overflow-x-auto ocs-scroll">
-                  <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
+
+                {/* Desktop Tabular Schedule View */}
+                <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-3.5 py-2 border-b border-slate-200/70 bg-[#F6F8FA] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span>
+                      Daily class timetable — submit <strong>EOD Topic</strong> or{" "}
+                      <strong>Resolution</strong> (unlocks after slot end time).
+                    </span>
+                    <span className="font-mono font-semibold text-[#010440]">
+                      {schedule.tasks.length} slots
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto ocs-scroll">
+                    <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
                     <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                       <tr>
                         <th className="px-3 py-2 whitespace-nowrap">Time</th>
@@ -919,6 +1122,7 @@ export default function TeacherPortalPage() {
                   </table>
                 </div>
               </div>
+              </>
             )}
           </>
         )}

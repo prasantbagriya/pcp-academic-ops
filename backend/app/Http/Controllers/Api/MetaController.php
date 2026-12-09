@@ -12,6 +12,7 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\Room;
+use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -106,8 +107,13 @@ final class MetaController extends Controller
                 ])
             : [];
 
-        $availableDates = FacultyDprTask::query()
-            ->selectRaw('DATE(schedule_date) as d')
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $datesQuery = FacultyDprTask::query()
+            ->selectRaw('DATE(schedule_date) as d');
+        if (! $user->hasPermission('ocs_scheduler')) {
+            DateFilter::lte($datesQuery, 'schedule_date', $todayIst);
+        }
+        $availableDates = $datesQuery
             ->distinct()
             ->orderByDesc('d')
             ->limit(30)
