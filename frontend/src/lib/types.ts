@@ -168,7 +168,9 @@ export interface FirebasePublicConfig {
   api_key: string | null;
   auth_domain: string | null;
   project_id: string | null;
+  storage_bucket?: string | null;
   app_id: string | null;
+  measurement_id?: string | null;
 }
 
 export interface ClientConfigResponse {

@@ -10,11 +10,12 @@ import { apiRequest, getStoredUser } from "./api";
 import type { ClientConfigResponse, FirebasePublicConfig } from "./types";
 
 const DEFAULT_VAPID_PUBLIC_KEY =
-  "BHtIyujiPnevX63uqPqDVxUWXH8dcmdXQ89itZVMgjegS4yMzb1bLQnWI7pcSWdYIU-Nkm735_wN2yRzNKA7cdU";
-const DEFAULT_SENDER_ID = "811192298061";
+  "BIOYyGqXWdoidPPEydvXqye2nGmWPjdTycPouCut7PQPLqwD80jsJ9CQ7LMIJ-sa25IQWnSbmGgbqXzeutHETR0";
+const DEFAULT_SENDER_ID = "1049460003770";
 
 let cachedClientConfig: ClientConfigResponse | null = null;
 let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
+let analyticsInitStarted = false;
 
 export async function fetchClientConfig(): Promise<ClientConfigResponse> {
   if (cachedClientConfig) return cachedClientConfig;
@@ -31,7 +32,11 @@ export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null
     process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || serverCfg?.auth_domain || "";
   const projectId =
     process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || serverCfg?.project_id || "";
+  const storageBucket =
+    process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || serverCfg?.storage_bucket || "";
   const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID || serverCfg?.app_id || "";
+  const measurementId =
+    process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || serverCfg?.measurement_id || "";
   const messagingSenderId =
     process.env.NEXT_PUBLIC_FIREBASE_SENDER_ID ||
     serverCfg?.sender_id ||
@@ -45,28 +50,66 @@ export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null
     apiKey,
     authDomain,
     projectId,
+    storageBucket,
     appId,
+    measurementId,
     messagingSenderId,
     vapidKey,
     hasFullWebConfig: Boolean(apiKey && projectId && appId),
   };
 }
 
+function initFirebaseAnalyticsSafely(app: FirebaseApp, measurementId: string): void {
+  if (analyticsInitStarted || typeof window === "undefined" || !measurementId) return;
+  analyticsInitStarted = true;
+  void import("firebase/analytics")
+    .then(async ({ getAnalytics, isSupported }) => {
+      if (await isSupported()) {
+        getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Analytics may be blocked by privacy extensions or unsupported browsers
+    });
+}
+
 function getOrInitFirebaseApp(serverCfg?: FirebasePublicConfig | null): FirebaseApp | null {
   const cfg = resolveFirebaseWebConfig(serverCfg);
   if (!cfg.hasFullWebConfig) return null;
 
-  if (getApps().length > 0) {
-    return getApps()[0];
+  const app =
+    getApps().length > 0
+      ? getApps()[0]
+      : initializeApp({
+          apiKey: cfg.apiKey,
+          authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
+          projectId: cfg.projectId,
+          ...(cfg.storageBucket ? { storageBucket: cfg.storageBucket } : {}),
+          messagingSenderId: cfg.messagingSenderId,
+          appId: cfg.appId,
+          ...(cfg.measurementId ? { measurementId: cfg.measurementId } : {}),
+        });
+
+  if (cfg.measurementId) {
+    initFirebaseAnalyticsSafely(app, cfg.measurementId);
   }
 
-  return initializeApp({
-    apiKey: cfg.apiKey,
-    authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
-    projectId: cfg.projectId,
-    messagingSenderId: cfg.messagingSenderId,
-    appId: cfg.appId,
-  });
+  return app;
+}
+
+function isSameVapidKey(sub: PushSubscription, expected: Uint8Array<ArrayBuffer>): boolean {
+  const existing = sub.options?.applicationServerKey;
+  if (!existing) return true;
+  const view = new Uint8Array(existing);
+  if (view.length !== expected.length) return false;
+  for (let i = 0; i < expected.length; i++) {
+    if (view[i] !== expected[i]) return false;
+  }
+  return true;
+}
+
+export function initFirebaseClient(serverCfg?: FirebasePublicConfig | null): void {
+  getOrInitFirebaseApp(serverCfg);
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -123,11 +166,16 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
     // 2. Native Web Push PushManager subscription with Web Push Certificate VAPID key
     if (!fcmToken && "pushManager" in registration) {
       try {
+        const expectedAppKey = urlBase64ToUint8Array(resolved.vapidKey);
         let sub = await registration.pushManager.getSubscription();
+        if (sub && !isSameVapidKey(sub, expectedAppKey)) {
+          await sub.unsubscribe().catch(() => {});
+          sub = null;
+        }
         if (!sub) {
           sub = await registration.pushManager.subscribe({
             userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(resolved.vapidKey),
+            applicationServerKey: expectedAppKey,
           });
         }
         const subJson = sub.toJSON();

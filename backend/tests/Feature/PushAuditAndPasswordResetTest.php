@@ -241,10 +241,10 @@ final class PushAuditAndPasswordResetTest extends TestCase
     {
         $cfgRes = $this->getJson('/api/v1/auth/client-config');
         $cfgRes->assertOk()
-            ->assertJsonPath('data.firebase.sender_id', '811192298061')
+            ->assertJsonPath('data.firebase.sender_id', '1049460003770')
             ->assertJsonPath(
                 'data.firebase.vapid_public_key',
-                'BHtIyujiPnevX63uqPqDVxUWXH8dcmdXQ89itZVMgjegS4yMzb1bLQnWI7pcSWdYIU-Nkm735_wN2yRzNKA7cdU'
+                'BIOYyGqXWdoidPPEydvXqye2nGmWPjdTycPouCut7PQPLqwD80jsJ9CQ7LMIJ-sa25IQWnSbmGgbqXzeutHETR0'
             );
 
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);

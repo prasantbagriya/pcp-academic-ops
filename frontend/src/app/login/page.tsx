@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import type { ConfirmationResult } from "firebase/auth";
 import { ApiError, apiRequest, getStoredToken, getStoredUser, navigateClientHref, setAuthSession } from "@/lib/api";
-import { clearFirebaseRecaptcha, startFirebasePhoneOtp } from "@/lib/firebaseClient";
+import { clearFirebaseRecaptcha, fetchClientConfig, initFirebaseClient, startFirebasePhoneOtp } from "@/lib/firebaseClient";
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
 import type { AuthUser, FirebasePublicConfig } from "@/lib/types";
 
@@ -107,6 +107,10 @@ export default function LoginPage() {
     }
 
     if (typeof window !== "undefined") {
+      void fetchClientConfig()
+        .then((cfg) => initFirebaseClient(cfg.firebase))
+        .catch(() => {});
+
       const params = new URLSearchParams(window.location.search);
       const idFromEmail = params.get("identifier");
       if (idFromEmail) {

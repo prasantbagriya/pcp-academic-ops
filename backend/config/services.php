@@ -50,14 +50,18 @@ return [
 
     'firebase' => [
         'project_id' => env('FIREBASE_PROJECT_ID'),
-        'sender_id' => env('FIREBASE_SENDER_ID', '811192298061'),
+        'sender_id' => env('FIREBASE_SENDER_ID', '1049460003770'),
         'vapid_public_key' => env(
             'FIREBASE_VAPID_PUBLIC_KEY',
-            'BHtIyujiPnevX63uqPqDVxUWXH8dcmdXQ89itZVMgjegS4yMzb1bLQnWI7pcSWdYIU-Nkm735_wN2yRzNKA7cdU'
+            'BIOYyGqXWdoidPPEydvXqye2nGmWPjdTycPouCut7PQPLqwD80jsJ9CQ7LMIJ-sa25IQWnSbmGgbqXzeutHETR0'
         ),
         'web_api_key' => env('FIREBASE_WEB_API_KEY'),
         'auth_domain' => env('FIREBASE_AUTH_DOMAIN'),
+        'storage_bucket' => env('FIREBASE_STORAGE_BUCKET'),
         'app_id' => env('FIREBASE_APP_ID'),
+        'measurement_id' => env('FIREBASE_MEASUREMENT_ID'),
+        'android_package_name' => env('FIREBASE_ANDROID_PACKAGE_NAME', 'scheduler.app'),
+        'android_app_id' => env('FIREBASE_ANDROID_APP_ID', '1:1049460003770:android:0e9029b899d2ddc1c00383'),
         'service_account_json' => env('FIREBASE_SERVICE_ACCOUNT_JSON'),
     ],
 

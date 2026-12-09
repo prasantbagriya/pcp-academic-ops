@@ -481,12 +481,14 @@ final class AuthController extends Controller
     private function publicFirebaseConfig(): array
     {
         return [
-            'sender_id' => (string) config('services.firebase.sender_id', '811192298061'),
+            'sender_id' => (string) config('services.firebase.sender_id', '1049460003770'),
             'vapid_public_key' => (string) config('services.firebase.vapid_public_key', ''),
             'api_key' => config('services.firebase.web_api_key') ?: null,
             'auth_domain' => config('services.firebase.auth_domain') ?: null,
             'project_id' => config('services.firebase.project_id') ?: null,
+            'storage_bucket' => config('services.firebase.storage_bucket') ?: null,
             'app_id' => config('services.firebase.app_id') ?: null,
+            'measurement_id' => config('services.firebase.measurement_id') ?: null,
         ];
     }
 
