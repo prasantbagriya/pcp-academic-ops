@@ -75,6 +75,7 @@ export interface FacultySummary {
   monitoring_enabled: boolean;
   include_in_low_duty_audit: boolean;
   is_hod_excluded: boolean;
+  is_active?: boolean;
   campuses?: Array<{
     campus_id: number;
     campus_code: string | null;

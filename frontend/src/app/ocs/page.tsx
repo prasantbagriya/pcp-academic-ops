@@ -2183,12 +2183,15 @@ export default function OcsMatrixPage() {
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="">-- Select Faculty --</option>
-                  {(meta?.faculty || []).map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.faculty_code} — {f.name} ({f.subject || "General"}) [
-                      {f.home_campus_code || "NA"}]
-                    </option>
-                  ))}
+                  {(meta?.faculty || [])
+                    .filter((f) => f.is_active !== false || String(f.id) === formFacultyId)
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.faculty_code} — {f.name} ({f.subject || "General"}) [
+                        {f.home_campus_code || "NA"}]
+                        {f.is_active === false ? " [DEACTIVATED]" : ""}
+                      </option>
+                    ))}
                 </select>
               </div>
 

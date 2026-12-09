@@ -1,7 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Edit3, Plus, Search, Shield, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import {
+  Edit3,
+  Plus,
+  Search,
+  Shield,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  UserX,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
@@ -39,6 +50,7 @@ export default function UsersAccessControlPage() {
   const [busy, setBusy] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Side Drawer for Create / Edit User & Permissions
@@ -70,6 +82,7 @@ export default function UsersAccessControlPage() {
     try {
       const qs = new URLSearchParams();
       if (roleFilter !== "ALL") qs.set("role", roleFilter);
+      if (statusFilter !== "ALL") qs.set("status", statusFilter);
       if (search.trim()) qs.set("search", search.trim());
       const res = await apiRequest<{ success: boolean; data: AdminUsersResponse }>(
         `/admin/users?${qs.toString()}`
@@ -78,7 +91,7 @@ export default function UsersAccessControlPage() {
     } finally {
       setBusy(false);
     }
-  }, [roleFilter, search]);
+  }, [roleFilter, statusFilter, search]);
 
   useEffect(() => {
     if (!user) return;
@@ -201,6 +214,31 @@ export default function UsersAccessControlPage() {
     }
   }
 
+  async function handleToggleActive(u: ManagedUserItem) {
+    if (u.is_active) {
+      const confirmed = window.confirm(
+        `Deactivate "${u.name}" (${u.role_label})?\n\nAll past schedules, DPRs, EOD logs, and reports remain 100% saved, while login and active sessions will be blocked immediately.`
+      );
+      if (!confirmed) return;
+    }
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>(
+        `/admin/users/${u.id}/toggle-active`,
+        {
+          method: "POST",
+          body: JSON.stringify({ is_active: !u.is_active }),
+        }
+      );
+      setBanner({ type: "ok", text: res.message });
+      await loadUsers();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to update account status.",
+      });
+    }
+  }
+
   async function handleDeleteUser(u: ManagedUserItem) {
     if (!window.confirm(`Remove user account "${u.name}" (${u.email}) permanently?`)) {
       return;
@@ -263,27 +301,52 @@ export default function UsersAccessControlPage() {
 
         {/* Filter & Search Toolbar */}
         <div className="card-clean rounded-md p-3.5 bg-white space-y-3">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
-            {[
-              { id: "ALL", label: `All (${usersList.length})` },
-              { id: "ADMIN_HEAD", label: "Super Admins" },
-              { id: "SCHEDULER", label: "Schedulers" },
-              { id: "FLOOR_INCHARGE", label: "Floor Managers" },
-              { id: "TEACHER", label: "Teachers" },
-            ].map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setRoleFilter(chip.id)}
-                className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
-                  roleFilter === chip.id
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
-                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                }`}
-              >
-                {chip.label}
-              </button>
-            ))}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+              {[
+                { id: "ALL", label: `All (${usersList.length})` },
+                { id: "ADMIN_HEAD", label: "Super Admins" },
+                { id: "SCHEDULER", label: "Schedulers" },
+                { id: "FLOOR_INCHARGE", label: "Floor Managers" },
+                { id: "TEACHER", label: "Teachers" },
+              ].map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setRoleFilter(chip.id)}
+                  className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                    roleFilter === chip.id
+                      ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
+                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex items-center gap-1">
+              {[
+                { id: "ALL", label: "All Status" },
+                { id: "ACTIVE", label: "Active" },
+                { id: "INACTIVE", label: "Deactivated" },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setStatusFilter(st.id as "ALL" | "ACTIVE" | "INACTIVE")}
+                  className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
+                    statusFilter === st.id
+                      ? st.id === "INACTIVE"
+                        ? "bg-rose-700 !text-white border-rose-700"
+                        : "bg-[#010440] !text-white border-[#010440]"
+                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
@@ -405,7 +468,7 @@ export default function UsersAccessControlPage() {
                               : "bg-rose-50 border-rose-300 text-rose-800"
                           }`}
                         >
-                          {u.is_active ? "ACTIVE" : "INACTIVE"}
+                          {u.is_active ? "ACTIVE" : "DEACTIVATED"}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
@@ -413,20 +476,49 @@ export default function UsersAccessControlPage() {
                           <button
                             type="button"
                             onClick={() => openEditDrawer(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[11px] font-semibold btn-tactile"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] !text-white border-0 text-[11px] font-semibold btn-tactile"
                           >
                             <Edit3 className="w-3 h-3" />
                             Access
                           </button>
                           {u.id !== user.id && (
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteUser(u)}
-                              aria-label={`Remove ${u.name}`}
-                              className="p-1.5 rounded-[4px] border border-slate-200 hover:border-rose-600 text-rose-700 bg-white btn-tactile"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleActive(u)}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                  u.is_active
+                                    ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
+                                    : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
+                                }`}
+                                title={
+                                  u.is_active
+                                    ? "Deactivate login while keeping past data saved"
+                                    : "Reactivate member login"
+                                }
+                              >
+                                {u.is_active ? (
+                                  <>
+                                    <UserX className="w-3 h-3" />
+                                    Deactivate
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="w-3 h-3" />
+                                    Activate
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteUser(u)}
+                                aria-label={`Remove ${u.name}`}
+                                title="Remove unused member (blocked if history exists)"
+                                className="p-1.5 rounded-[4px] border border-slate-200 hover:border-rose-600 text-rose-700 bg-white btn-tactile"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -650,30 +742,35 @@ export default function UsersAccessControlPage() {
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-200/60 flex flex-wrap gap-4">
-              <label className="inline-flex items-center gap-2 font-semibold text-[#010440] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formIsActive}
-                  onChange={(e) => setFormIsActive(e.target.checked)}
-                />
-                Account Active (Can Sign In)
-              </label>
+            <div className="pt-2 border-t border-slate-200/60 space-y-1.5">
+              <div className="flex flex-wrap gap-4">
+                <label className="inline-flex items-center gap-2 font-semibold text-[#010440] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formIsActive}
+                    onChange={(e) => setFormIsActive(e.target.checked)}
+                  />
+                  Account Active (Member Added &amp; Permitted to Sign In)
+                </label>
 
-              <label className="inline-flex items-center gap-2 font-semibold text-[#3B4FBF] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formIsSuperAdmin}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setFormIsSuperAdmin(checked);
-                    if (checked) {
-                      setSelectedPerms(payload?.role_defaults?.ADMIN_HEAD || []);
-                    }
-                  }}
-                />
-                Grant Full Super Admin Privileges
-              </label>
+                <label className="inline-flex items-center gap-2 font-semibold text-[#3B4FBF] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formIsSuperAdmin}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormIsSuperAdmin(checked);
+                      if (checked) {
+                        setSelectedPerms(payload?.role_defaults?.ADMIN_HEAD || []);
+                      }
+                    }}
+                  />
+                  Grant Full Super Admin Privileges
+                </label>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Only members explicitly added and active here can log in. Deactivating any teacher, floor manager, or staff member blocks login &amp; active sessions immediately while keeping all past schedules, DPRs, and reports saved.
+              </p>
             </div>
           </div>
 

@@ -91,6 +91,14 @@ final class FacultyDprController extends Controller
 
     public function storeTask(StoreDprTaskRequest $request, Faculty $faculty): JsonResponse
     {
+        $faculty->loadMissing('user:id,is_active');
+        if ($faculty->user !== null && ! $faculty->user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => "Faculty member {$faculty->faculty_code} ({$faculty->name}) is deactivated. Past records stay saved, and new DPR tasks are blocked until reactivated.",
+            ], 422);
+        }
+
         $data = $request->validated();
         $taskType = TaskType::from($data['task_type']);
         $startTime = $data['start_time'].':00';

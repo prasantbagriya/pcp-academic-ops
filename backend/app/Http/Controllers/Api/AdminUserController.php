@@ -10,6 +10,11 @@ use App\Models\AuditTrail;
 use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
+use App\Models\MonitoringLog;
+use App\Models\OcsSlot;
+use App\Models\PunctualityObjection;
+use App\Models\SchedulePublication;
+use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Support\PermissionCatalog;
 use App\Support\RoomFloorResolver;
@@ -24,15 +29,23 @@ final class AdminUserController extends Controller
     {
         $search = strtolower(trim((string) $request->query('search', '')));
         $roleFilter = strtoupper(trim((string) $request->query('role', 'ALL')));
+        $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
 
         $users = User::query()
             ->with(['campus', 'assignedBuilding', 'faculty.homeCampus'])
+            ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'FLOOR_INCHARGE' THEN 2 ELSE 3 END")
             ->orderBy('name')
             ->get()
-            ->filter(function (User $u) use ($search, $roleFilter): bool {
+            ->filter(function (User $u) use ($search, $roleFilter, $statusFilter): bool {
                 if ($roleFilter !== 'ALL' && $u->role->value !== $roleFilter) {
+                    return false;
+                }
+                if ($statusFilter === 'ACTIVE' && ! $u->is_active) {
+                    return false;
+                }
+                if ($statusFilter === 'INACTIVE' && $u->is_active) {
                     return false;
                 }
                 if ($search === '') {
@@ -176,10 +189,18 @@ final class AdminUserController extends Controller
             $user->save();
 
             if (! empty($validated['faculty_id'])) {
-                Faculty::query()
+                $linkedFac = Faculty::query()
                     ->where('id', (int) $validated['faculty_id'])
                     ->whereNull('user_id')
-                    ->update(['user_id' => $user->id]);
+                    ->first();
+                if ($linkedFac !== null) {
+                    $linkedFac->update([
+                        'user_id' => $user->id,
+                        'email' => $user->email,
+                        'phone' => $user->phone ?: $linkedFac->phone,
+                        'home_campus_id' => $user->campus_id ?? $linkedFac->home_campus_id,
+                    ]);
+                }
             } elseif (! empty($validated['create_faculty_code'])) {
                 Faculty::query()->create([
                     'user_id' => $user->id,
@@ -274,29 +295,16 @@ final class AdminUserController extends Controller
             ? (bool) $validated['is_active']
             : (bool) $targetUser->is_active;
 
-        // Safeguard: never demote or disable the last active Super Admin
-        if ($targetUser->isSuperAdmin() && (! $nextSuperAdmin && $nextRole !== UserRole::ADMIN_HEAD || ! $nextActive)) {
-            $otherSuperAdmins = User::query()
-                ->where('id', '!=', $targetUser->id)
-                ->where('is_active', true)
-                ->where(function ($q): void {
-                    $q->where('is_super_admin', true)->orWhere('role', UserRole::ADMIN_HEAD->value);
-                })
-                ->count();
-
-            if ($otherSuperAdmins === 0) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Cannot remove or deactivate the last active Super Admin account.',
-                ], 422);
-            }
-        }
-
-        if ($actor->id === $targetUser->id && ! $nextActive) {
-            return response()->json([
-                'success' => false,
-                'message' => 'You cannot deactivate your own active Super Admin session.',
-            ], 422);
+        $guardError = $this->ensureSafeAdminState(
+            actor: $actor,
+            targetUser: $targetUser,
+            nextRole: $nextRole,
+            nextSuperAdmin: $nextSuperAdmin,
+            nextActive: $nextActive,
+            isDeletion: false,
+        );
+        if ($guardError !== null) {
+            return $guardError;
         }
 
         $oldSnapshot = [
@@ -360,11 +368,17 @@ final class AdminUserController extends Controller
 
             $targetUser->save();
 
+            if (! $nextActive) {
+                $targetUser->tokens()->delete();
+            }
+
             AuditTrail::query()->create([
                 'actor_user_id' => $actor->id,
                 'entity_type' => 'user',
                 'entity_id' => $targetUser->id,
-                'action' => 'ADMIN_USER_UPDATED',
+                'action' => ! $nextActive && $oldSnapshot['is_active']
+                    ? 'ADMIN_USER_DEACTIVATED'
+                    : ($nextActive && ! $oldSnapshot['is_active'] ? 'ADMIN_USER_ACTIVATED' : 'ADMIN_USER_UPDATED'),
                 'old_values' => $oldSnapshot,
                 'new_values' => [
                     'role' => $targetUser->role->value,
@@ -372,14 +386,72 @@ final class AdminUserController extends Controller
                     'is_super_admin' => $targetUser->is_super_admin,
                     'permissions' => $targetUser->resolvedPermissions(),
                 ],
-                'reason' => 'Updated by Super Admin in Access Control Manager',
+                'reason' => ! $nextActive
+                    ? 'Account deactivated (login blocked; past data preserved)'
+                    : 'Updated by Super Admin in Access Control Manager',
                 'created_at' => now(),
             ]);
         });
 
         return response()->json([
             'success' => true,
-            'message' => "Access & account updated for {$targetUser->name}.",
+            'message' => $nextActive
+                ? "Access & account updated for {$targetUser->name}."
+                : "Account deactivated for {$targetUser->name}. All past schedules, DPR & report records remain saved, and login/sessions are now blocked.",
+            'data' => [
+                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'faculty.homeCampus'])),
+            ],
+        ]);
+    }
+
+    public function toggleActive(Request $request, User $targetUser): JsonResponse
+    {
+        $actor = $request->user();
+        $nextActive = $request->has('is_active')
+            ? $request->boolean('is_active')
+            : ! $targetUser->is_active;
+
+        $guardError = $this->ensureSafeAdminState(
+            actor: $actor,
+            targetUser: $targetUser,
+            nextRole: $targetUser->role,
+            nextSuperAdmin: (bool) $targetUser->is_super_admin,
+            nextActive: $nextActive,
+            isDeletion: false,
+        );
+        if ($guardError !== null) {
+            return $guardError;
+        }
+
+        $oldActive = (bool) $targetUser->is_active;
+
+        DB::transaction(function () use ($actor, $targetUser, $nextActive, $oldActive): void {
+            $targetUser->is_active = $nextActive;
+            $targetUser->save();
+
+            if (! $nextActive) {
+                $targetUser->tokens()->delete();
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'user',
+                'entity_id' => $targetUser->id,
+                'action' => $nextActive ? 'ADMIN_USER_ACTIVATED' : 'ADMIN_USER_DEACTIVATED',
+                'old_values' => ['is_active' => $oldActive],
+                'new_values' => ['is_active' => $nextActive],
+                'reason' => $nextActive
+                    ? 'Account activated by Super Admin'
+                    : 'Account deactivated by Super Admin (past data preserved; login & active sessions blocked)',
+                'created_at' => now(),
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => $nextActive
+                ? "Account activated for {$targetUser->name}. Member can now sign in."
+                : "Account deactivated for {$targetUser->name}. Past schedules, DPR & reports remain saved, and login is now blocked.",
             'data' => [
                 'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'faculty.homeCampus'])),
             ],
@@ -389,14 +461,77 @@ final class AdminUserController extends Controller
     public function destroy(Request $request, User $targetUser): JsonResponse
     {
         $actor = $request->user();
-        if ($actor->id === $targetUser->id) {
+        $guardError = $this->ensureSafeAdminState(
+            actor: $actor,
+            targetUser: $targetUser,
+            nextRole: $targetUser->role,
+            nextSuperAdmin: false,
+            nextActive: false,
+            isDeletion: true,
+        );
+        if ($guardError !== null) {
+            return $guardError;
+        }
+
+        $hasHistory = Faculty::query()->where('user_id', $targetUser->id)->exists()
+            || MonitoringLog::query()->where('logged_by_user_id', $targetUser->id)->exists()
+            || PunctualityObjection::query()->where('reviewed_by_user_id', $targetUser->id)->exists()
+            || TeacherNotice::query()->where('issued_by_user_id', $targetUser->id)->exists()
+            || OcsSlot::query()->where('published_by', $targetUser->id)->exists()
+            || SchedulePublication::query()->where('published_by', $targetUser->id)->exists()
+            || AuditTrail::query()->where('actor_user_id', $targetUser->id)->exists();
+
+        if ($hasHistory) {
             return response()->json([
                 'success' => false,
-                'message' => 'You cannot remove your own currently signed-in account.',
+                'message' => "Cannot delete {$targetUser->name} because historical faculty/schedule/audit records exist. Use Deactivate instead to block login while keeping all past data saved.",
             ], 422);
         }
 
-        if ($targetUser->isSuperAdmin()) {
+        $removedEmail = $targetUser->email;
+        $removedId = $targetUser->id;
+
+        DB::transaction(function () use ($actor, $targetUser, $removedEmail, $removedId): void {
+            $targetUser->tokens()->delete();
+            $targetUser->delete();
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'user',
+                'entity_id' => $removedId,
+                'action' => 'ADMIN_USER_REMOVED',
+                'old_values' => ['email' => $removedEmail],
+                'new_values' => null,
+                'reason' => 'Removed unused account by Super Admin in Access Control Manager',
+                'created_at' => now(),
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "User account ({$removedEmail}) removed cleanly.",
+        ]);
+    }
+
+    private function ensureSafeAdminState(
+        User $actor,
+        User $targetUser,
+        UserRole $nextRole,
+        bool $nextSuperAdmin,
+        bool $nextActive,
+        bool $isDeletion,
+    ): ?JsonResponse {
+        if ($actor->id === $targetUser->id && ($isDeletion || ! $nextActive)) {
+            return response()->json([
+                'success' => false,
+                'message' => $isDeletion
+                    ? 'You cannot remove your own currently signed-in account.'
+                    : 'You cannot deactivate your own active Super Admin session.',
+            ], 422);
+        }
+
+        $losingAdminRights = $isDeletion || ! $nextActive || (! $nextSuperAdmin && $nextRole !== UserRole::ADMIN_HEAD);
+        if ($targetUser->isSuperAdmin() && $losingAdminRights) {
             $otherSuperAdmins = User::query()
                 ->where('id', '!=', $targetUser->id)
                 ->where('is_active', true)
@@ -408,35 +543,14 @@ final class AdminUserController extends Controller
             if ($otherSuperAdmins === 0) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Cannot remove the last active Super Admin account.',
+                    'message' => $isDeletion
+                        ? 'Cannot remove the last active Super Admin account.'
+                        : 'Cannot remove or deactivate the last active Super Admin account.',
                 ], 422);
             }
         }
 
-        $removedEmail = $targetUser->email;
-        $removedId = $targetUser->id;
-
-        DB::transaction(function () use ($actor, $targetUser, $removedEmail, $removedId): void {
-            Faculty::query()->where('user_id', $removedId)->update(['user_id' => null]);
-            $targetUser->tokens()->delete();
-            $targetUser->delete();
-
-            AuditTrail::query()->create([
-                'actor_user_id' => $actor->id,
-                'entity_type' => 'user',
-                'entity_id' => $removedId,
-                'action' => 'ADMIN_USER_REMOVED',
-                'old_values' => ['email' => $removedEmail],
-                'new_values' => null,
-                'reason' => 'Removed by Super Admin in Access Control Manager',
-                'created_at' => now(),
-            ]);
-        });
-
-        return response()->json([
-            'success' => true,
-            'message' => "User account ({$removedEmail}) removed cleanly.",
-        ]);
+        return null;
     }
 
     /**

@@ -646,33 +646,14 @@ final class LegacyDprExcelImporter
             return $existing;
         }
 
-        $user = null;
-        if (! $isBoardBatch) {
-            $emailSlug = strtolower(preg_replace('/[^A-Za-z0-9]/', '', $facultyCode) ?: 'faculty');
-            $email = "{$emailSlug}@pcp.edu";
-            $user = User::query()->where('email', $email)->first();
-            if ($user === null) {
-                $user = new User([
-                    'name' => $name !== '' ? $name : $facultyCode,
-                    'email' => $email,
-                    'phone' => '9900'.str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT),
-                    'password' => $this->defaultPasswordHash,
-                ]);
-                $user->role = $isHod ? UserRole::ADMIN_HEAD : UserRole::TEACHER;
-                $user->campus_id = $homeCampus->id;
-                $user->is_active = true;
-                $user->save();
-            }
-        }
-
         $faculty = Faculty::query()->create([
-            'user_id' => $user?->id,
+            'user_id' => null,
             'emp_code' => ($empCode !== null && $empCode !== '') ? $empCode : null,
             'faculty_code' => $facultyCode,
             'name' => $name !== '' ? $name : $facultyCode,
             'subject' => $subject !== '' ? $subject : null,
-            'phone' => $user?->phone,
-            'email' => $user?->email,
+            'phone' => null,
+            'email' => null,
             'home_campus_id' => $homeCampus->id,
             'designation' => $designation,
             'default_shift_start' => $shiftOpen ? $shiftOpen.':00' : null,

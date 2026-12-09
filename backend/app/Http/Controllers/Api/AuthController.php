@@ -48,11 +48,20 @@ final class AuthController extends Controller
 
         $user = $this->resolveUserByIdentifier($identifier);
 
-        if ($user === null || ! $user->is_active || ! Hash::check($password, (string) $user->password)) {
+        if ($user === null || ! Hash::check($password, (string) $user->password)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Invalid credentials or inactive account.',
+                'message' => 'Invalid credentials or member not registered by Admin.',
             ], 401);
+        }
+
+        if (! $user->is_active) {
+            $user->tokens()->delete();
+
+            return response()->json([
+                'success' => false,
+                'message' => 'This account is deactivated or not yet activated. All past records remain saved; please contact Super Admin to enable login.',
+            ], 403);
         }
 
         $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;

@@ -717,6 +717,10 @@ export default function LoginPage() {
               )}
             </>
           )}
+
+          <div className="pt-3 border-t border-slate-200/70 text-[11px] text-slate-500 text-center">
+            Member Access Only — accounts must be added &amp; activated by Super Admin.
+          </div>
         </div>
       </div>
     </div>

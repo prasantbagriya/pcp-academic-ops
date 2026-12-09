@@ -227,6 +227,17 @@ export default function FacultyDprPage() {
                       {f.faculty_code} {f.emp_code ? `· ${f.emp_code}` : ""}
                     </span>
                     <div className="flex items-center gap-1">
+                      {f.is_active === false && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            active
+                              ? "bg-rose-500/30 text-rose-100"
+                              : "bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          DEACTIVATED
+                        </span>
+                      )}
                       {(f.campuses?.length || 0) > 1 && (
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${

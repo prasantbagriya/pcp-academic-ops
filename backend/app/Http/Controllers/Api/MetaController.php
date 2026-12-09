@@ -46,7 +46,7 @@ final class MetaController extends Controller
             : [];
         $faculty = $canViewDirectoryData
             ? Faculty::query()
-                ->with(['homeCampus', 'campusAssignments.campus'])
+                ->with(['user:id,is_active', 'homeCampus', 'campusAssignments.campus'])
                 ->orderBy('faculty_code')
                 ->get()
                 ->map(fn (Faculty $f): array => [
@@ -62,6 +62,7 @@ final class MetaController extends Controller
                     'monitoring_enabled' => $f->monitoring_enabled,
                     'include_in_low_duty_audit' => $f->include_in_low_duty_audit,
                     'is_hod_excluded' => $f->is_hod_excluded,
+                    'is_active' => $f->user === null ? true : (bool) $f->user->is_active,
                     'campuses' => $f->campusAssignments->map(fn ($a): array => [
                         'campus_id' => $a->campus_id,
                         'campus_code' => $a->campus?->code,

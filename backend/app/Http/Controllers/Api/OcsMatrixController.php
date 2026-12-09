@@ -299,6 +299,16 @@ final class OcsMatrixController extends Controller
             ], 422);
         }
 
+        if (! empty($data['faculty_id'])) {
+            $assignedFac = Faculty::query()->with('user:id,is_active')->find((int) $data['faculty_id']);
+            if ($assignedFac?->user !== null && ! $assignedFac->user->is_active) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Faculty member {$assignedFac->faculty_code} ({$assignedFac->name}) is deactivated and cannot be assigned new slots. Reactivate them in Users & Access first.",
+                ], 422);
+            }
+        }
+
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskType::from($data['task_type']);
@@ -410,6 +420,17 @@ final class OcsMatrixController extends Controller
                 'success' => false,
                 'message' => 'Building/Room does not belong to the specified Campus.',
             ], 422);
+        }
+
+        $incomingFacId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
+        if ($incomingFacId !== null && $incomingFacId !== $ocsSlot->faculty_id) {
+            $assignedFac = Faculty::query()->with('user:id,is_active')->find($incomingFacId);
+            if ($assignedFac?->user !== null && ! $assignedFac->user->is_active) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Faculty member {$assignedFac->faculty_code} ({$assignedFac->name}) is deactivated and cannot be assigned new slots. Reactivate them in Users & Access first.",
+                ], 422);
+            }
         }
 
         $startTime = $data['start_time'].':00';

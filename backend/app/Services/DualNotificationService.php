@@ -179,6 +179,11 @@ final class DualNotificationService
         string $body,
         array $payload,
     ): int {
+        $resolvedTarget = $targetUser ?? $faculty?->user;
+        if ($resolvedTarget !== null && ! $resolvedTarget->is_active) {
+            return 0;
+        }
+
         $status = 'IN_APP_READY';
         $errorMsg = null;
         $recipient = $faculty?->faculty_code
@@ -226,6 +231,11 @@ final class DualNotificationService
         string $body,
         array $payload,
     ): int {
+        $faculty->loadMissing('user:id,is_active');
+        if ($faculty->user !== null && ! $faculty->user->is_active) {
+            return 0;
+        }
+
         if ($faculty->phone === null || trim($faculty->phone) === '') {
             return 0;
         }

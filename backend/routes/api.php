@@ -27,9 +27,10 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/forgot-password/phone-lookup', [AuthController::class, 'phoneLookup'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/firebase-phone-reset', [AuthController::class, 'resetPasswordWithFirebasePhone'])->middleware('throttle:otp');
 
-    Route::middleware('auth:sanctum')->group(function (): void {
+    Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
+
+    Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         Route::get('/auth/me', [AuthController::class, 'me']);
-        Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::post('/push-subscriptions', [AuthController::class, 'subscribePush']);
         Route::post('/push-subscriptions/test', [AuthController::class, 'testPush']);
 
@@ -131,6 +132,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/', [AdminUserController::class, 'index']);
             Route::post('/', [AdminUserController::class, 'store']);
             Route::put('/{targetUser}', [AdminUserController::class, 'update']);
+            Route::post('/{targetUser}/toggle-active', [AdminUserController::class, 'toggleActive']);
             Route::delete('/{targetUser}', [AdminUserController::class, 'destroy']);
         });
 
