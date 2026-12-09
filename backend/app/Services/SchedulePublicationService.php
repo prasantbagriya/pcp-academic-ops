@@ -47,6 +47,43 @@ final class SchedulePublicationService
                 $taskQuery->where('campus_id', $campusId);
             }
 
+            $priorPubExists = SchedulePublication::query()
+                ->whereDate('schedule_date', $scheduleDate)
+                ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+                ->exists();
+
+            $changedSlots = (clone $slotQuery)
+                ->where(function ($q): void {
+                    $q->where('has_unpublished_changes', true)
+                        ->orWhere('status', ScheduleStatus::DRAFT->value);
+                })
+                ->get(['faculty_id', 'last_change_note', 'batch_display', 'start_time']);
+
+            $changedFacultyIds = $changedSlots
+                ->pluck('faculty_id')
+                ->filter()
+                ->map(fn ($id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+
+            $changeNotesByFaculty = [];
+            foreach ($changedSlots as $changedSlot) {
+                if ($changedSlot->faculty_id === null) {
+                    continue;
+                }
+                $fid = (int) $changedSlot->faculty_id;
+                $note = trim((string) ($changedSlot->last_change_note ?? ''));
+                $timeTag = substr((string) $changedSlot->start_time, 0, 5);
+                $label = $note !== ''
+                    ? "{$timeTag} ({$changedSlot->batch_display}): {$note}"
+                    : "{$timeTag} ({$changedSlot->batch_display}) updated";
+                $changeNotesByFaculty[$fid][] = $label;
+            }
+
+            $isTargetedAlert = $stage === PublicationStage::MORNING_EMERGENCY
+                || ($priorPubExists && $changedFacultyIds !== []);
+
             $slotsCount = $slotQuery->update([
                 'status' => ScheduleStatus::PUBLISHED->value,
                 'has_unpublished_changes' => false,
@@ -68,6 +105,13 @@ final class SchedulePublicationService
 
             if ($campusId !== null) {
                 $facultySummaryQuery->where('campus_id', $campusId);
+            }
+
+            if ($isTargetedAlert) {
+                $facultySummaryQuery->whereIn(
+                    'faculty_id',
+                    $changedFacultyIds !== [] ? $changedFacultyIds : [-1],
+                );
             }
 
             $tasksByFaculty = $facultySummaryQuery->get()->groupBy('faculty_id');
@@ -102,6 +146,13 @@ final class SchedulePublicationService
                     ['field' => 'Release Stage', 'old' => 'Previous / Draft', 'new' => $stageLabel],
                     ['field' => 'Total Schedule', 'old' => '—', 'new' => "{$tasks->count()} tasks ({$hoursText} hrs)"],
                 ];
+                if (! empty($changeNotesByFaculty[(int) $facId])) {
+                    $changes[] = [
+                        'field' => 'Updated Slots',
+                        'old' => 'Modified',
+                        'new' => implode('; ', array_slice(array_values(array_unique($changeNotesByFaculty[(int) $facId])), 0, 4)),
+                    ];
+                }
                 if ($clashCount > 0) {
                     $changes[] = ['field' => 'Clashes Flagged', 'old' => '0', 'new' => "{$clashCount} conflict(s) require attention"];
                 }

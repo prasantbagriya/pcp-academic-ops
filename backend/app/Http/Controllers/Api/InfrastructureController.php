@@ -15,6 +15,7 @@ use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
 use App\Models\User;
+use App\Support\ListPagination;
 use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -62,10 +63,13 @@ final class InfrastructureController extends Controller
             ->values()
             ->all();
 
+        $paginated = ListPagination::slice($campuses, $request, 20);
+
         return response()->json([
             'success' => true,
             'data' => [
-                'campuses' => $campuses,
+                'campuses' => $paginated['items'],
+                'meta' => $paginated['meta'],
             ],
         ]);
     }
@@ -222,10 +226,13 @@ final class InfrastructureController extends Controller
             ->values()
             ->all();
 
+        $paginated = ListPagination::slice($divisions, $request, 20);
+
         return response()->json([
             'success' => true,
             'data' => [
-                'divisions' => $divisions,
+                'divisions' => $paginated['items'],
+                'meta' => $paginated['meta'],
             ],
         ]);
     }
@@ -407,10 +414,13 @@ final class InfrastructureController extends Controller
             ->values()
             ->all();
 
+        $paginated = ListPagination::slice($buildings, $request, 20);
+
         return response()->json([
             'success' => true,
             'data' => [
-                'buildings' => $buildings,
+                'buildings' => $paginated['items'],
+                'meta' => $paginated['meta'],
             ],
         ]);
     }
@@ -605,11 +615,14 @@ final class InfrastructureController extends Controller
             ->values()
             ->all();
 
+        $paginated = ListPagination::slice($rooms, $request, 20);
+
         return response()->json([
             'success' => true,
             'data' => [
-                'rooms' => $rooms,
+                'rooms' => $paginated['items'],
                 'floor_options' => RoomFloorResolver::standardFloorOptions(),
+                'meta' => $paginated['meta'],
             ],
         ]);
     }
@@ -788,6 +801,90 @@ final class InfrastructureController extends Controller
             'success' => true,
             'archived' => false,
             'message' => "Room '{$roomNo}' removed cleanly.",
+        ]);
+    }
+
+    public function setupLookups(): JsonResponse
+    {
+        $campuses = Campus::query()
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'code', 'name', 'short_name', 'is_active', 'sort_order'])
+            ->map(fn (Campus $c): array => [
+                'id' => $c->id,
+                'code' => $c->code,
+                'name' => $c->name,
+                'short_name' => $c->short_name,
+                'is_active' => (bool) $c->is_active,
+                'sort_order' => (int) $c->sort_order,
+                'divisions_count' => 0,
+                'buildings_count' => 0,
+                'rooms_count' => 0,
+                'batches_count' => 0,
+            ])
+            ->values()
+            ->all();
+
+        $divisions = OcsDivision::query()
+            ->with('campus:id,code,name')
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (OcsDivision $d): array => [
+                'id' => $d->id,
+                'campus_id' => $d->campus_id,
+                'campus_code' => $d->campus?->code,
+                'campus_name' => $d->campus?->name,
+                'code' => $d->code,
+                'name' => $d->name,
+                'stream' => $d->stream,
+                'is_active' => (bool) ($d->is_active ?? true),
+                'sort_order' => (int) $d->sort_order,
+                'batches_count' => 0,
+                'slots_count' => 0,
+            ])
+            ->values()
+            ->all();
+
+        $buildings = Building::query()
+            ->with('campus:id,code,name')
+            ->orderByDesc('is_active')
+            ->orderBy('campus_id')
+            ->orderBy('sort_order')
+            ->orderBy('code')
+            ->get()
+            ->map(fn (Building $b): array => [
+                'id' => $b->id,
+                'campus_id' => $b->campus_id,
+                'campus_code' => $b->campus?->code,
+                'campus_name' => $b->campus?->name,
+                'code' => $b->code,
+                'name' => $b->name,
+                'stream' => $b->stream,
+                'is_active' => (bool) ($b->is_active ?? true),
+                'sort_order' => (int) $b->sort_order,
+                'rooms_count' => 0,
+            ])
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'campuses' => $campuses,
+                'divisions' => $divisions,
+                'buildings' => $buildings,
+                'floor_options' => RoomFloorResolver::standardFloorOptions(),
+                'counts' => [
+                    'campuses' => count($campuses),
+                    'divisions' => count($divisions),
+                    'buildings' => count($buildings),
+                    'rooms' => Room::query()->count(),
+                    'batches' => Batch::query()->count(),
+                ],
+            ],
         ]);
     }
 }

@@ -14,7 +14,9 @@ import {
   UserX,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { LoadingState } from "@/components/LoadingState";
+import { PaginationFooter } from "@/components/PaginationFooter";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -22,6 +24,13 @@ import type { Campus, ManagedUserItem, PermissionMeta, UserRole } from "@/lib/ty
 
 interface AdminUsersResponse {
   users: ManagedUserItem[];
+  meta?: {
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+    paginated?: boolean;
+  };
   permission_catalog: PermissionMeta[];
   role_defaults: Record<string, string[]>;
   roles: Array<{ value: UserRole; label: string }>;
@@ -44,6 +53,28 @@ interface AdminUsersResponse {
   }>;
 }
 
+interface PendingConfirmState {
+  open: boolean;
+  title: string;
+  description: string;
+  details?: string;
+  safetyNote?: string;
+  confirmLabel: string;
+  tone: "danger" | "warning" | "primary";
+  busy: boolean;
+  action: (() => Promise<void>) | null;
+}
+
+const EMPTY_CONFIRM: PendingConfirmState = {
+  open: false,
+  title: "",
+  description: "",
+  confirmLabel: "Confirm",
+  tone: "danger",
+  busy: false,
+  action: null,
+};
+
 export default function UsersAccessControlPage() {
   const { user, loading } = useAuthGuard({ permissions: ["user_access_management"] });
   const [payload, setPayload] = useState<AdminUsersResponse | null>(null);
@@ -51,7 +82,9 @@ export default function UsersAccessControlPage() {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
+  const [page, setPage] = useState(1);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [confirmState, setConfirmState] = useState<PendingConfirmState>(EMPTY_CONFIRM);
 
   // Side Drawer for Create / Edit User & Permissions
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -81,6 +114,8 @@ export default function UsersAccessControlPage() {
     setBusy(true);
     try {
       const qs = new URLSearchParams();
+      qs.set("page", String(page));
+      qs.set("per_page", "20");
       if (roleFilter !== "ALL") qs.set("role", roleFilter);
       if (statusFilter !== "ALL") qs.set("status", statusFilter);
       if (search.trim()) qs.set("search", search.trim());
@@ -88,10 +123,14 @@ export default function UsersAccessControlPage() {
         `/admin/users?${qs.toString()}`
       );
       setPayload(res.data);
+      const resPage = res.data?.meta?.current_page;
+      if (resPage && resPage !== page) {
+        setPage(resPage);
+      }
     } finally {
       setBusy(false);
     }
-  }, [roleFilter, statusFilter, search]);
+  }, [page, roleFilter, statusFilter, search]);
 
   useEffect(() => {
     if (!user) return;
@@ -214,48 +253,69 @@ export default function UsersAccessControlPage() {
     }
   }
 
-  async function handleToggleActive(u: ManagedUserItem) {
-    if (u.is_active) {
-      const confirmed = window.confirm(
-        `Deactivate "${u.name}" (${u.role_label})?\n\nAll past schedules, DPRs, EOD logs, and reports remain 100% saved, while login and active sessions will be blocked immediately.`
-      );
-      if (!confirmed) return;
-    }
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>(
-        `/admin/users/${u.id}/toggle-active`,
-        {
-          method: "POST",
-          body: JSON.stringify({ is_active: !u.is_active }),
+  function handleToggleActive(u: ManagedUserItem) {
+    const deactivating = u.is_active;
+    setConfirmState({
+      open: true,
+      title: deactivating ? `Deactivate ${u.name}?` : `Reactivate ${u.name}?`,
+      description: deactivating
+        ? `Are you sure you want to deactivate "${u.name}" (${u.role_label})? Their login and active sessions will be blocked immediately.`
+        : `Reactivate "${u.name}" (${u.role_label}) so they can sign in and receive new assignments again?`,
+      details: `${u.email}${u.faculty?.faculty_code ? ` · Code ${u.faculty.faculty_code}` : ""}`,
+      safetyNote: deactivating
+        ? "All historical OCS schedules, DPR submissions, EOD logs, objections, and reports remain 100% preserved."
+        : "Previously retained schedules, EOD logs, and historical reports remain intact.",
+      confirmLabel: deactivating ? "Deactivate User" : "Reactivate User",
+      tone: deactivating ? "warning" : "primary",
+      busy: false,
+      action: async () => {
+        try {
+          const res = await apiRequest<{ success: boolean; message: string }>(
+            `/admin/users/${u.id}/toggle-active`,
+            {
+              method: "POST",
+              body: JSON.stringify({ is_active: !u.is_active }),
+            }
+          );
+          setBanner({ type: "ok", text: res.message });
+          await loadUsers();
+        } catch (err) {
+          setBanner({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update account status.",
+          });
         }
-      );
-      setBanner({ type: "ok", text: res.message });
-      await loadUsers();
-    } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to update account status.",
-      });
-    }
+      },
+    });
   }
 
-  async function handleDeleteUser(u: ManagedUserItem) {
-    if (!window.confirm(`Remove user account "${u.name}" (${u.email}) permanently?`)) {
-      return;
-    }
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>(
-        `/admin/users/${u.id}`,
-        { method: "DELETE" }
-      );
-      setBanner({ type: "ok", text: res.message });
-      await loadUsers();
-    } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove user.",
-      });
-    }
+  function handleDeleteUser(u: ManagedUserItem) {
+    setConfirmState({
+      open: true,
+      title: `Remove ${u.name}?`,
+      description: `Confirm action for "${u.name}" (${u.email}). If historical records exist, the account will be deactivated safely instead of deleting old logs.`,
+      details: `Role: ${u.role_label}${u.faculty?.faculty_code ? ` · Faculty ${u.faculty.faculty_code}` : ""}`,
+      safetyNote:
+        "Historical schedules, DPR records, and audit reports are never erased; accounts with history are deactivated automatically.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      busy: false,
+      action: async () => {
+        try {
+          const res = await apiRequest<{ success: boolean; message: string }>(
+            `/admin/users/${u.id}`,
+            { method: "DELETE" }
+          );
+          setBanner({ type: "ok", text: res.message });
+          await loadUsers();
+        } catch (err) {
+          setBanner({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove user.",
+          });
+        }
+      },
+    });
   }
 
   if (loading || !user) {
@@ -313,7 +373,10 @@ export default function UsersAccessControlPage() {
                 <button
                   key={chip.id}
                   type="button"
-                  onClick={() => setRoleFilter(chip.id)}
+                  onClick={() => {
+                    setRoleFilter(chip.id);
+                    setPage(1);
+                  }}
                   className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
                     roleFilter === chip.id
                       ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
@@ -334,7 +397,10 @@ export default function UsersAccessControlPage() {
                 <button
                   key={st.id}
                   type="button"
-                  onClick={() => setStatusFilter(st.id as "ALL" | "ACTIVE" | "INACTIVE")}
+                  onClick={() => {
+                    setStatusFilter(st.id as "ALL" | "ACTIVE" | "INACTIVE");
+                    setPage(1);
+                  }}
                   className={`px-2.5 min-h-[34px] py-1 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
                     statusFilter === st.id
                       ? st.id === "INACTIVE"
@@ -355,7 +421,10 @@ export default function UsersAccessControlPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search by user name, email, phone, employee code, or faculty code..."
                 className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
               />
@@ -377,7 +446,7 @@ export default function UsersAccessControlPage() {
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] flex items-center justify-between text-xs font-bold text-[#010440]">
             <span className="inline-flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-[#3B4FBF]" />
-              Managed User Accounts ({usersList.length})
+              Managed User Accounts ({payload?.meta?.total ?? usersList.length})
             </span>
             <span className="text-[11px] text-slate-500 font-normal">
               Granular permissions control sidebar routes &amp; API endpoints live
@@ -527,6 +596,18 @@ export default function UsersAccessControlPage() {
                 </tbody>
               </table>
             </div>
+          )}
+
+          {payload?.meta && (
+            <PaginationFooter
+              page={payload.meta.current_page}
+              lastPage={payload.meta.last_page}
+              total={payload.meta.total}
+              perPage={payload.meta.per_page}
+              itemLabel="users"
+              busy={busy}
+              onPageChange={(nextPage) => setPage(nextPage)}
+            />
           )}
         </div>
       </div>
@@ -867,6 +948,27 @@ export default function UsersAccessControlPage() {
           </div>
         </form>
       </SideDrawer>
+
+      <ConfirmActionModal
+        open={confirmState.open}
+        title={confirmState.title}
+        description={confirmState.description}
+        details={confirmState.details}
+        safetyNote={confirmState.safetyNote}
+        confirmLabel={confirmState.confirmLabel}
+        tone={confirmState.tone}
+        busy={confirmState.busy}
+        onCancel={() => setConfirmState(EMPTY_CONFIRM)}
+        onConfirm={async () => {
+          if (!confirmState.action) return;
+          setConfirmState((prev) => ({ ...prev, busy: true }));
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmState(EMPTY_CONFIRM);
+          }
+        }}
+      />
     </AppShell>
   );
 }

@@ -9,6 +9,7 @@ use App\Models\AuditTrail;
 use App\Models\Batch;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
+use App\Support\ListPagination;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -67,10 +68,13 @@ final class BatchController extends Controller
             'slots_count' => (int) ($slotCounts[$b->id] ?? 0),
         ])->values()->all();
 
+        $paginated = ListPagination::slice($serialized, $request, 20);
+
         return response()->json([
             'success' => true,
             'data' => [
-                'batches' => $serialized,
+                'batches' => $paginated['items'],
+                'meta' => $paginated['meta'],
             ],
         ]);
     }

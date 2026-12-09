@@ -137,7 +137,7 @@ const NAV_ITEMS: NavItem[] = [
     showOnMobileBar: false,
     group: "Account & Admin",
     icon: <Building2 className="w-4 h-4 shrink-0" />,
-    permissions: ["ocs_scheduler", "user_access_management"],
+    permissions: ["user_access_management"],
   },
 ];
 

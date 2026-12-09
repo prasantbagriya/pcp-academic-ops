@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BellRing,
@@ -27,9 +27,11 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { LoadingState } from "@/components/LoadingState";
+import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
-import { useAuthGuard } from "@/lib/useAuthGuard";
+import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
   ClashDetails,
@@ -181,7 +183,10 @@ export default function OcsMatrixPage() {
   const { user, loading } = useAuthGuard({ permissions: ["ocs_scheduler"] });
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [selectedCampusFilter, setSelectedCampusFilter] = useState<string>("ALL");
-  const [selectedDivId, setSelectedDivId] = useState<string>("ALL");
+  const canManageSetup = userHasPermission(user, "user_access_management");
+  const divInitializedRef = useRef(false);
+  const [selectedDivId, setSelectedDivId] = useState<string>("");
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [scheduleDate, setScheduleDate] = useState("2026-12-08");
   const [matrix, setMatrix] = useState<MatrixResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -254,6 +259,13 @@ export default function OcsMatrixPage() {
       .then((res) => {
         if (cancelled) return;
         setMeta(res.data);
+        if (!divInitializedRef.current) {
+          divInitializedRef.current = true;
+          const firstDiv =
+            (res.data.ocs_divisions || []).find((d) => d.is_active !== false) ||
+            res.data.ocs_divisions?.[0];
+          setSelectedDivId(firstDiv ? String(firstDiv.id) : "ALL");
+        }
         if (
           res.data.available_dates.length > 0 &&
           !res.data.available_dates.includes("2026-12-08")
@@ -268,7 +280,7 @@ export default function OcsMatrixPage() {
   }, [user]);
 
   const loadMatrix = useCallback(async () => {
-    if (!scheduleDate) return;
+    if (!scheduleDate || !selectedDivId) return;
     setBusy(true);
     try {
       const qs = new URLSearchParams();
@@ -276,6 +288,7 @@ export default function OcsMatrixPage() {
       if (selectedDivId === "ALL") qs.set("all", "1");
       if (selectedCampusFilter !== "ALL") qs.set("campus_id", selectedCampusFilter);
       qs.set("date", scheduleDate);
+      qs.set("mode", viewMode === "pdf" ? "pdf" : "compact");
       const res = await apiRequest<{ success: boolean; data: MatrixResponse }>(
         `/ocs/matrix?${qs.toString()}`
       );
@@ -292,7 +305,7 @@ export default function OcsMatrixPage() {
     } finally {
       setBusy(false);
     }
-  }, [selectedDivId, selectedCampusFilter, scheduleDate, stageManuallyChosen]);
+  }, [selectedDivId, selectedCampusFilter, scheduleDate, stageManuallyChosen, viewMode]);
 
   useEffect(() => {
     if (!user) return;
@@ -998,7 +1011,7 @@ export default function OcsMatrixPage() {
               OCS Division / Sheet
             </span>
             <select
-              value={selectedDivId}
+              value={selectedDivId || "ALL"}
               onChange={(e) => {
                 setSelectedDivId(e.target.value);
                 setSelectedBuildingCode("ALL");
@@ -1988,38 +2001,20 @@ export default function OcsMatrixPage() {
       )}
 
       {/* Right Slide-Over Slot Inspector Drawer */}
-      {drawerOpen && activeDrawerDivision && (
-        <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
-          onClick={() => setDrawerOpen(false)}
-        >
-          <div
-            className="bg-white h-full max-w-md w-full border-l border-slate-200 flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 bg-[#010440] text-white flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold">
-                  {editingSlot ? `Edit Slot #${editingSlot.id}` : "Create OCS Slot"}
-                </h3>
-                <p className="text-[11px] text-[#CCD3D9]/80 mt-0.5">
-                  {activeDrawerDivision.name} · <span className="tabular-nums">{scheduleDate}</span>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="p-1.5 rounded-[4px] border border-white/30 hover:border-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={saveSlot}
-              className="flex-1 overflow-y-auto ocs-scroll p-5 space-y-4"
-            >
-              <div>
+      <SideDrawer
+        open={Boolean(drawerOpen && activeDrawerDivision)}
+        onClose={() => setDrawerOpen(false)}
+        title={editingSlot ? `Edit Slot #${editingSlot.id}` : "Create OCS Slot"}
+        subtitle={
+          activeDrawerDivision
+            ? `${activeDrawerDivision.name} · ${scheduleDate}`
+            : scheduleDate
+        }
+        widthClass="max-w-md"
+      >
+        {activeDrawerDivision && (
+          <form onSubmit={saveSlot} className="card-clean rounded-md p-4 bg-white space-y-4">
+            <div>
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
                   OCS Division / Wing
                 </label>
@@ -2230,12 +2225,14 @@ export default function OcsMatrixPage() {
                   <label className="block text-xs font-semibold text-[#010440]">
                     Batch ({activeDrawerDivision.name})
                   </label>
-                  <Link
-                    href="/setup"
-                    className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
-                  >
-                    Manage Batches in Setup →
-                  </Link>
+                  {canManageSetup && (
+                    <Link
+                      href="/setup"
+                      className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
+                    >
+                      Manage Batches in Setup →
+                    </Link>
+                  )}
                 </div>
 
                 <select
@@ -2303,7 +2300,7 @@ export default function OcsMatrixPage() {
                 {editingSlot ? (
                   <button
                     type="button"
-                    onClick={deleteSlot}
+                    onClick={() => setDeleteConfirmOpen(true)}
                     disabled={saving}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
                   >
@@ -2331,42 +2328,21 @@ export default function OcsMatrixPage() {
                   </button>
                 </div>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </SideDrawer>
 
       {/* Right Slide-Over Schedule Set Copy / Text Editor & Publish Drawer */}
-      {textSetDrawerOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
-          onClick={() => setTextSetDrawerOpen(false)}
-        >
-          <div
-            className="bg-white h-full max-w-2xl w-full border-l border-slate-200 flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 sm:px-5 py-3.5 bg-[#010440] text-white flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold truncate">
-                  Schedule Set — Copy, Text Editor &amp; Publish
-                </h3>
-                <p className="text-[11px] text-[#CCD3D9]/85 mt-0.5 truncate">
-                  Source: <span className="tabular-nums">{scheduleDate}</span> · {textEditorScopeLabel} ·{" "}
-                  <span className="tabular-nums">{textEditorSlotsCount}</span> slots
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTextSetDrawerOpen(false)}
-                className="p-1.5 rounded-[4px] border border-white/30 hover:border-white shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      <SideDrawer
+        open={textSetDrawerOpen}
+        onClose={() => setTextSetDrawerOpen(false)}
+        title="Schedule Set — Copy, Text Editor & Publish"
+        subtitle={`Source: ${scheduleDate} · ${textEditorScopeLabel} · ${textEditorSlotsCount} slots`}
+        widthClass="max-w-2xl"
+      >
+        <div className="flex flex-col min-h-full bg-white card-clean rounded-md overflow-hidden">
             {/* Segmented Mode Switcher */}
-            <div className="px-4 sm:px-5 pt-3 pb-2.5 bg-[#F6F8FA] border-b border-slate-200/70">
+            <div className="px-4 py-3 bg-[#F6F8FA] border-b border-slate-200/70">
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
@@ -2676,9 +2652,8 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
             )}
-          </div>
         </div>
-      )}
+      </SideDrawer>
 
       {/* ? Column Details Modal */}
       {inspectingCol && (() => {
@@ -2794,12 +2769,14 @@ export default function OcsMatrixPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    <Link
-                      href="/setup"
-                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] font-semibold text-[#010440]"
-                    >
-                      Edit Floor/Room
-                    </Link>
+                    {canManageSetup && (
+                      <Link
+                        href="/setup"
+                        className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] font-semibold text-[#010440]"
+                      >
+                        Edit Floor/Room
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -2896,12 +2873,16 @@ export default function OcsMatrixPage() {
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                <Link
-                  href="/setup"
-                  className="text-xs font-semibold text-[#3B4FBF] hover:underline"
-                >
-                  Configure Campuses, Divisions, Rooms &amp; Batches →
-                </Link>
+                {canManageSetup ? (
+                  <Link
+                    href="/setup"
+                    className="text-xs font-semibold text-[#3B4FBF] hover:underline"
+                  >
+                    Configure Campuses, Divisions, Rooms &amp; Batches →
+                  </Link>
+                ) : (
+                  <span />
+                )}
                 <button
                   type="button"
                   onClick={() => setTableInfoOpen(false)}
@@ -2914,6 +2895,26 @@ export default function OcsMatrixPage() {
           </div>
         </div>
       )}
+
+      <ConfirmActionModal
+        open={deleteConfirmOpen}
+        title={editingSlot ? `Delete OCS Slot #${editingSlot.id}?` : "Delete OCS Slot?"}
+        description="Confirm removal of this timetable slot from the OCS matrix and linked Faculty DPR for this date."
+        details={
+          editingSlot
+            ? `${editingSlot.start_time}–${editingSlot.end_time} · ${editingSlot.batch_display} · ${editingSlot.room_no || "Unassigned Room"}`
+            : undefined
+        }
+        safetyNote="If this slot was already published, the assigned teacher receives a direct slot-removal alert."
+        confirmLabel="Confirm Delete Slot"
+        tone="danger"
+        busy={saving}
+        onCancel={() => setDeleteConfirmOpen(false)}
+        onConfirm={async () => {
+          await deleteSlot();
+          setDeleteConfirmOpen(false);
+        }}
+      />
     </AppShell>
   );
 }

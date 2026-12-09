@@ -238,9 +238,10 @@ final class OcsMatrixController extends Controller
             ];
         })->values()->all();
 
+        $mode = strtolower(trim((string) $request->query('mode', 'full')));
         $publicationCampusId = $division?->campus_id ?? ($campusId > 0 ? $campusId : null);
         $publicationMeta = $this->publicationService->recommendedStageForDate($date, $publicationCampusId);
-        $pdfDivisions = $this->buildPdfDivisions($matchingDivisions, $slots);
+        $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots);
         $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $slots);
         $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId);
 

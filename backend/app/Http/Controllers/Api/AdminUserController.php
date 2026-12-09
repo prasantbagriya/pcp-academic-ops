@@ -16,6 +16,7 @@ use App\Models\PunctualityObjection;
 use App\Models\SchedulePublication;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use App\Support\ListPagination;
 use App\Support\PermissionCatalog;
 use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
@@ -69,44 +70,53 @@ final class AdminUserController extends Controller
             ->values()
             ->all();
 
-        $roleDefaults = [];
-        foreach (UserRole::cases() as $roleCase) {
-            $roleDefaults[$roleCase->value] = PermissionCatalog::defaultsForRole(
-                $roleCase,
-                $roleCase === UserRole::ADMIN_HEAD,
-            );
+        $paginated = ListPagination::slice($users, $request, 20);
+        $includeLookups = $request->query('lookups', '1') !== '0';
+
+        $data = [
+            'users' => $paginated['items'],
+            'meta' => $paginated['meta'],
+        ];
+
+        if ($includeLookups) {
+            $roleDefaults = [];
+            foreach (UserRole::cases() as $roleCase) {
+                $roleDefaults[$roleCase->value] = PermissionCatalog::defaultsForRole(
+                    $roleCase,
+                    $roleCase === UserRole::ADMIN_HEAD,
+                );
+            }
+
+            $data['permission_catalog'] = PermissionCatalog::all();
+            $data['role_defaults'] = $roleDefaults;
+            $data['roles'] = array_map(fn (UserRole $r): array => [
+                'value' => $r->value,
+                'label' => $r->label(),
+            ], UserRole::cases());
+            $data['campuses'] = Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']);
+            $data['buildings'] = Building::query()
+                ->with('campus:id,code')
+                ->orderBy('sort_order')
+                ->get(['id', 'campus_id', 'code', 'name'])
+                ->map(fn (Building $b): array => [
+                    'id' => $b->id,
+                    'campus_id' => $b->campus_id,
+                    'campus_code' => $b->campus?->code,
+                    'code' => $b->code,
+                    'name' => $b->name,
+                ])
+                ->values()
+                ->all();
+            $data['floor_options'] = RoomFloorResolver::standardFloorOptions();
+            $data['unlinked_faculty'] = Faculty::query()
+                ->whereNull('user_id')
+                ->orderBy('faculty_code')
+                ->get(['id', 'faculty_code', 'emp_code', 'name', 'subject', 'home_campus_id']);
         }
 
         return response()->json([
             'success' => true,
-            'data' => [
-                'users' => $users,
-                'permission_catalog' => PermissionCatalog::all(),
-                'role_defaults' => $roleDefaults,
-                'roles' => array_map(fn (UserRole $r): array => [
-                    'value' => $r->value,
-                    'label' => $r->label(),
-                ], UserRole::cases()),
-                'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
-                'buildings' => Building::query()
-                    ->with('campus:id,code')
-                    ->orderBy('sort_order')
-                    ->get(['id', 'campus_id', 'code', 'name'])
-                    ->map(fn (Building $b): array => [
-                        'id' => $b->id,
-                        'campus_id' => $b->campus_id,
-                        'campus_code' => $b->campus?->code,
-                        'code' => $b->code,
-                        'name' => $b->name,
-                    ])
-                    ->values()
-                    ->all(),
-                'floor_options' => RoomFloorResolver::standardFloorOptions(),
-                'unlinked_faculty' => Faculty::query()
-                    ->whereNull('user_id')
-                    ->orderBy('faculty_code')
-                    ->get(['id', 'faculty_code', 'emp_code', 'name', 'subject', 'home_campus_id']),
-            ],
+            'data' => $data,
         ]);
     }
 

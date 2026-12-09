@@ -348,4 +348,116 @@ final class InfrastructureManagementTest extends TestCase
         $this->assertDatabaseHas('ocs_slots', ['id' => $slotId]);
         $this->assertDatabaseHas('monitoring_logs', ['dpr_task_id' => $taskId]);
     }
+
+    public function test_only_super_admin_with_user_access_management_can_manage_setup_and_compact_matrix_skips_pdf(): void
+    {
+        $scheduler = User::query()->create([
+            'name' => 'Line Scheduler Only',
+            'email' => 'line.sched@pcp.edu',
+            'password' => bcrypt('Sched@2026'),
+            'is_active' => true,
+            'is_super_admin' => false,
+            'campus_id' => $this->parc->id,
+        ]);
+        $scheduler->role = UserRole::SCHEDULER;
+        $scheduler->save();
+
+        Sanctum::actingAs($scheduler, [UserRole::SCHEDULER->value]);
+
+        // Scheduler cannot access setup CRUD / master creation endpoints or users management
+        $this->getJson('/api/v1/ocs/setup-lookups')->assertStatus(403);
+        $this->getJson('/api/v1/ocs/campuses')->assertStatus(403);
+        $this->postJson('/api/v1/ocs/campuses', ['code' => 'NOPE', 'name' => 'Blocked'])->assertStatus(403);
+        $this->getJson('/api/v1/ocs/divisions')->assertStatus(403);
+        $this->getJson('/api/v1/ocs/buildings')->assertStatus(403);
+        $this->getJson('/api/v1/ocs/rooms')->assertStatus(403);
+        $this->getJson('/api/v1/ocs/batches')->assertStatus(403);
+        $this->getJson('/api/v1/admin/users')->assertStatus(403);
+
+        // Scheduler CAN read OCS matrix, and ?mode=compact omits heavy pdf_divisions payload
+        Sanctum::actingAs($this->admin);
+        $b5 = Building::query()->where('campus_id', $this->parc->id)->where('code', 'B5')->firstOrFail();
+        $room = Room::query()->create([
+            'campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_no' => 'B5-COMPACT-1',
+            'room_type' => 'CLASSROOM',
+            'floor_number' => 1,
+            'floor_label' => '1st Floor',
+            'is_active' => true,
+        ]);
+        $fac = Faculty::query()->create([
+            'faculty_code' => 'CMP01',
+            'name' => 'Compact Matrix Teacher',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->parc->id,
+        ]);
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->parcJee->id,
+            'schedule_date' => '2026-12-08',
+            'campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_id' => $room->id,
+            'faculty_id' => $fac->id,
+            'batch_display' => 'J-Compact Batch',
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+        ])->assertCreated();
+
+        Sanctum::actingAs($scheduler, [UserRole::SCHEDULER->value]);
+        $compactRes = $this->getJson("/api/v1/ocs/matrix?division_id={$this->parcJee->id}&date=2026-12-08&mode=compact")
+            ->assertOk();
+        $this->assertSame([], $compactRes->json('data.pdf_divisions'));
+        $this->assertNotEmpty($compactRes->json('data.slots'));
+
+        $pdfRes = $this->getJson("/api/v1/ocs/matrix?division_id={$this->parcJee->id}&date=2026-12-08&mode=pdf")
+            ->assertOk();
+        $this->assertNotEmpty($pdfRes->json('data.pdf_divisions'));
+    }
+
+    public function test_setup_and_users_endpoints_return_pagination_meta_when_requested(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $b5 = Building::query()->where('campus_id', $this->parc->id)->where('code', 'B5')->firstOrFail();
+        foreach (['P-101', 'P-102', 'P-103'] as $idx => $roomNo) {
+            Room::query()->create([
+                'campus_id' => $this->parc->id,
+                'building_id' => $b5->id,
+                'room_no' => $roomNo,
+                'room_type' => 'CLASSROOM',
+                'floor_number' => 1,
+                'floor_label' => '1st Floor',
+                'is_active' => true,
+            ]);
+            Batch::query()->create([
+                'campus_id' => $this->parc->id,
+                'ocs_division_id' => $this->parcJee->id,
+                'code' => "PAG-B-{$idx}",
+                'name' => "Paginated Batch {$idx}",
+                'short_class_label' => '11th JEE',
+                'is_active' => true,
+            ]);
+        }
+
+        $rPage1 = $this->getJson('/api/v1/ocs/rooms?page=1&per_page=2')->assertOk();
+        $rPage2 = $this->getJson('/api/v1/ocs/rooms?page=2&per_page=2')->assertOk();
+        $this->assertCount(2, $rPage1->json('data.rooms'));
+        $this->assertSame(1, $rPage1->json('data.meta.current_page'));
+        $this->assertTrue($rPage1->json('data.meta.total') >= 3);
+        $this->assertNotEquals(
+            array_column($rPage1->json('data.rooms'), 'id'),
+            array_column($rPage2->json('data.rooms'), 'id'),
+        );
+
+        $bPage1 = $this->getJson('/api/v1/ocs/batches?page=1&per_page=2')->assertOk();
+        $this->assertCount(2, $bPage1->json('data.batches'));
+        $this->assertSame(2, $bPage1->json('data.meta.per_page'));
+
+        $uPage1 = $this->getJson('/api/v1/admin/users?page=1&per_page=2&lookups=0')->assertOk();
+        $this->assertLessThanOrEqual(2, count($uPage1->json('data.users')));
+        $this->assertArrayNotHasKey('campuses', $uPage1->json('data'));
+        $this->assertSame(1, $uPage1->json('data.meta.current_page'));
+    }
 }

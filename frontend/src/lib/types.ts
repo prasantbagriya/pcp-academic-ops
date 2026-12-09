@@ -42,6 +42,7 @@ export interface OcsDivision {
   code: string;
   name: string;
   stream: string;
+  is_active?: boolean;
   campus?: Campus;
 }
 

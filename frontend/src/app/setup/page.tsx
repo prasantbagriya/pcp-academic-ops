@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { LoadingState } from "@/components/LoadingState";
+import { PaginationFooter } from "@/components/PaginationFooter";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -29,6 +31,35 @@ import {
 } from "lucide-react";
 
 type SetupTab = "campuses" | "divisions" | "buildings" | "rooms" | "batches";
+
+interface PageMeta {
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+}
+
+interface PendingConfirmState {
+  open: boolean;
+  title: string;
+  description: string;
+  details?: string;
+  safetyNote?: string;
+  confirmLabel: string;
+  tone: "danger" | "warning" | "primary";
+  busy: boolean;
+  action: (() => Promise<void>) | null;
+}
+
+const EMPTY_CONFIRM: PendingConfirmState = {
+  open: false,
+  title: "",
+  description: "",
+  confirmLabel: "Confirm",
+  tone: "danger",
+  busy: false,
+  action: null,
+};
 
 const BUILDING_STREAMS = ["NEET", "JEE", "MIXED", "ALL"] as const;
 const DIVISION_STREAMS = ["NEET", "JEE", "PRE_FDN", "MIXED", "ALL"] as const;
@@ -65,17 +96,39 @@ const SHORT_CLASS_SUGGESTIONS = [
 
 export default function SetupMasterPage() {
   const { user, loading: authLoading } = useAuthGuard({
-    permissions: ["ocs_scheduler", "user_access_management"],
+    permissions: ["user_access_management"],
   });
 
   const [activeTab, setActiveTab] = useState<SetupTab>("campuses");
   const [loading, setLoading] = useState(true);
+  const [lookupsReady, setLookupsReady] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerErr, setDrawerErr] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
+  const [confirmState, setConfirmState] = useState<PendingConfirmState>(EMPTY_CONFIRM);
+
+  const [lookupCampuses, setLookupCampuses] = useState<CampusManagedItem[]>([]);
+  const [lookupDivisions, setLookupDivisions] = useState<OcsDivisionManagedItem[]>([]);
+  const [lookupBuildings, setLookupBuildings] = useState<BuildingManagedItem[]>([]);
+  const [lookupCounts, setLookupCounts] = useState<Record<SetupTab, number>>({
+    campuses: 0,
+    divisions: 0,
+    buildings: 0,
+    rooms: 0,
+    batches: 0,
+  });
+
+  const [tabPage, setTabPage] = useState<Record<SetupTab, number>>({
+    campuses: 1,
+    divisions: 1,
+    buildings: 1,
+    rooms: 1,
+    batches: 1,
+  });
+  const [tabMeta, setTabMeta] = useState<Partial<Record<SetupTab, PageMeta>>>({});
 
   // Campuses / Wings state
   const [campuses, setCampuses] = useState<CampusManagedItem[]>([]);
@@ -145,41 +198,34 @@ export default function SetupMasterPage() {
   const [batchActive, setBatchActive] = useState(true);
   const [batchSaving, setBatchSaving] = useState(false);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadLookups = useCallback(async () => {
     try {
-      const [campusRes, divRes, bldRes, roomRes, batchRes] = await Promise.all([
-        apiRequest<{ success: boolean; data: { campuses: CampusManagedItem[] } }>(
-          "/ocs/campuses"
-        ),
-        apiRequest<{ success: boolean; data: { divisions: OcsDivisionManagedItem[] } }>(
-          "/ocs/divisions"
-        ),
-        apiRequest<{ success: boolean; data: { buildings: BuildingManagedItem[] } }>(
-          "/ocs/buildings"
-        ),
-        apiRequest<{
-          success: boolean;
-          data: { rooms: RoomManagedItem[]; floor_options?: string[] };
-        }>("/ocs/rooms"),
-        apiRequest<{ success: boolean; data: { batches: Batch[] } }>("/ocs/batches"),
-      ]);
+      const res = await apiRequest<{
+        success: boolean;
+        data: {
+          campuses: CampusManagedItem[];
+          divisions: OcsDivisionManagedItem[];
+          buildings: BuildingManagedItem[];
+          floor_options?: string[];
+          counts?: Record<SetupTab, number>;
+        };
+      }>("/ocs/setup-lookups");
 
-      const loadedCampuses = campusRes.data?.campuses || [];
-      const loadedDivisions = divRes.data?.divisions || [];
-      const loadedBuildings = bldRes.data?.buildings || [];
-      const loadedRooms = roomRes.data?.rooms || [];
-      const loadedFloors = roomRes.data?.floor_options || [];
-      const loadedBatches = batchRes.data?.batches || [];
+      const loadedCampuses = res.data?.campuses || [];
+      const loadedDivisions = res.data?.divisions || [];
+      const loadedBuildings = res.data?.buildings || [];
+      const loadedFloors = res.data?.floor_options || [];
 
-      setCampuses(loadedCampuses);
-      setDivisions(loadedDivisions);
-      setBuildings(loadedBuildings);
-      setRooms(loadedRooms);
-      setBatches(loadedBatches);
+      setLookupCampuses(loadedCampuses);
+      setLookupDivisions(loadedDivisions);
+      setLookupBuildings(loadedBuildings);
       if (loadedFloors.length > 0) {
         setFloorOptions(loadedFloors);
       }
+      if (res.data?.counts) {
+        setLookupCounts(res.data.counts);
+      }
+      setLookupsReady(true);
 
       if (loadedCampuses.length > 0) {
         const defaultCampusId = String(loadedCampuses[0].id);
@@ -205,128 +251,166 @@ export default function SetupMasterPage() {
     } catch (err) {
       setFeedback({
         type: "err",
+        text: err instanceof Error ? err.message : "Failed to load setup options.",
+      });
+    }
+  }, []);
+
+  const loadActiveTab = useCallback(async () => {
+    setLoading(true);
+    try {
+      const pageNum = tabPage[activeTab] || 1;
+      const qs = new URLSearchParams({
+        page: String(pageNum),
+        per_page: "20",
+      });
+
+      if (activeTab === "campuses") {
+        if (campusSearch.trim()) qs.set("search", campusSearch.trim());
+        const res = await apiRequest<{
+          success: boolean;
+          data: { campuses: CampusManagedItem[]; meta?: PageMeta };
+        }>(`/ocs/campuses?${qs.toString()}`);
+        setCampuses(res.data?.campuses || []);
+        if (res.data?.meta) {
+          setTabMeta((prev) => ({ ...prev, campuses: res.data.meta }));
+        }
+      } else if (activeTab === "divisions") {
+        if (divSearch.trim()) qs.set("search", divSearch.trim());
+        if (divCampusFilter !== "ALL") qs.set("campus_id", divCampusFilter);
+        const res = await apiRequest<{
+          success: boolean;
+          data: { divisions: OcsDivisionManagedItem[]; meta?: PageMeta };
+        }>(`/ocs/divisions?${qs.toString()}`);
+        setDivisions(res.data?.divisions || []);
+        if (res.data?.meta) {
+          setTabMeta((prev) => ({ ...prev, divisions: res.data.meta }));
+        }
+      } else if (activeTab === "buildings") {
+        if (bldSearch.trim()) qs.set("search", bldSearch.trim());
+        if (bldCampusFilter !== "ALL") qs.set("campus_id", bldCampusFilter);
+        const res = await apiRequest<{
+          success: boolean;
+          data: { buildings: BuildingManagedItem[]; meta?: PageMeta };
+        }>(`/ocs/buildings?${qs.toString()}`);
+        setBuildings(res.data?.buildings || []);
+        if (res.data?.meta) {
+          setTabMeta((prev) => ({ ...prev, buildings: res.data.meta }));
+        }
+      } else if (activeTab === "rooms") {
+        if (roomSearch.trim()) qs.set("search", roomSearch.trim());
+        if (roomCampusFilter !== "ALL") qs.set("campus_id", roomCampusFilter);
+        if (roomBuildingFilter !== "ALL") qs.set("building_id", roomBuildingFilter);
+        if (roomFloorFilter !== "ALL") qs.set("floor_label", roomFloorFilter);
+        const res = await apiRequest<{
+          success: boolean;
+          data: { rooms: RoomManagedItem[]; floor_options?: string[]; meta?: PageMeta };
+        }>(`/ocs/rooms?${qs.toString()}`);
+        setRooms(res.data?.rooms || []);
+        if (res.data?.floor_options?.length) {
+          setFloorOptions(res.data.floor_options);
+        }
+        if (res.data?.meta) {
+          setTabMeta((prev) => ({ ...prev, rooms: res.data.meta }));
+        }
+      } else if (activeTab === "batches") {
+        if (batchSearch.trim()) qs.set("search", batchSearch.trim());
+        if (batchCampusFilter !== "ALL") qs.set("campus_id", batchCampusFilter);
+        if (batchDivisionFilter !== "ALL") qs.set("ocs_division_id", batchDivisionFilter);
+        const res = await apiRequest<{
+          success: boolean;
+          data: { batches: Batch[]; meta?: PageMeta };
+        }>(`/ocs/batches?${qs.toString()}`);
+        setBatches(res.data?.batches || []);
+        if (res.data?.meta) {
+          setTabMeta((prev) => ({ ...prev, batches: res.data.meta }));
+        }
+      }
+    } catch (err) {
+      setFeedback({
+        type: "err",
         text: err instanceof Error ? err.message : "Failed to load setup records.",
       });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [
+    activeTab,
+    tabPage,
+    campusSearch,
+    divSearch,
+    divCampusFilter,
+    bldSearch,
+    bldCampusFilter,
+    roomSearch,
+    roomCampusFilter,
+    roomBuildingFilter,
+    roomFloorFilter,
+    batchSearch,
+    batchCampusFilter,
+    batchDivisionFilter,
+  ]);
+
+  const loadAll = useCallback(async () => {
+    await Promise.all([loadLookups(), loadActiveTab()]);
+  }, [loadLookups, loadActiveTab]);
 
   useEffect(() => {
     if (authLoading || !user) return;
     let cancelled = false;
     Promise.resolve().then(() => {
-      if (!cancelled) void loadAll();
+      if (!cancelled) void loadLookups();
     });
     return () => {
       cancelled = true;
     };
-  }, [authLoading, user, loadAll]);
+  }, [authLoading, user, loadLookups]);
+
+  useEffect(() => {
+    if (authLoading || !user) return;
+    const t = setTimeout(() => {
+      void loadActiveTab();
+    }, 150);
+    return () => clearTimeout(t);
+  }, [authLoading, user, loadActiveTab]);
+
+  const resetTabPage = useCallback((tab: SetupTab) => {
+    setTabPage((prev) => (prev[tab] === 1 ? prev : { ...prev, [tab]: 1 }));
+  }, []);
 
   const activeCampuses = useMemo(
-    () => campuses.filter((c) => c.is_active),
-    [campuses]
+    () => lookupCampuses.filter((c) => c.is_active),
+    [lookupCampuses]
   );
 
-  // Derived table filters
-  const filteredCampuses = useMemo(() => {
-    const q = campusSearch.trim().toLowerCase();
-    if (!q) return campuses;
-    return campuses.filter((c) =>
-      `${c.code} ${c.name} ${c.short_name}`.toLowerCase().includes(q)
-    );
-  }, [campuses, campusSearch]);
-
-  const filteredDivisions = useMemo(() => {
-    const q = divSearch.trim().toLowerCase();
-    return divisions.filter((d) => {
-      if (divCampusFilter !== "ALL" && String(d.campus_id) !== divCampusFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return `${d.code} ${d.name} ${d.stream} ${d.campus_code || ""} ${d.campus_name || ""}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [divisions, divCampusFilter, divSearch]);
-
-  const filteredBuildings = useMemo(() => {
-    const q = bldSearch.trim().toLowerCase();
-    return buildings.filter((b) => {
-      if (bldCampusFilter !== "ALL" && String(b.campus_id) !== bldCampusFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return `${b.code} ${b.name} ${b.stream} ${b.campus_code || ""} ${b.campus_name || ""}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [buildings, bldCampusFilter, bldSearch]);
+  // Backend handles filtering + pagination for the active tab
+  const filteredCampuses = campuses;
+  const filteredDivisions = divisions;
+  const filteredBuildings = buildings;
 
   const buildingsForRoomForm = useMemo(() => {
-    if (!roomCampusId) return buildings;
-    return buildings.filter((b) => String(b.campus_id) === roomCampusId);
-  }, [buildings, roomCampusId]);
+    if (!roomCampusId) return lookupBuildings;
+    return lookupBuildings.filter((b) => String(b.campus_id) === roomCampusId);
+  }, [lookupBuildings, roomCampusId]);
 
   const buildingsForRoomFilter = useMemo(() => {
-    if (roomCampusFilter === "ALL") return buildings;
-    return buildings.filter((b) => String(b.campus_id) === roomCampusFilter);
-  }, [buildings, roomCampusFilter]);
+    if (roomCampusFilter === "ALL") return lookupBuildings;
+    return lookupBuildings.filter((b) => String(b.campus_id) === roomCampusFilter);
+  }, [lookupBuildings, roomCampusFilter]);
 
-  const filteredRooms = useMemo(() => {
-    const q = roomSearch.trim().toLowerCase();
-    return rooms.filter((r) => {
-      if (roomCampusFilter !== "ALL" && String(r.campus_id) !== roomCampusFilter) {
-        return false;
-      }
-      if (
-        roomBuildingFilter !== "ALL" &&
-        String(r.building_id) !== roomBuildingFilter
-      ) {
-        return false;
-      }
-      if (roomFloorFilter !== "ALL" && r.floor_label !== roomFloorFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return `${r.room_no} ${r.room_type} ${r.floor_label} ${r.building_code || ""} ${
-        r.campus_code || ""
-      }`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [rooms, roomCampusFilter, roomBuildingFilter, roomFloorFilter, roomSearch]);
+  const filteredRooms = rooms;
 
   const filteredDivisionsForBatchForm = useMemo(() => {
-    if (!batchCampusId) return divisions;
-    return divisions.filter((d) => String(d.campus_id) === batchCampusId);
-  }, [divisions, batchCampusId]);
+    if (!batchCampusId) return lookupDivisions;
+    return lookupDivisions.filter((d) => String(d.campus_id) === batchCampusId);
+  }, [lookupDivisions, batchCampusId]);
 
-  const filteredBatches = useMemo(() => {
-    const q = batchSearch.trim().toLowerCase();
-    return batches.filter((b) => {
-      if (batchCampusFilter !== "ALL" && String(b.campus_id) !== batchCampusFilter) {
-        return false;
-      }
-      if (
-        batchDivisionFilter !== "ALL" &&
-        String(b.ocs_division_id || "") !== batchDivisionFilter
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return `${b.name} ${b.code} ${b.short_class_label} ${b.campus_code || ""} ${
-        b.ocs_division_name || ""
-      }`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [batches, batchCampusFilter, batchDivisionFilter, batchSearch]);
+  const filteredBatches = batches;
 
   function openCreateDrawer() {
     setDrawerErr(null);
     setFeedback(null);
-    const defaultCampus = activeCampuses[0] || campuses[0];
+    const defaultCampus = activeCampuses[0] || lookupCampuses[0];
     const defaultCampusStr = defaultCampus ? String(defaultCampus.id) : "";
 
     if (activeTab === "campuses") {
@@ -355,7 +439,7 @@ export default function SetupMasterPage() {
     } else if (activeTab === "rooms") {
       setRoomEditingId(null);
       setRoomCampusId(defaultCampusStr);
-      const firstBld = buildings.find((b) => String(b.campus_id) === defaultCampusStr);
+      const firstBld = lookupBuildings.find((b) => String(b.campus_id) === defaultCampusStr);
       setRoomBuildingId(firstBld ? String(firstBld.id) : "");
       setRoomNo("");
       setRoomType("CLASSROOM");
@@ -365,7 +449,7 @@ export default function SetupMasterPage() {
     } else if (activeTab === "batches") {
       setBatchEditingId(null);
       setBatchCampusId(defaultCampusStr);
-      const firstDiv = divisions.find((d) => String(d.campus_id) === defaultCampusStr);
+      const firstDiv = lookupDivisions.find((d) => String(d.campus_id) === defaultCampusStr);
       setBatchDivisionId(firstDiv ? String(firstDiv.id) : "");
       setBatchName("");
       setBatchCode("");
@@ -425,43 +509,75 @@ export default function SetupMasterPage() {
     }
   }
 
-  async function handleToggleCampus(c: CampusManagedItem) {
-    setFeedback(null);
-    try {
-      const nextActive = !c.is_active;
-      await apiRequest(`/ocs/campuses/${c.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ is_active: nextActive }),
-      });
-      setFeedback({
-        type: "ok",
-        text: nextActive
-          ? `Campus '${c.code}' activated cleanly.`
-          : `Campus '${c.code}' deactivated — all past schedules, DPRs, and reports remain saved.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to update campus status.",
-      });
-    }
+  function openEntityConfirm(config: Omit<PendingConfirmState, "open" | "busy">) {
+    setConfirmState({
+      ...config,
+      open: true,
+      busy: false,
+    });
   }
 
-  async function handleDeleteCampus(c: CampusManagedItem) {
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{ message: string }>(`/ocs/campuses/${c.id}`, {
-        method: "DELETE",
-      });
-      setFeedback({ type: "ok", text: res.message || "Campus archived/removed cleanly." });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove campus.",
-      });
-    }
+  function handleToggleCampus(c: CampusManagedItem) {
+    const nextActive = !c.is_active;
+    openEntityConfirm({
+      title: nextActive ? `Activate Campus ${c.code}?` : `Deactivate Campus ${c.code}?`,
+      description: nextActive
+        ? `Activate Campus "${c.name}" (${c.code}) for new divisions and schedules?`
+        : `Are you sure you want to deactivate Campus "${c.name}" (${c.code})?`,
+      details: `${c.code} — ${c.name}`,
+      safetyNote:
+        "All past timetables, DPR entries, rooms, and batches under this campus stay 100% preserved.",
+      confirmLabel: nextActive ? "Activate Campus" : "Deactivate Campus",
+      tone: nextActive ? "primary" : "warning",
+      action: async () => {
+        setFeedback(null);
+        try {
+          await apiRequest(`/ocs/campuses/${c.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setFeedback({
+            type: "ok",
+            text: nextActive
+              ? `Campus '${c.code}' activated cleanly.`
+              : `Campus '${c.code}' deactivated — all past schedules, DPRs, and reports remain saved.`,
+          });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update campus status.",
+          });
+        }
+      },
+    });
+  }
+
+  function handleDeleteCampus(c: CampusManagedItem) {
+    openEntityConfirm({
+      title: `Remove / Archive Campus ${c.code}?`,
+      description: `Confirm removal for Campus "${c.name}" (${c.code}). If linked divisions, rooms, or batches exist, it will be archived safely.`,
+      details: `${c.code} — ${c.name}`,
+      safetyNote:
+        "Historical schedules and records are never erased when a campus is archived.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      action: async () => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(`/ocs/campuses/${c.id}`, {
+            method: "DELETE",
+          });
+          setFeedback({ type: "ok", text: res.message || "Campus archived/removed cleanly." });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove campus.",
+          });
+        }
+      },
+    });
   }
 
   // OCS Division handlers
@@ -516,43 +632,67 @@ export default function SetupMasterPage() {
     }
   }
 
-  async function handleToggleDivision(d: OcsDivisionManagedItem) {
-    setFeedback(null);
-    try {
-      const nextActive = !(d.is_active !== false);
-      await apiRequest(`/ocs/divisions/${d.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ is_active: nextActive }),
-      });
-      setFeedback({
-        type: "ok",
-        text: nextActive
-          ? `OCS Division '${d.code}' activated.`
-          : `OCS Division '${d.code}' deactivated — all past slots & batches stay saved.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to update division status.",
-      });
-    }
+  function handleToggleDivision(d: OcsDivisionManagedItem) {
+    const nextActive = !(d.is_active !== false);
+    openEntityConfirm({
+      title: nextActive ? `Activate Division ${d.code}?` : `Deactivate Division ${d.code}?`,
+      description: nextActive
+        ? `Activate OCS Division "${d.name}" (${d.code}) for active scheduling?`
+        : `Are you sure you want to deactivate OCS Division "${d.name}" (${d.code})?`,
+      details: `${d.code} — ${d.name} (${d.stream})`,
+      safetyNote:
+        "All existing batches and historical timetable slots remain 100% saved.",
+      confirmLabel: nextActive ? "Activate Division" : "Deactivate Division",
+      tone: nextActive ? "primary" : "warning",
+      action: async () => {
+        setFeedback(null);
+        try {
+          await apiRequest(`/ocs/divisions/${d.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setFeedback({
+            type: "ok",
+            text: nextActive
+              ? `OCS Division '${d.code}' activated.`
+              : `OCS Division '${d.code}' deactivated — all past slots & batches stay saved.`,
+          });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update division status.",
+          });
+        }
+      },
+    });
   }
 
-  async function handleDeleteDivision(d: OcsDivisionManagedItem) {
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{ message: string }>(`/ocs/divisions/${d.id}`, {
-        method: "DELETE",
-      });
-      setFeedback({ type: "ok", text: res.message || "OCS Division updated." });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove OCS division.",
-      });
-    }
+  function handleDeleteDivision(d: OcsDivisionManagedItem) {
+    openEntityConfirm({
+      title: `Remove / Archive Division ${d.code}?`,
+      description: `Confirm action for OCS Division "${d.name}" (${d.code}). Divisions with linked batches or schedules are archived cleanly.`,
+      details: `${d.code} — ${d.name}`,
+      safetyNote:
+        "Historical timetables, DPR entries, and student batch records remain intact.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      action: async () => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(`/ocs/divisions/${d.id}`, {
+            method: "DELETE",
+          });
+          setFeedback({ type: "ok", text: res.message || "OCS Division updated." });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove OCS division.",
+          });
+        }
+      },
+    });
   }
 
   // Building handlers
@@ -607,43 +747,67 @@ export default function SetupMasterPage() {
     }
   }
 
-  async function handleToggleBuilding(b: BuildingManagedItem) {
-    setFeedback(null);
-    try {
-      const nextActive = !(b.is_active !== false);
-      await apiRequest(`/ocs/buildings/${b.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ is_active: nextActive }),
-      });
-      setFeedback({
-        type: "ok",
-        text: nextActive
-          ? `Building '${b.code}' activated.`
-          : `Building '${b.code}' deactivated — past rooms & slots remain saved.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to update building status.",
-      });
-    }
+  function handleToggleBuilding(b: BuildingManagedItem) {
+    const nextActive = !(b.is_active !== false);
+    openEntityConfirm({
+      title: nextActive ? `Activate Building ${b.code}?` : `Deactivate Building ${b.code}?`,
+      description: nextActive
+        ? `Activate Building "${b.name}" (${b.code}) for room scheduling?`
+        : `Are you sure you want to deactivate Building "${b.name}" (${b.code})?`,
+      details: `${b.code} — ${b.name}`,
+      safetyNote:
+        "All past rooms, floor assignments, and schedule history remain 100% preserved.",
+      confirmLabel: nextActive ? "Activate Building" : "Deactivate Building",
+      tone: nextActive ? "primary" : "warning",
+      action: async () => {
+        setFeedback(null);
+        try {
+          await apiRequest(`/ocs/buildings/${b.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setFeedback({
+            type: "ok",
+            text: nextActive
+              ? `Building '${b.code}' activated.`
+              : `Building '${b.code}' deactivated — past rooms & slots remain saved.`,
+          });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update building status.",
+          });
+        }
+      },
+    });
   }
 
-  async function handleDeleteBuilding(b: BuildingManagedItem) {
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{ message: string }>(`/ocs/buildings/${b.id}`, {
-        method: "DELETE",
-      });
-      setFeedback({ type: "ok", text: res.message || "Building updated." });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove building.",
-      });
-    }
+  function handleDeleteBuilding(b: BuildingManagedItem) {
+    openEntityConfirm({
+      title: `Remove / Archive Building ${b.code}?`,
+      description: `Confirm action for Building "${b.name}" (${b.code}). Linked buildings are archived rather than permanently deleted.`,
+      details: `${b.code} — ${b.name}`,
+      safetyNote:
+        "Historical classes and room records are never deleted.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      action: async () => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(`/ocs/buildings/${b.id}`, {
+            method: "DELETE",
+          });
+          setFeedback({ type: "ok", text: res.message || "Building updated." });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove building.",
+          });
+        }
+      },
+    });
   }
 
   // Room & Floor handlers
@@ -700,43 +864,67 @@ export default function SetupMasterPage() {
     }
   }
 
-  async function handleToggleRoom(r: RoomManagedItem) {
-    setFeedback(null);
-    try {
-      const nextActive = r.is_active === false;
-      await apiRequest(`/ocs/rooms/${r.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ is_active: nextActive }),
-      });
-      setFeedback({
-        type: "ok",
-        text: nextActive
-          ? `Room '${r.room_no}' activated.`
-          : `Room '${r.room_no}' deactivated — past schedules stay saved.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to update room status.",
-      });
-    }
+  function handleToggleRoom(r: RoomManagedItem) {
+    const nextActive = r.is_active === false;
+    openEntityConfirm({
+      title: nextActive ? `Activate Room ${r.room_no}?` : `Deactivate Room ${r.room_no}?`,
+      description: nextActive
+        ? `Activate Room "${r.room_no}" (${r.building_code || ""} · ${r.floor_label}) for scheduling?`
+        : `Are you sure you want to deactivate Room "${r.room_no}" (${r.building_code || ""} · ${r.floor_label})?`,
+      details: `${r.room_no} · ${r.floor_label}${r.building_code ? ` · ${r.building_code}` : ""}`,
+      safetyNote:
+        "All historical timetables and floor logs for this room stay 100% preserved.",
+      confirmLabel: nextActive ? "Activate Room" : "Deactivate Room",
+      tone: nextActive ? "primary" : "warning",
+      action: async () => {
+        setFeedback(null);
+        try {
+          await apiRequest(`/ocs/rooms/${r.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setFeedback({
+            type: "ok",
+            text: nextActive
+              ? `Room '${r.room_no}' activated.`
+              : `Room '${r.room_no}' deactivated — past schedules stay saved.`,
+          });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update room status.",
+          });
+        }
+      },
+    });
   }
 
-  async function handleDeleteRoom(r: RoomManagedItem) {
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{ message: string }>(`/ocs/rooms/${r.id}`, {
-        method: "DELETE",
-      });
-      setFeedback({ type: "ok", text: res.message || "Room updated." });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove room.",
-      });
-    }
+  function handleDeleteRoom(r: RoomManagedItem) {
+    openEntityConfirm({
+      title: `Remove / Archive Room ${r.room_no}?`,
+      description: `Confirm action for Room "${r.room_no}" (${r.floor_label}). Rooms with linked history are archived cleanly.`,
+      details: `${r.room_no} · ${r.floor_label}${r.building_code ? ` · ${r.building_code}` : ""}`,
+      safetyNote:
+        "Past classes, DPR entries, and floor monitor reports are never erased.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      action: async () => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(`/ocs/rooms/${r.id}`, {
+            method: "DELETE",
+          });
+          setFeedback({ type: "ok", text: res.message || "Room updated." });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove room.",
+          });
+        }
+      },
+    });
   }
 
   // Batch handlers
@@ -791,43 +979,67 @@ export default function SetupMasterPage() {
     }
   }
 
-  async function handleToggleBatch(b: Batch) {
-    setFeedback(null);
-    try {
-      const nextActive = b.is_active === false;
-      await apiRequest(`/ocs/batches/${b.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ is_active: nextActive }),
-      });
-      setFeedback({
-        type: "ok",
-        text: nextActive
-          ? `Batch '${b.name}' activated.`
-          : `Batch '${b.name}' deactivated — all historical slots stay saved.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to update batch status.",
-      });
-    }
+  function handleToggleBatch(b: Batch) {
+    const nextActive = b.is_active === false;
+    openEntityConfirm({
+      title: nextActive ? `Activate Batch ${b.name}?` : `Deactivate Batch ${b.name}?`,
+      description: nextActive
+        ? `Activate Batch "${b.name}" (${b.short_class_label}) for scheduling?`
+        : `Are you sure you want to deactivate Batch "${b.name}" (${b.short_class_label})?`,
+      details: `${b.name} · ${b.short_class_label}${b.campus_code ? ` · ${b.campus_code}` : ""}`,
+      safetyNote:
+        "All past timetables, lecture counts, and DPR history remain 100% preserved.",
+      confirmLabel: nextActive ? "Activate Batch" : "Deactivate Batch",
+      tone: nextActive ? "primary" : "warning",
+      action: async () => {
+        setFeedback(null);
+        try {
+          await apiRequest(`/ocs/batches/${b.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setFeedback({
+            type: "ok",
+            text: nextActive
+              ? `Batch '${b.name}' activated.`
+              : `Batch '${b.name}' deactivated — all historical slots stay saved.`,
+          });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update batch status.",
+          });
+        }
+      },
+    });
   }
 
-  async function handleDeleteBatch(b: Batch) {
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{ message: string }>(`/ocs/batches/${b.id}`, {
-        method: "DELETE",
-      });
-      setFeedback({ type: "ok", text: res.message || "Batch updated." });
-      await loadAll();
-    } catch (err) {
-      setFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove batch.",
-      });
-    }
+  function handleDeleteBatch(b: Batch) {
+    openEntityConfirm({
+      title: `Remove / Archive Batch ${b.name}?`,
+      description: `Confirm action for Batch "${b.name}" (${b.short_class_label}). Batches with linked classes are archived safely.`,
+      details: `${b.name} · ${b.short_class_label}`,
+      safetyNote:
+        "Historical timetables and faculty DPR records are never lost.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      action: async () => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(`/ocs/batches/${b.id}`, {
+            method: "DELETE",
+          });
+          setFeedback({ type: "ok", text: res.message || "Batch updated." });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove batch.",
+          });
+        }
+      },
+    });
   }
 
   if (authLoading || !user) {
@@ -845,35 +1057,35 @@ export default function SetupMasterPage() {
       id: "campuses",
       label: "Campuses / Wings",
       addLabel: "Add Campus",
-      count: campuses.length,
+      count: tabMeta.campuses?.total ?? lookupCounts.campuses,
       icon: <MapPin className="w-3.5 h-3.5" />,
     },
     {
       id: "divisions",
       label: "OCS Divisions",
       addLabel: "Add Division",
-      count: divisions.length,
+      count: tabMeta.divisions?.total ?? lookupCounts.divisions,
       icon: <Grid3X3 className="w-3.5 h-3.5" />,
     },
     {
       id: "buildings",
       label: "Buildings & Blocks",
       addLabel: "Add Building",
-      count: buildings.length,
+      count: tabMeta.buildings?.total ?? lookupCounts.buildings,
       icon: <Building2 className="w-3.5 h-3.5" />,
     },
     {
       id: "rooms",
       label: "Rooms & Floors",
       addLabel: "Add Room",
-      count: rooms.length,
+      count: tabMeta.rooms?.total ?? lookupCounts.rooms,
       icon: <DoorOpen className="w-3.5 h-3.5" />,
     },
     {
       id: "batches",
       label: "Batches",
       addLabel: "Add Batch",
-      count: batches.length,
+      count: tabMeta.batches?.total ?? lookupCounts.batches,
       icon: <Users className="w-3.5 h-3.5" />,
     },
   ];
@@ -989,9 +1201,9 @@ export default function SetupMasterPage() {
           </div>
         )}
 
-        {loading && campuses.length === 0 ? (
+        {!lookupsReady && loading ? (
           <LoadingState
-            label="Loading Campuses, OCS Divisions, Buildings, Rooms & Batches..."
+            label="Loading Master Topology Setup..."
             compact
           />
         ) : (
@@ -1002,14 +1214,17 @@ export default function SetupMasterPage() {
                 <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#010440] inline-flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                    Campuses &amp; Wings Directory ({filteredCampuses.length})
+                    Campuses &amp; Wings Directory ({tabMeta.campuses?.total ?? filteredCampuses.length})
                   </span>
                   <div className="relative sm:w-72">
                     <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
                     <input
                       type="text"
                       value={campusSearch}
-                      onChange={(e) => setCampusSearch(e.target.value)}
+                      onChange={(e) => {
+                        setCampusSearch(e.target.value);
+                        resetTabPage("campuses");
+                      }}
                       placeholder="Search campus code or name..."
                       className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                     />
@@ -1117,18 +1332,24 @@ export default function SetupMasterPage() {
                     <input
                       type="text"
                       value={divSearch}
-                      onChange={(e) => setDivSearch(e.target.value)}
+                      onChange={(e) => {
+                        setDivSearch(e.target.value);
+                        resetTabPage("divisions");
+                      }}
                       placeholder="Search OCS division code, name or stream..."
                       className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                     />
                   </div>
                   <select
                     value={divCampusFilter}
-                    onChange={(e) => setDivCampusFilter(e.target.value)}
+                    onChange={(e) => {
+                      setDivCampusFilter(e.target.value);
+                      resetTabPage("divisions");
+                    }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses / Wings</option>
-                    {campuses.map((c) => (
+                    {lookupCampuses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.code} — {c.name}
                       </option>
@@ -1241,18 +1462,24 @@ export default function SetupMasterPage() {
                     <input
                       type="text"
                       value={bldSearch}
-                      onChange={(e) => setBldSearch(e.target.value)}
+                      onChange={(e) => {
+                        setBldSearch(e.target.value);
+                        resetTabPage("buildings");
+                      }}
                       placeholder="Search building code, name or stream..."
                       className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                     />
                   </div>
                   <select
                     value={bldCampusFilter}
-                    onChange={(e) => setBldCampusFilter(e.target.value)}
+                    onChange={(e) => {
+                      setBldCampusFilter(e.target.value);
+                      resetTabPage("buildings");
+                    }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses / Wings</option>
-                    {campuses.map((c) => (
+                    {lookupCampuses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.code} — {c.name}
                       </option>
@@ -1359,7 +1586,10 @@ export default function SetupMasterPage() {
                     <input
                       type="text"
                       value={roomSearch}
-                      onChange={(e) => setRoomSearch(e.target.value)}
+                      onChange={(e) => {
+                        setRoomSearch(e.target.value);
+                        resetTabPage("rooms");
+                      }}
                       placeholder="Search room or floor..."
                       className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                     />
@@ -1369,11 +1599,12 @@ export default function SetupMasterPage() {
                     onChange={(e) => {
                       setRoomCampusFilter(e.target.value);
                       setRoomBuildingFilter("ALL");
+                      resetTabPage("rooms");
                     }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses</option>
-                    {campuses.map((c) => (
+                    {lookupCampuses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.code} — {c.name}
                       </option>
@@ -1381,7 +1612,10 @@ export default function SetupMasterPage() {
                   </select>
                   <select
                     value={roomBuildingFilter}
-                    onChange={(e) => setRoomBuildingFilter(e.target.value)}
+                    onChange={(e) => {
+                      setRoomBuildingFilter(e.target.value);
+                      resetTabPage("rooms");
+                    }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Buildings</option>
@@ -1393,7 +1627,10 @@ export default function SetupMasterPage() {
                   </select>
                   <select
                     value={roomFloorFilter}
-                    onChange={(e) => setRoomFloorFilter(e.target.value)}
+                    onChange={(e) => {
+                      setRoomFloorFilter(e.target.value);
+                      resetTabPage("rooms");
+                    }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Floors</option>
@@ -1518,7 +1755,10 @@ export default function SetupMasterPage() {
                     <input
                       type="text"
                       value={batchSearch}
-                      onChange={(e) => setBatchSearch(e.target.value)}
+                      onChange={(e) => {
+                        setBatchSearch(e.target.value);
+                        resetTabPage("batches");
+                      }}
                       placeholder="Search batch, code or label..."
                       className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                     />
@@ -1528,11 +1768,12 @@ export default function SetupMasterPage() {
                     onChange={(e) => {
                       setBatchCampusFilter(e.target.value);
                       setBatchDivisionFilter("ALL");
+                      resetTabPage("batches");
                     }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All Campuses</option>
-                    {campuses.map((c) => (
+                    {lookupCampuses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.code} — {c.name}
                       </option>
@@ -1540,13 +1781,16 @@ export default function SetupMasterPage() {
                   </select>
                   <select
                     value={batchDivisionFilter}
-                    onChange={(e) => setBatchDivisionFilter(e.target.value)}
+                    onChange={(e) => {
+                      setBatchDivisionFilter(e.target.value);
+                      resetTabPage("batches");
+                    }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
                     <option value="ALL">All OCS Divisions</option>
                     {(batchCampusFilter === "ALL"
-                      ? divisions
-                      : divisions.filter(
+                      ? lookupDivisions
+                      : lookupDivisions.filter(
                           (d) => String(d.campus_id) === batchCampusFilter
                         )
                     ).map((d) => (
@@ -1652,6 +1896,22 @@ export default function SetupMasterPage() {
                     </table>
                   </div>
                 )}
+              </div>
+            )}
+
+            {tabMeta[activeTab] && tabMeta[activeTab]!.total > 0 && (
+              <div className="card-clean rounded-md overflow-hidden bg-white">
+                <PaginationFooter
+                  page={tabMeta[activeTab]!.current_page}
+                  lastPage={tabMeta[activeTab]!.last_page}
+                  total={tabMeta[activeTab]!.total}
+                  perPage={tabMeta[activeTab]!.per_page}
+                  itemLabel={activeTab}
+                  busy={loading}
+                  onPageChange={(nextPage) =>
+                    setTabPage((prev) => ({ ...prev, [activeTab]: nextPage }))
+                  }
+                />
               </div>
             )}
           </>
@@ -1950,7 +2210,7 @@ export default function SetupMasterPage() {
                   onChange={(e) => {
                     const cId = e.target.value;
                     setRoomCampusId(cId);
-                    const firstBld = buildings.find((b) => String(b.campus_id) === cId);
+                    const firstBld = lookupBuildings.find((b) => String(b.campus_id) === cId);
                     setRoomBuildingId(firstBld ? String(firstBld.id) : "");
                   }}
                   className={selectCls}
@@ -2073,7 +2333,7 @@ export default function SetupMasterPage() {
                   onChange={(e) => {
                     const cId = e.target.value;
                     setBatchCampusId(cId);
-                    const firstDiv = divisions.find((d) => String(d.campus_id) === cId);
+                    const firstDiv = lookupDivisions.find((d) => String(d.campus_id) === cId);
                     setBatchDivisionId(firstDiv ? String(firstDiv.id) : "");
                   }}
                   className={selectCls}
@@ -2178,6 +2438,27 @@ export default function SetupMasterPage() {
           </div>
         </div>
       </SideDrawer>
+
+      <ConfirmActionModal
+        open={confirmState.open}
+        title={confirmState.title}
+        description={confirmState.description}
+        details={confirmState.details}
+        safetyNote={confirmState.safetyNote}
+        confirmLabel={confirmState.confirmLabel}
+        tone={confirmState.tone}
+        busy={confirmState.busy}
+        onCancel={() => setConfirmState(EMPTY_CONFIRM)}
+        onConfirm={async () => {
+          if (!confirmState.action) return;
+          setConfirmState((prev) => ({ ...prev, busy: true }));
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmState(EMPTY_CONFIRM);
+          }
+        }}
+      />
     </AppShell>
   );
 }

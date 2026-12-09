@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\PublicationStage;
 use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Models\Building;
@@ -254,5 +255,109 @@ final class PushAuditAndPasswordResetTest extends TestCase
             'user_id' => $this->admin->id,
             'event_type' => 'PUSH_TEST',
         ]);
+    }
+
+    public function test_urgent_morning_emergency_publish_notifies_only_modified_teachers(): void
+    {
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+
+        $parc = Campus::query()->where('code', 'PARC')->firstOrFail();
+        $b4 = Building::query()->where('campus_id', $parc->id)->where('code', 'B4')->firstOrFail();
+        $div = OcsDivision::query()->where('campus_id', $parc->id)->firstOrFail();
+
+        $fac2User = User::query()->create([
+            'name' => 'Unaffected Teacher',
+            'email' => 'unaffected@pcp.edu',
+            'password' => bcrypt('Secret@2026'),
+            'is_active' => true,
+            'is_super_admin' => false,
+            'campus_id' => $parc->id,
+        ]);
+        $fac2User->role = UserRole::TEACHER;
+        $fac2User->save();
+
+        $fac2 = Faculty::query()->create([
+            'user_id' => $fac2User->id,
+            'faculty_code' => 'UNAF1',
+            'name' => 'Unaffected Teacher',
+            'subject' => 'Chemistry',
+            'home_campus_id' => $parc->id,
+        ]);
+
+        // Create two slots on 2026-12-09 (Teacher 1: RSZ, Teacher 2: UNAF1)
+        $slot1Res = $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $div->id,
+            'schedule_date' => '2026-12-09',
+            'campus_id' => $parc->id,
+            'building_id' => $b4->id,
+            'room_id' => $this->rooms[0]->id,
+            'faculty_id' => $this->rsz->id,
+            'batch_display' => 'Batch Alpha',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+        ])->assertCreated();
+        $slot1Id = (int) $slot1Res->json('data.slot.id');
+
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $div->id,
+            'schedule_date' => '2026-12-09',
+            'campus_id' => $parc->id,
+            'building_id' => $b4->id,
+            'room_id' => $this->rooms[1]->id,
+            'faculty_id' => $fac2->id,
+            'batch_display' => 'Batch Beta',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+        ])->assertCreated();
+
+        // Initial evening publish notifies all scheduled teachers (RSZ + UNAF1)
+        $initialPub = $this->postJson('/api/v1/ocs/publish', [
+            'schedule_date' => '2026-12-09',
+            'stage' => PublicationStage::TARGET_5PM->value,
+            'campus_id' => $parc->id,
+        ])->assertOk();
+        $this->assertGreaterThanOrEqual(2, (int) $initialPub->json('data.notified_teachers_count'));
+
+        // Edit ONLY RSZ's room, then fire urgent MORNING_EMERGENCY publish
+        $maxBefore = (int) NotificationLog::query()->max('id');
+
+        $this->putJson("/api/v1/ocs/slots/{$slot1Id}", [
+            'ocs_division_id' => $div->id,
+            'schedule_date' => '2026-12-09',
+            'campus_id' => $parc->id,
+            'building_id' => $b4->id,
+            'room_id' => $this->rooms[1]->id,
+            'faculty_id' => $this->rsz->id,
+            'batch_display' => 'Batch Alpha',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '09:30',
+            'end_time' => '10:50',
+            'allow_clash_override' => true,
+            'change_reason' => 'Urgent room & timing shift for RSZ',
+        ])->assertOk();
+
+        $beforePublishMax = (int) NotificationLog::query()->max('id');
+        $urgentPub = $this->postJson('/api/v1/ocs/publish', [
+            'schedule_date' => '2026-12-09',
+            'stage' => PublicationStage::MORNING_EMERGENCY->value,
+            'campus_id' => $parc->id,
+        ])->assertOk();
+
+        // Strictly ONLY RSZ was alerted by the urgent publish, NOT UNAF1
+        $this->assertSame(1, (int) $urgentPub->json('data.notified_teachers_count'));
+
+        $pubLogs = NotificationLog::query()
+            ->where('id', '>', $beforePublishMax)
+            ->where('event_type', 'SCHEDULE_UPDATED')
+            ->get();
+
+        $this->assertNotEmpty($pubLogs);
+        $this->assertSame([$this->rsz->user_id], $pubLogs->pluck('user_id')->unique()->values()->all());
+        $this->assertSame(
+            0,
+            NotificationLog::query()->where('id', '>', $maxBefore)->where('user_id', $fac2->user_id)->count(),
+        );
     }
 }
