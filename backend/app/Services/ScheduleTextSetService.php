@@ -1,0 +1,904 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Enums\PublicationStage;
+use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
+use App\Models\AuditTrail;
+use App\Models\Building;
+use App\Models\Campus;
+use App\Models\Faculty;
+use App\Models\OcsDivision;
+use App\Models\OcsSlot;
+use App\Models\Room;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+final class ScheduleTextSetService
+{
+    public function __construct(
+        private readonly ClashDetectionService $clashService,
+        private readonly OcsToDprSyncService $syncService,
+        private readonly SchedulePublicationService $publicationService,
+    ) {}
+
+    /**
+     * Export the active OCS schedule set as clean editable text for clipboard backup or external text editor.
+     *
+     * @return array{
+     *   schedule_date: string,
+     *   scope_label: string,
+     *   slots_count: int,
+     *   filename: string,
+     *   text: string
+     * }
+     */
+    public function exportAsText(
+        string $scheduleDate,
+        ?int $divisionId = null,
+        ?int $campusId = null,
+        ?string $buildingCode = null,
+    ): array {
+        $slots = $this->scopeQuery($scheduleDate, $divisionId, $campusId, $buildingCode)
+            ->orderBy('start_time')
+            ->orderBy('campus_id')
+            ->orderBy('building_id')
+            ->orderBy('room_id')
+            ->orderBy('slot_order')
+            ->orderBy('id')
+            ->get();
+
+        $scopeLabel = $this->resolveScopeLabel($divisionId, $campusId, $buildingCode);
+        $slugScope = $divisionId
+            ? strtolower((string) (OcsDivision::query()->find($divisionId)?->code ?? "div{$divisionId}"))
+            : ($campusId ? strtolower((string) (Campus::query()->find($campusId)?->code ?? "campus{$campusId}")) : 'all');
+
+        $lines = [
+            '# PCP ACADEMIC OPS — SCHEDULE SET',
+            "# Date: {$scheduleDate} | Scope: {$scopeLabel} | Slots: {$slots->count()}",
+            '# Format: TIME | DIVISION | BUILDING | ROOM | FACULTY | TASK | BATCH | LABEL | SUBJECT | EXEC_CAMPUS | SLOT_REF',
+            '# Edit lines in any Text Editor, paste back into Schedule Text Editor, save Draft changes, and Publish. Omit #SLOT_REF to add a new slot.',
+        ];
+
+        foreach ($slots as $slot) {
+            $time = substr((string) $slot->start_time, 0, 5).'-'.substr((string) $slot->end_time, 0, 5);
+            $div = $slot->ocsDivision?->code ?: ($slot->campus?->code ?: '-');
+            $bld = $slot->building?->code ?: '-';
+            $room = $slot->room?->room_no ?: '-';
+            $fac = $slot->faculty?->faculty_code ?: 'UNASSIGNED';
+            $task = $slot->task_type->value;
+            $batch = $this->sanitizeCell($slot->batch_display);
+            $label = $this->sanitizeCell($slot->short_class_label);
+            $subject = $this->sanitizeCell($slot->subject);
+            $execCampus = $slot->executionCampus?->code ?: ($slot->campus?->code ?: '-');
+            $ref = '#'.$slot->id;
+
+            $lines[] = implode(' | ', [
+                $time,
+                $div,
+                $bld,
+                $room,
+                $fac,
+                $task,
+                $batch,
+                $label,
+                $subject,
+                $execCampus,
+                $ref,
+            ]);
+        }
+
+        return [
+            'schedule_date' => $scheduleDate,
+            'scope_label' => $scopeLabel,
+            'slots_count' => $slots->count(),
+            'filename' => "pcp-ocs-set-{$scheduleDate}-{$slugScope}.txt",
+            'text' => implode("\n", $lines),
+        ];
+    }
+
+    /**
+     * Clone a source date's schedule set onto a target date as editable DRAFT slots.
+     *
+     * @return array<string, mixed>
+     */
+    public function cloneSet(
+        string $sourceDate,
+        string $targetDate,
+        int $actorUserId,
+        ?int $divisionId = null,
+        ?int $campusId = null,
+        ?string $buildingCode = null,
+        string $mode = 'REPLACE_SCOPE',
+        bool $forceReplaceLogged = false,
+    ): array {
+        $sourceSlots = $this->scopeQuery($sourceDate, $divisionId, $campusId, $buildingCode)
+            ->orderBy('start_time')
+            ->orderBy('slot_order')
+            ->orderBy('id')
+            ->get();
+
+        if ($sourceSlots->isEmpty()) {
+            throw ValidationException::withMessages([
+                'source_date' => ["No OCS schedule slots found on {$sourceDate} for the selected scope."],
+            ]);
+        }
+
+        $targetQuery = $this->scopeQuery($targetDate, $divisionId, $campusId, $buildingCode);
+        /** @var Collection<int, OcsSlot> $existingTargetSlots */
+        $existingTargetSlots = $targetQuery->get();
+
+        if ($mode === 'REPLACE_SCOPE' && ! $forceReplaceLogged) {
+            $this->assertNoLoggedTasks($existingTargetSlots, 'Replace target date draft');
+        }
+
+        $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);
+        $weekday = $targetCarbon ? $targetCarbon->dayOfWeekIso : 1;
+
+        $summary = DB::transaction(function () use (
+            $sourceSlots,
+            $existingTargetSlots,
+            $targetDate,
+            $weekday,
+            $mode,
+            $actorUserId,
+            $sourceDate,
+            $divisionId,
+            $campusId,
+            $buildingCode,
+        ): array {
+            $removed = 0;
+            $existingKeys = [];
+
+            if ($mode === 'REPLACE_SCOPE') {
+                foreach ($existingTargetSlots as $oldSlot) {
+                    $oldSlot->delete();
+                    $removed++;
+                }
+            } else {
+                foreach ($existingTargetSlots as $existing) {
+                    $existingKeys[$this->slotSignature(
+                        $existing->ocs_division_id,
+                        $existing->building_id,
+                        $existing->room_id,
+                        $existing->faculty_id,
+                        (string) $existing->start_time,
+                        (string) $existing->end_time,
+                        $existing->task_type->value,
+                    )] = true;
+                }
+            }
+
+            $created = 0;
+            $skipped = 0;
+
+            foreach ($sourceSlots as $src) {
+                if ($mode === 'APPEND_ONLY') {
+                    $sig = $this->slotSignature(
+                        $src->ocs_division_id,
+                        $src->building_id,
+                        $src->room_id,
+                        $src->faculty_id,
+                        (string) $src->start_time,
+                        (string) $src->end_time,
+                        $src->task_type->value,
+                    );
+                    if (isset($existingKeys[$sig])) {
+                        $skipped++;
+
+                        continue;
+                    }
+                    $existingKeys[$sig] = true;
+                }
+
+                $cloned = OcsSlot::query()->create([
+                    'ocs_division_id' => $src->ocs_division_id,
+                    'schedule_date' => $targetDate,
+                    'weekday' => $weekday,
+                    'campus_id' => $src->campus_id,
+                    'building_id' => $src->building_id,
+                    'room_id' => $src->room_id,
+                    'batch_id' => $src->batch_id,
+                    'batch_display' => $src->batch_display,
+                    'short_class_label' => $src->short_class_label,
+                    'faculty_id' => $src->faculty_id,
+                    'subject' => $src->subject,
+                    'task_type' => $src->task_type->value,
+                    'execution_campus_id' => $src->execution_campus_id ?? $src->campus_id,
+                    'start_time' => $src->start_time,
+                    'end_time' => $src->end_time,
+                    'duration_minutes' => $src->duration_minutes,
+                    'slot_order' => $src->slot_order,
+                    'day_rule' => $src->day_rule,
+                    'status' => ScheduleStatus::DRAFT->value,
+                    'published_at' => null,
+                    'published_by' => null,
+                    'source' => 'CLONED_SET',
+                    'raw_task_label' => $src->raw_task_label,
+                    'is_clash_ignored' => false,
+                    'clash_summary' => null,
+                ]);
+
+                $dpr = $this->syncService->syncSlotWithoutRecompute($cloned);
+                if ($dpr !== null) {
+                    $dpr->update(['publication_stage' => PublicationStage::DRAFT->value]);
+                }
+                $created++;
+            }
+
+            $clashSummary = $this->clashService->recomputeForDate($targetDate);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actorUserId,
+                'entity_type' => 'OcsScheduleSet',
+                'entity_id' => 0,
+                'action' => 'CLONE_SET',
+                'new_values' => [
+                    'source_date' => $sourceDate,
+                    'target_date' => $targetDate,
+                    'division_id' => $divisionId,
+                    'campus_id' => $campusId,
+                    'building_code' => $buildingCode,
+                    'mode' => $mode,
+                    'created_count' => $created,
+                    'skipped_count' => $skipped,
+                    'removed_count' => $removed,
+                ],
+                'created_at' => now(),
+            ]);
+
+            return [
+                'source_date' => $sourceDate,
+                'target_date' => $targetDate,
+                'scope_label' => $this->resolveScopeLabel($divisionId, $campusId, $buildingCode),
+                'mode' => $mode,
+                'created_count' => $created,
+                'skipped_count' => $skipped,
+                'removed_count' => $removed,
+                'clash_summary' => $clashSummary,
+            ];
+        });
+
+        return $summary;
+    }
+
+    /**
+     * Parse an edited schedule text set, validate every row cleanly, preview diff (dry_run) or apply to DRAFT,
+     * optionally triggering SchedulePublicationService immediately when publish_stage is requested by Admin.
+     *
+     * @return array<string, mixed>
+     */
+    public function applyTextSet(
+        string $targetDate,
+        string $rawText,
+        int $actorUserId,
+        ?int $divisionId = null,
+        ?int $campusId = null,
+        ?string $buildingCode = null,
+        string $mode = 'REPLACE_SCOPE',
+        bool $dryRun = false,
+        bool $forceReplaceLogged = false,
+        ?PublicationStage $publishStage = null,
+    ): array {
+        $parsed = $this->parseLines(
+            rawText: $rawText,
+            divisionId: $divisionId,
+            campusId: $campusId,
+            buildingCode: $buildingCode,
+        );
+
+        if ($parsed['errors'] !== []) {
+            throw ValidationException::withMessages([
+                'raw_text' => array_map(
+                    fn (array $e): string => "Line {$e['line']}: {$e['message']}",
+                    $parsed['errors'],
+                ),
+            ]);
+        }
+
+        /** @var list<array<string, mixed>> $rows */
+        $rows = $parsed['rows'];
+        if ($rows === []) {
+            throw ValidationException::withMessages([
+                'raw_text' => ['No valid schedule rows found in the provided text.'],
+            ]);
+        }
+
+        /** @var Collection<int, OcsSlot> $existingSlots */
+        $existingSlots = $this->scopeQuery($targetDate, $divisionId, $campusId, $buildingCode)
+            ->get()
+            ->keyBy('id');
+
+        $seenRefIds = [];
+        $matchedExistingIds = [];
+        $plannedCreates = 0;
+        $plannedUpdates = 0;
+
+        foreach ($rows as $row) {
+            $refId = $row['ref_id'];
+            if ($refId !== null) {
+                if (isset($seenRefIds[$refId])) {
+                    throw ValidationException::withMessages([
+                        'raw_text' => ["Duplicate slot reference #{$refId} found on line {$row['line']}."],
+                    ]);
+                }
+                $seenRefIds[$refId] = true;
+            }
+
+            if ($refId !== null && $existingSlots->has($refId)) {
+                $matchedExistingIds[$refId] = true;
+                $plannedUpdates++;
+            } else {
+                $plannedCreates++;
+            }
+        }
+
+        $unmatchedExisting = $mode === 'REPLACE_SCOPE'
+            ? $existingSlots->reject(fn (OcsSlot $slot): bool => isset($matchedExistingIds[$slot->id]))
+            : collect();
+
+        if ($mode === 'REPLACE_SCOPE' && ! $forceReplaceLogged) {
+            $this->assertNoLoggedTasks($unmatchedExisting, 'Remove unmatched slots on target date');
+        }
+
+        if ($dryRun) {
+            return [
+                'dry_run' => true,
+                'target_date' => $targetDate,
+                'scope_label' => $this->resolveScopeLabel($divisionId, $campusId, $buildingCode),
+                'mode' => $mode,
+                'parsed_lines' => count($rows),
+                'to_create' => $plannedCreates,
+                'to_update' => $plannedUpdates,
+                'to_remove' => $unmatchedExisting->count(),
+                'errors' => [],
+            ];
+        }
+
+        $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);
+        $weekday = $targetCarbon ? $targetCarbon->dayOfWeekIso : 1;
+
+        $result = DB::transaction(function () use (
+            $rows,
+            $existingSlots,
+            $unmatchedExisting,
+            $targetDate,
+            $weekday,
+            $mode,
+            $actorUserId,
+            $divisionId,
+            $campusId,
+            $buildingCode,
+        ): array {
+            $created = 0;
+            $updated = 0;
+            $removed = 0;
+
+            foreach ($rows as $row) {
+                $startTime = $row['start_time'];
+                $endTime = $row['end_time'];
+                $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+                $refId = $row['ref_id'];
+
+                $payload = [
+                    'ocs_division_id' => $row['ocs_division_id'],
+                    'schedule_date' => $targetDate,
+                    'weekday' => $weekday,
+                    'campus_id' => $row['campus_id'],
+                    'building_id' => $row['building_id'],
+                    'room_id' => $row['room_id'],
+                    'faculty_id' => $row['faculty_id'],
+                    'batch_display' => $row['batch_display'],
+                    'short_class_label' => $row['short_class_label'],
+                    'subject' => $row['subject'],
+                    'task_type' => $row['task_type'],
+                    'execution_campus_id' => $row['execution_campus_id'],
+                    'start_time' => $startTime,
+                    'end_time' => $endTime,
+                    'duration_minutes' => $duration,
+                    'status' => ScheduleStatus::DRAFT->value,
+                    'published_at' => null,
+                    'published_by' => null,
+                    'source' => 'TEXT_EDITOR',
+                ];
+
+                if ($refId !== null && $existingSlots->has($refId)) {
+                    /** @var OcsSlot $slot */
+                    $slot = $existingSlots->get($refId);
+                    $slot->update($payload);
+                    $updated++;
+                } else {
+                    $slot = OcsSlot::query()->create(array_merge($payload, [
+                        'day_rule' => 'DAILY',
+                        'is_clash_ignored' => false,
+                        'clash_summary' => null,
+                    ]));
+                    $created++;
+                }
+
+                $dpr = $this->syncService->syncSlotWithoutRecompute($slot->fresh());
+                if ($dpr !== null) {
+                    $dpr->update(['publication_stage' => PublicationStage::DRAFT->value]);
+                }
+            }
+
+            if ($mode === 'REPLACE_SCOPE') {
+                foreach ($unmatchedExisting as $staleSlot) {
+                    $staleSlot->delete();
+                    $removed++;
+                }
+            }
+
+            $clashSummary = $this->clashService->recomputeForDate($targetDate);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actorUserId,
+                'entity_type' => 'OcsScheduleSet',
+                'entity_id' => 0,
+                'action' => 'APPLY_TEXT_SET',
+                'new_values' => [
+                    'target_date' => $targetDate,
+                    'division_id' => $divisionId,
+                    'campus_id' => $campusId,
+                    'building_code' => $buildingCode,
+                    'mode' => $mode,
+                    'created_count' => $created,
+                    'updated_count' => $updated,
+                    'removed_count' => $removed,
+                ],
+                'created_at' => now(),
+            ]);
+
+            return [
+                'dry_run' => false,
+                'target_date' => $targetDate,
+                'scope_label' => $this->resolveScopeLabel($divisionId, $campusId, $buildingCode),
+                'mode' => $mode,
+                'parsed_lines' => count($rows),
+                'created_count' => $created,
+                'updated_count' => $updated,
+                'removed_count' => $removed,
+                'clash_summary' => $clashSummary,
+            ];
+        });
+
+        if ($publishStage !== null) {
+            $pubCampusId = $campusId;
+            if ($pubCampusId === null && $divisionId !== null && $divisionId > 0) {
+                $pubCampusId = OcsDivision::query()->find($divisionId)?->campus_id;
+            }
+            $publication = $this->publicationService->publishForDate(
+                scheduleDate: $targetDate,
+                stage: $publishStage,
+                actorUserId: $actorUserId,
+                campusId: $pubCampusId,
+                notes: 'Published directly after Schedule Text Set edit',
+            );
+            $result['publication'] = [
+                'id' => $publication->id,
+                'stage' => $publication->stage,
+                'slots_count' => $publication->slots_count,
+                'tasks_count' => $publication->tasks_count,
+                'notified_teachers_count' => $publication->notified_teachers_count,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return Builder<OcsSlot>
+     */
+    private function scopeQuery(
+        string $scheduleDate,
+        ?int $divisionId,
+        ?int $campusId,
+        ?string $buildingCode,
+    ): Builder {
+        $buildingFilter = strtoupper(trim((string) $buildingCode));
+
+        return OcsSlot::query()
+            ->with(['ocsDivision', 'campus', 'building', 'room', 'faculty', 'executionCampus'])
+            ->whereDate('schedule_date', $scheduleDate)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($divisionId !== null && $divisionId > 0, fn (Builder $q) => $q->where('ocs_division_id', $divisionId))
+            ->when($campusId !== null && $campusId > 0, fn (Builder $q) => $q->where('campus_id', $campusId))
+            ->when($buildingFilter !== '' && $buildingFilter !== 'ALL', function (Builder $q) use ($buildingFilter): void {
+                $q->whereHas('building', fn (Builder $bq) => $bq->whereRaw('UPPER(code) = ?', [$buildingFilter]));
+            });
+    }
+
+    private function resolveScopeLabel(?int $divisionId, ?int $campusId, ?string $buildingCode): string
+    {
+        $parts = [];
+        if ($divisionId !== null && $divisionId > 0) {
+            $div = OcsDivision::query()->find($divisionId);
+            $parts[] = $div ? $div->name : "Division #{$divisionId}";
+        } elseif ($campusId !== null && $campusId > 0) {
+            $campus = Campus::query()->find($campusId);
+            $parts[] = $campus ? "{$campus->code} (All Divisions)" : "Campus #{$campusId}";
+        } else {
+            $parts[] = 'All Divisions';
+        }
+
+        $bld = strtoupper(trim((string) $buildingCode));
+        if ($bld !== '' && $bld !== 'ALL') {
+            $parts[] = "Block {$bld}";
+        }
+
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * @param  Collection<int, OcsSlot>  $slots
+     */
+    private function assertNoLoggedTasks(Collection $slots, string $operationLabel): void
+    {
+        if ($slots->isEmpty()) {
+            return;
+        }
+
+        $slotIds = $slots->pluck('id')->all();
+        $protectedCount = OcsSlot::query()
+            ->whereIn('id', $slotIds)
+            ->whereHas('dprTask', function (Builder $q): void {
+                $q->whereHas('monitoringLog')
+                    ->orWhereHas('eodTeachingLog')
+                    ->orWhereHas('objections');
+            })
+            ->count();
+
+        if ($protectedCount > 0) {
+            throw ValidationException::withMessages([
+                'mode' => [
+                    "{$operationLabel} aborted because {$protectedCount} slot(s) already contain Floor Monitoring, Evening EOD, or Resolution logs. Edit individual #ID lines using MERGE_LINES mode or confirm force override.",
+                ],
+            ]);
+        }
+    }
+
+    /**
+     * @return array{
+     *   rows: list<array<string, mixed>>,
+     *   errors: list<array{line: int, message: string}>
+     * }
+     */
+    private function parseLines(
+        string $rawText,
+        ?int $divisionId,
+        ?int $campusId,
+        ?string $buildingCode,
+    ): array {
+        $campuses = Campus::query()->get();
+        $campusByCode = $campuses->keyBy(fn (Campus $c): string => strtoupper($c->code));
+
+        $divisions = OcsDivision::query()->get();
+        $divByCode = $divisions->keyBy(fn (OcsDivision $d): string => strtoupper($d->code));
+        $divByName = $divisions->keyBy(fn (OcsDivision $d): string => strtoupper(trim($d->name)));
+        $scopedDiv = ($divisionId !== null && $divisionId > 0) ? $divisions->firstWhere('id', $divisionId) : null;
+
+        $buildings = Building::query()->get();
+        $buildingsByCampus = [];
+        foreach ($buildings as $b) {
+            $buildingsByCampus[$b->campus_id][strtoupper(trim($b->code))] = $b;
+        }
+
+        $rooms = Room::query()->get();
+        $roomsByBldExact = [];
+        $roomsByBldCompact = [];
+        foreach ($rooms as $r) {
+            $key = strtoupper(trim($r->room_no));
+            $compact = preg_replace('/[\s\-]+/', '', $key) ?: $key;
+            $roomsByBldExact[$r->building_id][$key] = $r;
+            $roomsByBldCompact[$r->building_id][$compact] = $r;
+        }
+
+        $faculties = Faculty::query()->get();
+        $facByCode = $faculties->keyBy(fn (Faculty $f): string => strtoupper(trim($f->faculty_code)));
+        $facByEmp = $faculties->filter(fn (Faculty $f): bool => $f->emp_code !== null && trim($f->emp_code) !== '')
+            ->keyBy(fn (Faculty $f): string => strtoupper(trim((string) $f->emp_code)));
+
+        $rawLines = preg_split('/\r\n|\r|\n/', $rawText) ?: [];
+        $rows = [];
+        $errors = [];
+
+        $bldFilterUpper = strtoupper(trim((string) $buildingCode));
+
+        foreach ($rawLines as $idx => $rawLine) {
+            $lineNo = $idx + 1;
+            $trimmed = trim($rawLine);
+            if ($trimmed === '' || str_starts_with($trimmed, '#') || str_starts_with($trimmed, '//')) {
+                continue;
+            }
+
+            $parts = str_contains($trimmed, '|')
+                ? array_map('trim', explode('|', $trimmed))
+                : array_map('trim', explode("\t", $trimmed));
+
+            if (strtoupper($parts[0] ?? '') === 'TIME') {
+                continue;
+            }
+
+            if (count($parts) < 6) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => 'Expected at least 6 columns: TIME | DIVISION | BUILDING | ROOM | FACULTY | TASK.',
+                ];
+
+                continue;
+            }
+
+            $timeParsed = $this->parseTimeRange($parts[0]);
+            if ($timeParsed === null) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Invalid TIME '{$parts[0]}'. Use HH:MM-HH:MM with end time after start time.",
+                ];
+
+                continue;
+            }
+            [$startTime, $endTime] = $timeParsed;
+
+            $rawDivToken = strtoupper(trim($parts[1]));
+            $slotDivision = null;
+            $slotCampusId = null;
+
+            if ($rawDivToken === '' || $rawDivToken === '-') {
+                if ($scopedDiv !== null) {
+                    $slotDivision = $scopedDiv;
+                    $slotCampusId = $scopedDiv->campus_id;
+                } elseif ($campusId !== null && $campusId > 0) {
+                    $slotCampusId = $campusId;
+                }
+            } elseif ($divByCode->has($rawDivToken)) {
+                $slotDivision = $divByCode->get($rawDivToken);
+                $slotCampusId = $slotDivision->campus_id;
+            } elseif ($divByName->has($rawDivToken)) {
+                $slotDivision = $divByName->get($rawDivToken);
+                $slotCampusId = $slotDivision->campus_id;
+            } elseif ($campusByCode->has($rawDivToken)) {
+                $slotCampusId = $campusByCode->get($rawDivToken)->id;
+            }
+
+            if ($slotCampusId === null) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Unknown DIVISION '{$parts[1]}'. Use e.g. PARC_NEET, PARC_JEE, PIRC_NEET, PB_NEET, JPR_NEET.",
+                ];
+
+                continue;
+            }
+
+            if ($divisionId !== null && $divisionId > 0 && ($slotDivision?->id ?? 0) !== $divisionId) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Division '{$parts[1]}' is outside the selected division scope. Switch to All Divisions to apply cross-division sets.",
+                ];
+
+                continue;
+            }
+
+            if ($campusId !== null && $campusId > 0 && $slotCampusId !== $campusId) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Campus for '{$parts[1]}' does not match the selected campus filter.",
+                ];
+
+                continue;
+            }
+
+            $rawBldToken = strtoupper(trim($parts[2]));
+            $building = $buildingsByCampus[$slotCampusId][$rawBldToken] ?? null;
+            if ($building === null) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Unknown BUILDING '{$parts[2]}' for this campus.",
+                ];
+
+                continue;
+            }
+
+            if ($bldFilterUpper !== '' && $bldFilterUpper !== 'ALL' && strtoupper($building->code) !== $bldFilterUpper) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Building '{$parts[2]}' is outside selected Block '{$bldFilterUpper}' scope.",
+                ];
+
+                continue;
+            }
+
+            $rawRoomToken = trim($parts[3]);
+            $roomId = null;
+            if ($rawRoomToken !== '' && $rawRoomToken !== '-' && strtoupper($rawRoomToken) !== 'NONE') {
+                $roomUpper = strtoupper($rawRoomToken);
+                $roomCompact = preg_replace('/[\s\-]+/', '', $roomUpper) ?: $roomUpper;
+                $roomObj = $roomsByBldExact[$building->id][$roomUpper]
+                    ?? $roomsByBldCompact[$building->id][$roomCompact]
+                    ?? null;
+
+                if ($roomObj === null) {
+                    $errors[] = [
+                        'line' => $lineNo,
+                        'message' => "Unknown ROOM '{$rawRoomToken}' in building {$building->code}.",
+                    ];
+
+                    continue;
+                }
+                $roomId = $roomObj->id;
+            }
+
+            $rawFacToken = trim($parts[4]);
+            $facultyId = null;
+            if ($rawFacToken !== '' && $rawFacToken !== '-' && ! in_array(strtoupper($rawFacToken), ['UNASSIGNED', 'NONE'], true)) {
+                $facUpper = strtoupper($rawFacToken);
+                $facObj = $facByCode->get($facUpper) ?? $facByEmp->get($facUpper);
+                if ($facObj === null) {
+                    $errors[] = [
+                        'line' => $lineNo,
+                        'message' => "Unknown FACULTY code '{$rawFacToken}'.",
+                    ];
+
+                    continue;
+                }
+                $facultyId = $facObj->id;
+            }
+
+            $taskType = $this->parseTaskType($parts[5]);
+            if ($taskType === null) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Invalid TASK '{$parts[5]}'. Use OFFLINE_CLASS or VIDEO_RECORDING.",
+                ];
+
+                continue;
+            }
+
+            $batchDisplay = $this->nullIfDash($parts[6] ?? null);
+            $shortLabel = $this->nullIfDash($parts[7] ?? null);
+            $subject = $this->nullIfDash($parts[8] ?? null);
+
+            $execCampusToken = strtoupper(trim((string) ($parts[9] ?? '')));
+            $execCampusId = $slotCampusId;
+            if ($execCampusToken !== '' && $execCampusToken !== '-') {
+                if (! $campusByCode->has($execCampusToken)) {
+                    $errors[] = [
+                        'line' => $lineNo,
+                        'message' => "Unknown EXEC_CAMPUS '{$parts[9]}'. Use e.g. PARC, PIRC, PB, JPR.",
+                    ];
+
+                    continue;
+                }
+                $execCampusId = $campusByCode->get($execCampusToken)->id;
+            }
+
+            $refId = null;
+            $rawRef = trim((string) ($parts[10] ?? ''));
+            if ($rawRef !== '' && $rawRef !== '-' && strtoupper($rawRef) !== '#NEW' && strtoupper($rawRef) !== 'NEW') {
+                $stripped = ltrim($rawRef, '#');
+                if (! ctype_digit($stripped) || (int) $stripped <= 0) {
+                    $errors[] = [
+                        'line' => $lineNo,
+                        'message' => "Invalid SLOT_REF '{$rawRef}'. Use #ID or omit for new lines.",
+                    ];
+
+                    continue;
+                }
+                $refId = (int) $stripped;
+            }
+
+            $rows[] = [
+                'line' => $lineNo,
+                'ref_id' => $refId,
+                'ocs_division_id' => $slotDivision?->id,
+                'campus_id' => $slotCampusId,
+                'building_id' => $building->id,
+                'room_id' => $roomId,
+                'faculty_id' => $facultyId,
+                'task_type' => $taskType->value,
+                'batch_display' => $batchDisplay ? mb_substr($batchDisplay, 0, 128) : null,
+                'short_class_label' => $shortLabel ? mb_substr($shortLabel, 0, 64) : null,
+                'subject' => $subject ? mb_substr($subject, 0, 64) : null,
+                'execution_campus_id' => $execCampusId,
+                'start_time' => $startTime,
+                'end_time' => $endTime,
+            ];
+        }
+
+        return [
+            'rows' => $rows,
+            'errors' => $errors,
+        ];
+    }
+
+    /**
+     * @return array{0: string, 1: string}|null
+     */
+    private function parseTimeRange(string $token): ?array
+    {
+        $normalized = str_replace(['–', '—', ' to ', ' TO '], '-', trim($token));
+        $parts = array_map('trim', explode('-', $normalized));
+        if (count($parts) !== 2) {
+            return null;
+        }
+
+        $s = $this->normalizeTime($parts[0]);
+        $e = $this->normalizeTime($parts[1]);
+        if ($s === null || $e === null || $s >= $e) {
+            return null;
+        }
+
+        return [$s, $e];
+    }
+
+    private function normalizeTime(string $raw): ?string
+    {
+        if (! preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', trim($raw), $m)) {
+            return null;
+        }
+        $h = (int) $m[1];
+        $min = (int) $m[2];
+        if ($h < 0 || $h > 23 || $min < 0 || $min > 59) {
+            return null;
+        }
+
+        return sprintf('%02d:%02d:00', $h, $min);
+    }
+
+    private function parseTaskType(string $raw): ?TaskType
+    {
+        $upper = strtoupper(trim($raw));
+        $exact = TaskType::tryFrom($upper);
+        if ($exact !== null) {
+            return $exact;
+        }
+
+        return match ($upper) {
+            'CLASS', 'OFFLINE', 'OFFLINE CLASS' => TaskType::OFFLINE_CLASS,
+            'REC', 'RECORDING', 'VIDEO', 'VIDEO RECORDING', 'STUDIO' => TaskType::VIDEO_RECORDING,
+            'DC', 'DOUBT', 'DOUBT CLEARING' => TaskType::DOUBT_CLEARING,
+            'SMDP' => TaskType::SMDP,
+            'OTHER', 'OTHER DUTY' => TaskType::OTHER_DUTY,
+            default => null,
+        };
+    }
+
+    private function sanitizeCell(?string $val): string
+    {
+        $clean = trim(str_replace(["\r", "\n", '|'], [' ', ' ', '/'], (string) $val));
+
+        return $clean !== '' ? $clean : '-';
+    }
+
+    private function nullIfDash(?string $val): ?string
+    {
+        $trimmed = trim((string) $val);
+
+        return ($trimmed === '' || $trimmed === '-') ? null : $trimmed;
+    }
+
+    private function slotSignature(
+        ?int $divisionId,
+        int $buildingId,
+        ?int $roomId,
+        ?int $facultyId,
+        string $startTime,
+        string $endTime,
+        string $taskType,
+    ): string {
+        return implode(':', [
+            (string) ($divisionId ?? 0),
+            (string) $buildingId,
+            (string) ($roomId ?? 0),
+            (string) ($facultyId ?? 0),
+            substr($startTime, 0, 5),
+            substr($endTime, 0, 5),
+            $taskType,
+        ]);
+    }
+}

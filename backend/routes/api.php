@@ -56,6 +56,9 @@ Route::prefix('v1')->group(function (): void {
         // OCS Timetable Scheduler
         Route::middleware('perm:ocs_scheduler')->group(function (): void {
             Route::get('/ocs/matrix', [OcsMatrixController::class, 'matrix']);
+            Route::get('/ocs/text-set', [OcsMatrixController::class, 'textSet']);
+            Route::post('/ocs/clone-set', [OcsMatrixController::class, 'cloneSet']);
+            Route::post('/ocs/apply-text-set', [OcsMatrixController::class, 'applyTextSet']);
             Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash']);
             Route::post('/ocs/slots', [OcsMatrixController::class, 'store']);
             Route::put('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'update']);

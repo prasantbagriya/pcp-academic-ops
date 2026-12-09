@@ -20,45 +20,50 @@ final class OcsToDprSyncService
     public function syncSlot(OcsSlot $slot): ?FacultyDprTask
     {
         return DB::transaction(function () use ($slot): ?FacultyDprTask {
-            if ($slot->faculty_id === null) {
-                FacultyDprTask::query()->where('ocs_slot_id', $slot->id)->delete();
-                $this->clashService->recomputeForDate($slot->schedule_date->toDateString());
-
-                return null;
-            }
-
-            $creditCampusId = $slot->task_type === TaskType::VIDEO_RECORDING
-                ? ($slot->execution_campus_id ?? $slot->campus_id)
-                : $slot->campus_id;
-
-            $dprTask = FacultyDprTask::query()->updateOrCreate(
-                ['ocs_slot_id' => $slot->id],
-                [
-                    'schedule_date' => $slot->schedule_date->toDateString(),
-                    'faculty_id' => $slot->faculty_id,
-                    'campus_id' => $slot->campus_id,
-                    'credit_campus_id' => $creditCampusId,
-                    'building_id' => $slot->building_id,
-                    'room_id' => $slot->room_id,
-                    'batch_display' => $slot->batch_display,
-                    'short_class_label' => $slot->short_class_label,
-                    'subject' => $slot->subject,
-                    'task_type' => $slot->task_type->value,
-                    'start_time' => $slot->start_time,
-                    'end_time' => $slot->end_time,
-                    'duration_minutes' => $slot->duration_minutes,
-                    'day_rule' => $slot->day_rule,
-                    'status' => $slot->status->value,
-                    'published_at' => $slot->published_at,
-                    'source' => $slot->source,
-                    'raw_task_label' => $slot->raw_task_label,
-                ],
-            );
-
+            $dprTask = $this->syncSlotWithoutRecompute($slot);
             $this->clashService->recomputeForDate($slot->schedule_date->toDateString());
 
-            return $dprTask->fresh();
+            return $dprTask;
         });
+    }
+
+    public function syncSlotWithoutRecompute(OcsSlot $slot): ?FacultyDprTask
+    {
+        if ($slot->faculty_id === null) {
+            FacultyDprTask::query()->where('ocs_slot_id', $slot->id)->delete();
+
+            return null;
+        }
+
+        $creditCampusId = $slot->task_type === TaskType::VIDEO_RECORDING
+            ? ($slot->execution_campus_id ?? $slot->campus_id)
+            : $slot->campus_id;
+
+        $dprTask = FacultyDprTask::query()->updateOrCreate(
+            ['ocs_slot_id' => $slot->id],
+            [
+                'schedule_date' => $slot->schedule_date->toDateString(),
+                'faculty_id' => $slot->faculty_id,
+                'campus_id' => $slot->campus_id,
+                'credit_campus_id' => $creditCampusId,
+                'building_id' => $slot->building_id,
+                'room_id' => $slot->room_id,
+                'batch_display' => $slot->batch_display,
+                'short_class_label' => $slot->short_class_label,
+                'subject' => $slot->subject,
+                'task_type' => $slot->task_type->value,
+                'start_time' => $slot->start_time,
+                'end_time' => $slot->end_time,
+                'duration_minutes' => $slot->duration_minutes,
+                'day_rule' => $slot->day_rule,
+                'status' => $slot->status->value,
+                'published_at' => $slot->published_at,
+                'source' => $slot->source,
+                'raw_task_label' => $slot->raw_task_label,
+            ],
+        );
+
+        return $dprTask->fresh();
     }
 
     public function deleteSlotAndResync(OcsSlot $slot): void

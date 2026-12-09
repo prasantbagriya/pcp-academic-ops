@@ -6,8 +6,13 @@ import {
   AlertTriangle,
   BellRing,
   Building2,
+  Check,
+  Copy,
+  Download,
   ExternalLink,
+  FileText,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Trash2,
@@ -85,6 +90,32 @@ export default function OcsMatrixPage() {
 
   const [publishStage, setPublishStage] = useState("TARGET_5PM");
   const [publishing, setPublishing] = useState(false);
+
+  // Schedule Set Copy / Text Editor & Date Clone Drawer
+  const [textSetDrawerOpen, setTextSetDrawerOpen] = useState(false);
+  const [setDrawerTab, setSetDrawerTab] = useState<"text" | "clone">("text");
+  const [setLoadingText, setSetLoadingText] = useState(false);
+  const [textEditorValue, setTextEditorValue] = useState("");
+  const [textEditorFilename, setTextEditorFilename] = useState("pcp-ocs-set.txt");
+  const [textEditorScopeLabel, setTextEditorScopeLabel] = useState("All Divisions");
+  const [textEditorSlotsCount, setTextEditorSlotsCount] = useState(0);
+  const [textTargetDate, setTextTargetDate] = useState("2026-12-08");
+  const [textMode, setTextMode] = useState<"REPLACE_SCOPE" | "MERGE_LINES">("REPLACE_SCOPE");
+  const [textPublishStage, setTextPublishStage] = useState("TARGET_5PM");
+  const [applyingText, setApplyingText] = useState(false);
+  const [copiedQuick, setCopiedQuick] = useState(false);
+  const [copiedDrawer, setCopiedDrawer] = useState(false);
+  const [textFeedback, setTextFeedback] = useState<{
+    type: "ok" | "err" | "info";
+    title: string;
+    details?: string[];
+  } | null>(null);
+
+  const [cloneSourceDate, setCloneSourceDate] = useState("2026-12-08");
+  const [cloneTargetDate, setCloneTargetDate] = useState("2026-12-09");
+  const [cloneScope, setCloneScope] = useState<"CURRENT" | "ALL">("CURRENT");
+  const [cloneMode, setCloneMode] = useState<"REPLACE_SCOPE" | "APPEND_ONLY">("REPLACE_SCOPE");
+  const [cloning, setCloning] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -427,6 +458,305 @@ export default function OcsMatrixPage() {
     }
   }
 
+  function nextDayYmd(ymd: string): string {
+    const dt = new Date(`${ymd}T12:00:00Z`);
+    if (Number.isNaN(dt.getTime())) return ymd;
+    dt.setUTCDate(dt.getUTCDate() + 1);
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function currentScopeParams() {
+    const divId =
+      selectedDivId !== "ALL" && Number(selectedDivId) > 0 ? Number(selectedDivId) : null;
+    const campusId =
+      selectedCampusFilter !== "ALL" && Number(selectedCampusFilter) > 0
+        ? Number(selectedCampusFilter)
+        : null;
+    const bld = selectedBuildingCode !== "ALL" ? selectedBuildingCode : null;
+    return { divId, campusId, bld };
+  }
+
+  async function fetchTextSetForScope(targetDate: string) {
+    const { divId, campusId, bld } = currentScopeParams();
+    const qs = new URLSearchParams();
+    qs.set("schedule_date", targetDate);
+    if (divId) qs.set("division_id", String(divId));
+    if (campusId) qs.set("campus_id", String(campusId));
+    if (bld) qs.set("building_code", bld);
+    return apiRequest<{
+      success: boolean;
+      data: {
+        schedule_date: string;
+        scope_label: string;
+        slots_count: number;
+        filename: string;
+        text: string;
+      };
+    }>(`/ocs/text-set?${qs.toString()}`);
+  }
+
+  async function writeClipboardSafe(text: string): Promise<boolean> {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fallback below
+      }
+    }
+    if (typeof document !== "undefined") {
+      try {
+        const el = document.createElement("textarea");
+        el.value = text;
+        el.style.position = "fixed";
+        el.style.left = "-9999px";
+        document.body.appendChild(el);
+        el.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(el);
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  async function openSetDrawer(initialTab: "text" | "clone" = "text", sourceDateOverride?: string) {
+    const srcDate = sourceDateOverride || scheduleDate;
+    setSetDrawerTab(initialTab);
+    setTextTargetDate(srcDate);
+    setCloneSourceDate(srcDate);
+    setCloneTargetDate(nextDayYmd(srcDate));
+    setTextFeedback(null);
+    setTextSetDrawerOpen(true);
+    setSetLoadingText(true);
+    try {
+      const res = await fetchTextSetForScope(srcDate);
+      setTextEditorValue(res.data.text);
+      setTextEditorFilename(res.data.filename);
+      setTextEditorScopeLabel(res.data.scope_label);
+      setTextEditorSlotsCount(res.data.slots_count);
+    } catch (err) {
+      setTextFeedback({
+        type: "err",
+        title: err instanceof Error ? err.message : "Failed to load schedule set text.",
+      });
+    } finally {
+      setSetLoadingText(false);
+    }
+  }
+
+  async function handleQuickCopySet() {
+    setStatusBanner(null);
+    try {
+      const res = await fetchTextSetForScope(scheduleDate);
+      const copied = await writeClipboardSafe(res.data.text);
+      setTextEditorValue(res.data.text);
+      setTextEditorFilename(res.data.filename);
+      setTextEditorScopeLabel(res.data.scope_label);
+      setTextEditorSlotsCount(res.data.slots_count);
+      setTextTargetDate(scheduleDate);
+
+      if (copied) {
+        setCopiedQuick(true);
+        setTimeout(() => setCopiedQuick(false), 3000);
+        setStatusBanner({
+          type: "ok",
+          text: `Copied ${res.data.slots_count} slots (${res.data.schedule_date} · ${res.data.scope_label}) to clipboard. Paste into any Text Editor or open Text Editor & Clone to modify and publish.`,
+        });
+      } else {
+        setSetDrawerTab("text");
+        setTextFeedback({
+          type: "info",
+          title: "Schedule set text loaded. Select all & copy into your Text Editor.",
+        });
+        setTextSetDrawerOpen(true);
+      }
+    } catch (err) {
+      setStatusBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to export schedule set text.",
+      });
+    }
+  }
+
+  async function handleCopyDrawerText() {
+    const ok = await writeClipboardSafe(textEditorValue);
+    if (ok) {
+      setCopiedDrawer(true);
+      setTimeout(() => setCopiedDrawer(false), 3000);
+      setTextFeedback({
+        type: "ok",
+        title: "Copied schedule text to clipboard — paste into Notepad / VS Code / any Text Editor to keep saved or edit.",
+      });
+    } else {
+      setTextFeedback({
+        type: "err",
+        title: "Browser blocked clipboard access. Press Ctrl+A then Ctrl+C inside the editor.",
+      });
+    }
+  }
+
+  function handleDownloadTextFile() {
+    const blob = new Blob([textEditorValue], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = textEditorFilename || `pcp-ocs-set-${textTargetDate || scheduleDate}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleApplyTextSet(options: { dryRun?: boolean; publishAfterSave?: boolean }) {
+    const dryRun = Boolean(options.dryRun);
+    const publishAfterSave = Boolean(options.publishAfterSave);
+    setApplyingText(true);
+    setTextFeedback(null);
+
+    const { divId, campusId, bld } = currentScopeParams();
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: {
+          dry_run: boolean;
+          target_date: string;
+          parsed_lines: number;
+          to_create?: number;
+          to_update?: number;
+          to_remove?: number;
+          created_count?: number;
+          updated_count?: number;
+          removed_count?: number;
+          clash_summary?: { fac_clash_tasks: number; room_clash_tasks: number };
+          publication?: { slots_count: number; notified_teachers_count: number; stage: string };
+        };
+      }>("/ocs/apply-text-set", {
+        method: "POST",
+        body: JSON.stringify({
+          target_date: textTargetDate,
+          raw_text: textEditorValue,
+          ocs_division_id: divId,
+          campus_id: campusId,
+          building_code: bld,
+          mode: textMode,
+          dry_run: dryRun,
+          publish_stage: publishAfterSave ? textPublishStage : null,
+        }),
+      });
+
+      if (dryRun) {
+        setTextFeedback({
+          type: "info",
+          title: `Validation OK (${res.data.parsed_lines} rows) — Target ${res.data.target_date}: +${res.data.to_create ?? 0} new, ${res.data.to_update ?? 0} updated, -${res.data.to_remove ?? 0} removed.`,
+        });
+        return;
+      }
+
+      const clashesTotal =
+        (res.data.clash_summary?.fac_clash_tasks || 0) +
+        (res.data.clash_summary?.room_clash_tasks || 0);
+
+      if (textTargetDate !== scheduleDate) {
+        setScheduleDate(textTargetDate);
+      } else {
+        await loadMatrix();
+      }
+
+      const refreshed = await fetchTextSetForScope(textTargetDate);
+      setTextEditorValue(refreshed.data.text);
+      setTextEditorFilename(refreshed.data.filename);
+      setTextEditorScopeLabel(refreshed.data.scope_label);
+      setTextEditorSlotsCount(refreshed.data.slots_count);
+
+      if (res.data.publication) {
+        setStatusBanner({
+          type: "ok",
+          text: `Saved & Published (${res.data.publication.stage}) for ${res.data.target_date}: ${res.data.created_count ?? 0} added, ${res.data.updated_count ?? 0} updated, ${res.data.removed_count ?? 0} removed. Alerts sent to ${res.data.publication.notified_teachers_count} teachers.`,
+        });
+        setTextSetDrawerOpen(false);
+      } else {
+        setTextFeedback({
+          type: "ok",
+          title: `Saved as Editable DRAFT for ${res.data.target_date}: +${res.data.created_count ?? 0} added, ${res.data.updated_count ?? 0} updated, -${res.data.removed_count ?? 0} removed${clashesTotal > 0 ? ` · ${clashesTotal} clash flag(s)` : ""}. Review in Grid & click Publish & Alert when ready.`,
+        });
+      }
+    } catch (err) {
+      let details: string[] | undefined;
+      if (err instanceof ApiError && err.data && typeof err.data === "object") {
+        const errObj = (err.data as { errors?: Record<string, string[]> }).errors;
+        if (errObj) {
+          details = Object.values(errObj).flat().slice(0, 10);
+        }
+      }
+      setTextFeedback({
+        type: "err",
+        title: err instanceof Error ? err.message : "Failed to apply schedule text changes.",
+        details,
+      });
+    } finally {
+      setApplyingText(false);
+    }
+  }
+
+  async function handleCloneSet() {
+    setCloning(true);
+    setTextFeedback(null);
+    const { divId, campusId, bld } = currentScopeParams();
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: {
+          source_date: string;
+          target_date: string;
+          scope_label: string;
+          created_count: number;
+          skipped_count: number;
+          removed_count: number;
+          clash_summary?: { fac_clash_tasks: number; room_clash_tasks: number };
+        };
+      }>("/ocs/clone-set", {
+        method: "POST",
+        body: JSON.stringify({
+          source_date: cloneSourceDate,
+          target_date: cloneTargetDate,
+          ocs_division_id: cloneScope === "ALL" ? null : divId,
+          campus_id: cloneScope === "ALL" ? null : campusId,
+          building_code: cloneScope === "ALL" ? null : bld,
+          mode: cloneMode,
+        }),
+      });
+
+      const clashesTotal =
+        (res.data.clash_summary?.fac_clash_tasks || 0) +
+        (res.data.clash_summary?.room_clash_tasks || 0);
+
+      setScheduleDate(res.data.target_date);
+      setStatusBanner({
+        type: "ok",
+        text: `Copied ${res.data.created_count} slots from ${res.data.source_date} → ${res.data.target_date} (${res.data.scope_label}) as editable DRAFT${clashesTotal > 0 ? ` (${clashesTotal} clashes flagged)` : ""}. Modify slots or use Text Editor, then click Publish & Alert.`,
+      });
+      setTextSetDrawerOpen(false);
+    } catch (err) {
+      let details: string[] | undefined;
+      if (err instanceof ApiError && err.data && typeof err.data === "object") {
+        const errObj = (err.data as { errors?: Record<string, string[]> }).errors;
+        if (errObj) {
+          details = Object.values(errObj).flat().slice(0, 8);
+        }
+      }
+      setTextFeedback({
+        type: "err",
+        title: err instanceof Error ? err.message : "Failed to clone schedule set.",
+        details,
+      });
+    } finally {
+      setCloning(false);
+    }
+  }
+
   if (loading || !user) {
     return <LoadingState label="Loading OCS workspace..." />;
   }
@@ -561,15 +891,45 @@ export default function OcsMatrixPage() {
             />
           </div>
 
-          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={showEmptyRooms}
-              onChange={(e) => setShowEmptyRooms(e.target.checked)}
-              className="rounded border-slate-200 text-[#3B4FBF]"
-            />
-            Show Empty Rooms
-          </label>
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none mr-1">
+              <input
+                type="checkbox"
+                checked={showEmptyRooms}
+                onChange={(e) => setShowEmptyRooms(e.target.checked)}
+                className="rounded border-slate-200 text-[#3B4FBF]"
+              />
+              Show Empty Rooms
+            </label>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleQuickCopySet}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap btn-tactile ${
+                  copiedQuick
+                    ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
+                }`}
+              >
+                {copiedQuick ? (
+                  <Check className="w-3.5 h-3.5 text-[#495113]" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                )}
+                {copiedQuick ? "Copied Set" : "Copy Set"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSetDrawer("text")}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Text Editor & Clone
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1098,6 +1458,350 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Right Slide-Over Schedule Set Copy / Text Editor & Publish Drawer */}
+      {textSetDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
+          onClick={() => setTextSetDrawerOpen(false)}
+        >
+          <div
+            className="bg-white h-full max-w-2xl w-full border-l border-slate-200 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 bg-[#010440] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold truncate">
+                  Schedule Set — Copy, Text Editor &amp; Publish
+                </h3>
+                <p className="text-[11px] text-[#CCD3D9]/85 mt-0.5 truncate">
+                  Source: <span className="tabular-nums">{scheduleDate}</span> · {textEditorScopeLabel} ·{" "}
+                  <span className="tabular-nums">{textEditorSlotsCount}</span> slots
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTextSetDrawerOpen(false)}
+                className="p-1.5 rounded-[4px] border border-white/30 hover:border-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Segmented Mode Switcher */}
+            <div className="px-4 sm:px-5 pt-3 pb-2.5 bg-[#F6F8FA] border-b border-slate-200/70">
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetDrawerTab("text");
+                    setTextFeedback(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors btn-tactile ${
+                    setDrawerTab === "text"
+                      ? "bg-[#3B4FBF] !text-white border-0"
+                      : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                  }`}
+                >
+                  Text Editor (Copy / Edit / Publish)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetDrawerTab("clone");
+                    setTextFeedback(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors btn-tactile ${
+                    setDrawerTab === "clone"
+                      ? "bg-[#3B4FBF] !text-white border-0"
+                      : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                  }`}
+                >
+                  Clone Set to Date (Draft)
+                </button>
+              </div>
+            </div>
+
+            {setDrawerTab === "text" ? (
+              <div className="flex-1 flex flex-col min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto ocs-scroll">
+                {/* Export / Clipboard / Download Utility Row */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openSetDrawer("text", scheduleDate)}
+                      disabled={setLoadingText}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/50 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 text-[#3B4FBF] ${setLoadingText ? "animate-spin" : ""}`} />
+                      Load {scheduleDate}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyDrawerText}
+                      disabled={!textEditorValue}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile disabled:opacity-60 ${
+                        copiedDrawer
+                          ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                          : "bg-white border-slate-200 hover:border-[#3B4FBF]/50 text-[#010440]"
+                      }`}
+                    >
+                      {copiedDrawer ? (
+                        <Check className="w-3.5 h-3.5 text-[#495113]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      )}
+                      {copiedDrawer ? "Copied!" : "Copy to Clipboard"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadTextFile}
+                      disabled={!textEditorValue}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/50 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Save .txt
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTextEditorValue("");
+                      setTextFeedback(null);
+                    }}
+                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-rose-300 bg-white text-slate-600 hover:text-rose-700 text-xs font-medium btn-tactile"
+                  >
+                    Clear Text
+                  </button>
+                </div>
+
+                {/* Target Date & Sync Mode */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Apply To Target Date
+                    </span>
+                    <input
+                      type="date"
+                      value={textTargetDate}
+                      onChange={(e) => setTextTargetDate(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold tabular-nums"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Apply Mode ({textEditorScopeLabel})
+                    </span>
+                    <select
+                      value={textMode}
+                      onChange={(e) =>
+                        setTextMode(e.target.value as "REPLACE_SCOPE" | "MERGE_LINES")
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                    >
+                      <option value="REPLACE_SCOPE">Replace Scope (Exact Text Lines)</option>
+                      <option value="MERGE_LINES">Merge / Update Text Lines Only</option>
+                    </select>
+                  </label>
+                </div>
+
+                {/* Monospace Editable Textarea */}
+                <div className="flex-1 flex flex-col min-h-[240px]">
+                  {setLoadingText ? (
+                    <LoadingState label="Generating schedule text set..." compact />
+                  ) : (
+                    <textarea
+                      value={textEditorValue}
+                      onChange={(e) => setTextEditorValue(e.target.value)}
+                      spellCheck={false}
+                      placeholder={
+                        "# TIME | DIVISION | BUILDING | ROOM | FACULTY | TASK | BATCH | LABEL | SUBJECT | EXEC_CAMPUS | SLOT_REF\n08:00-09:20 | PARC_NEET | B5 | B5-305 | RSZ | OFFLINE_CLASS | N-Igniters Alpha | 11th NEET | Physics | PARC"
+                      }
+                      className="w-full flex-1 min-h-[240px] p-3 font-mono text-[11px] leading-relaxed border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA]/70 focus:bg-white text-[#010440] whitespace-pre overflow-auto ocs-scroll focus:outline-none"
+                    />
+                  )}
+                  <p className="text-[11px] text-slate-500 mt-1.5">
+                    Tip: Copy text to save/edit in any external Text Editor (Notepad/VS Code), modify faculty, room, time, batch, or subject, paste back here, apply as Draft, then Publish.
+                  </p>
+                </div>
+
+                {textFeedback && (
+                  <div
+                    className={`p-3 rounded-[4px] border text-xs space-y-1 ${
+                      textFeedback.type === "ok"
+                        ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                        : textFeedback.type === "info"
+                        ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440]"
+                        : "bg-rose-50 border-rose-200 text-rose-900"
+                    }`}
+                  >
+                    <div className="font-semibold">{textFeedback.title}</div>
+                    {textFeedback.details && textFeedback.details.length > 0 && (
+                      <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                        {textFeedback.details.map((msg, idx) => (
+                          <li key={idx}>{msg}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {/* Sticky Drawer Footer */}
+                <div className="pt-3 border-t border-slate-200/70 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleApplyTextSet({ dryRun: true })}
+                      disabled={applyingText || !textEditorValue.trim()}
+                      className="px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/50 text-xs font-semibold text-[#010440] bg-white btn-tactile disabled:opacity-60"
+                    >
+                      Validate Text
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleApplyTextSet({ dryRun: false, publishAfterSave: false })}
+                        disabled={applyingText || !textEditorValue.trim()}
+                        className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                      >
+                        {applyingText ? "Applying..." : "Save Changes (Draft)"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {(user.role === "ADMIN_HEAD" || Boolean(user.is_super_admin)) && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                      <select
+                        value={textPublishStage}
+                        onChange={(e) => setTextPublishStage(e.target.value)}
+                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440] font-medium"
+                      >
+                        <option value="TARGET_5PM">5:00 PM Target Publish</option>
+                        <option value="FINAL_10PM">10:00 PM Final Cutoff</option>
+                        <option value="MORNING_EMERGENCY">Morning Emergency Update</option>
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() => handleApplyTextSet({ dryRun: false, publishAfterSave: true })}
+                        disabled={applyingText || !textEditorValue.trim()}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Save &amp; Publish
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col justify-between p-4 sm:p-5 space-y-4 overflow-y-auto ocs-scroll">
+                <div className="space-y-4">
+                  <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-xs text-slate-600">
+                    Copy a complete working day&apos;s schedule set to another date as an editable{" "}
+                    <strong className="text-[#010440]">DRAFT</strong>. You can adjust any slot in
+                    the Matrix Grid or Text Editor before clicking{" "}
+                    <strong className="text-[#010440]">Publish &amp; Alert</strong>.
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <label className="space-y-1">
+                      <span className="font-semibold text-[#010440] block">
+                        Copy From (Source Date)
+                      </span>
+                      <input
+                        type="date"
+                        value={cloneSourceDate}
+                        onChange={(e) => setCloneSourceDate(e.target.value)}
+                        className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                      />
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="font-semibold text-[#010440] block">
+                        Copy Into (Target Date)
+                      </span>
+                      <input
+                        type="date"
+                        value={cloneTargetDate}
+                        onChange={(e) => setCloneTargetDate(e.target.value)}
+                        className="w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                      />
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="font-semibold text-[#010440] block">Schedule Scope</span>
+                      <select
+                        value={cloneScope}
+                        onChange={(e) => setCloneScope(e.target.value as "CURRENT" | "ALL")}
+                        className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                      >
+                        <option value="CURRENT">Current View ({textEditorScopeLabel})</option>
+                        <option value="ALL">All 7 Divisions (Full Institute)</option>
+                      </select>
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="font-semibold text-[#010440] block">Target Mode</span>
+                      <select
+                        value={cloneMode}
+                        onChange={(e) =>
+                          setCloneMode(e.target.value as "REPLACE_SCOPE" | "APPEND_ONLY")
+                        }
+                        className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+                      >
+                        <option value="REPLACE_SCOPE">Replace Target Draft Scope</option>
+                        <option value="APPEND_ONLY">Append Missing Slots Only</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {textFeedback && (
+                    <div
+                      className={`p-3 rounded-[4px] border text-xs space-y-1 ${
+                        textFeedback.type === "ok"
+                          ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                          : "bg-rose-50 border-rose-200 text-rose-900"
+                      }`}
+                    >
+                      <div className="font-semibold">{textFeedback.title}</div>
+                      {textFeedback.details && textFeedback.details.length > 0 && (
+                        <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                          {textFeedback.details.map((msg, idx) => (
+                            <li key={idx}>{msg}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200/70">
+                  <button
+                    type="button"
+                    onClick={() => setTextSetDrawerOpen(false)}
+                    className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCloneSet}
+                    disabled={cloning || !cloneSourceDate || !cloneTargetDate}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {cloning ? "Copying Set..." : "Copy Set to Date (Draft)"}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

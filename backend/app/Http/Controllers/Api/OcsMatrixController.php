@@ -8,6 +8,8 @@ use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
 use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ApplyOcsTextSetRequest;
+use App\Http\Requests\CloneOcsSetRequest;
 use App\Http\Requests\PublishScheduleRequest;
 use App\Http\Requests\StoreOcsSlotRequest;
 use App\Models\AuditTrail;
@@ -20,6 +22,7 @@ use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\OcsToDprSyncService;
 use App\Services\SchedulePublicationService;
+use App\Services\ScheduleTextSetService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,6 +34,7 @@ final class OcsMatrixController extends Controller
         private readonly OcsToDprSyncService $syncService,
         private readonly SchedulePublicationService $publicationService,
         private readonly DualNotificationService $notificationService,
+        private readonly ScheduleTextSetService $textSetService,
     ) {}
 
     public function matrix(Request $request): JsonResponse
@@ -545,6 +549,80 @@ final class OcsMatrixController extends Controller
         return response()->json([
             'success' => true,
             'data' => $publication->load(['campus', 'publisher']),
+        ]);
+    }
+
+    public function textSet(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'schedule_date' => ['required', 'date_format:Y-m-d'],
+            'division_id' => ['nullable', 'string', 'max:32'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'building_code' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $rawDiv = trim((string) ($validated['division_id'] ?? ''));
+        $divisionId = (is_numeric($rawDiv) && (int) $rawDiv > 0) ? (int) $rawDiv : null;
+        $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : null;
+        $buildingCode = isset($validated['building_code']) ? (string) $validated['building_code'] : null;
+
+        $export = $this->textSetService->exportAsText(
+            scheduleDate: $validated['schedule_date'],
+            divisionId: $divisionId,
+            campusId: $campusId,
+            buildingCode: $buildingCode,
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $export,
+        ]);
+    }
+
+    public function cloneSet(CloneOcsSetRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        $summary = $this->textSetService->cloneSet(
+            sourceDate: $data['source_date'],
+            targetDate: $data['target_date'],
+            actorUserId: (int) $request->user()->id,
+            divisionId: isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
+            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : null,
+            buildingCode: $data['building_code'] ?? null,
+            mode: $data['mode'] ?? 'REPLACE_SCOPE',
+            forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $summary,
+        ]);
+    }
+
+    public function applyTextSet(ApplyOcsTextSetRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $publishStage = isset($data['publish_stage'])
+            ? PublicationStage::from($data['publish_stage'])
+            : null;
+
+        $result = $this->textSetService->applyTextSet(
+            targetDate: $data['target_date'],
+            rawText: $data['raw_text'],
+            actorUserId: (int) $request->user()->id,
+            divisionId: isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
+            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : null,
+            buildingCode: $data['building_code'] ?? null,
+            mode: $data['mode'] ?? 'REPLACE_SCOPE',
+            dryRun: (bool) ($data['dry_run'] ?? false),
+            forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
+            publishStage: $publishStage,
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $result,
         ]);
     }
 
