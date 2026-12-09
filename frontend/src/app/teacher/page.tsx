@@ -214,9 +214,11 @@ export default function TeacherPortalPage() {
       if (t === "history" || t === "schedule" || t === "eod") {
         setTab(t);
       }
-      if (d) setDate(d);
+      if (d) {
+        setDate(canPreviewFaculty ? d : clampMaxDateYmd(d, todayIst));
+      }
     });
-  }, [router]);
+  }, [router, canPreviewFaculty, todayIst]);
 
   useEffect(() => {
     if (!user || !canPreviewFaculty) return;
@@ -646,7 +648,7 @@ export default function TeacherPortalPage() {
                     sub: win
                       ? win.is_finalized
                         ? `Week ${win.week_label} Finalized`
-                        : `Resolve till ${win.resolution_deadline_label}`
+                        : `Open till ${win.resolution_deadline_label.replace(/\s*\([^)]*\)/, "")}`
                       : "Schedule Audit",
                     tone: win?.is_finalized ? "rose" : "default",
                   },
@@ -748,11 +750,11 @@ export default function TeacherPortalPage() {
           <>
             {busy && !schedule ? (
               <LoadingState label="Loading daily schedule..." compact />
-            ) : schedule?.future_locked ? (
+            ) : schedule?.future_locked && schedule.schedule_date === date ? (
               <div className="card-clean rounded-xl p-8 text-center space-y-3 bg-white">
                 <Lock className="w-6 h-6 text-[#3B4FBF] mx-auto" />
                 <div className="text-sm font-bold text-[#010440]">
-                  Schedule for {date} unlocks on {formatShortIstDate(date)}
+                  Schedule for {schedule.schedule_date} unlocks on {formatShortIstDate(schedule.schedule_date)}
                 </div>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
                   Next-day timetables only appear on their active day (IST). You can view today ({todayIst}) or any past date in History.
@@ -942,7 +944,7 @@ export default function TeacherPortalPage() {
                     </span>
                   </div>
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
+                    <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
                     <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
                       <tr>
                         <th className="px-3 py-2 whitespace-nowrap">Time</th>
