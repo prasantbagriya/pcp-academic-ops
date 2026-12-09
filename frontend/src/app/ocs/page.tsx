@@ -1141,14 +1141,30 @@ export default function OcsMatrixPage() {
                 setSelectedDivId(e.target.value);
                 setSelectedBuildingCode("ALL");
               }}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+              className={`w-full px-2.5 py-1.5 text-xs border focus:border-[#3B4FBF] rounded-[4px] text-[#010440] font-semibold ${
+                (selectedDivId === "ALL"
+                  ? matrix?.publication_meta?.unpublished_changes_count || 0
+                  : matrix?.publication_meta?.unpublished_by_division?.[selectedDivId] || 0) > 0
+                  ? "bg-amber-50/90 border-amber-300"
+                  : "bg-white border-slate-200"
+              }`}
             >
-              <option value="ALL">All Divisions ({filteredDivisions.length})</option>
-              {filteredDivisions.map((div) => (
-                <option key={div.id} value={String(div.id)}>
-                  {div.name}
-                </option>
-              ))}
+              <option value="ALL">
+                All Divisions ({filteredDivisions.length})
+                {(matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+                  ? ` · ${matrix?.publication_meta?.unpublished_changes_count} edited`
+                  : ""}
+              </option>
+              {filteredDivisions.map((div) => {
+                const divEdits =
+                  matrix?.publication_meta?.unpublished_by_division?.[String(div.id)] || 0;
+                return (
+                  <option key={div.id} value={String(div.id)}>
+                    {div.name}
+                    {divEdits > 0 ? ` · ${divEdits} edited` : ""}
+                  </option>
+                );
+              })}
             </select>
           </label>
 
@@ -1210,7 +1226,7 @@ export default function OcsMatrixPage() {
           </div>
         </div>
 
-        {/* Auto-Stage & Change Status Bar + Division Tabs */}
+        {/* Auto-Stage & Change Status Bar */}
         <div className="space-y-2.5 pt-2.5 border-t border-slate-200/50">
           {matrix?.publication_meta && (
             <div
@@ -1240,75 +1256,6 @@ export default function OcsMatrixPage() {
                   Not yet published for {scheduleDate}
                 </span>
               )}
-            </div>
-          )}
-
-          {/* OCS Division Quick Tabs with Soft Highlight when Modified */}
-          {filteredDivisions.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedDivId("ALL");
-                  setSelectedBuildingCode("ALL");
-                }}
-                className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border transition-colors btn-tactile ${
-                  selectedDivId === "ALL"
-                    ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
-                    : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
-                    ? "bg-amber-50/90 border-amber-300 text-[#010440] hover:border-amber-400"
-                    : "bg-[#F6F8FA] border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
-                }`}
-              >
-                All Divisions
-                {(matrix?.publication_meta?.unpublished_changes_count || 0) > 0 && (
-                  <span
-                    className={`ml-1.5 px-1 rounded text-[10px] font-mono ${
-                      selectedDivId === "ALL"
-                        ? "bg-amber-300 text-[#010440]"
-                        : "bg-amber-200/80 text-amber-950"
-                    }`}
-                  >
-                    {matrix?.publication_meta?.unpublished_changes_count} edited
-                  </span>
-                )}
-              </button>
-
-              {filteredDivisions.map((div) => {
-                const isSelected = selectedDivId === String(div.id);
-                const divEdits =
-                  matrix?.publication_meta?.unpublished_by_division?.[String(div.id)] || 0;
-                return (
-                  <button
-                    key={div.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDivId(String(div.id));
-                      setSelectedBuildingCode("ALL");
-                    }}
-                    className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border transition-colors btn-tactile ${
-                      isSelected
-                        ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
-                        : divEdits > 0
-                        ? "bg-amber-50/95 border-amber-300 text-[#010440] hover:border-amber-400"
-                        : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
-                    }`}
-                  >
-                    {div.name}
-                    {divEdits > 0 && (
-                      <span
-                        className={`ml-1.5 px-1 rounded text-[10px] font-mono ${
-                          isSelected
-                            ? "bg-amber-300 text-[#010440]"
-                            : "bg-amber-200/80 text-amber-950"
-                        }`}
-                      >
-                        {divEdits}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
             </div>
           )}
 
