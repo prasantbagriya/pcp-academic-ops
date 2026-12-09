@@ -7,10 +7,12 @@ namespace App\Http\Controllers\Api;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
+use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\User;
 use App\Support\PermissionCatalog;
+use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +26,7 @@ final class AdminUserController extends Controller
         $roleFilter = strtoupper(trim((string) $request->query('role', 'ALL')));
 
         $users = User::query()
-            ->with(['campus', 'faculty.homeCampus'])
+            ->with(['campus', 'assignedBuilding', 'faculty.homeCampus'])
             ->orderByDesc('is_super_admin')
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'FLOOR_INCHARGE' THEN 2 ELSE 3 END")
             ->orderBy('name')
@@ -73,6 +75,20 @@ final class AdminUserController extends Controller
                     'label' => $r->label(),
                 ], UserRole::cases()),
                 'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+                'buildings' => Building::query()
+                    ->with('campus:id,code')
+                    ->orderBy('sort_order')
+                    ->get(['id', 'campus_id', 'code', 'name'])
+                    ->map(fn (Building $b): array => [
+                        'id' => $b->id,
+                        'campus_id' => $b->campus_id,
+                        'campus_code' => $b->campus?->code,
+                        'code' => $b->code,
+                        'name' => $b->name,
+                    ])
+                    ->values()
+                    ->all(),
+                'floor_options' => RoomFloorResolver::standardFloorOptions(),
                 'unlinked_faculty' => Faculty::query()
                     ->whereNull('user_id')
                     ->orderBy('faculty_code')
@@ -93,6 +109,8 @@ final class AdminUserController extends Controller
             'password' => ['required', 'string', 'min:6', 'max:100'],
             'role' => ['required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'assigned_building_id' => ['nullable', 'integer', 'exists:buildings,id'],
+            'assigned_floor' => ['nullable', 'string', 'max:32'],
             'employee_code' => ['nullable', 'string', 'max:32'],
             'department' => ['nullable', 'string', 'max:80'],
             'designation' => ['nullable', 'string', 'max:64'],
@@ -109,13 +127,33 @@ final class AdminUserController extends Controller
         $role = UserRole::from($validated['role']);
         $isSuperAdmin = (bool) ($validated['is_super_admin'] ?? ($role === UserRole::ADMIN_HEAD));
         $useDefaults = (bool) ($validated['use_role_defaults'] ?? true);
+        $assignedBuildingId = isset($validated['assigned_building_id']) ? (int) $validated['assigned_building_id'] : null;
+        $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : null;
+        if ($assignedBuildingId !== null) {
+            $bld = Building::query()->find($assignedBuildingId);
+            if ($campusId !== null && $bld !== null && $bld->campus_id !== $campusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Assigned Building does not belong to the selected Campus.',
+                ], 422);
+            }
+            if ($campusId === null && $bld !== null) {
+                $campusId = $bld->campus_id;
+            }
+        }
+        $assignedFloor = isset($validated['assigned_floor']) && trim((string) $validated['assigned_floor']) !== ''
+            ? trim((string) $validated['assigned_floor'])
+            : null;
 
         $createdUser = DB::transaction(function () use (
             $actor,
             $validated,
             $role,
             $isSuperAdmin,
-            $useDefaults
+            $useDefaults,
+            $campusId,
+            $assignedBuildingId,
+            $assignedFloor
         ): User {
             $user = new User([
                 'name' => trim($validated['name']),
@@ -125,7 +163,9 @@ final class AdminUserController extends Controller
                 'department' => $validated['department'] ?? null,
             ]);
             $user->role = $role;
-            $user->campus_id = $validated['campus_id'] ?? null;
+            $user->campus_id = $campusId;
+            $user->assigned_building_id = $assignedBuildingId;
+            $user->assigned_floor = $assignedFloor;
             $user->employee_code = $validated['employee_code'] ?? null;
             $user->designation = $validated['designation'] ?? $role->label();
             $user->is_active = (bool) ($validated['is_active'] ?? true);
@@ -178,7 +218,7 @@ final class AdminUserController extends Controller
             'success' => true,
             'message' => "User {$createdUser->name} created successfully.",
             'data' => [
-                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'faculty.homeCampus'])),
+                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'assignedBuilding', 'faculty.homeCampus'])),
             ],
         ], 201);
     }
@@ -195,6 +235,8 @@ final class AdminUserController extends Controller
             'password' => ['nullable', 'string', 'min:6', 'max:100'],
             'role' => ['sometimes', 'required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'assigned_building_id' => ['nullable', 'integer', 'exists:buildings,id'],
+            'assigned_floor' => ['nullable', 'string', 'max:32'],
             'employee_code' => ['nullable', 'string', 'max:32'],
             'department' => ['nullable', 'string', 'max:80'],
             'designation' => ['nullable', 'string', 'max:64'],
@@ -204,6 +246,25 @@ final class AdminUserController extends Controller
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', Rule::in($validKeys)],
         ]);
+
+        $nextBuildingId = array_key_exists('assigned_building_id', $validated)
+            ? ($validated['assigned_building_id'] ? (int) $validated['assigned_building_id'] : null)
+            : $targetUser->assigned_building_id;
+        $nextCampusId = array_key_exists('campus_id', $validated)
+            ? ($validated['campus_id'] ? (int) $validated['campus_id'] : null)
+            : $targetUser->campus_id;
+        if ($nextBuildingId !== null) {
+            $bld = Building::query()->find($nextBuildingId);
+            if ($nextCampusId !== null && $bld !== null && $bld->campus_id !== $nextCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Assigned Building does not belong to the selected Campus.',
+                ], 422);
+            }
+            if ($nextCampusId === null && $bld !== null) {
+                $nextCampusId = $bld->campus_id;
+            }
+        }
 
         $nextRole = isset($validated['role']) ? UserRole::from($validated['role']) : $targetUser->role;
         $nextSuperAdmin = array_key_exists('is_super_admin', $validated)
@@ -252,6 +313,8 @@ final class AdminUserController extends Controller
             $nextRole,
             $nextSuperAdmin,
             $nextActive,
+            $nextCampusId,
+            $nextBuildingId,
             $oldSnapshot
         ): void {
             if (array_key_exists('name', $validated)) {
@@ -266,8 +329,14 @@ final class AdminUserController extends Controller
             if (! empty($validated['password'])) {
                 $targetUser->password = $validated['password'];
             }
-            if (array_key_exists('campus_id', $validated)) {
-                $targetUser->campus_id = $validated['campus_id'];
+            $targetUser->campus_id = $nextCampusId;
+            if (array_key_exists('assigned_building_id', $validated)) {
+                $targetUser->assigned_building_id = $nextBuildingId;
+            }
+            if (array_key_exists('assigned_floor', $validated)) {
+                $targetUser->assigned_floor = ($validated['assigned_floor'] !== null && trim((string) $validated['assigned_floor']) !== '')
+                    ? trim((string) $validated['assigned_floor'])
+                    : null;
             }
             if (array_key_exists('employee_code', $validated)) {
                 $targetUser->employee_code = $validated['employee_code'] ?: null;
@@ -312,7 +381,7 @@ final class AdminUserController extends Controller
             'success' => true,
             'message' => "Access & account updated for {$targetUser->name}.",
             'data' => [
-                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'faculty.homeCampus'])),
+                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'faculty.homeCampus'])),
             ],
         ]);
     }
@@ -375,7 +444,7 @@ final class AdminUserController extends Controller
      */
     private function serializeManagedUser(User $u): array
     {
-        $u->loadMissing(['campus', 'faculty.homeCampus']);
+        $u->loadMissing(['campus', 'assignedBuilding', 'faculty.homeCampus']);
 
         return [
             'id' => $u->id,
@@ -396,6 +465,12 @@ final class AdminUserController extends Controller
                 'code' => $u->campus->code,
                 'name' => $u->campus->name,
             ] : null,
+            'assigned_building' => $u->assignedBuilding ? [
+                'id' => $u->assignedBuilding->id,
+                'code' => $u->assignedBuilding->code,
+                'name' => $u->assignedBuilding->name,
+            ] : null,
+            'assigned_floor' => $u->assigned_floor,
             'faculty' => $u->faculty ? [
                 'id' => $u->faculty->id,
                 'faculty_code' => $u->faculty->faculty_code,

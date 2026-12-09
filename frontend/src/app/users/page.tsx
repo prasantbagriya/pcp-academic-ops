@@ -15,6 +15,14 @@ interface AdminUsersResponse {
   role_defaults: Record<string, string[]>;
   roles: Array<{ value: UserRole; label: string }>;
   campuses: Campus[];
+  buildings?: Array<{
+    id: number;
+    campus_id: number;
+    campus_code?: string | null;
+    code: string;
+    name: string;
+  }>;
+  floor_options?: string[];
   unlinked_faculty: Array<{
     id: number;
     faculty_code: string;
@@ -42,6 +50,8 @@ export default function UsersAccessControlPage() {
   const [formPassword, setFormPassword] = useState("");
   const [formRole, setFormRole] = useState<UserRole>("TEACHER");
   const [formCampusId, setFormCampusId] = useState<string>("");
+  const [formBuildingId, setFormBuildingId] = useState<string>("");
+  const [formAssignedFloor, setFormAssignedFloor] = useState<string>("");
   const [formEmpCode, setFormEmpCode] = useState("");
   const [formDept, setFormDept] = useState("");
   const [formDesig, setFormDesig] = useState("");
@@ -86,6 +96,8 @@ export default function UsersAccessControlPage() {
     setFormPassword("");
     setFormRole("TEACHER");
     setFormCampusId(payload?.campuses[0] ? String(payload.campuses[0].id) : "");
+    setFormBuildingId("");
+    setFormAssignedFloor("");
     setFormEmpCode("");
     setFormDept("");
     setFormDesig("");
@@ -108,6 +120,8 @@ export default function UsersAccessControlPage() {
     setFormPassword("");
     setFormRole(u.role);
     setFormCampusId(u.campus ? String(u.campus.id) : "");
+    setFormBuildingId(u.assigned_building ? String(u.assigned_building.id) : "");
+    setFormAssignedFloor(u.assigned_floor || "");
     setFormEmpCode(u.employee_code || "");
     setFormDept(u.department || "");
     setFormDesig(u.designation || "");
@@ -146,6 +160,8 @@ export default function UsersAccessControlPage() {
         phone: formPhone.trim() || null,
         role: formRole,
         campus_id: formCampusId ? Number(formCampusId) : null,
+        assigned_building_id: formBuildingId ? Number(formBuildingId) : null,
+        assigned_floor: formAssignedFloor.trim() || null,
         employee_code: formEmpCode.trim() || null,
         department: formDept.trim() || null,
         designation: formDesig.trim() || null,
@@ -365,7 +381,12 @@ export default function UsersAccessControlPage() {
                         </span>
                       </td>
                       <td className="px-3 py-2.5 font-mono whitespace-nowrap">
-                        {u.campus?.code || "ALL"}
+                        <div>{u.campus?.code || "ALL"}</div>
+                        {(u.assigned_building || u.assigned_floor) && (
+                          <div className="text-[10px] font-sans text-[#4B71BF] font-semibold">
+                            {[u.assigned_building?.code, u.assigned_floor].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440] whitespace-nowrap">
@@ -510,13 +531,55 @@ export default function UsersAccessControlPage() {
                 <span className="font-semibold text-[#010440] block">Home Campus</span>
                 <select
                   value={formCampusId}
-                  onChange={(e) => setFormCampusId(e.target.value)}
+                  onChange={(e) => {
+                    setFormCampusId(e.target.value);
+                    setFormBuildingId("");
+                  }}
                   className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
                 >
                   <option value="">All / Global</option>
                   {(payload?.campuses || []).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.code} — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">
+                  Assigned Building (Floor Incharge)
+                </span>
+                <select
+                  value={formBuildingId}
+                  onChange={(e) => setFormBuildingId(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                >
+                  <option value="">All Campus Buildings</option>
+                  {(payload?.buildings || [])
+                    .filter((b) => !formCampusId || String(b.campus_id) === formCampusId)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.campus_code ? `${b.campus_code} · ` : ""}
+                        {b.code} — {b.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold text-[#010440] block">
+                  Assigned Floor (Floor Incharge)
+                </span>
+                <select
+                  value={formAssignedFloor}
+                  onChange={(e) => setFormAssignedFloor(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                >
+                  <option value="">All Floors</option>
+                  {(payload?.floor_options || []).map((fl) => (
+                    <option key={fl} value={fl}>
+                      {fl}
                     </option>
                   ))}
                 </select>

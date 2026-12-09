@@ -475,6 +475,8 @@ final class AuthController extends Controller
      */
     private function serializeUser(User $user): array
     {
+        $user->loadMissing(['campus', 'assignedBuilding', 'faculty.homeCampus']);
+
         return [
             'id' => $user->id,
             'name' => $user->name,
@@ -489,6 +491,12 @@ final class AuthController extends Controller
                 'code' => $user->campus->code,
                 'name' => $user->campus->name,
             ] : null,
+            'assigned_building' => $user->assignedBuilding ? [
+                'id' => $user->assignedBuilding->id,
+                'code' => $user->assignedBuilding->code,
+                'name' => $user->assignedBuilding->name,
+            ] : null,
+            'assigned_floor' => $user->assigned_floor,
             'faculty' => $user->faculty ? [
                 'id' => $user->faculty->id,
                 'emp_code' => $user->faculty->emp_code,

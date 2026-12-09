@@ -31,6 +31,8 @@ export interface Room {
   building_id: number;
   room_no: string;
   room_type: string;
+  floor_number?: number | null;
+  floor_label?: string | null;
   building?: Building;
 }
 
@@ -83,6 +85,8 @@ export interface AuthUser {
   is_super_admin?: boolean;
   permissions?: string[];
   campus: Campus | null;
+  assigned_building?: { id: number; code: string; name: string } | null;
+  assigned_floor?: string | null;
   faculty: {
     id: number;
     emp_code: string | null;
@@ -186,6 +190,8 @@ export interface ClashDetails {
 export interface OcsSlotItem {
   id: number;
   ocs_division_id: number | null;
+  ocs_division_code?: string | null;
+  ocs_division_name?: string | null;
   schedule_date: string;
   campus_id: number;
   campus_code: string | null;
@@ -193,6 +199,8 @@ export interface OcsSlotItem {
   building_code: string | null;
   room_id: number | null;
   room_no: string | null;
+  floor_number?: number;
+  floor_label?: string | null;
   batch_id: number | null;
   batch_display: string | null;
   short_class_label: string | null;
@@ -209,6 +217,8 @@ export interface OcsSlotItem {
   time_key: string;
   duration_minutes: number;
   status: string;
+  has_unpublished_changes?: boolean;
+  last_change_note?: string | null;
   has_fac_clash: boolean;
   has_room_clash: boolean;
   clash_details: ClashDetails | null;
@@ -485,6 +495,8 @@ export interface ManagedUserItem {
   custom_permissions_active: boolean;
   resolved_permissions: string[];
   campus: { id: number; code: string; name: string } | null;
+  assigned_building?: { id: number; code: string; name: string } | null;
+  assigned_floor?: string | null;
   faculty: {
     id: number;
     faculty_code: string;

@@ -34,6 +34,8 @@ interface FloorTaskItem {
   building_code: string | null;
   room_id: number | null;
   room_no: string | null;
+  floor_number?: number;
+  floor_label?: string | null;
   batch_display: string | null;
   short_class_label: string | null;
   subject: string | null;
@@ -61,6 +63,7 @@ export default function FloorQueuePage() {
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [campusId, setCampusId] = useState<number>(0);
   const [buildingId, setBuildingId] = useState<number>(0);
+  const [floorLabel, setFloorLabel] = useState<string>("ALL");
   const [timeWindow, setTimeWindow] = useState<string>("");
   const [onlyLive, setOnlyLive] = useState(false);
   const [viewMode, setViewMode] = useState<"rooms" | "list">("rooms");
@@ -69,6 +72,16 @@ export default function FloorQueuePage() {
   const [queueFilter, setQueueFilter] = useState<"ALL" | "PENDING" | "LOGGED" | "LOCKED">("ALL");
 
   const [buildings, setBuildings] = useState<FloorBuilding[]>([]);
+  const [floorOptions, setFloorOptions] = useState<string[]>([]);
+  const [stationedScope, setStationedScope] = useState<{
+    campus_code?: string | null;
+    building_id?: number | null;
+    building_code?: string | null;
+    building_name?: string | null;
+    floor_label?: string | null;
+    is_locked_to_building?: boolean;
+    is_locked_to_floor?: boolean;
+  } | null>(null);
   const [rooms, setRooms] = useState<FloorRoom[]>([]);
   const [timeWindows, setTimeWindows] = useState<string[]>([]);
   const [liveTimeIst, setLiveTimeIst] = useState<string>("");
@@ -106,6 +119,7 @@ export default function FloorQueuePage() {
       const qs = new URLSearchParams({ date });
       if (campusId > 0 && user?.role === "ADMIN_HEAD") qs.set("campus_id", String(campusId));
       if (buildingId > 0) qs.set("building_id", String(buildingId));
+      if (floorLabel && floorLabel !== "ALL") qs.set("floor_label", floorLabel);
       if (timeWindow) qs.set("time_window", timeWindow);
       if (onlyLive) qs.set("only_live", "1");
       if (search.trim()) qs.set("search", search.trim());
@@ -114,7 +128,17 @@ export default function FloorQueuePage() {
         success: boolean;
         data: {
           live_time_ist: string;
+          stationed_scope?: {
+            campus_code?: string | null;
+            building_id?: number | null;
+            building_code?: string | null;
+            building_name?: string | null;
+            floor_label?: string | null;
+            is_locked_to_building?: boolean;
+            is_locked_to_floor?: boolean;
+          };
           buildings: FloorBuilding[];
+          floor_options?: string[];
           rooms: FloorRoom[];
           time_windows: string[];
           tasks: FloorTaskItem[];
@@ -122,14 +146,22 @@ export default function FloorQueuePage() {
       }>(`/floor/queue?${qs.toString()}`);
 
       setLiveTimeIst(res.data.live_time_ist || "");
+      setStationedScope(res.data.stationed_scope || null);
+      if (res.data.stationed_scope?.is_locked_to_building && res.data.stationed_scope.building_id) {
+        setBuildingId(res.data.stationed_scope.building_id);
+      }
+      if (res.data.stationed_scope?.is_locked_to_floor && res.data.stationed_scope.floor_label) {
+        setFloorLabel(res.data.stationed_scope.floor_label);
+      }
       setBuildings(res.data.buildings || []);
+      setFloorOptions(res.data.floor_options || []);
       setRooms(res.data.rooms || []);
       setTimeWindows(res.data.time_windows || []);
       setTasks(res.data.tasks || []);
     } finally {
       setBusy(false);
     }
-  }, [date, campusId, buildingId, timeWindow, onlyLive, search, user?.role]);
+  }, [date, campusId, buildingId, floorLabel, timeWindow, onlyLive, search, user?.role]);
 
   useEffect(() => {
     if (!user) return;
@@ -166,17 +198,18 @@ export default function FloorQueuePage() {
   const roomOccupancyCards = useMemo(() => {
     const byRoom = new Map<
       string,
-      { key: string; buildingCode: string; roomNo: string; tasks: FloorTaskItem[] }
+      { key: string; buildingCode: string; floorLabel: string; roomNo: string; tasks: FloorTaskItem[] }
     >();
     for (const t of visibleTasks) {
       const bCode = t.building_code || "COMMON";
       const rNo = t.room_no || "COMMON";
+      const fLabel = t.floor_label || "Floor";
       const k = `${bCode}::${rNo}`;
       const existing = byRoom.get(k);
       if (existing) {
         existing.tasks.push(t);
       } else {
-        byRoom.set(k, { key: k, buildingCode: bCode, roomNo: rNo, tasks: [t] });
+        byRoom.set(k, { key: k, buildingCode: bCode, floorLabel: fLabel, roomNo: rNo, tasks: [t] });
       }
     }
     return Array.from(byRoom.values()).sort((a, b) => a.key.localeCompare(b.key));
@@ -255,7 +288,7 @@ export default function FloorQueuePage() {
       }
     >
       <div className="card-clean rounded-md p-3.5 mb-4 space-y-2.5 bg-white">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
           {user.role === "ADMIN_HEAD" ? (
             <select
               aria-label="Filter Campus"
@@ -263,6 +296,7 @@ export default function FloorQueuePage() {
               onChange={(e) => {
                 setCampusId(Number(e.target.value));
                 setBuildingId(0);
+                setFloorLabel("ALL");
                 setTimeWindow("");
               }}
               className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
@@ -274,21 +308,50 @@ export default function FloorQueuePage() {
               ))}
             </select>
           ) : (
-            <div className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold flex items-center">
-              Campus: {user.campus?.code}
+            <div className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold flex items-center truncate">
+              {[
+                user.campus?.code || "CAMPUS",
+                stationedScope?.building_code,
+                stationedScope?.floor_label,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </div>
           )}
 
           <select
             aria-label="Filter Block or Building"
             value={buildingId}
-            onChange={(e) => setBuildingId(Number(e.target.value))}
-            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440]"
+            disabled={Boolean(stationedScope?.is_locked_to_building)}
+            onChange={(e) => {
+              setBuildingId(Number(e.target.value));
+              setFloorLabel("ALL");
+            }}
+            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440] disabled:bg-[#F6F8FA]"
           >
-            <option value={0}>All Blocks ({rooms.length} rooms)</option>
+            {!stationedScope?.is_locked_to_building && (
+              <option value={0}>All Blocks ({rooms.length} rooms)</option>
+            )}
             {buildings.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.code} — {b.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter Building Floor"
+            value={floorLabel}
+            disabled={Boolean(stationedScope?.is_locked_to_floor)}
+            onChange={(e) => setFloorLabel(e.target.value)}
+            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white font-semibold text-[#010440] disabled:bg-[#F6F8FA]"
+          >
+            {!stationedScope?.is_locked_to_floor && (
+              <option value="ALL">All Floors ({floorOptions.length})</option>
+            )}
+            {floorOptions.map((fl) => (
+              <option key={fl} value={fl}>
+                {fl}
               </option>
             ))}
           </select>
@@ -411,11 +474,16 @@ export default function FloorQueuePage() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
           {roomOccupancyCards.slice(0, 60).map((roomGroup) => (
             <div key={roomGroup.key} className="card-clean rounded-md overflow-hidden flex flex-col">
-              <div className="px-3.5 py-2 bg-[#010440] text-white flex items-center justify-between">
-                <span className="font-mono text-xs font-bold">
-                  {roomGroup.buildingCode} · Room {roomGroup.roomNo}
-                </span>
-                <span className="text-[10px] font-mono text-[#CCD3D9] tabular-nums">
+              <div className="px-3.5 py-2 bg-[#010440] text-white flex items-center justify-between gap-2">
+                <div className="min-w-0 truncate">
+                  <span className="font-mono text-xs font-bold">
+                    {roomGroup.buildingCode} · Room {roomGroup.roomNo}
+                  </span>
+                  <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white/15 text-[#CCD3D9] font-medium">
+                    {roomGroup.floorLabel}
+                  </span>
+                </div>
+                <span className="text-[10px] font-mono text-[#CCD3D9] tabular-nums shrink-0">
                   {roomGroup.tasks.length} slot(s)
                 </span>
               </div>
@@ -532,7 +600,14 @@ export default function FloorQueuePage() {
                           </div>
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap">
-                          {t.building_code || "—"} · <strong>{t.room_no || "COMMON"}</strong>
+                          <div>
+                            {t.building_code || "—"} · <strong>{t.room_no || "COMMON"}</strong>
+                          </div>
+                          {t.floor_label && (
+                            <div className="text-[10px] text-[#4B71BF] font-semibold">
+                              {t.floor_label}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           <div className="cell-2line max-w-[210px]">
@@ -599,7 +674,8 @@ export default function FloorQueuePage() {
                       {t.start_time}–{t.end_time}
                     </span>
                     <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
-                      {t.building_code || "—"} · {t.room_no || "COMMON"}
+                      {t.building_code || "—"}
+                      {t.floor_label ? ` (${t.floor_label})` : ""} · {t.room_no || "COMMON"}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-xs">

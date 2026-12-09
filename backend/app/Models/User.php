@@ -82,6 +82,11 @@ final class User extends Authenticatable
         return $this->belongsTo(Campus::class);
     }
 
+    public function assignedBuilding(): BelongsTo
+    {
+        return $this->belongsTo(Building::class, 'assigned_building_id');
+    }
+
     public function faculty(): HasOne
     {
         return $this->hasOne(Faculty::class);

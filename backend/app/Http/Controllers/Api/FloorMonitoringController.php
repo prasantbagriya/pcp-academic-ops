@@ -17,6 +17,7 @@ use App\Models\MonitoringLog;
 use App\Models\Room;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
+use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,10 +31,11 @@ final class FloorMonitoringController extends Controller
 
     public function queue(Request $request): JsonResponse
     {
-        $user = $request->user();
+        $user = $request->user()->loadMissing(['campus', 'assignedBuilding']);
         $date = (string) $request->query('date', '2026-12-08');
         $search = strtoupper(trim((string) $request->query('search', '')));
-        $buildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
+        $requestedBuildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
+        $requestedFloor = trim((string) $request->query('floor_label', ''));
         $roomId = $request->filled('room_id') ? (int) $request->query('room_id') : null;
         $timeWindow = trim((string) $request->query('time_window', ''));
         $onlyLive = filter_var($request->query('only_live', false), FILTER_VALIDATE_BOOLEAN);
@@ -41,6 +43,15 @@ final class FloorMonitoringController extends Controller
         $campusId = $user->isFloorIncharge()
             ? $user->campus_id
             : ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
+
+        $lockedBuildingId = $user->isFloorIncharge() ? $user->assigned_building_id : null;
+        $lockedFloorLabel = ($user->isFloorIncharge() && $user->assigned_floor !== null && trim($user->assigned_floor) !== '')
+            ? trim($user->assigned_floor)
+            : null;
+
+        $effectiveBuildingId = $lockedBuildingId ?? $requestedBuildingId;
+        $effectiveFloorLabel = $lockedFloorLabel
+            ?? ($requestedFloor !== '' && strtoupper($requestedFloor) !== 'ALL' ? $requestedFloor : null);
 
         $baseQuery = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'building', 'room', 'monitoringLog.substituteFaculty'])
@@ -54,17 +65,21 @@ final class FloorMonitoringController extends Controller
             $baseQuery->where('campus_id', $campusId);
         }
 
-        $allCampusTasks = (clone $baseQuery)->get();
-        $timeWindows = $allCampusTasks
+        if ($effectiveBuildingId !== null && $effectiveBuildingId > 0) {
+            $baseQuery->where('building_id', $effectiveBuildingId);
+        }
+
+        if ($effectiveFloorLabel !== null) {
+            $baseQuery->whereHas('room', fn ($rq) => $rq->where('floor_label', $effectiveFloorLabel));
+        }
+
+        $allScopedTasks = (clone $baseQuery)->get();
+        $timeWindows = $allScopedTasks
             ->map(fn (FacultyDprTask $t): string => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5))
             ->unique()
             ->sort()
             ->values()
             ->all();
-
-        if ($buildingId !== null && $buildingId > 0) {
-            $baseQuery->where('building_id', $buildingId);
-        }
 
         if ($roomId !== null && $roomId > 0) {
             $baseQuery->where('room_id', $roomId);
@@ -87,7 +102,10 @@ final class FloorMonitoringController extends Controller
                     $fq->whereRaw("UPPER(faculty_code) LIKE ? ESCAPE '!'", [$like])
                         ->orWhereRaw("UPPER(name) LIKE ? ESCAPE '!'", [$like]);
                 })
-                    ->orWhereHas('room', fn ($rq) => $rq->whereRaw("UPPER(room_no) LIKE ? ESCAPE '!'", [$like]))
+                    ->orWhereHas('room', function ($rq) use ($like): void {
+                        $rq->whereRaw("UPPER(room_no) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("UPPER(COALESCE(floor_label, '')) LIKE ? ESCAPE '!'", [$like]);
+                    })
                     ->orWhereHas('building', fn ($bq) => $bq->whereRaw("UPPER(code) LIKE ? ESCAPE '!'", [$like]))
                     ->orWhereRaw("UPPER(COALESCE(batch_display, '')) LIKE ? ESCAPE '!'", [$like])
                     ->orWhereRaw("UPPER(COALESCE(short_class_label, '')) LIKE ? ESCAPE '!'", [$like]);
@@ -97,11 +115,34 @@ final class FloorMonitoringController extends Controller
         $tasks = $baseQuery->get();
 
         $buildingsQuery = Building::query()->orderBy('sort_order');
-        $roomsQuery = Room::query()->where('is_active', true)->orderBy('room_no');
         if ($campusId !== null) {
             $buildingsQuery->where('campus_id', $campusId);
-            $roomsQuery->where('campus_id', $campusId);
         }
+        if ($lockedBuildingId !== null) {
+            $buildingsQuery->where('id', $lockedBuildingId);
+        }
+        $buildings = $buildingsQuery->get(['id', 'campus_id', 'code', 'name']);
+
+        $roomsFilterQuery = Room::query()->where('is_active', true)->orderBy('floor_number')->orderBy('room_no');
+        if ($campusId !== null) {
+            $roomsFilterQuery->where('campus_id', $campusId);
+        }
+        if ($effectiveBuildingId !== null && $effectiveBuildingId > 0) {
+            $roomsFilterQuery->where('building_id', $effectiveBuildingId);
+        }
+        $floorPoolRooms = (clone $roomsFilterQuery)->get(['floor_number', 'floor_label']);
+        $floorOptions = $floorPoolRooms
+            ->filter(fn (Room $r): bool => $r->floor_label !== null && $r->floor_label !== '')
+            ->sortBy('floor_number')
+            ->pluck('floor_label')
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($effectiveFloorLabel !== null) {
+            $roomsFilterQuery->where('floor_label', $effectiveFloorLabel);
+        }
+        $rooms = $roomsFilterQuery->get(['id', 'campus_id', 'building_id', 'room_no', 'room_type', 'floor_number', 'floor_label']);
 
         return response()->json([
             'success' => true,
@@ -109,8 +150,18 @@ final class FloorMonitoringController extends Controller
                 'schedule_date' => $date,
                 'campus_id' => $campusId,
                 'live_time_ist' => now('Asia/Kolkata')->format('H:i'),
-                'buildings' => $buildingsQuery->get(['id', 'campus_id', 'code', 'name']),
-                'rooms' => $roomsQuery->get(['id', 'campus_id', 'building_id', 'room_no', 'room_type']),
+                'stationed_scope' => [
+                    'campus_code' => $user->campus?->code,
+                    'building_id' => $lockedBuildingId,
+                    'building_code' => $user->assignedBuilding?->code,
+                    'building_name' => $user->assignedBuilding?->name,
+                    'floor_label' => $lockedFloorLabel,
+                    'is_locked_to_building' => $lockedBuildingId !== null,
+                    'is_locked_to_floor' => $lockedFloorLabel !== null,
+                ],
+                'buildings' => $buildings,
+                'floor_options' => $floorOptions,
+                'rooms' => $rooms,
                 'time_windows' => $timeWindows,
                 'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $user): array {
                     $startAt = Carbon::createFromFormat(
@@ -118,6 +169,9 @@ final class FloorMonitoringController extends Controller
                         $date.' '.substr((string) $t->start_time, 0, 8),
                         'Asia/Kolkata'
                     );
+                    $floorInfo = $t->room?->floor_label
+                        ? ['floor_number' => $t->room->floor_number ?? 99, 'floor_label' => $t->room->floor_label]
+                        : RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no);
 
                     return [
                         'id' => $t->id,
@@ -129,6 +183,8 @@ final class FloorMonitoringController extends Controller
                         'building_code' => $t->building?->code,
                         'room_id' => $t->room_id,
                         'room_no' => $t->room?->room_no,
+                        'floor_number' => $floorInfo['floor_number'],
+                        'floor_label' => $floorInfo['floor_label'],
                         'batch_display' => $t->batch_display,
                         'short_class_label' => $t->short_class_label,
                         'subject' => $t->subject,
@@ -159,11 +215,28 @@ final class FloorMonitoringController extends Controller
     public function logTask(StoreFloorLogRequest $request, FacultyDprTask $task): JsonResponse
     {
         $user = $request->user();
+        $task->loadMissing(['building', 'room']);
         if ($user->isFloorIncharge() && $user->campus_id !== $task->campus_id) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Floor Incharge can monitor only their assigned campus.',
             ], 403);
+        }
+        if ($user->isFloorIncharge() && $user->assigned_building_id !== null && $user->assigned_building_id !== $task->building_id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Floor Incharge can monitor only their assigned building.',
+            ], 403);
+        }
+        if ($user->isFloorIncharge() && $user->assigned_floor !== null && trim($user->assigned_floor) !== '') {
+            $taskFloor = $task->room?->floor_label
+                ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label'];
+            if ($taskFloor !== trim($user->assigned_floor)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Forbidden: Floor Incharge is assigned specifically to {$user->assigned_floor}.",
+                ], 403);
+            }
         }
 
         $taskDate = $task->schedule_date->toDateString();

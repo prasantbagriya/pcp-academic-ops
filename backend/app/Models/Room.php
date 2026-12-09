@@ -14,6 +14,8 @@ final class Room extends Model
         'building_id',
         'room_no',
         'room_type',
+        'floor_number',
+        'floor_label',
         'capacity',
         'is_active',
     ];
@@ -21,6 +23,7 @@ final class Room extends Model
     protected function casts(): array
     {
         return [
+            'floor_number' => 'integer',
             'capacity' => 'integer',
             'is_active' => 'boolean',
         ];

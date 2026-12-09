@@ -11,11 +11,16 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Layers,
+  LayoutGrid,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Send,
+  Table2,
   Trash2,
+  UserCheck,
   Video,
   X,
 } from "lucide-react";
@@ -41,7 +46,121 @@ interface MatrixColumn {
   building_name: string;
   room_no: string;
   room_type: string;
+  floor_number?: number;
+  floor_label?: string | null;
+  ocs_division_id?: number | null;
+  ocs_division_code?: string | null;
+  ocs_division_name?: string | null;
+  primary_batch?: string | null;
+  primary_class?: string | null;
+  has_unpublished_changes?: boolean;
   label: string;
+}
+
+interface PdfShiftColumn {
+  col_key: string;
+  campus_code: string | null;
+  building_code: string | null;
+  building_name: string | null;
+  room_id: number | null;
+  room_no: string;
+  floor_number: number;
+  floor_label: string;
+  batch_display: string;
+  short_class_label: string;
+  has_unpublished_changes: boolean;
+  slots_count: number;
+}
+
+interface PdfShiftCellItem {
+  id: number;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  subject: string | null;
+  task_type: TaskType;
+  batch_display: string | null;
+  short_class_label: string | null;
+  status: string;
+  has_unpublished_changes: boolean;
+  last_change_note: string | null;
+  has_fac_clash: boolean;
+  has_room_clash: boolean;
+}
+
+interface PdfShiftData {
+  time_rows: string[];
+  columns: PdfShiftColumn[];
+  cells: Record<string, PdfShiftCellItem[]>;
+  slots_count: number;
+}
+
+interface PdfDivisionData {
+  division_id: number;
+  division_code: string;
+  division_name: string;
+  campus_id: number;
+  campus_code: string | null;
+  stream: string;
+  slots_count: number;
+  changed_slots_count: number;
+  morning: PdfShiftData | null;
+  evening: PdfShiftData | null;
+}
+
+interface BuildingFloorViewData {
+  building_id: number;
+  building_code: string;
+  building_name: string;
+  campus_id: number;
+  campus_code: string | null;
+  floors: Array<{
+    floor_number: number;
+    floor_label: string;
+    floor_incharges: Array<{ id: number; name: string; scope_type: string }>;
+    rooms: Array<{
+      room_id: number;
+      room_no: string;
+      room_type: string;
+      morning_status: "CLASS" | "RECORDING" | "SELF_STUDY";
+      morning_batch: string | null;
+      morning_faculty: string | null;
+      evening_status: "CLASS" | "RECORDING" | "SELF_STUDY";
+      evening_batch: string | null;
+      evening_faculty: string | null;
+    }>;
+  }>;
+}
+
+interface AuxiliaryDutyItem {
+  id: number;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  subject: string | null;
+  campus_code: string | null;
+  building_code: string | null;
+  room_no: string | null;
+  floor_label: string | null;
+  batch_display: string | null;
+  task_type: string;
+  task_label: string;
+  start_time: string;
+  end_time: string;
+}
+
+interface PublicationMeta {
+  recommended_stage: string;
+  auto_stage_reason: string;
+  is_evening_window: boolean;
+  unpublished_changes_count: number;
+  unpublished_by_division: Record<string, number>;
+  latest_publication: {
+    id: number;
+    stage: string;
+    slots_count: number;
+    notified_teachers_count: number;
+    published_by_name: string | null;
+    published_at: string | null;
+  } | null;
 }
 
 interface MatrixResponse {
@@ -50,6 +169,10 @@ interface MatrixResponse {
   columns: MatrixColumn[];
   time_rows: string[];
   slots: OcsSlotItem[];
+  publication_meta?: PublicationMeta;
+  pdf_divisions?: PdfDivisionData[];
+  buildings_floor_view?: BuildingFloorViewData[];
+  auxiliary_and_ssm_duties?: AuxiliaryDutyItem[];
 }
 
 export default function OcsMatrixPage() {
@@ -65,6 +188,8 @@ export default function OcsMatrixPage() {
   const [selectedBuildingCode, setSelectedBuildingCode] = useState<string>("ALL");
   const [gridSearch, setGridSearch] = useState("");
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
+  const [viewMode, setViewMode] = useState<"matrix" | "pdf">("matrix");
+  const [stageManuallyChosen, setStageManuallyChosen] = useState(false);
 
   const [statusBanner, setStatusBanner] = useState<{
     type: "ok" | "err";
@@ -145,6 +270,10 @@ export default function OcsMatrixPage() {
         `/ocs/matrix?${qs.toString()}`
       );
       setMatrix(res.data);
+      if (res.data.publication_meta?.recommended_stage && !stageManuallyChosen) {
+        setPublishStage(res.data.publication_meta.recommended_stage);
+        setTextPublishStage(res.data.publication_meta.recommended_stage);
+      }
     } catch (err) {
       setStatusBanner({
         type: "err",
@@ -153,7 +282,7 @@ export default function OcsMatrixPage() {
     } finally {
       setBusy(false);
     }
-  }, [selectedDivId, selectedCampusFilter, scheduleDate]);
+  }, [selectedDivId, selectedCampusFilter, scheduleDate, stageManuallyChosen]);
 
   useEffect(() => {
     if (!user) return;
@@ -773,7 +902,10 @@ export default function OcsMatrixPage() {
           <input
             type="date"
             value={scheduleDate}
-            onChange={(e) => setScheduleDate(e.target.value)}
+            onChange={(e) => {
+              setScheduleDate(e.target.value);
+              setStageManuallyChosen(false);
+            }}
             className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
           <button
@@ -852,12 +984,20 @@ export default function OcsMatrixPage() {
           </label>
 
           <label className="space-y-1 xl:col-span-2">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-              Publish Stage
+            <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center justify-between gap-1">
+              <span>Publish Stage</span>
+              {matrix?.publication_meta?.is_evening_window && (
+                <span className="px-1 rounded bg-[#010440] text-white text-[9px] font-bold">
+                  AUTO EVENING
+                </span>
+              )}
             </span>
             <select
               value={publishStage}
-              onChange={(e) => setPublishStage(e.target.value)}
+              onChange={(e) => {
+                setPublishStage(e.target.value);
+                setStageManuallyChosen(true);
+              }}
               className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
             >
               <option value="TARGET_5PM">5:00 PM Target Publish</option>
@@ -874,60 +1014,209 @@ export default function OcsMatrixPage() {
               className="w-full xl:w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
             >
               <Send className="w-3.5 h-3.5" />
-              {publishing ? "Publishing..." : "Publish & Alert"}
+              {publishing
+                ? "Publishing..."
+                : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+                ? `Publish (${matrix?.publication_meta?.unpublished_changes_count})`
+                : "Publish & Alert"}
             </button>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/50">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
-            <input
-              type="text"
-              value={gridSearch}
-              onChange={(e) => setGridSearch(e.target.value)}
-              placeholder="Highlight faculty, batch, room..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
-            />
-          </div>
+        {/* Auto-Stage & Change Status Bar + Division Tabs */}
+        <div className="space-y-2.5 pt-2.5 border-t border-slate-200/50">
+          {matrix?.publication_meta && (
+            <div
+              className={`px-3 py-1.5 rounded-[4px] border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                matrix.publication_meta.unpublished_changes_count > 0
+                  ? "bg-amber-50/90 border-amber-200 text-amber-950"
+                  : "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+              }`}
+            >
+              <span className="font-medium">
+                {matrix.publication_meta.unpublished_changes_count > 0 ? (
+                  <>
+                    <strong>{matrix.publication_meta.unpublished_changes_count} schedule change(s)</strong>{" "}
+                    highlighted below — only published when you click <strong>Publish</strong>.
+                  </>
+                ) : (
+                  matrix.publication_meta.auto_stage_reason
+                )}
+              </span>
+              {matrix.publication_meta.latest_publication ? (
+                <span className="font-mono text-[10px] font-semibold">
+                  Last Published: {matrix.publication_meta.latest_publication.stage} (
+                  {matrix.publication_meta.latest_publication.slots_count} slots)
+                </span>
+              ) : (
+                <span className="font-mono text-[10px] font-semibold">
+                  Not yet published for {scheduleDate}
+                </span>
+              )}
+            </div>
+          )}
 
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none mr-1">
-              <input
-                type="checkbox"
-                checked={showEmptyRooms}
-                onChange={(e) => setShowEmptyRooms(e.target.checked)}
-                className="rounded border-slate-200 text-[#3B4FBF]"
-              />
-              Show Empty Rooms
-            </label>
-
-            <div className="flex items-center gap-1.5">
+          {/* OCS Division Quick Tabs with Soft Highlight when Modified */}
+          {filteredDivisions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={handleQuickCopySet}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap btn-tactile ${
-                  copiedQuick
-                    ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
+                onClick={() => {
+                  setSelectedDivId("ALL");
+                  setSelectedBuildingCode("ALL");
+                }}
+                className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border transition-colors btn-tactile ${
+                  selectedDivId === "ALL"
+                    ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                    : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+                    ? "bg-amber-50/90 border-amber-300 text-[#010440] hover:border-amber-400"
+                    : "bg-[#F6F8FA] border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
-                {copiedQuick ? (
-                  <Check className="w-3.5 h-3.5 text-[#495113]" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                All Divisions
+                {(matrix?.publication_meta?.unpublished_changes_count || 0) > 0 && (
+                  <span
+                    className={`ml-1.5 px-1 rounded text-[10px] font-mono ${
+                      selectedDivId === "ALL"
+                        ? "bg-amber-300 text-[#010440]"
+                        : "bg-amber-200/80 text-amber-950"
+                    }`}
+                  >
+                    {matrix?.publication_meta?.unpublished_changes_count} edited
+                  </span>
                 )}
-                {copiedQuick ? "Copied Set" : "Copy Set"}
               </button>
 
-              <button
-                type="button"
-                onClick={() => openSetDrawer("text")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                Text Editor & Clone
-              </button>
+              {filteredDivisions.map((div) => {
+                const isSelected = selectedDivId === String(div.id);
+                const divEdits =
+                  matrix?.publication_meta?.unpublished_by_division?.[String(div.id)] || 0;
+                return (
+                  <button
+                    key={div.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDivId(String(div.id));
+                      setSelectedBuildingCode("ALL");
+                    }}
+                    className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border transition-colors btn-tactile ${
+                      isSelected
+                        ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                        : divEdits > 0
+                        ? "bg-amber-50/95 border-amber-300 text-[#010440] hover:border-amber-400"
+                        : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
+                    }`}
+                  >
+                    {div.name}
+                    {divEdits > 0 && (
+                      <span
+                        className={`ml-1.5 px-1 rounded text-[10px] font-mono ${
+                          isSelected
+                            ? "bg-amber-300 text-[#010440]"
+                            : "bg-amber-200/80 text-amber-950"
+                        }`}
+                      >
+                        {divEdits}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2 border-t border-slate-200/50">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative flex-1 min-w-[200px] max-w-md">
+                <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
+                <input
+                  type="text"
+                  value={gridSearch}
+                  onChange={(e) => setGridSearch(e.target.value)}
+                  placeholder="Highlight faculty, batch, room..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("matrix")}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                    viewMode === "matrix"
+                      ? "bg-[#010440] !text-white border-[#010440]"
+                      : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  Compact Matrix
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("pdf")}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                    viewMode === "pdf"
+                      ? "bg-[#010440] !text-white border-[#010440]"
+                      : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                  }`}
+                >
+                  <Table2 className="w-3.5 h-3.5" />
+                  PDF Format View
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+              {viewMode === "matrix" && (
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none mr-1">
+                  <input
+                    type="checkbox"
+                    checked={showEmptyRooms}
+                    onChange={(e) => setShowEmptyRooms(e.target.checked)}
+                    className="rounded border-slate-200 text-[#3B4FBF]"
+                  />
+                  Show Empty Rooms
+                </label>
+              )}
+
+              <div className="flex items-center gap-1.5">
+                {viewMode === "pdf" && (
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                    Print Sheet
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleQuickCopySet}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap btn-tactile ${
+                    copiedQuick
+                      ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                      : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
+                  }`}
+                >
+                  {copiedQuick ? (
+                    <Check className="w-3.5 h-3.5 text-[#495113]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                  )}
+                  {copiedQuick ? "Copied Set" : "Copy Set"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSetDrawer("text")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Text Editor & Clone
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -955,201 +1244,750 @@ export default function OcsMatrixPage() {
         </div>
       )}
 
-      {/* Ultra-Clean Excel Matrix Grid */}
-      <div className="card-clean rounded-xl overflow-hidden">
-        <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-3 text-slate-600 tabular-nums">
-            <span>
-              <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong> slots
-            </span>
-            <span className="text-[#CCD3D9]">/</span>
-            <span>
-              <strong className="text-[#010440]">{visibleColumns.length}</strong> of{" "}
-              {matrix?.columns.length || 0} rooms
-            </span>
-            <span className="text-[#CCD3D9]">/</span>
-            <span>
-              <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong> windows
-            </span>
-            {clashCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold text-[11px]">
-                <AlertTriangle className="w-3 h-3" />
-                {clashCount} Clash
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-4 text-[11px] text-slate-500">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#4B71BF]" /> Class
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-[#99A637]" /> Recording
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" /> Clash
-            </span>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto ocs-scroll max-h-[68vh]">
+      {/* Ultra-Clean Excel Matrix Grid OR Official OCS PDF Format View */}
+      {viewMode === "pdf" ? (
+        <div className="space-y-4">
           {busy ? (
-            <LoadingState label="Loading OCS matrix..." compact />
-          ) : !matrix || visibleColumns.length === 0 ? (
-            <div className="p-12 text-center space-y-2">
-              <p className="text-sm font-medium text-slate-600">
-                No populated rooms match the current filter on {scheduleDate}.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowEmptyRooms(true)}
-                className="text-xs font-semibold text-[#3B4FBF] hover:underline"
-              >
-                Show empty rooms to assign new slots
-              </button>
-            </div>
+            <LoadingState label="Rendering Official OCS PDF Layout..." compact />
           ) : (
-            <table className="w-full border-collapse text-xs">
-              <thead className="sticky top-0 z-20 bg-[#010440] text-white">
-                <tr>
-                  <th className="sticky left-0 z-30 bg-[#010440] border-b border-r border-white/15 px-3 py-2.5 text-left font-mono text-[11px] w-[120px] min-w-[120px]">
-                    TIME
-                  </th>
-                  {visibleColumns.map((col) => {
-                    const count = roomSlotCounts.get(col.room_id) || 0;
-                    return (
-                      <th
-                        key={`${col.building_id}-${col.room_id}`}
-                        className="border-b border-r border-white/10 px-3 py-2 text-left min-w-[205px]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] uppercase tracking-wider text-[#CCD3D9]/80 font-semibold whitespace-nowrap">
-                            {col.campus_code ? `${col.campus_code} · ` : ""}
-                            {col.building_code}
-                          </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#3B4FBF]/40 text-white tabular-nums">
-                            {count}
-                          </span>
-                        </div>
-                        <div className="font-bold text-white truncate mt-0.5">{col.room_no}</div>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {matrix.time_rows.map((timeKey) => (
-                  <tr key={timeKey}>
-                    <td className="sticky left-0 z-10 bg-[#F6F8FA] border-b border-r border-slate-200/70 px-3 py-2.5 font-mono font-bold text-[#010440] align-top tabular-nums">
-                      {timeKey}
-                    </td>
-                    {visibleColumns.map((col) => {
-                      const cellSlots = slotLookup.get(`${timeKey}::${col.room_id}`) || [];
-                      return (
-                        <td
-                          key={`${timeKey}-${col.room_id}`}
-                          className="border-b border-r border-slate-200/50 p-2 align-top bg-[#F6F8FA]/40"
+            <>
+              {/* Official PDF Style Top Header Banner */}
+              <div className="card-clean rounded-md overflow-hidden bg-white">
+                <div className="bg-[#99A637]/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[#010440]">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono text-[11px] font-bold">
+                      PCP OCS
+                    </span>
+                    <h2 className="text-sm sm:text-base font-extrabold tracking-tight">
+                      Offline Class Schedule (OCS)
+                    </h2>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                    <span className="px-2.5 py-0.5 rounded-[4px] bg-white border border-slate-200 tabular-nums">
+                      Date: {scheduleDate}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-[4px] bg-white border border-slate-200">
+                      {selectedCampusFilter === "ALL"
+                        ? "All Campuses"
+                        : meta?.campuses.find((c) => String(c.id) === selectedCampusFilter)?.name ||
+                          "Campus"}{" "}
+                      {selectedDivId === "ALL"
+                        ? "· All Divisions"
+                        : `· ${matrix?.division?.name || ""}`}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="px-4 py-2 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                  <span>
+                    Click any timetable cell to edit Faculty / Room / Time or click <strong>+</strong>{" "}
+                    to assign a slot. Edited / unpublished cells appear highlighted in soft amber.
+                  </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-white border border-slate-300" /> Published
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 border border-amber-400" /> Edited / Draft
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-[#99A637]/30 border border-[#99A637]" /> Recording / Studio
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-rose-200 border border-rose-400" /> Clash
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* OCS Division Morning & Evening Shift Tables */}
+              {(matrix?.pdf_divisions || []).length === 0 ? (
+                <div className="card-clean rounded-md p-10 text-center text-xs text-slate-500 bg-white">
+                  No OCS division schedule slots found for {scheduleDate}.
+                </div>
+              ) : (
+                (matrix?.pdf_divisions || []).map((divBlock) => (
+                  <div
+                    key={divBlock.division_id}
+                    className={`card-clean rounded-md overflow-hidden ${
+                      divBlock.changed_slots_count > 0
+                        ? "bg-amber-50/35 border-amber-300"
+                        : "bg-white"
+                    }`}
+                  >
+                    <div
+                      className={`px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 ${
+                        divBlock.changed_slots_count > 0
+                          ? "bg-amber-50 border-amber-200 text-[#010440]"
+                          : "bg-[#010440] text-white border-white/10"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded-[4px] ${
+                            divBlock.changed_slots_count > 0
+                              ? "bg-[#010440] text-white"
+                              : "bg-[#3B4FBF] text-white"
+                          }`}
                         >
-                          <div className="space-y-1.5">
-                            {cellSlots.map((slot) => {
-                              const clash = slot.has_fac_clash || slot.has_room_clash;
-                              const isRec = slot.task_type === "VIDEO_RECORDING";
+                          {divBlock.division_code}
+                        </span>
+                        <span className="text-xs sm:text-sm font-bold">{divBlock.division_name}</span>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            divBlock.changed_slots_count > 0 ? "text-slate-600" : "text-[#CCD3D9]"
+                          }`}
+                        >
+                          ({divBlock.campus_code} · {divBlock.stream} · {divBlock.slots_count} slots)
+                        </span>
+                      </div>
 
-                              const haystack = [
-                                slot.faculty_code,
-                                slot.faculty_name,
-                                slot.batch_display,
-                                slot.short_class_label,
-                                slot.subject,
-                              ]
-                                .filter(Boolean)
-                                .join(" ")
-                                .toLowerCase();
+                      {divBlock.changed_slots_count > 0 && (
+                        <span className="px-2 py-0.5 rounded-[4px] bg-amber-200/80 text-amber-950 text-[10px] font-bold">
+                          {divBlock.changed_slots_count} Modified (Pending Publish)
+                        </span>
+                      )}
+                    </div>
 
-                              const isMatch =
-                                !normalizedSearch || haystack.includes(normalizedSearch);
+                    <div className="p-3 space-y-4">
+                      {[
+                        { key: "morning", label: "Morning Shift", shift: divBlock.morning },
+                        { key: "evening", label: "Second / Evening Shift", shift: divBlock.evening },
+                      ].map(
+                        ({ key, label, shift }) =>
+                          shift && (
+                            <div key={key} className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#3B4FBF]">
+                                <span>
+                                  {divBlock.division_name} — {label} ({shift.slots_count} slots)
+                                </span>
+                                <span className="text-slate-500 font-medium normal-case">
+                                  {shift.columns.length} Room Columns
+                                </span>
+                              </div>
 
-                              return (
-                                <button
-                                  key={slot.id}
-                                  type="button"
-                                  onClick={() => openEditDrawer(slot)}
-                                  className={`w-full text-left p-2.5 rounded-lg border btn-tactile transition-opacity ${
-                                    isMatch ? "opacity-100" : "opacity-25"
-                                  } ${
-                                    normalizedSearch && isMatch
-                                      ? "ring-2 ring-[#3B4FBF] ring-offset-1"
-                                      : ""
-                                  } ${
-                                    clash
-                                      ? "bg-rose-50/85 border-rose-300 hover:border-rose-400 text-rose-950"
-                                      : isRec
-                                      ? "bg-white border-[#99A637]/60 hover:border-[#99A637] text-[#010440]"
-                                      : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <span className="font-mono font-bold text-xs text-[#010440]">
-                                      {slot.faculty_code || "UNASSIGNED"}
-                                    </span>
-                                    <span
-                                      className={`text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[96px] ${
-                                        isRec
-                                          ? "bg-[#99A637]/15 text-[#495113]"
-                                          : "bg-[#99A637]/15 text-[#495113]"
-                                      }`}
-                                    >
-                                      {slot.short_class_label || (isRec ? "Recording" : "Class")}
-                                    </span>
-                                  </div>
+                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                                <table className="w-full border-collapse text-[11px] tabular-nums">
+                                  <thead>
+                                    {/* Row 1: OCS Division + Building + Floor */}
+                                    <tr className="bg-[#010440] text-white">
+                                      <th className="sticky left-0 z-20 bg-[#010440] border-b border-r border-white/15 px-2.5 py-1.5 text-left font-mono w-[105px] min-w-[105px]">
+                                        DIV / BLDG
+                                      </th>
+                                      {shift.columns
+                                        .filter(
+                                          (c) =>
+                                            selectedBuildingCode === "ALL" ||
+                                            c.building_code === selectedBuildingCode
+                                        )
+                                        .map((col) => (
+                                          <th
+                                            key={`r1-${col.col_key}`}
+                                            className={`border-b border-r border-white/15 px-2.5 py-1 text-left min-w-[138px] font-semibold ${
+                                              col.has_unpublished_changes
+                                                ? "bg-amber-600/40"
+                                                : "bg-[#010440]"
+                                            }`}
+                                          >
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="truncate">
+                                                {divBlock.division_code} · {col.building_code}
+                                              </span>
+                                              <span className="text-[9px] px-1 rounded bg-white/15 whitespace-nowrap">
+                                                {col.floor_label}
+                                              </span>
+                                            </div>
+                                          </th>
+                                        ))}
+                                    </tr>
 
-                                  <div className="cell-2line text-[11px] font-medium text-slate-700 mt-1">
-                                    {slot.batch_display || slot.subject || slot.task_type}
-                                  </div>
+                                    {/* Row 2: Room No */}
+                                    <tr className="bg-[#3B4FBF] text-white">
+                                      <th className="sticky left-0 z-20 bg-[#3B4FBF] border-b border-r border-white/20 px-2.5 py-1 text-left font-mono">
+                                        Room No.
+                                      </th>
+                                      {shift.columns
+                                        .filter(
+                                          (c) =>
+                                            selectedBuildingCode === "ALL" ||
+                                            c.building_code === selectedBuildingCode
+                                        )
+                                        .map((col) => (
+                                          <th
+                                            key={`r2-${col.col_key}`}
+                                            className="border-b border-r border-white/20 px-2.5 py-1 text-left font-bold"
+                                          >
+                                            {col.room_no}
+                                          </th>
+                                        ))}
+                                    </tr>
 
-                                  <div className="flex items-center justify-between mt-1 text-[10px] text-slate-400">
-                                    <span className="inline-flex items-center gap-1 truncate">
-                                      {isRec && <Video className="w-3 h-3 text-[#99A637]" />}
-                                      {slot.subject || "—"}
-                                    </span>
-                                    {slot.status === "DRAFT" && (
-                                      <span className="font-mono text-[#3B4FBF]">DRAFT</span>
+                                    {/* Row 3: Batch */}
+                                    <tr className="bg-[#F6F8FA] text-[#010440]">
+                                      <th className="sticky left-0 z-20 bg-[#F6F8FA] border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold">
+                                        Batch
+                                      </th>
+                                      {shift.columns
+                                        .filter(
+                                          (c) =>
+                                            selectedBuildingCode === "ALL" ||
+                                            c.building_code === selectedBuildingCode
+                                        )
+                                        .map((col) => (
+                                          <th
+                                            key={`r3-${col.col_key}`}
+                                            className="border-b border-r border-slate-200 px-2.5 py-1 text-left font-semibold text-[#010440] cell-2line"
+                                          >
+                                            {col.batch_display}
+                                          </th>
+                                        ))}
+                                    </tr>
+
+                                    {/* Row 4: Class / Stream */}
+                                    <tr className="bg-[#99A637]/15 text-[#010440]">
+                                      <th className="sticky left-0 z-20 bg-[#99A637]/20 border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold">
+                                        Time / Class
+                                      </th>
+                                      {shift.columns
+                                        .filter(
+                                          (c) =>
+                                            selectedBuildingCode === "ALL" ||
+                                            c.building_code === selectedBuildingCode
+                                        )
+                                        .map((col) => (
+                                          <th
+                                            key={`r4-${col.col_key}`}
+                                            className="border-b border-r border-slate-200 px-2.5 py-1 text-left font-bold text-[#495113]"
+                                          >
+                                            {col.short_class_label}
+                                          </th>
+                                        ))}
+                                    </tr>
+                                  </thead>
+
+                                  <tbody>
+                                    {shift.time_rows.map((timeKey) => (
+                                      <tr key={`${key}-${timeKey}`} className="hover:bg-[#F6F8FA]/50">
+                                        <td className="sticky left-0 z-10 bg-[#F6F8FA] border-b border-r border-slate-200 px-2.5 py-2 font-mono font-bold text-[#010440] whitespace-nowrap align-top">
+                                          {timeKey}
+                                        </td>
+                                        {shift.columns
+                                          .filter(
+                                            (c) =>
+                                              selectedBuildingCode === "ALL" ||
+                                              c.building_code === selectedBuildingCode
+                                          )
+                                          .map((col) => {
+                                            const items =
+                                              shift.cells[`${timeKey}::${col.col_key}`] || [];
+                                            if (items.length === 0) {
+                                              return (
+                                                <td
+                                                  key={`${timeKey}-${col.col_key}`}
+                                                  className="border-b border-r border-slate-200 p-1 text-center align-middle"
+                                                >
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      openCreateDrawer(
+                                                        timeKey,
+                                                        col.room_id || undefined
+                                                      )
+                                                    }
+                                                    className="w-full py-1.5 rounded text-slate-300 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center"
+                                                    title="Add slot in this cell"
+                                                  >
+                                                    <Plus className="w-3 h-3" />
+                                                  </button>
+                                                </td>
+                                              );
+                                            }
+                                            return (
+                                              <td
+                                                key={`${timeKey}-${col.col_key}`}
+                                                className="border-b border-r border-slate-200 p-1 align-top"
+                                              >
+                                                <div className="space-y-1">
+                                                  {items.map((cell) => {
+                                                    const clash =
+                                                      cell.has_fac_clash || cell.has_room_clash;
+                                                    const isRec =
+                                                      cell.task_type === "VIDEO_RECORDING";
+                                                    const isChanged =
+                                                      cell.has_unpublished_changes ||
+                                                      cell.status === "DRAFT";
+                                                    const matchQuery =
+                                                      !normalizedSearch ||
+                                                      [
+                                                        cell.faculty_code,
+                                                        cell.faculty_name,
+                                                        cell.subject,
+                                                        cell.batch_display,
+                                                      ]
+                                                        .filter(Boolean)
+                                                        .join(" ")
+                                                        .toLowerCase()
+                                                        .includes(normalizedSearch);
+
+                                                    return (
+                                                      <button
+                                                        key={cell.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                          const full = matrix?.slots.find(
+                                                            (s) => s.id === cell.id
+                                                          );
+                                                          if (full) openEditDrawer(full);
+                                                        }}
+                                                        title={cell.last_change_note || undefined}
+                                                        className={`w-full text-center px-1.5 py-1 rounded-[4px] border transition-opacity ${
+                                                          matchQuery ? "opacity-100" : "opacity-25"
+                                                        } ${
+                                                          clash
+                                                            ? "bg-rose-50 border-rose-300 text-rose-950"
+                                                            : isChanged
+                                                            ? "bg-amber-50/95 border-amber-300 text-[#010440]"
+                                                            : isRec
+                                                            ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                                            : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
+                                                        }`}
+                                                      >
+                                                        <div className="font-semibold text-[11px] truncate">
+                                                          {cell.subject ||
+                                                            (isRec ? "Recording" : "Class")}
+                                                        </div>
+                                                        <div className="font-mono font-bold text-[11px] text-[#3B4FBF]">
+                                                          {cell.faculty_code || "UNASSIGNED"}
+                                                        </div>
+                                                        {isChanged && (
+                                                          <div className="text-[9px] font-bold text-amber-800 uppercase">
+                                                            {cell.status === "DRAFT"
+                                                              ? "Draft"
+                                                              : "Changed"}
+                                                          </div>
+                                                        )}
+                                                      </button>
+                                                    );
+                                                  })}
+                                                </div>
+                                              </td>
+                                            );
+                                          })}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          )
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+
+              {/* PDF Buildings View: Floor-by-Floor Status + Floor Incharge Coverage */}
+              {(matrix?.buildings_floor_view || []).length > 0 && (
+                <div className="card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-[#99A637]" />
+                      <h3 className="text-xs sm:text-sm font-bold">
+                        Buildings View — Floor-by-Floor Room Status &amp; Floor Incharge Coverage
+                      </h3>
+                    </div>
+                    <span className="text-[11px] text-[#CCD3D9]">
+                      Morning vs Evening Occupancy (Class vs Self Study)
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                    {(matrix?.buildings_floor_view || [])
+                      .filter(
+                        (b) =>
+                          selectedBuildingCode === "ALL" ||
+                          b.building_code === selectedBuildingCode
+                      )
+                      .map((bld) => (
+                        <div
+                          key={bld.building_id}
+                          className="border border-slate-200 rounded-[4px] overflow-hidden"
+                        >
+                          <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 flex items-center justify-between text-xs font-bold text-[#010440]">
+                            <span>
+                              {bld.campus_code} · {bld.building_code} — {bld.building_name}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#4B71BF]">
+                              {bld.floors.length} floors
+                            </span>
+                          </div>
+
+                          <div className="divide-y divide-slate-200">
+                            {bld.floors.map((fl) => (
+                              <div key={fl.floor_label} className="p-2.5 space-y-2 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="font-bold text-[#010440] text-[11px]">
+                                    {fl.floor_label}
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {fl.floor_incharges.length === 0 ? (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 font-medium">
+                                        No Floor Incharge assigned
+                                      </span>
+                                    ) : (
+                                      fl.floor_incharges.map((fi) => (
+                                        <span
+                                          key={fi.id}
+                                          className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[#99A637]/15 border border-[#99A637]/40 text-[#010440] font-semibold"
+                                        >
+                                          <UserCheck className="w-3 h-3 text-[#495113]" />
+                                          {fi.name} ({fi.scope_type})
+                                        </span>
+                                      ))
                                     )}
                                   </div>
+                                </div>
 
-                                  {clash && (
-                                    <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-rose-700">
-                                      <AlertTriangle className="w-3 h-3" />
-                                      {slot.has_fac_clash ? "FAC CLASH" : "ROOM CLASH"}
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                                  {fl.rooms.map((rm) => (
+                                    <div
+                                      key={rm.room_id}
+                                      className="p-1.5 rounded-[4px] border border-slate-200 bg-white space-y-1 text-[10px]"
+                                    >
+                                      <div className="font-mono font-bold text-[#010440] truncate">
+                                        {rm.room_no}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="text-slate-400">AM:</span>
+                                        <span
+                                          className={`px-1 rounded font-semibold ${
+                                            rm.morning_status === "SELF_STUDY"
+                                              ? "bg-slate-100 text-slate-600"
+                                              : rm.morning_status === "RECORDING"
+                                              ? "bg-[#99A637]/20 text-[#495113]"
+                                              : "bg-[#3B4FBF]/15 text-[#3B4FBF]"
+                                          }`}
+                                        >
+                                          {rm.morning_status === "SELF_STUDY"
+                                            ? "SELF STUDY"
+                                            : rm.morning_faculty || rm.morning_status}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span className="text-slate-400">PM:</span>
+                                        <span
+                                          className={`px-1 rounded font-semibold ${
+                                            rm.evening_status === "SELF_STUDY"
+                                              ? "bg-slate-100 text-slate-600"
+                                              : rm.evening_status === "RECORDING"
+                                              ? "bg-[#99A637]/20 text-[#495113]"
+                                              : "bg-[#3B4FBF]/15 text-[#3B4FBF]"
+                                          }`}
+                                        >
+                                          {rm.evening_status === "SELF_STUDY"
+                                            ? "SELF STUDY"
+                                            : rm.evening_faculty || rm.evening_status}
+                                        </span>
+                                      </div>
                                     </div>
-                                  )}
-                                </button>
-                              );
-                            })}
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
 
-                            {cellSlots.length === 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openCreateDrawer(timeKey, col.room_id, col.building_id)
-                                }
-                                className="w-full h-11 rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-[#CCD3D9] hover:text-[#3B4FBF] flex items-center justify-center btn-tactile"
-                                title="Assign class in this cell"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
+              {/* Self Study Duty (SSM), Doubt Clearing, & Auxiliary Classes Section */}
+              {(matrix?.auxiliary_and_ssm_duties || []).length > 0 && (
+                <div className="card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-4 py-2.5 bg-[#010440] text-white flex items-center justify-between text-xs">
+                    <span className="font-bold">
+                      Self Study Duty (SSM), Doubt Clearing &amp; Auxiliary / Extra Duties
+                    </span>
+                    <span className="font-mono text-[11px] text-[#CCD3D9]">
+                      {(matrix?.auxiliary_and_ssm_duties || []).length} entries
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto ocs-scroll">
+                    <table className="w-full min-w-[780px] text-left text-xs tabular-nums">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] uppercase text-[#010440]">
+                        <tr>
+                          <th className="px-3 py-2">Time</th>
+                          <th className="px-3 py-2">Faculty</th>
+                          <th className="px-3 py-2">Type</th>
+                          <th className="px-3 py-2">Location &amp; Floor</th>
+                          <th className="px-3 py-2">Duty / Batch / Subject</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70">
+                        {(matrix?.auxiliary_and_ssm_duties || []).map((d) => (
+                          <tr key={d.id} className="hover:bg-[#F6F8FA]/60">
+                            <td className="px-3 py-1.5 font-mono font-semibold text-[#3B4FBF] whitespace-nowrap">
+                              {d.start_time}–{d.end_time}
+                            </td>
+                            <td className="px-3 py-1.5 whitespace-nowrap">
+                              <span className="font-mono font-bold text-[#010440]">
+                                {d.faculty_code}
+                              </span>{" "}
+                              <span className="text-slate-600">{d.faculty_name}</span>
+                            </td>
+                            <td className="px-3 py-1.5 whitespace-nowrap">
+                              <span className="px-1.5 py-0.5 rounded bg-[#99A637]/15 text-[#495113] text-[10px] font-semibold">
+                                {d.task_label}
+                              </span>
+                            </td>
+                            <td className="px-3 py-1.5 whitespace-nowrap text-slate-700">
+                              {[d.campus_code, d.building_code, d.floor_label, d.room_no]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </td>
+                            <td className="px-3 py-1.5 text-[#010440]">
+                              {[d.batch_display, d.subject].filter(Boolean).join(" · ") || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="card-clean rounded-xl overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-slate-600 tabular-nums">
+              <span>
+                <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong> slots
+              </span>
+              <span className="text-[#CCD3D9]">/</span>
+              <span>
+                <strong className="text-[#010440]">{visibleColumns.length}</strong> of{" "}
+                {matrix?.columns.length || 0} rooms
+              </span>
+              <span className="text-[#CCD3D9]">/</span>
+              <span>
+                <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong> windows
+              </span>
+              {clashCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold text-[11px]">
+                  <AlertTriangle className="w-3 h-3" />
+                  {clashCount} Clash
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#4B71BF]" /> Class
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#99A637]" /> Recording
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-300" /> Edited / Draft
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" /> Clash
+              </span>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto ocs-scroll max-h-[68vh]">
+            {busy ? (
+              <LoadingState label="Loading OCS matrix..." compact />
+            ) : !matrix || visibleColumns.length === 0 ? (
+              <div className="p-12 text-center space-y-2">
+                <p className="text-sm font-medium text-slate-600">
+                  No populated rooms match the current filter on {scheduleDate}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowEmptyRooms(true)}
+                  className="text-xs font-semibold text-[#3B4FBF] hover:underline"
+                >
+                  Show empty rooms to assign new slots
+                </button>
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-xs">
+                <thead className="sticky top-0 z-20 bg-[#010440] text-white">
+                  <tr>
+                    <th className="sticky left-0 z-30 bg-[#010440] border-b border-r border-white/15 px-3 py-2.5 text-left font-mono text-[11px] w-[120px] min-w-[120px]">
+                      <div>TIME</div>
+                      <div className="text-[9px] font-sans font-normal text-[#CCD3D9]/75 mt-0.5">
+                        DIV · FLOOR · BATCH
+                      </div>
+                    </th>
+                    {visibleColumns.map((col) => {
+                      const count = roomSlotCounts.get(col.room_id) || 0;
+                      return (
+                        <th
+                          key={`${col.building_id}-${col.room_id}`}
+                          className={`border-b border-r border-white/10 px-3 py-2 text-left min-w-[215px] ${
+                            col.has_unpublished_changes ? "bg-amber-900/40" : ""
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] uppercase tracking-wider text-[#CCD3D9]/85 font-semibold whitespace-nowrap truncate">
+                              {col.ocs_division_code ? `${col.ocs_division_code} · ` : col.campus_code ? `${col.campus_code} · ` : ""}
+                              {col.building_code}
+                              {col.floor_label ? ` · ${col.floor_label}` : ""}
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#3B4FBF]/40 text-white tabular-nums shrink-0">
+                              {count}
+                            </span>
+                          </div>
+                          <div className="font-bold text-white truncate mt-0.5 flex items-center justify-between gap-1.5">
+                            <span>{col.room_no}</span>
+                            {col.primary_class && (
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white/10 text-[#CCD3D9] whitespace-nowrap">
+                                {col.primary_class}
+                              </span>
                             )}
                           </div>
-                        </td>
+                          {col.primary_batch && (
+                            <div className="text-[10px] font-medium text-[#CCD3D9]/85 truncate mt-0.5">
+                              {col.primary_batch}
+                            </div>
+                          )}
+                        </th>
                       );
                     })}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                </thead>
+                <tbody>
+                  {matrix.time_rows.map((timeKey) => (
+                    <tr key={timeKey}>
+                      <td className="sticky left-0 z-10 bg-[#F6F8FA] border-b border-r border-slate-200/70 px-3 py-2.5 font-mono font-bold text-[#010440] align-top tabular-nums">
+                        {timeKey}
+                      </td>
+                      {visibleColumns.map((col) => {
+                        const cellSlots = slotLookup.get(`${timeKey}::${col.room_id}`) || [];
+                        return (
+                          <td
+                            key={`${timeKey}-${col.room_id}`}
+                            className="border-b border-r border-slate-200/50 p-2 align-top bg-[#F6F8FA]/40"
+                          >
+                            <div className="space-y-1.5">
+                              {cellSlots.map((slot) => {
+                                const clash = slot.has_fac_clash || slot.has_room_clash;
+                                const isRec = slot.task_type === "VIDEO_RECORDING";
+                                const isChanged =
+                                  Boolean(slot.has_unpublished_changes) ||
+                                  slot.status === "DRAFT";
+
+                                const haystack = [
+                                  slot.ocs_division_code,
+                                  slot.faculty_code,
+                                  slot.faculty_name,
+                                  slot.batch_display,
+                                  slot.short_class_label,
+                                  slot.subject,
+                                  slot.floor_label,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" ")
+                                  .toLowerCase();
+
+                                const isMatch =
+                                  !normalizedSearch || haystack.includes(normalizedSearch);
+
+                                return (
+                                  <button
+                                    key={slot.id}
+                                    type="button"
+                                    onClick={() => openEditDrawer(slot)}
+                                    title={slot.last_change_note || undefined}
+                                    className={`w-full text-left p-2.5 rounded-lg border btn-tactile transition-opacity ${
+                                      isMatch ? "opacity-100" : "opacity-25"
+                                    } ${
+                                      normalizedSearch && isMatch
+                                        ? "ring-2 ring-[#3B4FBF] ring-offset-1"
+                                        : ""
+                                    } ${
+                                      clash
+                                        ? "bg-rose-50/85 border-rose-300 hover:border-rose-400 text-rose-950"
+                                        : isChanged
+                                        ? slot.status === "DRAFT"
+                                          ? "bg-amber-50/90 border-amber-300 hover:border-amber-400 text-[#010440]"
+                                          : "bg-sky-50/90 border-sky-300 hover:border-sky-400 text-[#010440]"
+                                        : isRec
+                                        ? "bg-white border-[#99A637]/60 hover:border-[#99A637] text-[#010440]"
+                                        : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1.5">
+                                      <span className="font-mono font-bold text-xs text-[#010440]">
+                                        {slot.faculty_code || "UNASSIGNED"}
+                                      </span>
+                                      <span
+                                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[100px] ${
+                                          isChanged
+                                            ? "bg-amber-200/75 text-amber-950"
+                                            : "bg-[#99A637]/15 text-[#495113]"
+                                        }`}
+                                      >
+                                        {slot.short_class_label || (isRec ? "Recording" : "Class")}
+                                      </span>
+                                    </div>
+
+                                    <div className="cell-2line text-[11px] font-medium text-slate-700 mt-1">
+                                      {slot.batch_display || slot.subject || slot.task_type}
+                                    </div>
+
+                                    <div className="flex items-center justify-between mt-1 text-[10px] text-slate-500">
+                                      <span className="inline-flex items-center gap-1 truncate">
+                                        {isRec && <Video className="w-3 h-3 text-[#99A637]" />}
+                                        {slot.subject || "—"}
+                                        {slot.ocs_division_code ? ` · ${slot.ocs_division_code}` : ""}
+                                      </span>
+                                      {isChanged && (
+                                        <span className="font-mono font-bold text-amber-900 shrink-0">
+                                          {slot.status === "DRAFT" ? "DRAFT" : "EDITED"}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {clash && (
+                                      <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-rose-700">
+                                        <AlertTriangle className="w-3 h-3" />
+                                        {slot.has_fac_clash ? "FAC CLASH" : "ROOM CLASH"}
+                                      </div>
+                                    )}
+                                  </button>
+                                );
+                              })}
+
+                              {cellSlots.length === 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openCreateDrawer(timeKey, col.room_id, col.building_id)
+                                  }
+                                  className="w-full h-11 rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-[#CCD3D9] hover:text-[#3B4FBF] flex items-center justify-center btn-tactile"
+                                  title="Assign class in this cell"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Right Slide-Over Slot Inspector Drawer */}
       {drawerOpen && activeDrawerDivision && (

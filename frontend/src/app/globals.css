@@ -120,3 +120,13 @@ body::-webkit-scrollbar-track,
   line-height: 1.35;
   max-height: 2.7em;
 }
+
+@media print {
+  aside,
+  header {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
 use App\Enums\TaskType;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ApplyOcsTextSetRequest;
 use App\Http\Requests\CloneOcsSetRequest;
@@ -15,17 +16,21 @@ use App\Http\Requests\StoreOcsSlotRequest;
 use App\Models\AuditTrail;
 use App\Models\Building;
 use App\Models\Campus;
+use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\User;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\OcsToDprSyncService;
 use App\Services\SchedulePublicationService;
 use App\Services\ScheduleTextSetService;
+use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 final class OcsMatrixController extends Controller
 {
@@ -61,6 +66,7 @@ final class OcsMatrixController extends Controller
         }
 
         $matchingDivisions = OcsDivision::query()
+            ->with('campus')
             ->when($division !== null, fn ($q) => $q->where('id', $division->id))
             ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->when($division === null && in_array($streamFilter, ['NEET', 'JEE'], true), fn ($q) => $q->where('stream', $streamFilter))
@@ -71,7 +77,7 @@ final class OcsMatrixController extends Controller
         $slots = $divisionIds === []
             ? collect()
             : OcsSlot::query()
-                ->with(['campus', 'building.campus', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
+                ->with(['ocsDivision', 'campus', 'building.campus', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
                 ->whereDate('schedule_date', $date)
                 ->whereIn('ocs_division_id', $divisionIds)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -81,6 +87,7 @@ final class OcsMatrixController extends Controller
 
         // Discover matching campus buildings for the division/campus/stream scope
         $buildings = Building::query()
+            ->with('campus')
             ->when($division !== null, function ($q) use ($division): void {
                 $q->where('campus_id', $division->campus_id)
                     ->where(function ($sub) use ($division): void {
@@ -108,23 +115,54 @@ final class OcsMatrixController extends Controller
             ->orderBy('room_no')
             ->get();
 
-        $columns = $rooms->map(fn (Room $room): array => [
-            'room_id' => $room->id,
-            'campus_id' => $room->campus_id,
-            'campus_code' => $room->building?->campus?->code,
-            'building_id' => $room->building_id,
-            'building_code' => $room->building?->code,
-            'building_name' => $room->building?->name,
-            'room_no' => $room->room_no,
-            'room_type' => $room->room_type,
-            'label' => trim(($room->building?->code ?? '').' '.$room->room_no),
-        ])->values()->all();
+        $slotsByRoomId = $slots->whereNotNull('room_id')->groupBy('room_id');
+        $roomMeta = function (int $roomId) use ($slotsByRoomId, $division): array {
+            /** @var Collection<int, OcsSlot> $rSlots */
+            $rSlots = $slotsByRoomId->get($roomId, collect());
+            $firstSlot = $rSlots->first();
+            $hasChanges = $rSlots->contains(
+                fn (OcsSlot $s): bool => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
+            );
+
+            return [
+                'ocs_division_id' => $firstSlot?->ocs_division_id ?? $division?->id,
+                'ocs_division_code' => $firstSlot?->ocsDivision?->code ?? $division?->code,
+                'ocs_division_name' => $firstSlot?->ocsDivision?->name ?? $division?->name,
+                'primary_batch' => $firstSlot?->batch_display,
+                'primary_class' => $firstSlot?->short_class_label ?: $firstSlot?->batch?->short_class_label,
+                'has_unpublished_changes' => $hasChanges,
+            ];
+        };
+
+        $columns = $rooms->map(function (Room $room) use ($roomMeta): array {
+            $floorInfo = $room->floor_label !== null
+                ? ['floor_number' => (int) ($room->floor_number ?? 99), 'floor_label' => $room->floor_label]
+                : RoomFloorResolver::resolve($room->building?->code, $room->room_no);
+
+            return array_merge([
+                'room_id' => $room->id,
+                'campus_id' => $room->campus_id,
+                'campus_code' => $room->building?->campus?->code,
+                'building_id' => $room->building_id,
+                'building_code' => $room->building?->code,
+                'building_name' => $room->building?->name,
+                'room_no' => $room->room_no,
+                'room_type' => $room->room_type,
+                'floor_number' => $floorInfo['floor_number'],
+                'floor_label' => $floorInfo['floor_label'],
+                'label' => trim(($room->building?->code ?? '').' '.$room->room_no),
+            ], $roomMeta($room->id));
+        })->values()->all();
 
         // Include any room present in slots even if outside the stream filter (e.g. auxiliary / studio)
         $colKeys = array_flip(array_map(fn (array $c): string => (string) $c['room_id'], $columns));
         foreach ($slots as $slot) {
             if ($slot->room !== null && ! isset($colKeys[(string) $slot->room_id])) {
-                $columns[] = [
+                $floorInfo = $slot->room->floor_label !== null
+                    ? ['floor_number' => (int) ($slot->room->floor_number ?? 99), 'floor_label' => $slot->room->floor_label]
+                    : RoomFloorResolver::resolve($slot->building?->code, $slot->room->room_no);
+
+                $columns[] = array_merge([
                     'room_id' => $slot->room_id,
                     'campus_id' => $slot->campus_id,
                     'campus_code' => $slot->campus?->code ?? $slot->building?->campus?->code,
@@ -133,8 +171,10 @@ final class OcsMatrixController extends Controller
                     'building_name' => $slot->building?->name,
                     'room_no' => $slot->room->room_no,
                     'room_type' => $slot->room->room_type,
+                    'floor_number' => $floorInfo['floor_number'],
+                    'floor_label' => $floorInfo['floor_label'],
                     'label' => trim(($slot->building?->code ?? '').' '.$slot->room->room_no),
-                ];
+                ], $roomMeta($slot->room_id));
                 $colKeys[(string) $slot->room_id] = true;
             }
         }
@@ -146,36 +186,54 @@ final class OcsMatrixController extends Controller
             ->values()
             ->all();
 
-        $serializedSlots = $slots->map(fn (OcsSlot $s): array => [
-            'id' => $s->id,
-            'ocs_division_id' => $s->ocs_division_id,
-            'schedule_date' => $s->schedule_date->toDateString(),
-            'campus_id' => $s->campus_id,
-            'campus_code' => $s->campus?->code,
-            'building_id' => $s->building_id,
-            'building_code' => $s->building?->code,
-            'room_id' => $s->room_id,
-            'room_no' => $s->room?->room_no,
-            'batch_id' => $s->batch_id,
-            'batch_display' => $s->batch_display,
-            'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label,
-            'faculty_id' => $s->faculty_id,
-            'faculty_code' => $s->faculty?->faculty_code,
-            'faculty_name' => $s->faculty?->name,
-            'emp_code' => $s->faculty?->emp_code,
-            'subject' => $s->subject,
-            'task_type' => $s->task_type->value,
-            'execution_campus_id' => $s->execution_campus_id,
-            'execution_campus_code' => $s->executionCampus?->code,
-            'start_time' => substr((string) $s->start_time, 0, 5),
-            'end_time' => substr((string) $s->end_time, 0, 5),
-            'time_key' => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5),
-            'duration_minutes' => $s->duration_minutes,
-            'status' => $s->status->value,
-            'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? false),
-            'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? false),
-            'clash_details' => $s->dprTask?->clash_details,
-        ])->values()->all();
+        $serializedSlots = $slots->map(function (OcsSlot $s): array {
+            $floorInfo = $s->room?->floor_label !== null
+                ? ['floor_number' => (int) ($s->room->floor_number ?? 99), 'floor_label' => $s->room->floor_label]
+                : RoomFloorResolver::resolve($s->building?->code, $s->room?->room_no);
+
+            return [
+                'id' => $s->id,
+                'ocs_division_id' => $s->ocs_division_id,
+                'ocs_division_code' => $s->ocsDivision?->code,
+                'ocs_division_name' => $s->ocsDivision?->name,
+                'schedule_date' => $s->schedule_date->toDateString(),
+                'campus_id' => $s->campus_id,
+                'campus_code' => $s->campus?->code,
+                'building_id' => $s->building_id,
+                'building_code' => $s->building?->code,
+                'room_id' => $s->room_id,
+                'room_no' => $s->room?->room_no,
+                'floor_number' => $floorInfo['floor_number'],
+                'floor_label' => $floorInfo['floor_label'],
+                'batch_id' => $s->batch_id,
+                'batch_display' => $s->batch_display,
+                'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label,
+                'faculty_id' => $s->faculty_id,
+                'faculty_code' => $s->faculty?->faculty_code,
+                'faculty_name' => $s->faculty?->name,
+                'emp_code' => $s->faculty?->emp_code,
+                'subject' => $s->subject,
+                'task_type' => $s->task_type->value,
+                'execution_campus_id' => $s->execution_campus_id,
+                'execution_campus_code' => $s->executionCampus?->code,
+                'start_time' => substr((string) $s->start_time, 0, 5),
+                'end_time' => substr((string) $s->end_time, 0, 5),
+                'time_key' => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5),
+                'duration_minutes' => $s->duration_minutes,
+                'status' => $s->status->value,
+                'has_unpublished_changes' => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
+                'last_change_note' => $s->last_change_note,
+                'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? false),
+                'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? false),
+                'clash_details' => $s->dprTask?->clash_details,
+            ];
+        })->values()->all();
+
+        $publicationCampusId = $division?->campus_id ?? ($campusId > 0 ? $campusId : null);
+        $publicationMeta = $this->publicationService->recommendedStageForDate($date, $publicationCampusId);
+        $pdfDivisions = $this->buildPdfDivisions($matchingDivisions, $slots);
+        $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $slots);
+        $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId);
 
         return response()->json([
             'success' => true,
@@ -185,6 +243,10 @@ final class OcsMatrixController extends Controller
                 'columns' => $columns,
                 'time_rows' => $timeRows,
                 'slots' => $serializedSlots,
+                'publication_meta' => $publicationMeta,
+                'pdf_divisions' => $pdfDivisions,
+                'buildings_floor_view' => $buildingsFloorView,
+                'auxiliary_and_ssm_duties' => $auxiliaryDuties,
             ],
         ]);
     }
@@ -281,6 +343,8 @@ final class OcsMatrixController extends Controller
             'duration_minutes' => $duration,
             'day_rule' => $data['day_rule'] ?? 'DAILY',
             'status' => ScheduleStatus::DRAFT->value,
+            'has_unpublished_changes' => true,
+            'last_change_note' => 'Added slot',
             'source' => 'OCS_GRID',
             'is_clash_ignored' => $clash['has_clash'] && $allowClash,
             'clash_summary' => $clash['has_clash'] ? $clash : null,
@@ -401,6 +465,8 @@ final class OcsMatrixController extends Controller
             'end_time' => $endTime,
             'duration_minutes' => $duration,
             'day_rule' => $data['day_rule'] ?? $ocsSlot->day_rule,
+            'has_unpublished_changes' => true,
+            'last_change_note' => 'Schedule slot edited',
             'is_clash_ignored' => $clash['has_clash'] && $allowClash,
             'clash_summary' => $clash['has_clash'] ? $clash : null,
         ]);
@@ -447,6 +513,12 @@ final class OcsMatrixController extends Controller
         }
         if ($changes === []) {
             $changes[] = ['field' => 'Slot Details', 'old' => "{$oldTime} @ {$oldLocation}", 'new' => "{$newTime} @ {$newLocation} (Verified)"];
+        }
+        if ($freshSlot !== null) {
+            $freshSlot->update([
+                'has_unpublished_changes' => true,
+                'last_change_note' => mb_substr('Edited: '.implode(', ', array_column($changes, 'field')), 0, 180),
+            ]);
         }
 
         $targetDate = $freshSlot?->schedule_date->toDateString() ?? $data['schedule_date'];
@@ -645,5 +717,323 @@ final class OcsMatrixController extends Controller
         }
 
         return true;
+    }
+
+    /**
+     * Group OCS matrix into Morning Shift & Second/Evening Shift per Division matching the official PDF layout.
+     *
+     * @param  Collection<int, OcsDivision>  $matchingDivisions
+     * @param  Collection<int, OcsSlot>  $slots
+     * @return list<array<string, mixed>>
+     */
+    private function buildPdfDivisions(Collection $matchingDivisions, Collection $slots): array
+    {
+        $slotsByDiv = $slots->groupBy('ocs_division_id');
+        $result = [];
+
+        foreach ($matchingDivisions as $div) {
+            /** @var Collection<int, OcsSlot> $divSlots */
+            $divSlots = $slotsByDiv->get($div->id, collect());
+            if ($divSlots->isEmpty()) {
+                continue;
+            }
+
+            // Determine morning vs evening shift cleanly per (room_id + batch_display)
+            $batchProfiles = [];
+            foreach ($divSlots as $s) {
+                $profileKey = ($s->room_id ?? 0).'::'.strtoupper(trim((string) ($s->batch_display ?: 'COMMON')));
+                $start = substr((string) $s->start_time, 0, 5);
+                if (! isset($batchProfiles[$profileKey])) {
+                    $batchProfiles[$profileKey] = ['has_morning' => false, 'has_late_afternoon' => false];
+                }
+                if ($start < '12:30') {
+                    $batchProfiles[$profileKey]['has_morning'] = true;
+                }
+                if ($start >= '13:30') {
+                    $batchProfiles[$profileKey]['has_late_afternoon'] = true;
+                }
+            }
+
+            $morningSlots = collect();
+            $eveningSlots = collect();
+
+            foreach ($divSlots as $s) {
+                $start = substr((string) $s->start_time, 0, 5);
+                $profileKey = ($s->room_id ?? 0).'::'.strtoupper(trim((string) ($s->batch_display ?: 'COMMON')));
+                $prof = $batchProfiles[$profileKey] ?? ['has_morning' => false, 'has_late_afternoon' => false];
+
+                $isMorning = match (true) {
+                    $start < '12:30' => true,
+                    $start >= '13:00' => false,
+                    $prof['has_morning'] && ! $prof['has_late_afternoon'] => true,
+                    default => false,
+                };
+
+                if ($isMorning) {
+                    $morningSlots->push($s);
+                } else {
+                    $eveningSlots->push($s);
+                }
+            }
+
+            $serializeShift = function (Collection $shiftSlots): ?array {
+                if ($shiftSlots->isEmpty()) {
+                    return null;
+                }
+
+                $colGroups = [];
+                foreach ($shiftSlots as $s) {
+                    $batchKey = strtoupper(trim((string) ($s->batch_display ?: $s->subject ?: 'BATCH')));
+                    $colKey = ($s->room_id ?? 0).'::'.$batchKey;
+                    if (! isset($colGroups[$colKey])) {
+                        $floorInfo = $s->room?->floor_label !== null
+                            ? ['floor_number' => (int) ($s->room->floor_number ?? 99), 'floor_label' => $s->room->floor_label]
+                            : RoomFloorResolver::resolve($s->building?->code, $s->room?->room_no);
+                        $colGroups[$colKey] = [
+                            'col_key' => $colKey,
+                            'campus_code' => $s->campus?->code,
+                            'building_code' => $s->building?->code,
+                            'building_name' => $s->building?->name,
+                            'room_id' => $s->room_id,
+                            'room_no' => $s->room?->room_no ?: 'COMMON',
+                            'floor_number' => $floorInfo['floor_number'],
+                            'floor_label' => $floorInfo['floor_label'],
+                            'batch_display' => $s->batch_display ?: '—',
+                            'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label ?: '—',
+                            'has_unpublished_changes' => false,
+                            'slots_count' => 0,
+                        ];
+                    }
+                    $colGroups[$colKey]['slots_count']++;
+                    if ($s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT) {
+                        $colGroups[$colKey]['has_unpublished_changes'] = true;
+                    }
+                }
+
+                $columns = array_values($colGroups);
+                usort($columns, function (array $a, array $b): int {
+                    $cmpB = strcmp((string) $a['building_code'], (string) $b['building_code']);
+                    if ($cmpB !== 0) {
+                        return $cmpB;
+                    }
+                    $cmpR = strcmp((string) $a['room_no'], (string) $b['room_no']);
+
+                    return $cmpR !== 0 ? $cmpR : strcmp((string) $a['batch_display'], (string) $b['batch_display']);
+                });
+
+                $timeRows = $shiftSlots
+                    ->map(fn (OcsSlot $s): string => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5))
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                $cells = [];
+                foreach ($shiftSlots as $s) {
+                    $batchKey = strtoupper(trim((string) ($s->batch_display ?: $s->subject ?: 'BATCH')));
+                    $colKey = ($s->room_id ?? 0).'::'.$batchKey;
+                    $timeKey = substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5);
+                    $cellKey = "{$timeKey}::{$colKey}";
+
+                    $cells[$cellKey][] = [
+                        'id' => $s->id,
+                        'faculty_code' => $s->faculty?->faculty_code,
+                        'faculty_name' => $s->faculty?->name,
+                        'subject' => $s->subject,
+                        'task_type' => $s->task_type->value,
+                        'batch_display' => $s->batch_display,
+                        'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label,
+                        'status' => $s->status->value,
+                        'has_unpublished_changes' => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
+                        'last_change_note' => $s->last_change_note,
+                        'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? false),
+                        'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? false),
+                    ];
+                }
+
+                return [
+                    'time_rows' => $timeRows,
+                    'columns' => $columns,
+                    'cells' => $cells,
+                    'slots_count' => $shiftSlots->count(),
+                ];
+            };
+
+            $result[] = [
+                'division_id' => $div->id,
+                'division_code' => $div->code,
+                'division_name' => $div->name,
+                'campus_id' => $div->campus_id,
+                'campus_code' => $div->campus?->code,
+                'stream' => $div->stream,
+                'slots_count' => $divSlots->count(),
+                'changed_slots_count' => $divSlots->filter(
+                    fn (OcsSlot $s): bool => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
+                )->count(),
+                'morning' => $serializeShift($morningSlots),
+                'evening' => $serializeShift($eveningSlots),
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Build official PDF "Buildings View" grouping Campus -> Building -> Floor -> Rooms (Class vs Self Study)
+     * paired with assigned Floor Incharges stationed on that floor.
+     *
+     * @param  Collection<int, Building>  $buildings
+     * @param  Collection<int, Room>  $rooms
+     * @param  Collection<int, OcsSlot>  $slots
+     * @return list<array<string, mixed>>
+     */
+    private function buildBuildingsFloorView(Collection $buildings, Collection $rooms, Collection $slots): array
+    {
+        $campusIds = $buildings->pluck('campus_id')->unique()->values()->all();
+        $floorIncharges = $campusIds === []
+            ? collect()
+            : User::query()
+                ->where('role', UserRole::FLOOR_INCHARGE->value)
+                ->where('is_active', true)
+                ->whereIn('campus_id', $campusIds)
+                ->get(['id', 'name', 'campus_id', 'assigned_building_id', 'assigned_floor']);
+
+        $slotsByRoom = $slots->whereNotNull('room_id')->groupBy('room_id');
+        $roomsByBld = $rooms->groupBy('building_id');
+
+        $out = [];
+        foreach ($buildings as $bld) {
+            /** @var Collection<int, Room> $bldRooms */
+            $bldRooms = $roomsByBld->get($bld->id, collect());
+            if ($bldRooms->isEmpty()) {
+                continue;
+            }
+
+            $floorsMap = [];
+            foreach ($bldRooms as $room) {
+                $floorInfo = $room->floor_label !== null
+                    ? ['floor_number' => (int) ($room->floor_number ?? 99), 'floor_label' => $room->floor_label]
+                    : RoomFloorResolver::resolve($bld->code, $room->room_no);
+
+                $fNum = $floorInfo['floor_number'];
+                $fLabel = $floorInfo['floor_label'];
+
+                /** @var Collection<int, OcsSlot> $rSlots */
+                $rSlots = $slotsByRoom->get($room->id, collect());
+                $mSlot = $rSlots->first(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) < '12:30');
+                $eSlot = $rSlots->first(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) >= '12:30');
+
+                if (! isset($floorsMap[$fLabel])) {
+                    $matchingIncharges = $floorIncharges
+                        ->filter(function (User $u) use ($bld, $fLabel): bool {
+                            if ($u->campus_id !== $bld->campus_id) {
+                                return false;
+                            }
+                            if ($u->assigned_building_id !== null && $u->assigned_building_id !== $bld->id) {
+                                return false;
+                            }
+                            if ($u->assigned_floor !== null && trim($u->assigned_floor) !== '' && trim($u->assigned_floor) !== $fLabel) {
+                                return false;
+                            }
+
+                            return true;
+                        })
+                        ->map(fn (User $u): array => [
+                            'id' => $u->id,
+                            'name' => $u->name,
+                            'scope_type' => ($u->assigned_floor !== null && trim($u->assigned_floor) !== '')
+                                ? 'FLOOR'
+                                : ($u->assigned_building_id !== null ? 'BUILDING' : 'CAMPUS'),
+                        ])
+                        ->values()
+                        ->all();
+
+                    $floorsMap[$fLabel] = [
+                        'floor_number' => $fNum,
+                        'floor_label' => $fLabel,
+                        'floor_incharges' => $matchingIncharges,
+                        'rooms' => [],
+                    ];
+                }
+
+                $floorsMap[$fLabel]['rooms'][] = [
+                    'room_id' => $room->id,
+                    'room_no' => $room->room_no,
+                    'room_type' => $room->room_type,
+                    'morning_status' => $mSlot ? ($mSlot->task_type === TaskType::VIDEO_RECORDING ? 'RECORDING' : 'CLASS') : 'SELF_STUDY',
+                    'morning_batch' => $mSlot?->batch_display,
+                    'morning_faculty' => $mSlot?->faculty?->faculty_code,
+                    'evening_status' => $eSlot ? ($eSlot->task_type === TaskType::VIDEO_RECORDING ? 'RECORDING' : 'CLASS') : 'SELF_STUDY',
+                    'evening_batch' => $eSlot?->batch_display,
+                    'evening_faculty' => $eSlot?->faculty?->faculty_code,
+                ];
+            }
+
+            $floors = array_values($floorsMap);
+            usort($floors, fn (array $a, array $b): int => $a['floor_number'] <=> $b['floor_number']);
+
+            $out[] = [
+                'building_id' => $bld->id,
+                'building_code' => $bld->code,
+                'building_name' => $bld->name,
+                'campus_id' => $bld->campus_id,
+                'campus_code' => $bld->campus?->code,
+                'floors' => $floors,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Include SSM (Self Study Duty), Auxiliary classes, Doubt Clearing & SMDP rows visible in PDF sheets.
+     *
+     * @param  Collection<int, OcsDivision>  $matchingDivisions
+     * @return list<array<string, mixed>>
+     */
+    private function buildAuxiliaryAndSsmDuties(string $date, Collection $matchingDivisions, int $campusId): array
+    {
+        $campusIds = $campusId > 0
+            ? [$campusId]
+            : $matchingDivisions->pluck('campus_id')->unique()->values()->all();
+
+        $tasks = FacultyDprTask::query()
+            ->with(['faculty', 'campus', 'building', 'room'])
+            ->whereDate('schedule_date', $date)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->whereNotIn('task_type', [TaskType::LUNCH_BREAK->value, TaskType::SELF_REPORTING->value])
+            ->where(function ($q): void {
+                $q->whereIn('task_type', [
+                    TaskType::OTHER_DUTY->value,
+                    TaskType::DOUBT_CLEARING->value,
+                    TaskType::SMDP->value,
+                ])->orWhereNull('ocs_slot_id');
+            })
+            ->when($campusIds !== [], fn ($q) => $q->whereIn('campus_id', $campusIds))
+            ->orderBy('start_time')
+            ->limit(180)
+            ->get();
+
+        return $tasks->map(function (FacultyDprTask $t): array {
+            $floorInfo = $t->room?->floor_label !== null
+                ? ['floor_label' => $t->room->floor_label]
+                : RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no);
+
+            return [
+                'id' => $t->id,
+                'faculty_code' => $t->faculty?->faculty_code,
+                'faculty_name' => $t->faculty?->name,
+                'subject' => $t->subject,
+                'campus_code' => $t->campus?->code,
+                'building_code' => $t->building?->code,
+                'room_no' => $t->room?->room_no,
+                'floor_label' => $floorInfo['floor_label'],
+                'batch_display' => $t->batch_display ?: $t->raw_task_label,
+                'task_type' => $t->task_type->value,
+                'task_label' => $t->task_type->label(),
+                'start_time' => substr((string) $t->start_time, 0, 5),
+                'end_time' => substr((string) $t->end_time, 0, 5),
+            ];
+        })->values()->all();
     }
 }

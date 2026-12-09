@@ -49,6 +49,8 @@ final class SchedulePublicationService
 
             $slotsCount = $slotQuery->update([
                 'status' => ScheduleStatus::PUBLISHED->value,
+                'has_unpublished_changes' => false,
+                'last_change_note' => null,
                 'published_at' => $now,
                 'published_by' => $actorUserId,
             ]);
@@ -152,5 +154,79 @@ final class SchedulePublicationService
         });
 
         return $publication;
+    }
+
+    /**
+     * Determine the recommended Publish Stage based on IST clock & previous releases for that date.
+     * In the evening (>= 17:30 IST) or after 5 PM release, auto-selects FINAL_10PM without auto-publishing.
+     *
+     * @return array{
+     *   recommended_stage: string,
+     *   auto_stage_reason: string,
+     *   is_evening_window: bool,
+     *   unpublished_changes_count: int,
+     *   unpublished_by_division: array<string, int>,
+     *   latest_publication: ?array<string, mixed>
+     * }
+     */
+    public function recommendedStageForDate(string $scheduleDate, ?int $campusId = null): array
+    {
+        $nowIst = now('Asia/Kolkata');
+        $isEvening = $nowIst->hour > 17 || ($nowIst->hour === 17 && $nowIst->minute >= 30);
+
+        $pubQuery = SchedulePublication::query()
+            ->with('publisher:id,name')
+            ->whereDate('schedule_date', $scheduleDate);
+        if ($campusId !== null) {
+            $pubQuery->where(function ($q) use ($campusId): void {
+                $q->where('campus_id', $campusId)->orWhereNull('campus_id');
+            });
+        }
+        $latestPub = $pubQuery->orderByDesc('id')->first();
+
+        $recommended = PublicationStage::TARGET_5PM;
+        $reason = 'Daytime scheduling window (5:00 PM Target Publish). Click Publish & Alert when ready.';
+
+        if ($latestPub !== null && $latestPub->stage === PublicationStage::FINAL_10PM->value && $scheduleDate === $nowIst->toDateString() && $nowIst->hour < 12) {
+            $recommended = PublicationStage::MORNING_EMERGENCY;
+            $reason = 'Final cutoff already released — switched to Morning Emergency Update (manual publish).';
+        } elseif ($isEvening || ($latestPub !== null && in_array($latestPub->stage, [PublicationStage::TARGET_5PM->value, PublicationStage::FINAL_10PM->value], true))) {
+            $recommended = PublicationStage::FINAL_10PM;
+            $reason = $isEvening
+                ? 'Evening Auto Stage: 10:00 PM Final Cutoff selected (publishes only when you click Publish).'
+                : '5:00 PM Target already published — Evening 10:00 PM Final Cutoff ready.';
+        }
+
+        $changedSlots = OcsSlot::query()
+            ->whereDate('schedule_date', $scheduleDate)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->where(function ($q): void {
+                $q->where('has_unpublished_changes', true)
+                    ->orWhere('status', ScheduleStatus::DRAFT->value);
+            })
+            ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+            ->get(['id', 'ocs_division_id']);
+
+        $byDiv = [];
+        foreach ($changedSlots as $s) {
+            $key = (string) ($s->ocs_division_id ?? 'UNASSIGNED');
+            $byDiv[$key] = ($byDiv[$key] ?? 0) + 1;
+        }
+
+        return [
+            'recommended_stage' => $recommended->value,
+            'auto_stage_reason' => $reason,
+            'is_evening_window' => $isEvening,
+            'unpublished_changes_count' => $changedSlots->count(),
+            'unpublished_by_division' => $byDiv,
+            'latest_publication' => $latestPub ? [
+                'id' => $latestPub->id,
+                'stage' => $latestPub->stage,
+                'slots_count' => $latestPub->slots_count,
+                'notified_teachers_count' => $latestPub->notified_teachers_count,
+                'published_by_name' => $latestPub->publisher?->name,
+                'published_at' => $latestPub->published_at?->toIso8601String(),
+            ] : null,
+        ];
     }
 }

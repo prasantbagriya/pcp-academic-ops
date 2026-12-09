@@ -20,6 +20,7 @@ use App\Models\OcsSlot;
 use App\Models\Room;
 use App\Models\SchedulePublication;
 use App\Models\User;
+use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -1153,6 +1154,8 @@ final class LegacyDprExcelImporter
             return $this->roomCache[$cacheKey];
         }
 
+        $floorInfo = RoomFloorResolver::resolve($building->code, $cleanRoom);
+
         $room = Room::query()->firstOrCreate(
             [
                 'campus_id' => $campus->id,
@@ -1161,9 +1164,18 @@ final class LegacyDprExcelImporter
             ],
             [
                 'room_type' => $roomType,
+                'floor_number' => $floorInfo['floor_number'],
+                'floor_label' => $floorInfo['floor_label'],
                 'is_active' => true,
             ],
         );
+
+        if ($room->floor_label === null || $room->floor_number === null) {
+            $room->update([
+                'floor_number' => $floorInfo['floor_number'],
+                'floor_label' => $floorInfo['floor_label'],
+            ]);
+        }
 
         if ($roomType === 'COMMON' && $room->room_type !== 'COMMON') {
             $room->update(['room_type' => 'COMMON']);
