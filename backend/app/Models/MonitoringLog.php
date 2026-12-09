@@ -23,6 +23,9 @@ final class MonitoringLog extends Model
         'credit_minutes',
         'student_count',
         'remark',
+        'entry_submitted_at',
+        'exit_submitted_at',
+        'missed_before_next_class',
         'lock_at',
         'is_locked',
     ];
@@ -34,6 +37,9 @@ final class MonitoringLog extends Model
             'hui_activity' => HuiActivity::class,
             'credit_minutes' => 'integer',
             'student_count' => 'integer',
+            'entry_submitted_at' => 'datetime',
+            'exit_submitted_at' => 'datetime',
+            'missed_before_next_class' => 'boolean',
             'lock_at' => 'datetime',
             'is_locked' => 'boolean',
         ];

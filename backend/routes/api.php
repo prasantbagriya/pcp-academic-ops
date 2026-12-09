@@ -161,10 +161,12 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware(['role:TEACHER', 'perm:notices_self']);
         });
 
-        // Floor / House Manager Campus-Scoped Monitoring Queue
+        // Floor / House Manager Campus-Scoped Monitoring Queue & Weekly Accountability Report
         Route::prefix('floor')->middleware('perm:floor_manager')->group(function (): void {
             Route::get('/queue', [FloorMonitoringController::class, 'queue']);
             Route::post('/dpr-tasks/{task}/log', [FloorMonitoringController::class, 'logTask']);
         });
+        Route::get('/floor/weekly-report', [FloorMonitoringController::class, 'weeklyReport'])
+            ->middleware('perm:floor_manager,reports_all_faculty,audit_alerts');
     });
 });

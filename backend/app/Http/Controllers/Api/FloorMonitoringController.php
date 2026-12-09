@@ -17,28 +17,35 @@ use App\Models\MonitoringLog;
 use App\Models\Room;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
+use App\Services\FloorAccountabilityReportService;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 final class FloorMonitoringController extends Controller
 {
     public function __construct(
         private readonly ClashDetectionService $clashService,
         private readonly DualNotificationService $notificationService,
+        private readonly FloorAccountabilityReportService $floorReportService,
     ) {}
 
     public function queue(Request $request): JsonResponse
     {
         $user = $request->user()->loadMissing(['campus', 'assignedBuilding']);
-        $date = (string) $request->query('date', '2026-12-08');
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $date = (string) $request->query('date', $todayIst);
         $search = strtoupper(trim((string) $request->query('search', '')));
         $requestedBuildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         $requestedFloor = trim((string) $request->query('floor_label', ''));
         $roomId = $request->filled('room_id') ? (int) $request->query('room_id') : null;
         $timeWindow = trim((string) $request->query('time_window', ''));
         $onlyLive = filter_var($request->query('only_live', false), FILTER_VALIDATE_BOOLEAN);
+        $includeCompleted = filter_var($request->query('include_completed', false), FILTER_VALIDATE_BOOLEAN);
+        $isFloorViewer = $user->isFloorIncharge() && ! $user->isAdminHead();
 
         $campusId = $user->isFloorIncharge()
             ? $user->campus_id
@@ -74,45 +81,100 @@ final class FloorMonitoringController extends Controller
         }
 
         $allScopedTasks = (clone $baseQuery)->get();
-        $timeWindows = $allScopedTasks
+        $nowHis = $nowIst->format('H:i:s');
+        $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
+
+        // Summary counters across the floor's day before live-window trimming
+        $completedTodayCount = 0;
+        $pendingExitCount = 0;
+        $unsubmittedOverdueCount = 0;
+        foreach ($allScopedTasks as $st) {
+            $sLog = $st->monitoringLog;
+            $hasLog = $sLog !== null;
+            $isExitPending = $hasLog && $sLog->status === MonitoringStatus::HELD && $sLog->actual_out_time === null;
+            if ($hasLog && ! $isExitPending) {
+                $completedTodayCount++;
+            } elseif ($isExitPending) {
+                $pendingExitCount++;
+            } elseif ($date < $todayIst || ($date === $todayIst && (string) $st->end_time < $nowHis)) {
+                $unsubmittedOverdueCount++;
+            }
+        }
+
+        // Strict 10-minute pre-start visibility for Floor Incharge:
+        // Show ONLY batches starting within next 10m / live right now + any incomplete/exit-pending slots from earlier today.
+        $eligibleWindowTasks = $allScopedTasks->filter(function (FacultyDprTask $t) use ($isFloorViewer, $onlyLive, $includeCompleted, $timeWindow, $date, $todayIst, $nowHis, $plus10His): bool {
+            if ($isFloorViewer) {
+                if ($date > $todayIst) {
+                    return false;
+                }
+                if ($date === $todayIst) {
+                    if ((string) $t->start_time > $plus10His) {
+                        return false;
+                    }
+                    $log = $t->monitoringLog;
+                    $isIncomplete = $log === null || ($log->status === MonitoringStatus::HELD && $log->actual_out_time === null);
+                    $inLiveOrPrestart = (string) $t->start_time <= $plus10His && (string) $t->end_time >= $nowHis;
+                    if (! $includeCompleted && $timeWindow === '' && ! $inLiveOrPrestart && ! $isIncomplete) {
+                        return false;
+                    }
+                } elseif (! $includeCompleted && $timeWindow === '') {
+                    $log = $t->monitoringLog;
+                    $isIncomplete = $log === null || ($log->status === MonitoringStatus::HELD && $log->actual_out_time === null);
+                    if (! $isIncomplete) {
+                        return false;
+                    }
+                }
+            } elseif ($onlyLive) {
+                if ($date > $todayIst) {
+                    return false;
+                }
+                if ($date === $todayIst) {
+                    $log = $t->monitoringLog;
+                    $isIncomplete = $log === null || ($log->status === MonitoringStatus::HELD && $log->actual_out_time === null);
+                    $inLiveOrPrestart = (string) $t->start_time <= $plus10His && (string) $t->end_time >= $nowHis;
+
+                    return $inLiveOrPrestart || ((string) $t->end_time < $nowHis && $isIncomplete);
+                }
+            }
+
+            return true;
+        });
+
+        $timeWindows = $eligibleWindowTasks
             ->map(fn (FacultyDprTask $t): string => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5))
             ->unique()
             ->sort()
             ->values()
             ->all();
 
-        if ($roomId !== null && $roomId > 0) {
-            $baseQuery->where('room_id', $roomId);
-        }
+        $filteredTasks = $eligibleWindowTasks->filter(function (FacultyDprTask $t) use ($roomId, $timeWindow, $search): bool {
+            if ($roomId !== null && $roomId > 0 && $t->room_id !== $roomId) {
+                return false;
+            }
+            if ($timeWindow !== '' && str_contains($timeWindow, '-')) {
+                $slotTw = substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5);
+                if ($slotTw !== trim($timeWindow)) {
+                    return false;
+                }
+            }
+            if ($search !== '') {
+                $haystack = strtoupper(implode(' ', array_filter([
+                    $t->faculty?->faculty_code ?? '',
+                    $t->faculty?->name ?? '',
+                    $t->room?->room_no ?? '',
+                    $t->room?->floor_label ?? '',
+                    $t->building?->code ?? '',
+                    $t->batch_display ?? '',
+                    $t->short_class_label ?? '',
+                ])));
+                if (! str_contains($haystack, $search)) {
+                    return false;
+                }
+            }
 
-        if ($timeWindow !== '' && str_contains($timeWindow, '-')) {
-            [$wStart, $wEnd] = explode('-', $timeWindow, 2);
-            $baseQuery->where('start_time', substr(trim($wStart), 0, 5).':00')
-                ->where('end_time', substr(trim($wEnd), 0, 5).':00');
-        } elseif ($onlyLive) {
-            $nowIst = now('Asia/Kolkata')->format('H:i:s');
-            $baseQuery->where('start_time', '<=', $nowIst)
-                ->where('end_time', '>=', $nowIst);
-        }
-
-        if ($search !== '') {
-            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
-            $baseQuery->where(function ($q) use ($like): void {
-                $q->whereHas('faculty', function ($fq) use ($like): void {
-                    $fq->whereRaw("UPPER(faculty_code) LIKE ? ESCAPE '!'", [$like])
-                        ->orWhereRaw("UPPER(name) LIKE ? ESCAPE '!'", [$like]);
-                })
-                    ->orWhereHas('room', function ($rq) use ($like): void {
-                        $rq->whereRaw("UPPER(room_no) LIKE ? ESCAPE '!'", [$like])
-                            ->orWhereRaw("UPPER(COALESCE(floor_label, '')) LIKE ? ESCAPE '!'", [$like]);
-                    })
-                    ->orWhereHas('building', fn ($bq) => $bq->whereRaw("UPPER(code) LIKE ? ESCAPE '!'", [$like]))
-                    ->orWhereRaw("UPPER(COALESCE(batch_display, '')) LIKE ? ESCAPE '!'", [$like])
-                    ->orWhereRaw("UPPER(COALESCE(short_class_label, '')) LIKE ? ESCAPE '!'", [$like]);
-            });
-        }
-
-        $tasks = $baseQuery->get();
+            return true;
+        })->values();
 
         $buildingsQuery = Building::query()->orderBy('sort_order');
         if ($campusId !== null) {
@@ -149,7 +211,15 @@ final class FloorMonitoringController extends Controller
             'data' => [
                 'schedule_date' => $date,
                 'campus_id' => $campusId,
-                'live_time_ist' => now('Asia/Kolkata')->format('H:i'),
+                'live_time_ist' => $nowIst->format('H:i'),
+                'live_window_mode' => $isFloorViewer ? 'STRICT_10M_PRESTART_AND_PENDING_EXITS' : ($onlyLive ? 'LIVE_AND_10M' : 'FULL_DAY'),
+                'queue_summary' => [
+                    'total_day_slots' => $allScopedTasks->count(),
+                    'completed_count' => $completedTodayCount,
+                    'pending_exit_count' => $pendingExitCount,
+                    'unsubmitted_overdue_count' => $unsubmittedOverdueCount,
+                    'visible_active_count' => $filteredTasks->count(),
+                ],
                 'stationed_scope' => [
                     'campus_code' => $user->campus?->code,
                     'building_id' => $lockedBuildingId,
@@ -163,15 +233,28 @@ final class FloorMonitoringController extends Controller
                 'floor_options' => $floorOptions,
                 'rooms' => $rooms,
                 'time_windows' => $timeWindows,
-                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $user): array {
+                'tasks' => $filteredTasks->map(function (FacultyDprTask $t) use ($date, $user, $nowIst, $allScopedTasks): array {
                     $startAt = Carbon::createFromFormat(
                         'Y-m-d H:i:s',
                         $date.' '.substr((string) $t->start_time, 0, 8),
                         'Asia/Kolkata'
                     );
+                    $endAt = Carbon::createFromFormat(
+                        'Y-m-d H:i:s',
+                        $date.' '.substr((string) $t->end_time, 0, 8),
+                        'Asia/Kolkata'
+                    );
                     $floorInfo = $t->room?->floor_label
                         ? ['floor_number' => $t->room->floor_number ?? 99, 'floor_label' => $t->room->floor_label]
                         : RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no);
+
+                    $blockingPrior = $this->findBlockingPriorTask($t, $allScopedTasks, $floorInfo['floor_label']);
+                    $log = $t->monitoringLog;
+                    $exitPending = $log !== null && $log->status === MonitoringStatus::HELD && $log->actual_out_time === null;
+                    $hasEnded = $endAt !== false && $nowIst->greaterThanOrEqualTo($endAt);
+                    $inPrestart = $startAt !== false && $nowIst->greaterThanOrEqualTo($startAt->copy()->subMinutes(10)) && $nowIst->lessThan($startAt);
+                    $isLiveNow = $startAt !== false && $endAt !== false && $nowIst->greaterThanOrEqualTo($startAt) && $nowIst->lessThanOrEqualTo($endAt);
+                    $exitRequiredNow = $hasEnded && ($log === null || $exitPending);
 
                     return [
                         'id' => $t->id,
@@ -192,23 +275,60 @@ final class FloorMonitoringController extends Controller
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
                         'duration_minutes' => $t->duration_minutes,
-                        'can_log_now' => $user->isAdminHead() || now('Asia/Kolkata')->greaterThanOrEqualTo($startAt),
-                        'monitoring_log' => $t->monitoringLog ? [
-                            'id' => $t->monitoringLog->id,
-                            'status' => $t->monitoringLog->status->value,
-                            'hui_activity' => $t->monitoringLog->hui_activity->value,
-                            'actual_in_time' => $t->monitoringLog->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
-                            'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
-                            'substitute_faculty_code' => $t->monitoringLog->substituteFaculty?->faculty_code,
-                            'credit_minutes' => $t->monitoringLog->credit_minutes,
-                            'student_count' => $t->monitoringLog->student_count,
-                            'remark' => $t->monitoringLog->remark,
-                            'is_locked' => $t->monitoringLog->is_locked || ($t->monitoringLog->lock_at !== null && now()->greaterThan($t->monitoringLog->lock_at)),
-                            'lock_at' => $t->monitoringLog->lock_at?->toIso8601String(),
+                        'can_log_now' => $user->isAdminHead() || ($startAt !== false && $nowIst->greaterThanOrEqualTo($startAt)),
+                        'is_prestart_window' => $inPrestart,
+                        'is_live_now' => $isLiveNow,
+                        'has_ended' => $hasEnded,
+                        'exit_pending' => $exitPending,
+                        'exit_required_now' => $exitRequiredNow,
+                        'blocked_by_prior_task' => ($user->isFloorIncharge() && ! $user->isAdminHead() && $blockingPrior !== null)
+                            ? [
+                                'id' => $blockingPrior->id,
+                                'room_no' => $blockingPrior->room?->room_no,
+                                'time' => substr((string) $blockingPrior->start_time, 0, 5).'–'.substr((string) $blockingPrior->end_time, 0, 5),
+                                'label' => trim(($blockingPrior->room?->room_no ?? '').' ('.substr((string) $blockingPrior->start_time, 0, 5).'–'.substr((string) $blockingPrior->end_time, 0, 5).')'),
+                            ]
+                            : null,
+                        'monitoring_log' => $log ? [
+                            'id' => $log->id,
+                            'status' => $log->status->value,
+                            'hui_activity' => $log->hui_activity->value,
+                            'actual_in_time' => $log->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null,
+                            'actual_out_time' => $log->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null,
+                            'substitute_faculty_code' => $log->substituteFaculty?->faculty_code,
+                            'credit_minutes' => $log->credit_minutes,
+                            'student_count' => $log->student_count,
+                            'remark' => $log->remark,
+                            'entry_submitted_at' => $log->entry_submitted_at?->toIso8601String(),
+                            'exit_submitted_at' => $log->exit_submitted_at?->toIso8601String(),
+                            'missed_before_next_class' => (bool) $log->missed_before_next_class,
+                            'is_locked' => $log->is_locked || ($log->lock_at !== null && now()->greaterThan($log->lock_at) && ! $exitPending),
+                            'lock_at' => $log->lock_at?->toIso8601String(),
                         ] : null,
                     ];
                 })->values()->all(),
             ],
+        ]);
+    }
+
+    public function weeklyReport(Request $request): JsonResponse
+    {
+        $date = $request->filled('week_start')
+            ? (string) $request->query('week_start')
+            : ($request->filled('date') ? (string) $request->query('date') : null);
+        $targetFloorUserId = $request->filled('floor_user_id')
+            ? (int) $request->query('floor_user_id')
+            : null;
+
+        $report = $this->floorReportService->buildWeeklyReport(
+            viewer: $request->user(),
+            referenceDate: $date,
+            targetFloorUserId: $targetFloorUserId,
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $report,
         ]);
     }
 
@@ -239,21 +359,57 @@ final class FloorMonitoringController extends Controller
             }
         }
 
+        $nowIst = now('Asia/Kolkata');
         $taskDate = $task->schedule_date->toDateString();
         $taskStartAt = Carbon::createFromFormat(
             'Y-m-d H:i:s',
             $taskDate.' '.substr((string) $task->start_time, 0, 8),
             'Asia/Kolkata'
         );
-        if (! $user->isAdminHead() && now('Asia/Kolkata')->lessThan($taskStartAt)) {
+        $scheduledEnd = Carbon::createFromFormat(
+            'Y-m-d H:i:s',
+            $taskDate.' '.substr((string) $task->end_time, 0, 8),
+            'Asia/Kolkata'
+        );
+
+        if (! $user->isAdminHead() && $nowIst->lessThan($taskStartAt)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Conditional lock: Attendance cannot be logged before the scheduled slot start time ('.substr((string) $task->start_time, 0, 5)." IST on {$taskDate}).",
             ], 422);
         }
 
+        // Enforce mandatory submission & Class Exit completion BEFORE moving on to the next class
+        if ($user->isFloorIncharge() && ! $user->isAdminHead()) {
+            $taskFloor = $task->room?->floor_label
+                ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label'];
+
+            $dayFloorTasks = FacultyDprTask::query()
+                ->with(['building', 'room', 'monitoringLog'])
+                ->whereDate('schedule_date', $taskDate)
+                ->where('campus_id', $task->campus_id)
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
+                ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
+                ->orderBy('start_time')
+                ->get();
+
+            $blockingPrior = $this->findBlockingPriorTask($task, $dayFloorTasks, $taskFloor);
+            if ($blockingPrior !== null) {
+                $bTime = substr((string) $blockingPrior->start_time, 0, 5).'–'.substr((string) $blockingPrior->end_time, 0, 5);
+                $bRoom = $blockingPrior->room?->room_no ?: ($blockingPrior->building?->code ?? 'Room');
+
+                return response()->json([
+                    'success' => false,
+                    'message' => "Previous class exit/submission pending: Please submit final Class Exit for {$bRoom} ({$bTime}) before logging the next class.",
+                    'blocking_task_id' => $blockingPrior->id,
+                ], 422);
+            }
+        }
+
         $existing = MonitoringLog::query()->where('dpr_task_id', $task->id)->first();
-        if ($existing !== null && ! $user->isAdminHead()) {
+        $existingNeedsExit = $existing !== null && $existing->status === MonitoringStatus::HELD && $existing->actual_out_time === null;
+        if ($existing !== null && ! $user->isAdminHead() && ! $existingNeedsExit) {
             $expiredLock = $existing->is_locked || ($existing->lock_at !== null && now()->greaterThan($existing->lock_at));
             if ($expiredLock) {
                 return response()->json([
@@ -269,6 +425,20 @@ final class FloorMonitoringController extends Controller
 
         $inTime = isset($data['actual_in_time']) ? $data['actual_in_time'].':00' : null;
         $outTime = isset($data['actual_out_time']) ? $data['actual_out_time'].':00' : null;
+
+        if (
+            $status === MonitoringStatus::HELD
+            && $outTime === null
+            && ! $user->isAdminHead()
+            && $scheduledEnd !== false
+            && $nowIst->greaterThanOrEqualTo($scheduledEnd)
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Class Exit (Out Time) must be submitted when a HELD class finishes or the teacher exits.',
+            ], 422);
+        }
+
         $substituteId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
 
         $noCredit = in_array($status, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)
@@ -284,7 +454,9 @@ final class FloorMonitoringController extends Controller
                 $creditFacultyId = $task->faculty_id;
             }
 
-            if ($inTime !== null && $outTime !== null && $outTime > $inTime) {
+            if ($status === MonitoringStatus::HELD && $outTime === null) {
+                $creditMinutes = $user->isAdminHead() ? $task->duration_minutes : 0;
+            } elseif ($inTime !== null && $outTime !== null && $outTime > $inTime) {
                 $creditMinutes = $this->clashService->toMinutes($outTime) - $this->clashService->toMinutes($inTime);
             } else {
                 $creditMinutes = $task->duration_minutes;
@@ -292,10 +464,17 @@ final class FloorMonitoringController extends Controller
         }
 
         $graceMinutes = (int) config('services.monitoring.edit_lock_grace_minutes', 10);
-        $scheduledEnd = Carbon::createFromFormat('Y-m-d H:i:s', $task->schedule_date->toDateString().' '.substr((string) $task->end_time, 0, 8));
-        $lockAt = $scheduledEnd->copy()->addMinutes($graceMinutes);
+        $lockAt = $scheduledEnd->copy()->addMinutes($graceMinutes)->setTimezone(config('app.timezone', 'UTC'));
         if ($existing === null && now()->greaterThan($lockAt)) {
             $lockAt = now()->addMinutes($graceMinutes);
+        }
+
+        $entrySubmittedAt = $existing?->entry_submitted_at ?? now();
+        $isCompleteExit = $status !== MonitoringStatus::HELD || $outTime !== null;
+        $exitSubmittedAt = $isCompleteExit ? ($existing?->exit_submitted_at ?? now()) : null;
+        $missedBeforeNext = (bool) ($existing?->missed_before_next_class ?? false);
+        if (! $missedBeforeNext && $isCompleteExit) {
+            $missedBeforeNext = $this->wasSubmittedAfterNextClassStarted($task, $taskDate, $nowIst);
         }
 
         $log = MonitoringLog::query()->updateOrCreate(
@@ -311,6 +490,9 @@ final class FloorMonitoringController extends Controller
                 'credit_minutes' => $creditMinutes,
                 'student_count' => $data['student_count'] ?? null,
                 'remark' => $data['remark'] ?? null,
+                'entry_submitted_at' => $entrySubmittedAt,
+                'exit_submitted_at' => $exitSubmittedAt,
+                'missed_before_next_class' => $missedBeforeNext,
                 'lock_at' => $existing?->lock_at ?? $lockAt,
                 'is_locked' => false,
             ],
@@ -386,8 +568,82 @@ final class FloorMonitoringController extends Controller
             'success' => true,
             'approval_mode' => 'DIRECT_APPLIED',
             'requires_admin_approval' => false,
-            'message' => 'Monitoring entry applied directly without extra approval.',
+            'exit_completed' => $isCompleteExit,
+            'message' => $isCompleteExit
+                ? 'Class monitoring & Exit applied directly without extra approval.'
+                : 'Class Entry saved! Remember to submit Class Exit (Out Time) before the next class starts.',
             'data' => $freshLog,
         ]);
+    }
+
+    /**
+     * Find any earlier scheduled slot on the same building & floor that ended at or before `$task->start_time`
+     * without a complete submission (either unlogged OR HELD missing actual_out_time).
+     *
+     * @param  Collection<int, FacultyDprTask>  $sameDayTasks
+     */
+    private function findBlockingPriorTask(
+        FacultyDprTask $task,
+        Collection $sameDayTasks,
+        string $taskFloorLabel,
+    ): ?FacultyDprTask {
+        foreach ($sameDayTasks as $candidate) {
+            if ($candidate->id === $task->id) {
+                continue;
+            }
+            if ($task->building_id !== null && $candidate->building_id !== $task->building_id) {
+                continue;
+            }
+            $candFloor = $candidate->room?->floor_label
+                ?? RoomFloorResolver::resolve($candidate->building?->code, $candidate->room?->room_no)['floor_label'];
+            if ($candFloor !== $taskFloorLabel) {
+                continue;
+            }
+            if ((string) $candidate->end_time > (string) $task->start_time) {
+                continue;
+            }
+
+            $cLog = $candidate->monitoringLog;
+            $missingExit = $cLog !== null && $cLog->status === MonitoringStatus::HELD && $cLog->actual_out_time === null;
+            if ($cLog === null || $missingExit) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private function wasSubmittedAfterNextClassStarted(
+        FacultyDprTask $task,
+        string $taskDate,
+        Carbon $nowIst,
+    ): bool {
+        $laterTasks = FacultyDprTask::query()
+            ->whereDate('schedule_date', $taskDate)
+            ->where('campus_id', $task->campus_id)
+            ->when($task->building_id !== null, fn ($q) => $q->where('building_id', $task->building_id))
+            ->where('id', '!=', $task->id)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
+            ->where('start_time', '>=', $task->end_time)
+            ->orderBy('start_time')
+            ->get(['start_time', 'room_id', 'building_id']);
+
+        if ($laterTasks->isEmpty()) {
+            return false;
+        }
+
+        $earliestNextStart = $laterTasks->min('start_time');
+        if ($earliestNextStart === null) {
+            return false;
+        }
+
+        $nextStartAt = Carbon::createFromFormat(
+            'Y-m-d H:i:s',
+            $taskDate.' '.substr((string) $earliestNextStart, 0, 8),
+            'Asia/Kolkata'
+        );
+
+        return $nextStartAt !== false && $nowIst->greaterThan($nextStartAt);
     }
 }

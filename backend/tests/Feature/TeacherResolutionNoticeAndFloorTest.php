@@ -410,6 +410,245 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         $this->assertSame(2, $reportRes->json('data.headline_kpis.held_tasks'));
     }
 
+    public function test_floor_incharge_10min_prestart_visibility_mandatory_exit_and_next_class_gate(): void
+    {
+        // Mock live time at 09:22 AM IST on 2026-12-08
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 22, 0, 'Asia/Kolkata'));
+
+        $taskA = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => '12th NEET Morning',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Task B starts at 09:30 -> 8 mins away (WITHIN 10m pre-start window -> MUST SHOW)
+        $taskB = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => '12th NEET Mid',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '09:30:00',
+            'end_time' => '10:50:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Task C starts at 11:00 -> 98 mins away (BEYOND 10m window -> MUST STAY HIDDEN)
+        $taskC = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => '12th NEET Noon',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '11:00:00',
+            'end_time' => '12:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+
+        // 1. Live queue shows ONLY Task A (ended pending submission) & Task B (<=10m prestart), hiding Task C
+        $qRes = $this->getJson("/api/v1/floor/queue?date=2026-12-08&building_id={$this->b4->id}")
+            ->assertOk()
+            ->assertJsonPath('data.live_window_mode', 'STRICT_10M_PRESTART_AND_PENDING_EXITS');
+        $visibleIds = array_column($qRes->json('data.tasks'), 'id');
+        $this->assertContains($taskA->id, $visibleIds);
+        $this->assertContains($taskB->id, $visibleIds);
+        $this->assertNotContains($taskC->id, $visibleIds);
+
+        // 2. Trying to log HELD on ended Task A without Class Exit Out-Time must fail (422)
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:02',
+        ])->assertStatus(422);
+
+        // 3. Trying to log Task B at 09:32 before closing prior Task A must be blocked (422)
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 32, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:30',
+        ])->assertStatus(422);
+
+        // 4. Close Task A cleanly WITH Class Exit Out-Time (submitted late after Task B started -> missed_before_next_class = true)
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:02',
+            'actual_out_time' => '09:20',
+        ])->assertOk()
+            ->assertJsonPath('exit_completed', true)
+            ->assertJsonPath('data.credit_minutes', 78)
+            ->assertJsonPath('data.missed_before_next_class', true);
+
+        // 5. Log Entry ONLY for currently running Task B (actual_out_time = null) -> Exit Pending
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:31',
+        ])->assertOk()
+            ->assertJsonPath('exit_completed', false)
+            ->assertJsonPath('data.credit_minutes', 0);
+
+        // 6. Advance to 11:02 (Task C started while Task B Exit is STILL missing) -> logging Task C blocked until Task B Exit is submitted!
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 11, 2, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskC->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '11:01',
+        ])->assertStatus(422);
+
+        // Complete Task B Exit -> credit updated cleanly & completed Task A disappears from live queue
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:31',
+            'actual_out_time' => '10:50',
+        ])->assertOk()
+            ->assertJsonPath('exit_completed', true)
+            ->assertJsonPath('data.credit_minutes', 79);
+
+        // Now logging Task C succeeds cleanly
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskC->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '11:01',
+        ])->assertOk();
+    }
+
+    public function test_floor_weekly_accountability_report_redacts_teacher_identities_and_counts_objections_and_misses(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 18, 30, 0, 'Asia/Kolkata'));
+
+        // Slot 1: Logged Held with Timing Objection filed by Teacher
+        $slot1 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'NEET Morning',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Slot 2: Logged Entry ONLY (missing Exit Out-Time!) + Status Objection
+        $slot2 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'NEET Noon',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '10:00:00',
+            'end_time' => '11:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Slot 3: Ended earlier & NOT SUBMITTED at all by Floor Incharge
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'NEET Afternoon',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '14:00:00',
+            'end_time' => '15:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        MonitoringLog::query()->create([
+            'dpr_task_id' => $slot1->id,
+            'logged_by_user_id' => $this->floorUser->id,
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:05:00',
+            'actual_out_time' => '09:20:00',
+            'credit_faculty_id' => $this->rsz->id,
+            'credit_minutes' => 75,
+            'missed_before_next_class' => true,
+        ]);
+
+        MonitoringLog::query()->create([
+            'dpr_task_id' => $slot2->id,
+            'logged_by_user_id' => $this->floorUser->id,
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '10:02:00',
+            'actual_out_time' => null,
+            'credit_faculty_id' => null,
+            'credit_minutes' => 0,
+        ]);
+
+        Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
+        $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $slot1->id,
+            'resolution_type' => 'TIMING_ERROR',
+            'reason_text' => 'Arrived at 08:00 sharp, secret teacher note',
+        ])->assertCreated();
+        $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $slot2->id,
+            'resolution_type' => 'STATUS_ERROR',
+            'reason_text' => 'Class held fully',
+        ])->assertCreated();
+
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        $weeklyRes = $this->getJson('/api/v1/floor/weekly-report?date=2026-12-08')->assertOk();
+
+        $weeklyRes
+            ->assertJsonPath('data.viewer_mode', 'FLOOR_INCHARGE_ANONYMOUS')
+            ->assertJsonPath('data.teacher_identities_redacted', true)
+            ->assertJsonPath('data.kpis.total_assigned_slots', 3)
+            ->assertJsonPath('data.kpis.completed_submissions_count', 1)
+            ->assertJsonPath('data.kpis.not_submitted_count', 1)
+            ->assertJsonPath('data.kpis.missing_exit_count', 1)
+            ->assertJsonPath('data.kpis.resolutions_raised_count', 2)
+            ->assertJsonPath('data.kpis.timing_objections_count', 1)
+            ->assertJsonPath('data.kpis.status_objections_count', 1);
+        $this->assertGreaterThanOrEqual(1, (int) $weeklyRes->json('data.kpis.missed_before_next_class_count'));
+
+        // Strict Anonymity Guarantee: NO teacher names, faculty codes, or objection remarks leak to Floor Incharge
+        $rawJson = $weeklyRes->getContent();
+        $this->assertStringNotContainsString('RSZ', (string) $rawJson);
+        $this->assertStringNotContainsString($this->rsz->name, (string) $rawJson);
+        $this->assertStringNotContainsString('secret teacher note', (string) $rawJson);
+    }
+
     public function test_unauthenticated_api_request_without_json_accept_returns_401(): void
     {
         $this->get('/api/v1/teacher/schedule')
