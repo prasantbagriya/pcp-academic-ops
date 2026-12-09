@@ -228,6 +228,7 @@ export default function ProfileAndDirectoryPage() {
                     : []),
                 ]}
                 onSave={saveMyBio}
+                onAvatarUpdated={(updated) => setMyProfile(updated)}
               />
             ) : (
               <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
@@ -350,7 +351,15 @@ export default function ProfileAndDirectoryPage() {
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {p.avatar_url && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={p.avatar_url}
+                              alt={p.name}
+                              className="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0"
+                            />
+                          )}
                           {p.faculty_code ? (
                             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#3B4FBF] text-white">
                               {p.faculty_code}

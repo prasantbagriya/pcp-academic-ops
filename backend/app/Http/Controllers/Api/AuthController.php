@@ -552,6 +552,7 @@ final class AuthController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'phone' => $user->phone,
+            'avatar_url' => $user->avatar_data ?: null,
             'role' => $user->role->value,
             'role_label' => $user->role->label(),
             'is_super_admin' => $user->isSuperAdmin(),

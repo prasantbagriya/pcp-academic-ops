@@ -53,6 +53,7 @@ const ACTION_TONE_CLASSES: Record<NonNullable<HeroActionItem["tone"]>, string> =
 
 export function RoleAppHomeHero({
   monogram,
+  avatarUrl,
   eyebrow,
   title,
   subtitle,
@@ -63,6 +64,7 @@ export function RoleAppHomeHero({
   footerNote,
 }: {
   monogram: string;
+  avatarUrl?: string | null;
   eyebrow: string;
   title: string;
   subtitle?: string | null;
@@ -79,8 +81,13 @@ export function RoleAppHomeHero({
       {/* Unified Mobile/Desktop App Home Banner */}
       <div className="bg-[#010440] text-white px-3.5 py-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#3B4FBF] border border-white/20 flex items-center justify-center font-mono text-sm font-bold text-white shrink-0">
-            {monogram}
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#3B4FBF] border border-white/20 flex items-center justify-center font-mono text-sm font-bold text-white shrink-0 overflow-hidden">
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt={title} className="w-full h-full object-cover" />
+            ) : (
+              monogram
+            )}
           </div>
 
           <div className="min-w-0 flex-1">

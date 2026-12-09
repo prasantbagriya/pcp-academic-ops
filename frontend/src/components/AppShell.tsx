@@ -517,7 +517,16 @@ export function AppShell({
                     {user.faculty?.faculty_code ? `${user.faculty.faculty_code} · ` : ""}
                     {user.name}
                   </div>
-                  <UserCircle className="w-4 h-4 text-[#4B71BF] shrink-0 mt-0.5" />
+                  {user.avatar_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={user.avatar_url}
+                      alt={user.name}
+                      className="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0"
+                    />
+                  ) : (
+                    <UserCircle className="w-4 h-4 text-[#4B71BF] shrink-0 mt-0.5" />
+                  )}
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-1.5 flex-wrap">
                   <span className="text-[11px] font-medium text-[#4B71BF] leading-tight">
@@ -647,13 +656,18 @@ export function AppShell({
                 onClick={(e) => navigateClientHref("/profile", router, e)}
                 aria-label="My Profile & Bio-Data"
                 title="My Profile & Bio-Data"
-                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border btn-tactile shrink-0 ${
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-full border btn-tactile shrink-0 overflow-hidden ${
                   pathname === "/profile"
                     ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
                     : "bg-[#F6F8FA] border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
                 }`}
               >
-                <UserCircle className="w-5 h-5" />
+                {user.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover" />
+                ) : (
+                  <UserCircle className="w-5 h-5" />
+                )}
               </Link>
 
               {headerActions && <div className="hidden xl:flex items-center gap-2">{headerActions}</div>}

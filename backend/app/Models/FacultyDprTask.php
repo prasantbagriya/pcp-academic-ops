@@ -93,6 +93,11 @@ final class FacultyDprTask extends Model
         return $this->hasOne(MonitoringLog::class, 'dpr_task_id');
     }
 
+    public function missedEscalation(): HasOne
+    {
+        return $this->hasOne(FloorMissedEscalation::class, 'dpr_task_id');
+    }
+
     public function eodTeachingLog(): HasOne
     {
         return $this->hasOne(EodTeachingLog::class, 'dpr_task_id');

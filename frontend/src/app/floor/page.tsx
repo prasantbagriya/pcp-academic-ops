@@ -34,7 +34,11 @@ import {
   shiftDateYmd,
 } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
-import type { BootstrapData, FloorBuildingOversightPayload } from "@/lib/types";
+import type {
+  BootstrapData,
+  FloorBuildingOversightPayload,
+  FloorInchargeWarningItem,
+} from "@/lib/types";
 
 interface FloorBuilding {
   id: number;
@@ -77,6 +81,34 @@ interface FloorTaskItem {
   has_ended?: boolean;
   exit_pending?: boolean;
   exit_required_now?: boolean;
+  can_floor_log?: boolean;
+  can_floor_escalate?: boolean;
+  can_building_fix?: boolean;
+  entry_deadline?: string | null;
+  exit_deadline?: string | null;
+  entry_window_expired?: boolean;
+  exit_window_expired?: boolean;
+  floor_window_expired?: boolean;
+  missed_escalation?: {
+    id: number;
+    status: string;
+    miss_type: string;
+    floor_miss_reason: string;
+    proposed_payload?: {
+      status?: string;
+      hui_activity?: string;
+      actual_in_time?: string | null;
+      actual_out_time?: string | null;
+      substitute_faculty_id?: number | null;
+      student_count?: number | null;
+      remark?: string | null;
+      teacher_arrived_on_time?: boolean;
+      teacher_arrived_at?: string | null;
+      delay_reason?: string | null;
+    } | null;
+    floor_user_name?: string | null;
+    created_at?: string | null;
+  } | null;
   teacher_waiting_on_time?: boolean;
   waiting_arrived_at?: string | null;
   waiting_reason?: string | null;
@@ -104,6 +136,11 @@ interface FloorTaskItem {
     teacher_arrived_at?: string | null;
     delay_reason?: string | null;
     late_room_join_minutes?: number;
+    floor_defaulted?: boolean;
+    floor_default_type?: string | null;
+    floor_miss_reason?: string | null;
+    corrected_by_name?: string | null;
+    corrected_at?: string | null;
     is_locked: boolean;
   } | null;
 }
@@ -153,6 +190,7 @@ export default function FloorQueuePage() {
     pending_exit_count: number;
     unsubmitted_overdue_count: number;
     visible_active_count: number;
+    pending_escalations_count?: number;
   } | null>(null);
   const [liveWindowMode, setLiveWindowMode] = useState<string>("");
   const [rooms, setRooms] = useState<FloorRoom[]>([]);
@@ -172,6 +210,10 @@ export default function FloorQueuePage() {
   const [teacherArrivedOnTime, setTeacherArrivedOnTime] = useState(false);
   const [teacherArrivedAt, setTeacherArrivedAt] = useState("");
   const [delayReason, setDelayReason] = useState("");
+  const [floorMissReason, setFloorMissReason] = useState("");
+  const [floorWindowMinutes, setFloorWindowMinutes] = useState(30);
+  const [activeWarnings, setActiveWarnings] = useState<FloorInchargeWarningItem[]>([]);
+  const [ackWarningBusyId, setAckWarningBusyId] = useState<number | null>(null);
   const [waitingBusyId, setWaitingBusyId] = useState<number | null>(null);
   const [savingLog, setSavingLog] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -218,12 +260,15 @@ export default function FloorQueuePage() {
         data: {
           live_time_ist: string;
           live_window_mode?: string;
+          floor_submission_window_minutes?: number;
+          warnings?: FloorInchargeWarningItem[];
           queue_summary?: {
             total_day_slots: number;
             completed_count: number;
             pending_exit_count: number;
             unsubmitted_overdue_count: number;
             visible_active_count: number;
+            pending_escalations_count?: number;
           };
           stationed_scope?: {
             campus_code?: string | null;
@@ -246,6 +291,8 @@ export default function FloorQueuePage() {
 
       setLiveTimeIst(res.data.live_time_ist || "");
       setLiveWindowMode(res.data.live_window_mode || "");
+      setFloorWindowMinutes(res.data.floor_submission_window_minutes ?? 30);
+      setActiveWarnings(res.data.warnings || []);
       setQueueSummary(res.data.queue_summary || null);
       setStationedScope(res.data.stationed_scope || null);
       if (res.data.stationed_scope?.is_locked_to_building && res.data.stationed_scope.building_id) {
@@ -374,40 +421,69 @@ export default function FloorQueuePage() {
 
   function openLogger(task: FloorTaskItem) {
     setSelectedTask(task);
-    setStatus(task.monitoring_log?.status || "HELD");
-    setHuiActivity(task.monitoring_log?.hui_activity || "AS_SCHEDULED");
-    setInTime(task.monitoring_log?.actual_in_time || task.start_time);
+    const prop = task.missed_escalation?.proposed_payload;
+    setStatus(task.monitoring_log?.status || prop?.status || "HELD");
+    setHuiActivity(task.monitoring_log?.hui_activity || prop?.hui_activity || "AS_SCHEDULED");
+    setInTime(task.monitoring_log?.actual_in_time || prop?.actual_in_time || task.start_time);
 
     // For a currently running class with no log yet, keep Exit empty until teacher actually exits;
     // when finishing Exit or logging an ended class, pre-fill end_time cleanly.
     const shouldPrefillExit = Boolean(
-      task.exit_pending || task.has_ended || task.monitoring_log?.actual_out_time
+      task.exit_pending || task.has_ended || task.monitoring_log?.actual_out_time || prop?.actual_out_time
     );
     setOutTime(
-      task.monitoring_log?.actual_out_time || (shouldPrefillExit ? task.end_time : "")
+      task.monitoring_log?.actual_out_time || prop?.actual_out_time || (shouldPrefillExit ? task.end_time : "")
     );
     setSubstituteId(
       task.monitoring_log?.substitute_faculty_id
         ? String(task.monitoring_log.substitute_faculty_id)
+        : prop?.substitute_faculty_id
+        ? String(prop.substitute_faculty_id)
         : ""
     );
-    setStudentCount(task.monitoring_log?.student_count ? String(task.monitoring_log.student_count) : "");
-    setRemark(task.monitoring_log?.remark || "");
+    setStudentCount(
+      task.monitoring_log?.student_count
+        ? String(task.monitoring_log.student_count)
+        : prop?.student_count
+        ? String(prop.student_count)
+        : ""
+    );
+    setRemark(task.monitoring_log?.remark || prop?.remark || "");
     const waitingActive = Boolean(
-      task.monitoring_log?.teacher_arrived_on_time ?? task.teacher_waiting_on_time
+      task.monitoring_log?.teacher_arrived_on_time ??
+        prop?.teacher_arrived_on_time ??
+        task.teacher_waiting_on_time
     );
     setTeacherArrivedOnTime(waitingActive);
     setTeacherArrivedAt(
       task.monitoring_log?.teacher_arrived_at ||
+        prop?.teacher_arrived_at ||
         task.waiting_arrived_at ||
         task.start_time
     );
     setDelayReason(
       task.monitoring_log?.delay_reason ||
+        prop?.delay_reason ||
         task.waiting_reason ||
         ""
     );
+    setFloorMissReason(
+      task.monitoring_log?.floor_miss_reason ||
+        task.missed_escalation?.floor_miss_reason ||
+        ""
+    );
     setFeedback(null);
+  }
+
+  async function acknowledgeFloorWarningBanner(warningId: number) {
+    if (ackWarningBusyId !== null) return;
+    setAckWarningBusyId(warningId);
+    try {
+      await apiRequest(`/floor/warnings/${warningId}/acknowledge`, { method: "POST" });
+      await loadQueue();
+    } finally {
+      setAckWarningBusyId(null);
+    }
   }
 
   async function toggleWaitingOnTime(task: FloorTaskItem, enable: boolean) {
@@ -474,9 +550,19 @@ export default function FloorQueuePage() {
     if (!selectedTask || savingLog) return;
     setSavingLog(true);
     setFeedback(null);
+    const isFloorEscalateMode = Boolean(
+      selectedTask.floor_window_expired && !isBuildingRole && !isSuperHead
+    );
+    const isWindowFixMode = Boolean(
+      selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
+    );
+    const endpoint = isFloorEscalateMode
+      ? `/floor/dpr-tasks/${selectedTask.id}/escalate-missed`
+      : `/floor/dpr-tasks/${selectedTask.id}/log`;
+
     try {
       const res = await apiRequest<{ success: boolean; message?: string }>(
-        `/floor/dpr-tasks/${selectedTask.id}/log`,
+        endpoint,
         {
           method: "POST",
           body: JSON.stringify({
@@ -490,6 +576,9 @@ export default function FloorQueuePage() {
             teacher_arrived_on_time: teacherArrivedOnTime,
             teacher_arrived_at: teacherArrivedOnTime ? (teacherArrivedAt || null) : null,
             delay_reason: delayReason.trim() || null,
+            ...(isFloorEscalateMode || isWindowFixMode
+              ? { floor_miss_reason: floorMissReason.trim() || null }
+              : {}),
           }),
         }
       );
@@ -518,6 +607,69 @@ export default function FloorQueuePage() {
   const activeDateStr = activeTab === "queue" ? date : reportDate;
   const isViewingToday = activeDateStr === todayIst;
   const isBuildingRole = Boolean(stationedScope?.is_building_incharge || user.role === "BUILDING_INCHARGE");
+
+  function renderTaskActionButton(t: FloorTaskItem, size: "xs" | "sm" = "xs") {
+    const isCompleted = Boolean(t.monitoring_log && !t.exit_pending);
+    const locked = Boolean(t.monitoring_log?.is_locked);
+    const expired = Boolean(t.floor_window_expired || t.entry_window_expired || t.exit_window_expired);
+    const canFixMissed = expired && !isCompleted && (isBuildingRole || isSuperHead);
+    const canFixEscalated = expired && isBuildingRole;
+    const canEscalate = Boolean((t.can_floor_escalate || expired) && !isCompleted && !isBuildingRole && !isSuperHead);
+    const blockedPremature = !t.monitoring_log && !expired && t.can_log_now === false && !isSuperHead && !isBuildingRole;
+    const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead && !isBuildingRole && !canEscalate && !canFixMissed);
+    const isLockedForFloor = locked && !isSuperHead && !isBuildingRole;
+
+    const padClass = size === "sm" ? "px-3 py-1.5 text-xs" : "px-2.5 py-1 text-[11px]";
+
+    if (canFixMissed || (canFixEscalated && !isCompleted)) {
+      return (
+        <button
+          type="button"
+          onClick={() => openLogger(t)}
+          className={`${padClass} rounded-[4px] border-0 font-semibold whitespace-nowrap shrink-0 btn-tactile bg-rose-600 hover:bg-rose-700 text-white`}
+        >
+          {t.missed_escalation ? "Review & Fix" : "Fix Missed"}
+        </button>
+      );
+    }
+
+    if (canEscalate) {
+      return (
+        <button
+          type="button"
+          onClick={() => openLogger(t)}
+          className={`${padClass} rounded-[4px] border-0 font-semibold whitespace-nowrap shrink-0 btn-tactile bg-amber-600 hover:bg-amber-700 text-white`}
+        >
+          {t.missed_escalation ? "Resend Reason" : "Escalate Miss"}
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        disabled={blockedPremature || blockedPrior || isLockedForFloor}
+        onClick={() => openLogger(t)}
+        className={`${padClass} rounded-[4px] border-0 font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
+          t.exit_pending || t.exit_required_now
+            ? "bg-amber-600 hover:bg-amber-700 text-white"
+            : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
+        }`}
+      >
+        {blockedPremature
+          ? `Wait ${t.start_time}`
+          : blockedPrior
+          ? "Finish Prior"
+          : isLockedForFloor
+          ? "Locked"
+          : t.exit_pending || (t.has_ended && !t.monitoring_log)
+          ? "Submit Exit"
+          : t.monitoring_log
+          ? "Override"
+          : "Log Entry"}
+      </button>
+    );
+  }
   const canTeamDirectory = isSuperHead || isBuildingRole || userHasPermission(user, "profile_directory");
   const floorScopeLabel = isSuperHead
     ? `${user.campus?.code || "ALL"} · All Buildings & Floors`
@@ -576,6 +728,7 @@ export default function FloorQueuePage() {
       <div className="mb-4">
         <RoleAppHomeHero
           monogram={getInitialsMonogram(user.name, isBuildingRole ? "BH" : "FLR")}
+          avatarUrl={user.avatar_url}
           eyebrow={`${getIstGreeting()} · ${
             isBuildingRole ? "Building Incharge Live Desk" : isSuperHead ? "Admin Floor Monitor" : "Floor Incharge Home"
           }`}
@@ -864,13 +1017,65 @@ export default function FloorQueuePage() {
               </div>
             </div>
 
-            <div className="text-[11px] text-[#010440] bg-[#99A637]/15 border border-[#99A637]/40 rounded-[4px] px-3 py-1.5 font-medium flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-[#010440] shrink-0" />
-              {isStrictFloorMode
-                ? "Live Floor Mode: Batches appear 10m before start. Room entry unlocks once the previous class submits Out-Time — if the teacher arrived on time and is waiting outside, tick Waiting On Time so they get zero late penalty."
-                : "Direct Mode: Floor monitoring saves directly; prior room Out-Time clears the room, and ticking Waiting On Time protects punctual teachers while logging classroom delay & reason for Floor QA."}
+            <div className="text-[11px] text-[#010440] bg-[#99A637]/15 border border-[#99A637]/40 rounded-[4px] px-3 py-1.5 font-medium flex flex-wrap items-center justify-between gap-1.5">
+              <span className="inline-flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-[#010440] shrink-0" />
+                {isStrictFloorMode
+                  ? `Live Floor Mode (${floorWindowMinutes}m Entry & Exit Window): Completed entries lock immediately. Missed deadlines escalate to Building Incharge with a Floor Miss Reason (Teacher attendance stays penalty-free).`
+                  : `Oversight Mode (${floorWindowMinutes}m Floor Window): Building Incharge / Admin can fix missed Floor Manager slots cleanly for Teachers while retaining permanent Floor Defaults & issuing Warnings.`}
+              </span>
+              {typeof queueSummary?.pending_escalations_count === "number" &&
+                queueSummary.pending_escalations_count > 0 && (
+                  <span className="px-2 py-0.5 rounded-[4px] bg-rose-600 text-white font-mono text-[10px] font-bold">
+                    {queueSummary.pending_escalations_count} Missed Escalations
+                  </span>
+                )}
             </div>
           </div>
+
+          {activeWarnings.some((w) => w.status === "OPEN") && !isBuildingRole && !isSuperHead && (
+            <div className="mb-4 p-3 rounded-md bg-rose-50 border border-rose-300 text-xs space-y-2">
+              <div className="flex items-center gap-2 font-bold text-rose-900">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-700" />
+                <span>
+                  Open Floor Warning(s) from Building Incharge (
+                  {activeWarnings.filter((w) => w.status === "OPEN").length})
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {activeWarnings
+                  .filter((w) => w.status === "OPEN")
+                  .slice(0, 3)
+                  .map((w) => (
+                    <div
+                      key={w.id}
+                      className="p-2 rounded-[4px] bg-white border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#010440]">
+                          <span className="font-mono text-[10px] text-rose-700 mr-1.5">
+                            [{w.category} · {w.warning_date}]
+                          </span>
+                          {w.reason}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          Issued by {w.issued_by_name || "Building Incharge"}
+                          {w.building_code ? ` · ${w.building_code}` : ""}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={ackWarningBusyId === w.id}
+                        onClick={() => void acknowledgeFloorWarningBanner(w.id)}
+                        className="px-2.5 py-1 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+                      >
+                        {ackWarningBusyId === w.id ? "..." : "Acknowledge"}
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
 
           {overdueExitTasks.length > 0 && (
             <div className="mb-4 p-3 rounded-md bg-amber-50 border border-amber-300 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -928,8 +1133,8 @@ export default function FloorQueuePage() {
                   <div className="divide-y divide-[#CCD3D9]/50 bg-white">
                     {roomGroup.tasks.map((t) => {
                       const locked = Boolean(t.monitoring_log?.is_locked);
-                      const blockedPremature = t.can_log_now === false && !isSuperHead;
-                      const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead);
+                      const blockedPremature = !t.monitoring_log && !t.floor_window_expired && t.can_log_now === false && !isSuperHead && !isBuildingRole;
+                      const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead && !isBuildingRole);
                       const isOk = t.monitoring_log?.status === "HELD" && !t.exit_pending;
                       const isIssue =
                         t.monitoring_log &&
@@ -1005,43 +1210,39 @@ export default function FloorQueuePage() {
                                   : `${t.monitoring_log.status} · ${t.monitoring_log.actual_in_time || "—"}–${t.monitoring_log.actual_out_time || "—"}`}
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
-                                {blockedPremature
+                              <span
+                                className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                                  t.floor_window_expired
+                                    ? "bg-rose-50 border-rose-300 text-rose-800"
+                                    : "bg-amber-50 border-amber-200 text-amber-900"
+                                }`}
+                              >
+                                {t.floor_window_expired
+                                  ? t.entry_window_expired
+                                    ? `Entry Missed (${floorWindowMinutes}m)`
+                                    : `Exit Missed (${floorWindowMinutes}m)`
+                                  : blockedPremature
                                   ? `Upcoming (${t.start_time})`
                                   : t.exit_required_now
                                   ? "Exit Submission Due"
-                                  : "Arrival Pending"}
+                                  : `Open until ${t.entry_deadline || t.end_time}`}
+                              </span>
+                            )}
+
+                            {t.monitoring_log?.floor_defaulted && (
+                              <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-800">
+                                Floor Default
+                              </span>
+                            )}
+                            {t.missed_escalation && t.missed_escalation.status === "PENDING" && (
+                              <span className="px-1.5 py-0.5 rounded-[4px] bg-amber-50 border border-amber-300 text-[10px] font-semibold text-amber-900">
+                                Escalated ({t.missed_escalation.miss_type})
                               </span>
                             )}
 
                             <div className="flex items-center gap-1.5 ml-auto">
                               {renderWaitingChip(t, true)}
-                              <button
-                                type="button"
-                                disabled={
-                                  blockedPremature ||
-                                  blockedPrior ||
-                                  (locked && !isSuperHead)
-                                }
-                                onClick={() => openLogger(t)}
-                                className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
-                                  t.exit_pending || t.exit_required_now
-                                    ? "bg-amber-600 hover:bg-amber-700 text-white"
-                                    : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
-                                }`}
-                              >
-                                {blockedPrior
-                                  ? "Finish Prior"
-                                  : blockedPremature
-                                  ? `Starts ${t.start_time}`
-                                  : locked && !isSuperHead
-                                  ? "Locked"
-                                  : t.exit_pending || (t.has_ended && !t.monitoring_log)
-                                  ? "Submit Exit"
-                                  : t.monitoring_log
-                                  ? "Update"
-                                  : "Log Entry"}
-                              </button>
+                              {renderTaskActionButton(t, "xs")}
                             </div>
                           </div>
                         </div>
@@ -1068,9 +1269,7 @@ export default function FloorQueuePage() {
                     </thead>
                     <tbody className="divide-y divide-[#CCD3D9]/60">
                       {visibleTasks.slice(0, 120).map((t) => {
-                        const locked = Boolean(t.monitoring_log?.is_locked);
-                        const blockedPremature = t.can_log_now === false && !isSuperHead;
-                        const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead);
+                        const blockedPremature = !t.monitoring_log && !t.floor_window_expired && t.can_log_now === false && !isSuperHead && !isBuildingRole;
                         const isOk = t.monitoring_log?.status === "HELD" && !t.exit_pending;
                         const isIssue =
                           t.monitoring_log &&
@@ -1109,57 +1308,51 @@ export default function FloorQueuePage() {
                               </div>
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">
-                              {t.monitoring_log ? (
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
-                                    t.exit_pending
-                                      ? "bg-amber-50 border-amber-300 text-amber-900"
-                                      : isOk
-                                      ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                                      : isIssue
-                                      ? "bg-rose-50 border-rose-200 text-rose-800"
-                                      : "bg-amber-50 border-amber-200 text-amber-900"
-                                  }`}
-                                >
-                                  {t.exit_pending
-                                    ? `Exit Pending · In ${t.monitoring_log.actual_in_time || "—"}`
-                                    : `${t.monitoring_log.status} · ${t.monitoring_log.actual_in_time || "—"}–${t.monitoring_log.actual_out_time || "—"} (${t.monitoring_log.credit_minutes}m)`}
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
-                                  {blockedPremature ? `Upcoming (${t.start_time})` : "Pending Log"}
-                                </span>
-                              )}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {t.monitoring_log ? (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                                      t.exit_pending
+                                        ? "bg-amber-50 border-amber-300 text-amber-900"
+                                        : isOk
+                                        ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                        : isIssue
+                                        ? "bg-rose-50 border-rose-200 text-rose-800"
+                                        : "bg-amber-50 border-amber-200 text-amber-900"
+                                    }`}
+                                  >
+                                    {t.exit_pending
+                                      ? `Exit Pending · In ${t.monitoring_log.actual_in_time || "—"}`
+                                      : `${t.monitoring_log.status} · ${t.monitoring_log.actual_in_time || "—"}–${t.monitoring_log.actual_out_time || "—"} (${t.monitoring_log.credit_minutes}m)`}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                                      t.floor_window_expired
+                                        ? "bg-rose-50 border-rose-300 text-rose-800"
+                                        : "bg-amber-50 border-amber-200 text-amber-900"
+                                    }`}
+                                  >
+                                    {t.floor_window_expired
+                                      ? t.entry_window_expired
+                                        ? "Entry Missed"
+                                        : "Exit Missed"
+                                      : blockedPremature
+                                      ? `Upcoming (${t.start_time})`
+                                      : `Until ${t.entry_deadline || t.end_time}`}
+                                  </span>
+                                )}
+                                {t.monitoring_log?.floor_defaulted && (
+                                  <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-800">
+                                    Floor Default
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-3 py-2 text-right whitespace-nowrap">
                               <div className="inline-flex items-center justify-end gap-1.5">
                                 {renderWaitingChip(t, true)}
-                                <button
-                                  type="button"
-                                  disabled={
-                                    blockedPremature ||
-                                    blockedPrior ||
-                                    (locked && !isSuperHead)
-                                  }
-                                  onClick={() => openLogger(t)}
-                                  className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
-                                    t.exit_pending || t.exit_required_now
-                                      ? "bg-amber-600 hover:bg-amber-700 text-white"
-                                      : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
-                                  }`}
-                                >
-                                  {blockedPrior
-                                    ? "Finish Prior"
-                                    : blockedPremature
-                                    ? `Starts ${t.start_time}`
-                                    : locked && !isSuperHead
-                                    ? "Locked"
-                                    : t.exit_pending || (t.has_ended && !t.monitoring_log)
-                                    ? "Submit Exit"
-                                    : t.monitoring_log
-                                    ? "Update"
-                                    : "Log Entry"}
-                                </button>
+                                {renderTaskActionButton(t, "xs")}
                               </div>
                             </td>
                           </tr>
@@ -1172,9 +1365,8 @@ export default function FloorQueuePage() {
 
               <div className="md:hidden grid grid-cols-1 gap-2.5">
                 {visibleTasks.slice(0, 60).map((t) => {
-                  const locked = Boolean(t.monitoring_log?.is_locked);
-                  const blockedPremature = t.can_log_now === false && !isSuperHead;
-                  const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead);
+                  const blockedPremature = !t.monitoring_log && !t.floor_window_expired && t.can_log_now === false && !isSuperHead && !isBuildingRole;
+                  const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead && !isBuildingRole);
                   const isOk = t.monitoring_log?.status === "HELD" && !t.exit_pending;
                   const isIssue =
                     t.monitoring_log &&
@@ -1220,37 +1412,26 @@ export default function FloorQueuePage() {
                               : `${t.monitoring_log.status} · ${t.monitoring_log.credit_minutes}m`}
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-semibold">
-                            {blockedPremature ? `Starts ${t.start_time}` : "Pending Log"}
+                          <span
+                            className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                              t.floor_window_expired
+                                ? "bg-rose-50 border-rose-300 text-rose-800"
+                                : "bg-amber-50 border-amber-200 text-amber-900"
+                            }`}
+                          >
+                            {t.floor_window_expired
+                              ? t.entry_window_expired
+                                ? "Entry Missed"
+                                : "Exit Missed"
+                              : blockedPremature
+                              ? `Starts ${t.start_time}`
+                              : `Open (${t.entry_deadline || t.end_time})`}
                           </span>
                         )}
 
                         <div className="flex items-center gap-1.5 ml-auto">
                           {renderWaitingChip(t, true)}
-                          <button
-                            type="button"
-                            disabled={
-                              blockedPremature ||
-                              blockedPrior ||
-                              (locked && !isSuperHead)
-                            }
-                            onClick={() => openLogger(t)}
-                            className={`px-3 py-1.5 rounded-[4px] border-0 text-white text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-50 ${
-                              t.exit_pending || t.exit_required_now
-                                ? "bg-amber-600 hover:bg-amber-700"
-                                : "bg-[#3B4FBF] hover:bg-[#010440]"
-                            }`}
-                          >
-                            {blockedPremature
-                              ? `Wait ${t.start_time}`
-                              : blockedPrior
-                              ? "Finish Prior"
-                              : locked && !isSuperHead
-                              ? "Locked"
-                              : t.exit_pending || (t.has_ended && !t.monitoring_log)
-                              ? "Submit Exit"
-                              : "Log Entry"}
-                          </button>
+                          {renderTaskActionButton(t, "sm")}
                         </div>
                       </div>
                     </div>
@@ -1320,18 +1501,23 @@ export default function FloorQueuePage() {
               onSelectBuildingId={setReportBuildingId}
               selectedFloorUserId={selectedFloorUserId}
               onSelectFloorUserId={setSelectedFloorUserId}
+              onWarningIssued={() => void loadWeeklyReport()}
             />
           ) : null}
         </div>
       )}
 
-      {/* Right Slide-Over Direct Floor Entry / Exit Drawer */}
+      {/* Right Slide-Over Direct Floor Entry / Exit / Missed Escalation Drawer */}
       <SideDrawer
         open={Boolean(selectedTask)}
         onClose={() => setSelectedTask(null)}
         title={
           selectedTask
-            ? selectedTask.exit_pending
+            ? selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
+              ? `Building Fix Missed Slot — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
+              : selectedTask.floor_window_expired
+              ? `Escalate Missed Window — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
+              : selectedTask.exit_pending
               ? `Submit Class Exit — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
               : `Log Entry / Exit — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
             : "Floor Monitoring"
@@ -1344,13 +1530,66 @@ export default function FloorQueuePage() {
       >
         {selectedTask && (
           <form onSubmit={submitLog} className="card-clean rounded-md p-4 bg-white space-y-4">
-            <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-[#010440]">
-              {selectedTask.exit_pending
-                ? "Entry already saved — confirm Actual Out (Class Exit) when teacher exits the room before next class."
+            <div
+              className={`p-2.5 rounded-[4px] border text-[11px] ${
+                selectedTask.floor_window_expired
+                  ? "bg-rose-50 border-rose-200 text-rose-900"
+                  : "bg-[#F6F8FA] border-slate-200 text-[#010440]"
+              }`}
+            >
+              {selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
+                ? `Building Incharge Correction (${floorWindowMinutes}m deadline expired): Verify timings below so Teacher attendance & credit stay accurate. Floor Manager's missed-window default remains permanently logged.`
+                : selectedTask.floor_window_expired
+                ? `${floorWindowMinutes}-min submission deadline expired (${selectedTask.entry_window_expired ? "Entry" : "Exit"}). Submit your Floor Delay / Miss Reason + class details below to Building Incharge. Teacher records remain clean.`
+                : selectedTask.exit_pending
+                ? `Entry saved — submit Actual Out (Class Exit) before ${selectedTask.exit_deadline || "deadline"}. Once completed, entry locks permanently.`
                 : selectedTask.has_ended
-                ? "Class time finished — submit status and mandatory Class Exit (Out Time) now."
-                : "You can save Arrival Entry now and submit Class Exit (Out Time) as soon as the teacher exits."}
+                ? `Class time finished — submit status and Class Exit before ${selectedTask.exit_deadline || "deadline"}.`
+                : `Entry window open until ${selectedTask.entry_deadline || "start +30m"}; once Class Exit is submitted, this slot locks permanently.`}
             </div>
+
+            {selectedTask.missed_escalation && (
+              <div className="p-2.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-0.5">
+                <div className="font-bold">
+                  Floor Escalation Submitted ({selectedTask.missed_escalation.miss_type}):
+                </div>
+                <div>{selectedTask.missed_escalation.floor_miss_reason}</div>
+              </div>
+            )}
+
+            {selectedTask.floor_window_expired && (
+              <div className="p-3 rounded-[4px] bg-rose-50/70 border border-rose-200 space-y-2">
+                <label className="block text-xs font-bold text-rose-900">
+                  Floor Delay / Missed Window Reason (Mandatory · Min 5 chars) *
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  value={floorMissReason}
+                  onChange={(e) => setFloorMissReason(e.target.value)}
+                  placeholder="Why was the 30-minute Floor submission deadline missed? (e.g. Busy handling room issue on 2nd floor)"
+                  className="w-full px-2.5 py-1.5 text-xs border border-rose-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440]"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    "Floor inspection / class transition delay",
+                    "Handling urgent student or AV setup issue",
+                    "Device / network delay while logging floor",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setFloorMissReason(preset)}
+                      className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-200 hover:border-[#3B4FBF] text-[10px] font-medium text-[#010440]"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-[#010440] mb-1.5">
@@ -1566,18 +1805,26 @@ export default function FloorQueuePage() {
                 type="submit"
                 disabled={savingLog}
                 className={`px-4 py-2 text-xs font-semibold text-white border-0 rounded-[4px] btn-tactile disabled:opacity-50 ${
-                  selectedTask.exit_pending || (status === "HELD" && outTime)
+                  selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : selectedTask.floor_window_expired
+                    ? "bg-amber-600 hover:bg-amber-700"
+                    : selectedTask.exit_pending || (status === "HELD" && outTime)
                     ? "bg-[#3B4FBF] hover:bg-[#010440]"
                     : "bg-amber-600 hover:bg-amber-700"
                 }`}
               >
                 {savingLog
                   ? "Saving..."
+                  : selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
+                  ? "Fix & Apply (Record Default)"
+                  : selectedTask.floor_window_expired
+                  ? "Send to Building Incharge"
                   : status === "HELD" && !outTime
                   ? "Save Entry (Exit Pending)"
                   : selectedTask.exit_pending
-                  ? "Submit Class Exit"
-                  : "Apply Directly"}
+                  ? "Submit Class Exit (Lock)"
+                  : "Apply & Lock"}
               </button>
             </div>
           </form>

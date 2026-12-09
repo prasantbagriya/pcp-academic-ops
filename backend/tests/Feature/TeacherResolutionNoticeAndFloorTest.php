@@ -330,6 +330,7 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         ]);
 
         Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 8, 10, 0, 'Asia/Kolkata'));
 
         $queueRes = $this->getJson("/api/v1/floor/queue?date=2026-12-08&building_id={$this->b4->id}&time_window=08:00-09:20&search=RSZ");
         $queueRes->assertOk()
@@ -338,6 +339,14 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             ->assertJsonPath('data.tasks.0.faculty_code', 'RSZ')
             ->assertJsonPath('data.tasks.0.room_no', 'B4-09');
 
+        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:02',
+            'student_count' => 112,
+        ])->assertOk();
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 22, 0, 'Asia/Kolkata'));
         $logRes = $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
@@ -350,7 +359,7 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             ->assertJsonPath('requires_admin_approval', false)
             ->assertJsonPath('data.credit_minutes', 78);
 
-        // Floor Manager marks another completed slot NAHI_HUA directly; Teacher disputes within the week;
+        // Floor Manager marks another completed slot NAHI_HUA directly within 30m start window; Teacher disputes within the week;
         // Academic Head approves HELD -> MonitoringLog (status, credit_minutes, credit_faculty_id) & Attendance Report update cleanly.
         $disputedTask = FacultyDprTask::query()->create([
             'schedule_date' => '2026-12-08',
@@ -370,6 +379,7 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         ]);
 
         Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 10, 5, 0, 'Asia/Kolkata'));
         $this->postJson("/api/v1/floor/dpr-tasks/{$disputedTask->id}/log", [
             'status' => 'NAHI_HUA',
             'hui_activity' => 'SELF_STUDY',
@@ -378,6 +388,8 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             ->assertJsonPath('approval_mode', 'DIRECT_APPLIED')
             ->assertJsonPath('data.credit_minutes', 0)
             ->assertJsonPath('data.credit_faculty_id', null);
+
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 18, 30, 0, 'Asia/Kolkata'));
 
         Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
         $objRes = $this->postJson('/api/v1/teacher/resolutions', [
@@ -467,6 +479,17 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
 
         Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
 
+        // Task A Entry must be submitted within 30m of 08:00 start
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 8, 5, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:02',
+        ])->assertOk();
+
+        // Advance to 09:22 IST (Task A ended, pending Exit; Task B 09:30 within 10m prestart)
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 22, 0, 'Asia/Kolkata'));
+
         // 1. Live queue shows ONLY Task A (ended pending submission) & Task B (<=10m prestart), hiding Task C
         $qRes = $this->getJson("/api/v1/floor/queue?date=2026-12-08&building_id={$this->b4->id}")
             ->assertOk()
@@ -476,7 +499,7 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         $this->assertContains($taskB->id, $visibleIds);
         $this->assertNotContains($taskC->id, $visibleIds);
 
-        // 2. Trying to log HELD on ended Task A without Class Exit Out-Time must fail (422)
+        // 2. Trying to update ended Task A without Class Exit Out-Time must fail (422)
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
@@ -887,6 +910,15 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             'duration_minutes' => 90,
             'status' => 'PUBLISHED',
         ]);
+
+        // 0. Prior 08:00 task Entry submitted cleanly within its 30m Entry window
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 8, 4, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        $this->postJson("/api/v1/floor/dpr-tasks/{$priorTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:00',
+        ])->assertOk();
 
         // 1. At 09:00 while prior class is still running in B4-09, Floor Manager ticks Teacher B Waiting On Time
         Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 0, 0, 'Asia/Kolkata'));

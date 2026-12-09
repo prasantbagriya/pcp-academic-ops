@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Briefcase,
   Building2,
   Calendar,
+  Camera,
   Edit3,
   GraduationCap,
   HeartPulse,
@@ -13,6 +14,7 @@ import {
   Phone,
   Save,
   Shield,
+  Trash2,
   UserCheck,
   X,
 } from "lucide-react";
@@ -21,7 +23,9 @@ import {
   RoleAppHomeHero,
   type HeroActionItem,
 } from "@/components/RoleAppHomeHero";
+import { apiRequest, updateStoredUser } from "@/lib/api";
 import { getIstGreeting } from "@/lib/dateIst";
+import { compressAvatarUnder20Kb } from "@/lib/imageCompress";
 import type { FullProfile } from "@/lib/types";
 
 export interface ProfileUpdatePayload {
@@ -72,15 +76,19 @@ export function ProfileBioCard({
   isAdminViewer = false,
   quickActions = [],
   onSave,
+  onAvatarUpdated,
 }: {
   profile: FullProfile;
   isAdminViewer?: boolean;
   reportDate?: string;
   quickActions?: HeroActionItem[];
   onSave?: (payload: ProfileUpdatePayload) => Promise<void>;
+  onAvatarUpdated?: (updatedProfile: FullProfile) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [name, setName] = useState(profile.name);
@@ -180,6 +188,61 @@ export function ProfileBioCard({
     ? `${(profile.min_daily_duty_minutes / 60).toFixed(1)} hrs/day`
     : "Role Standard";
 
+  async function handlePhotoSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setPhotoBusy(true);
+    setSaveFeedback(null);
+    try {
+      const compressed = await compressAvatarUnder20Kb(file);
+      const res = await apiRequest<{
+        success: boolean;
+        message?: string;
+        data: { avatar_url: string | null; profile: FullProfile };
+      }>("/profile/avatar", {
+        method: "POST",
+        body: JSON.stringify({ avatar_data: compressed.dataUrl }),
+      });
+      updateStoredUser({ avatar_url: res.data.avatar_url });
+      onAvatarUpdated?.(res.data.profile);
+      setSaveFeedback({
+        type: "ok",
+        text: `Profile photo saved (${compressed.kb} KB <= 20 KB, ${compressed.width}×${compressed.height}px).`,
+      });
+    } catch (err) {
+      setSaveFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to compress and upload profile photo.",
+      });
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handlePhotoRemove() {
+    setPhotoBusy(true);
+    setSaveFeedback(null);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: { avatar_url: string | null; profile: FullProfile };
+      }>("/profile/avatar", {
+        method: "DELETE",
+      });
+      updateStoredUser({ avatar_url: null });
+      onAvatarUpdated?.(res.data.profile);
+      setSaveFeedback({ type: "ok", text: "Profile photo removed." });
+    } catch (err) {
+      setSaveFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to remove profile photo.",
+      });
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   const buildingSummary =
     profile.assigned_buildings && profile.assigned_buildings.length > 0
       ? profile.assigned_buildings.map((b) => b.code).join(", ")
@@ -201,6 +264,7 @@ export function ProfileBioCard({
       {/* App-Style Profile Home Identity Hero */}
       <RoleAppHomeHero
         monogram={getInitialsMonogram(profile.name, heroRoleCode)}
+        avatarUrl={profile.avatar_url}
         eyebrow={`${getIstGreeting()} · ${profile.role_label}`}
         title={profile.name}
         subtitle={`${profile.designation || profile.role_label} · ${
@@ -217,16 +281,51 @@ export function ProfileBioCard({
           ...(profile.is_hod_excluded ? [{ label: "HOD / Leadership", accent: "dark" as const }] : []),
         ]}
         rightSlot={
-          profile.can_edit && onSave && !editing ? (
-            <button
-              type="button"
-              onClick={startEdit}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Edit Bio-Data
-            </button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-1.5">
+            {profile.is_own_profile && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={handlePhotoSelected}
+                />
+                <button
+                  type="button"
+                  disabled={photoBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Auto-compresses photo under 20 KB"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border border-white/25 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#99A637]" />
+                  {photoBusy ? "Compressing..." : profile.avatar_url ? "Change Photo (<20 KB)" : "Upload Photo (<20 KB)"}
+                </button>
+                {profile.avatar_url && (
+                  <button
+                    type="button"
+                    disabled={photoBusy}
+                    onClick={() => void handlePhotoRemove()}
+                    title="Remove Profile Photo"
+                    aria-label="Remove Profile Photo"
+                    className="inline-flex items-center justify-center p-2 rounded-[4px] border border-white/25 bg-white/10 hover:bg-rose-500/80 text-white text-xs btn-tactile disabled:opacity-60"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </>
+            )}
+            {profile.can_edit && onSave && !editing && (
+              <button
+                type="button"
+                onClick={startEdit}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Edit Bio-Data
+              </button>
+            )}
+          </div>
         }
         stats={
           profile.stats

@@ -182,6 +182,7 @@ final class ProfileDirectoryService
             'faculty_code' => $faculty?->faculty_code,
             'email' => $faculty?->email ?: $user->email,
             'phone' => $this->scopePhone($rawPhone, $canViewWorkPhone),
+            'avatar_url' => $user->avatar_data ?: null,
             'subject' => $faculty?->subject,
             'department' => $faculty?->department
                 ?: $user->department
@@ -274,6 +275,7 @@ final class ProfileDirectoryService
             'faculty_code' => $faculty->faculty_code,
             'email' => $faculty->email,
             'phone' => $this->scopePhone($faculty->phone, $canViewWorkPhone),
+            'avatar_url' => null,
             'subject' => $faculty->subject,
             'department' => $faculty->department ?: ($faculty->subject ?: 'Academic Teaching'),
             'designation' => $faculty->designation ?: 'FACULTY',

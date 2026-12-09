@@ -43,6 +43,8 @@ Route::prefix('v1')->group(function (): void {
         // Personal Bio-Data Profile (Own data for all users; directory & peer edit strictly gated by permission)
         Route::get('/profile', [ProfileController::class, 'me']);
         Route::put('/profile', [ProfileController::class, 'updateMe']);
+        Route::post('/profile/avatar', [ProfileController::class, 'uploadAvatar']);
+        Route::delete('/profile/avatar', [ProfileController::class, 'removeAvatar']);
         Route::get('/profiles', [ProfileController::class, 'directory'])
             ->middleware('perm:profile_directory,building_incharge');
         Route::get('/profiles/{kind}/{id}', [ProfileController::class, 'show'])
@@ -179,12 +181,18 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware(['role:TEACHER', 'perm:notices_self']);
         });
 
-        // Floor / House Manager & Building Incharge Monitoring Queue & Weekly Accountability Report
+        // Floor / House Manager & Building Incharge Monitoring Queue, Escalations, Warnings & Accountability Report
         Route::prefix('floor')->middleware('perm:floor_manager,building_incharge')->group(function (): void {
             Route::get('/queue', [FloorMonitoringController::class, 'queue']);
             Route::post('/dpr-tasks/{task}/mark-waiting', [FloorMonitoringController::class, 'markWaiting']);
             Route::post('/dpr-tasks/{task}/log', [FloorMonitoringController::class, 'logTask']);
+            Route::post('/dpr-tasks/{task}/escalate-missed', [FloorMonitoringController::class, 'escalateMissed']);
+            Route::post('/warnings/{warning}/acknowledge', [FloorMonitoringController::class, 'acknowledgeWarning']);
         });
+        Route::get('/floor/warnings', [FloorMonitoringController::class, 'warningsIndex'])
+            ->middleware('perm:floor_manager,building_incharge,reports_all_faculty,audit_alerts');
+        Route::post('/floor/warnings', [FloorMonitoringController::class, 'storeWarning'])
+            ->middleware('perm:building_incharge,user_access_management');
         Route::get('/floor/weekly-report', [FloorMonitoringController::class, 'weeklyReport'])
             ->middleware('perm:floor_manager,building_incharge,reports_all_faculty,audit_alerts');
     });

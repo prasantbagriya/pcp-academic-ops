@@ -157,5 +157,19 @@ export function useAuthGuard(
     };
   }, [router, allowedKey, permsKey]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleUserUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<AuthUser>).detail;
+      if (detail) {
+        setUser(detail);
+      }
+    };
+    window.addEventListener("pcp:user-updated", handleUserUpdated);
+    return () => {
+      window.removeEventListener("pcp:user-updated", handleUserUpdated);
+    };
+  }, []);
+
   return { user, loading };
 }

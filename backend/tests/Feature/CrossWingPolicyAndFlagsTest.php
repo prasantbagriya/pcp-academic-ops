@@ -306,6 +306,12 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
         ]);
 
         Sanctum::actingAs($this->floorParc, [UserRole::FLOOR_INCHARGE->value]);
+        Carbon::setTestNow(Carbon::create(2026, 12, 7, 9, 5, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$monTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:03',
+        ])->assertOk();
         Carbon::setTestNow(Carbon::create(2026, 12, 7, 10, 30, 0, 'Asia/Kolkata'));
         $this->postJson("/api/v1/floor/dpr-tasks/{$monTask->id}/log", [
             'status' => 'HELD',
@@ -314,6 +320,12 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
             'actual_out_time' => '10:30',
         ])->assertOk();
 
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 5, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$tueTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:02',
+        ])->assertOk();
         Carbon::setTestNow(Carbon::create(2026, 12, 8, 10, 30, 0, 'Asia/Kolkata'));
         $this->postJson("/api/v1/floor/dpr-tasks/{$tueTask->id}/log", [
             'status' => 'HELD',
@@ -322,6 +334,12 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
             'actual_out_time' => '10:30',
         ])->assertOk();
 
+        Carbon::setTestNow(Carbon::create(2026, 12, 9, 9, 5, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$wedTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:03',
+        ])->assertOk();
         Carbon::setTestNow(Carbon::create(2026, 12, 9, 10, 30, 0, 'Asia/Kolkata'));
         $this->postJson("/api/v1/floor/dpr-tasks/{$wedTask->id}/log", [
             'status' => 'HELD',
@@ -341,6 +359,12 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
         );
 
         // Thu Morning finishes cleanly
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 11, 35, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$thuMorning->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '11:30',
+        ])->assertOk();
         Carbon::setTestNow(Carbon::create(2026, 12, 10, 13, 0, 0, 'Asia/Kolkata'));
         $this->postJson("/api/v1/floor/dpr-tasks/{$thuMorning->id}/log", [
             'status' => 'HELD',
@@ -351,6 +375,12 @@ final class CrossWingPolicyAndFlagsTest extends TestCase
 
         // Thu Post-Lunch joins +6m late (13:46 vs 13:40) at PiRC -> triggers SINGLE_LATE + LUNCH_LATE + LUNCH_BREAK_LATE_ALERT notification!
         Sanctum::actingAs($this->floorPirc, [UserRole::FLOOR_INCHARGE->value]);
+        Carbon::setTestNow(Carbon::create(2026, 12, 10, 13, 48, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$thuPostLunch->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '13:46',
+        ])->assertOk();
         Carbon::setTestNow(Carbon::create(2026, 12, 10, 15, 10, 0, 'Asia/Kolkata'));
         $this->postJson("/api/v1/floor/dpr-tasks/{$thuPostLunch->id}/log", [
             'status' => 'HELD',

@@ -18,6 +18,7 @@ final class OperationalPolicy extends Model
         'weekly_late_days_threshold',
         'weekly_late_total_minutes_threshold',
         'weekly_flag_require_both',
+        'floor_submission_window_minutes',
         'updated_by_user_id',
     ];
 
@@ -30,6 +31,7 @@ final class OperationalPolicy extends Model
             'weekly_late_days_threshold' => 'integer',
             'weekly_late_total_minutes_threshold' => 'integer',
             'weekly_flag_require_both' => 'boolean',
+            'floor_submission_window_minutes' => 'integer',
         ];
     }
 
@@ -49,6 +51,7 @@ final class OperationalPolicy extends Model
             'weekly_late_days_threshold' => 3,
             'weekly_late_total_minutes_threshold' => 8,
             'weekly_flag_require_both' => false,
+            'floor_submission_window_minutes' => 30,
         ]);
     }
 

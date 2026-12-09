@@ -26,6 +26,11 @@ final class MonitoringLog extends Model
         'entry_submitted_at',
         'exit_submitted_at',
         'missed_before_next_class',
+        'floor_defaulted',
+        'floor_default_type',
+        'floor_miss_reason',
+        'corrected_by_user_id',
+        'corrected_at',
         'teacher_arrived_on_time',
         'teacher_arrived_at',
         'delay_reason',
@@ -44,6 +49,8 @@ final class MonitoringLog extends Model
             'entry_submitted_at' => 'datetime',
             'exit_submitted_at' => 'datetime',
             'missed_before_next_class' => 'boolean',
+            'floor_defaulted' => 'boolean',
+            'corrected_at' => 'datetime',
             'teacher_arrived_on_time' => 'boolean',
             'late_room_join_minutes' => 'integer',
             'lock_at' => 'datetime',
@@ -78,6 +85,11 @@ final class MonitoringLog extends Model
     public function dprTask(): BelongsTo
     {
         return $this->belongsTo(FacultyDprTask::class, 'dpr_task_id');
+    }
+
+    public function corrector(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'corrected_by_user_id');
     }
 
     public function logger(): BelongsTo

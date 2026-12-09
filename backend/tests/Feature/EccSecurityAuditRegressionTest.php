@@ -231,6 +231,17 @@ final class EccSecurityAuditRegressionTest extends TestCase
 
         Sanctum::actingAs($this->floorParc, [UserRole::FLOOR_INCHARGE->value]);
 
+        // Prior task (08:00-10:00) Entry must be submitted within 30m window (e.g. 08:05)
+        Carbon::setTestNow(Carbon::create(2026, 12, 9, 8, 5, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$overlapPrior->id}/log", [
+            'status' => MonitoringStatus::HELD->value,
+            'hui_activity' => HuiActivity::ARRANGEMENT->value,
+            'substitute_faculty_id' => $this->facPirc->id,
+            'actual_in_time' => '08:00',
+        ])->assertOk();
+
+        Carbon::setTestNow($nowIst);
+
         // >10m prestart blocked on both log & mark-waiting
         $this->postJson("/api/v1/floor/dpr-tasks/{$farLaterTask->id}/log", [
             'status' => MonitoringStatus::HELD->value,
@@ -251,9 +262,10 @@ final class EccSecurityAuditRegressionTest extends TestCase
         // Close overlapping prior with out_time <= in_time must return 422 (no free full-duration credit)
         $this->postJson("/api/v1/floor/dpr-tasks/{$overlapPrior->id}/log", [
             'status' => MonitoringStatus::HELD->value,
-            'hui_activity' => HuiActivity::AS_SCHEDULED->value,
-            'actual_in_time' => '08:20',
-            'actual_out_time' => '08:15',
+            'hui_activity' => HuiActivity::ARRANGEMENT->value,
+            'substitute_faculty_id' => $this->facPirc->id,
+            'actual_in_time' => '08:00',
+            'actual_out_time' => '07:55',
         ])->assertStatus(422);
 
         // Close overlapping prior properly with ARRANGEMENT substitute; verify queue exposes substitute_faculty_id

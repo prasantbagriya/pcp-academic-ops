@@ -1137,6 +1137,7 @@ export function ReportsWorkspace({
                       onSelectBuildingId={setOversightBuildingId}
                       selectedFloorUserId={oversightFloorUserId}
                       onSelectFloorUserId={setOversightFloorUserId}
+                      onWarningIssued={() => void loadFloorOversight()}
                     />
                   ) : (
                     <div className="p-6 text-center text-xs text-slate-500">

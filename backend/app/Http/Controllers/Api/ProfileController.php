@@ -17,7 +17,77 @@ use Illuminate\Validation\Rule;
 
 final class ProfileController extends Controller
 {
+    private const MAX_AVATAR_BYTES = 20480;
+
     public function __construct(private readonly ProfileDirectoryService $profileService) {}
+
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $validated = $request->validate([
+            'avatar_data' => ['required', 'string', 'max:36000'],
+        ]);
+
+        $normalized = $this->validateAndNormalizeAvatar($validated['avatar_data']);
+        if ($normalized['error'] !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $normalized['error'],
+                'errors' => ['avatar_data' => [$normalized['error']]],
+            ], 422);
+        }
+
+        $user->avatar_data = $normalized['data_uri'];
+        $user->save();
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'user_profile',
+            'entity_id' => $user->id,
+            'action' => 'PROFILE_AVATAR_UPDATED',
+            'old_values' => null,
+            'new_values' => ['bytes' => $normalized['bytes']],
+            'reason' => 'Compressed profile photo updated (< 20 KB)',
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => sprintf('Profile photo updated (%0.1f KB).', $normalized['bytes'] / 1024),
+            'data' => [
+                'avatar_url' => $user->avatar_data,
+                'size_bytes' => $normalized['bytes'],
+                'profile' => $this->profileService->serializeUserProfile($user->fresh(), $user, true),
+            ],
+        ]);
+    }
+
+    public function removeAvatar(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $user->avatar_data = null;
+        $user->save();
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'user_profile',
+            'entity_id' => $user->id,
+            'action' => 'PROFILE_AVATAR_REMOVED',
+            'old_values' => null,
+            'new_values' => ['removed' => true],
+            'reason' => 'Profile photo removed',
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Profile photo removed.',
+            'data' => [
+                'avatar_url' => null,
+                'profile' => $this->profileService->serializeUserProfile($user->fresh(), $user, true),
+            ],
+        ]);
+    }
 
     public function me(Request $request): JsonResponse
     {
@@ -138,6 +208,18 @@ final class ProfileController extends Controller
         $user = $request->user()->loadMissing('faculty');
         $validated = $request->validate($this->bioValidationRules($user->isAdminHead()));
 
+        if (! empty($validated['avatar_data'])) {
+            $normalized = $this->validateAndNormalizeAvatar((string) $validated['avatar_data']);
+            if ($normalized['error'] !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $normalized['error'],
+                    'errors' => ['avatar_data' => [$normalized['error']]],
+                ], 422);
+            }
+            $validated['avatar_data'] = $normalized['data_uri'];
+        }
+
         $this->persistProfileFields(
             actor: $user,
             targetUser: $user,
@@ -207,6 +289,18 @@ final class ProfileController extends Controller
 
         $validated = $request->validate($this->bioValidationRules(true));
 
+        if (! empty($validated['avatar_data'])) {
+            $normalized = $this->validateAndNormalizeAvatar((string) $validated['avatar_data']);
+            if ($normalized['error'] !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $normalized['error'],
+                    'errors' => ['avatar_data' => [$normalized['error']]],
+                ], 422);
+            }
+            $validated['avatar_data'] = $normalized['data_uri'];
+        }
+
         $this->persistProfileFields(
             actor: $actor,
             targetUser: $targetUser,
@@ -247,6 +341,8 @@ final class ProfileController extends Controller
             'address' => ['nullable', 'string', 'max:320'],
             'city' => ['nullable', 'string', 'max:80'],
             'bio_notes' => ['nullable', 'string', 'max:2000'],
+            'avatar_data' => ['nullable', 'string', 'max:36000'],
+            'remove_avatar' => ['sometimes', 'boolean'],
         ];
 
         if ($allowInstitutionalFields) {
@@ -301,6 +397,11 @@ final class ProfileController extends Controller
                     if (array_key_exists($key, $data)) {
                         $targetUser->{$key} = $data[$key] === '' ? null : $data[$key];
                     }
+                }
+                if (! empty($data['remove_avatar'])) {
+                    $targetUser->avatar_data = null;
+                } elseif (array_key_exists('avatar_data', $data) && $data['avatar_data'] !== null && $data['avatar_data'] !== '') {
+                    $targetUser->avatar_data = $data['avatar_data'];
                 }
                 if ($allowInstitutionalFields) {
                     if (array_key_exists('designation', $data)) {
@@ -359,5 +460,53 @@ final class ProfileController extends Controller
                 'created_at' => now(),
             ]);
         });
+    }
+
+    /**
+     * @return array{data_uri: string|null, bytes: int, error: string|null}
+     */
+    private function validateAndNormalizeAvatar(string $dataUri): array
+    {
+        if (! preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+\/=]+)$/i', trim($dataUri), $matches)) {
+            return [
+                'data_uri' => null,
+                'bytes' => 0,
+                'error' => 'Only compressed JPEG, PNG, or WebP images are supported for profile photos.',
+            ];
+        }
+
+        $binary = base64_decode($matches[2], true);
+        if ($binary === false || $binary === '') {
+            return [
+                'data_uri' => null,
+                'bytes' => 0,
+                'error' => 'Invalid encoded profile image.',
+            ];
+        }
+
+        $bytes = strlen($binary);
+        if ($bytes > self::MAX_AVATAR_BYTES) {
+            return [
+                'data_uri' => null,
+                'bytes' => $bytes,
+                'error' => sprintf('Profile photo must be under 20 KB (received %.1f KB). Please upload a smaller or compressed photo.', $bytes / 1024),
+            ];
+        }
+
+        $imgInfo = @getimagesizefromstring($binary);
+        $mime = is_array($imgInfo) ? ($imgInfo['mime'] ?? '') : '';
+        if (! is_array($imgInfo) || ($imgInfo[0] ?? 0) <= 0 || ($imgInfo[1] ?? 0) <= 0 || ! in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            return [
+                'data_uri' => null,
+                'bytes' => $bytes,
+                'error' => 'Profile photo could not be decoded as a valid JPEG/PNG/WebP raster image.',
+            ];
+        }
+
+        return [
+            'data_uri' => 'data:'.$mime.';base64,'.base64_encode($binary),
+            'bytes' => $bytes,
+            'error' => null,
+        ];
     }
 }

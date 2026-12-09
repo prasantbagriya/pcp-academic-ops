@@ -1,6 +1,11 @@
 "use client";
 
-import { Building2, Layers, ShieldCheck, X } from "lucide-react";
+"use client";
+
+import { useState } from "react";
+import { AlertTriangle, Building2, CheckCircle2, Layers, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { SideDrawer } from "@/components/SideDrawer";
+import { ApiError, apiRequest } from "@/lib/api";
 import type { FloorBuildingOversightPayload } from "@/lib/types";
 
 interface FloorBuildingOversightViewProps {
@@ -10,6 +15,16 @@ interface FloorBuildingOversightViewProps {
   selectedFloorUserId?: number;
   onSelectFloorUserId?: (userId: number) => void;
   showLedger?: boolean;
+  onWarningIssued?: () => void;
+}
+
+interface WarnDraftTarget {
+  floorUserId: number;
+  floorUserName: string;
+  buildingId?: number | null;
+  dprTaskId?: number | null;
+  category: "MISSED_ENTRY" | "MISSED_EXIT" | "INCOMPLETE_SLOT" | "MANUAL";
+  defaultReason: string;
 }
 
 export function FloorBuildingOversightView({
@@ -19,11 +34,74 @@ export function FloorBuildingOversightView({
   selectedFloorUserId = 0,
   onSelectFloorUserId,
   showLedger = true,
+  onWarningIssued,
 }: FloorBuildingOversightViewProps) {
   const isAnonymousSelf = report.viewer_mode === "FLOOR_INCHARGE_ANONYMOUS";
+  const canIssueWarnings = !isAnonymousSelf;
+
+  const [warnTarget, setWarnTarget] = useState<WarnDraftTarget | null>(null);
+  const [warnCategory, setWarnCategory] = useState<WarnDraftTarget["category"]>("MISSED_ENTRY");
+  const [warnReason, setWarnReason] = useState("");
+  const [warnBusy, setWarnBusy] = useState(false);
+  const [warnError, setWarnError] = useState<string | null>(null);
+  const [warnBanner, setWarnBanner] = useState<string | null>(null);
+  const [ackBusyId, setAckBusyId] = useState<number | null>(null);
+
+  function openWarningDrawer(target: WarnDraftTarget) {
+    setWarnTarget(target);
+    setWarnCategory(target.category);
+    setWarnReason(target.defaultReason);
+    setWarnError(null);
+  }
+
+  async function submitFloorWarning(e: React.FormEvent) {
+    e.preventDefault();
+    if (!warnTarget || warnBusy) return;
+    setWarnBusy(true);
+    setWarnError(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>("/floor/warnings", {
+        method: "POST",
+        body: JSON.stringify({
+          floor_user_id: warnTarget.floorUserId,
+          building_id: warnTarget.buildingId ?? null,
+          dpr_task_id: warnTarget.dprTaskId ?? null,
+          category: warnCategory,
+          reason: warnReason.trim(),
+        }),
+      });
+      setWarnTarget(null);
+      setWarnBanner(res.message || `Warning sent to ${warnTarget.floorUserName}.`);
+      setTimeout(() => setWarnBanner(null), 5000);
+      onWarningIssued?.();
+    } catch (err) {
+      setWarnError(err instanceof ApiError ? err.message : "Failed to issue warning.");
+    } finally {
+      setWarnBusy(false);
+    }
+  }
+
+  async function acknowledgeFloorWarning(warningId: number) {
+    if (ackBusyId !== null) return;
+    setAckBusyId(warningId);
+    try {
+      await apiRequest(`/floor/warnings/${warningId}/acknowledge`, { method: "POST" });
+      onWarningIssued?.();
+    } finally {
+      setAckBusyId(null);
+    }
+  }
 
   return (
     <div className="space-y-4">
+      {warnBanner && (
+        <div className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637] text-xs font-semibold text-[#010440] flex items-center justify-between gap-2">
+          <span>{warnBanner}</span>
+          <button type="button" onClick={() => setWarnBanner(null)} className="text-[#010440]">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {/* Scope & Redaction Banner */}
       <div className="p-3 rounded-[4px] bg-indigo-50/70 border border-indigo-200 text-xs text-[#010440] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-start gap-2">
@@ -157,14 +235,12 @@ export function FloorBuildingOversightView({
         </div>
 
         <div className="card-clean rounded-[4px] p-3 bg-white">
-          <div className="text-[10px] font-bold uppercase text-rose-700">Submitted Late</div>
+          <div className="text-[10px] font-bold uppercase text-rose-700">Floor Defaults ({report.floor_submission_window_minutes ?? 30}m Window)</div>
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
-            {report.kpis.missed_before_next_class_count}
+            {report.kpis.floor_defaults_count ?? 0}
           </div>
           <div className="text-[10px] text-slate-500">
-            Past next start · {(report.kpis.delayed_room_joins_count ?? 0) > 0
-              ? `${report.kpis.delayed_room_joins_count} wait delays (${report.kpis.delayed_room_join_minutes_total ?? 0}m)`
-              : "0 wait delays"}
+            {report.kpis.missed_entry_defaults_count ?? 0} Entry · {report.kpis.missed_exit_defaults_count ?? 0} Exit · {report.kpis.warnings_issued_count ?? 0} Warn
           </div>
         </div>
 
@@ -389,9 +465,10 @@ export function FloorBuildingOversightView({
                   <th className="px-3 py-2 text-center">Completed</th>
                   <th className="px-3 py-2 text-center">Not Submitted</th>
                   <th className="px-3 py-2 text-center">Out-Time Pending</th>
-                  <th className="px-3 py-2 text-center">Submitted Late</th>
+                  <th className="px-3 py-2 text-center">Floor Defaults</th>
                   <th className="px-3 py-2 text-center">Resolutions (Time)</th>
                   <th className="px-3 py-2 text-right">Compliance</th>
+                  {canIssueWarnings && <th className="px-3 py-2 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -429,7 +506,14 @@ export function FloorBuildingOversightView({
                         {row.kpis.missing_exit_count}
                       </td>
                       <td className="px-3 py-2 text-center font-semibold">
-                        {row.kpis.missed_before_next_class_count}
+                        <span className={(row.kpis.floor_defaults_count ?? 0) > 0 ? "text-rose-700 font-bold" : "text-slate-600"}>
+                          {row.kpis.floor_defaults_count ?? 0}
+                        </span>
+                        {(row.kpis.warnings_issued_count ?? 0) > 0 && (
+                          <span className="ml-1 text-[10px] text-rose-700 font-mono">
+                            ({row.kpis.warnings_issued_count}W)
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-center">
                         <span className="font-bold text-[#010440]">{row.kpis.resolutions_raised_count}</span>{" "}
@@ -438,6 +522,38 @@ export function FloorBuildingOversightView({
                       <td className="px-3 py-2 text-right font-bold text-[#010440]">
                         {row.kpis.compliance_rate_pct}%
                       </td>
+                      {canIssueWarnings && (
+                        <td
+                          className="px-3 py-2 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openWarningDrawer({
+                                floorUserId: row.incharge.id,
+                                floorUserName: row.incharge.name,
+                                buildingId:
+                                  selectedBuildingId > 0
+                                    ? selectedBuildingId
+                                    : report.assigned_buildings[0]?.id ?? null,
+                                category:
+                                  (row.kpis.floor_defaults_count ?? 0) > 0
+                                    ? "MISSED_ENTRY"
+                                    : "MANUAL",
+                                defaultReason:
+                                  (row.kpis.floor_defaults_count ?? 0) > 0
+                                    ? `${row.kpis.floor_defaults_count} missed ${report.floor_submission_window_minutes ?? 30}-min submission window defaults during ${report.week_label}.`
+                                    : "",
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 whitespace-nowrap btn-tactile"
+                          >
+                            <ShieldAlert className="w-3 h-3" />
+                            Warn
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -631,6 +747,226 @@ export function FloorBuildingOversightView({
           </div>
         </div>
       )}
+
+      {/* Permanent Floor Defaults Log (Retained even after Building Incharge restores Teacher attendance) */}
+      {(report.floor_default_events?.length ?? 0) > 0 && (
+        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-rose-50/60 text-xs font-bold text-rose-900 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+              Floor Manager Missed Windows &amp; Permanent Defaults ({report.floor_default_events?.length})
+            </span>
+            <span className="text-[10px] font-medium text-rose-700">
+              Teacher records restored · Floor Default retained
+            </span>
+          </div>
+          <div className="overflow-x-auto ocs-scroll">
+            <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Default Type</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Floor Miss Reason</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Floor / Fixed By</th>
+                  {canIssueWarnings && <th className="px-3 py-2 text-right whitespace-nowrap">Action</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#CCD3D9]/60">
+                {(report.floor_default_events || []).map((ev) => (
+                  <tr key={ev.task_id} className="hover:bg-[#F6F8FA]">
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <div className="font-mono font-semibold text-[#010440]">{ev.date}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{ev.scheduled_slot}</div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="max-w-[180px]">
+                        <div className="font-bold text-[#010440] truncate">
+                          {ev.building_code ? `${ev.building_code} · ` : ""}
+                          {ev.room_no}
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">{ev.floor_label}</div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-800">
+                        {ev.floor_default_type === "MISSED_ENTRY" ? "MISSED ENTRY" : "MISSED EXIT"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="cell-2line max-w-[260px] text-[#010440]">
+                        {ev.floor_miss_reason || "Floor window expired"}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <div className="font-semibold text-[#3B4FBF] truncate max-w-[160px]">
+                        {ev.logged_by_name}
+                      </div>
+                      {ev.corrected_by_name && (
+                        <div className="text-[10px] text-slate-500 truncate max-w-[160px]">
+                          Fixed: {ev.corrected_by_name}
+                        </div>
+                      )}
+                    </td>
+                    {canIssueWarnings && (
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        {ev.logged_by_user_id ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openWarningDrawer({
+                                floorUserId: ev.logged_by_user_id as number,
+                                floorUserName: ev.logged_by_name,
+                                buildingId: ev.building_id ?? selectedBuildingId,
+                                dprTaskId: ev.task_id,
+                                category: ev.floor_default_type === "MISSED_EXIT" ? "MISSED_EXIT" : "MISSED_ENTRY",
+                                defaultReason: `${ev.date} ${ev.scheduled_slot} (${ev.room_no}): ${ev.floor_miss_reason || ev.floor_default_type}`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-700 btn-tactile"
+                          >
+                            <ShieldAlert className="w-3 h-3" />
+                            Warn
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">—</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Issued Floor Incharge Warnings Table */}
+      {(report.floor_warnings?.length ?? 0) > 0 && (
+        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440] flex items-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
+            Floor Warnings Log ({report.floor_warnings?.length})
+          </div>
+          <div className="overflow-x-auto ocs-scroll">
+            <table className="w-full min-w-[740px] text-xs text-left tabular-nums">
+              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Category</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Recipient / Issuer</th>
+                  <th className="px-3 py-2 whitespace-nowrap">Warning Reason</th>
+                  <th className="px-3 py-2 text-right whitespace-nowrap">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#CCD3D9]/60">
+                {(report.floor_warnings || []).map((w) => (
+                  <tr key={w.id} className="hover:bg-[#F6F8FA]">
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <div className="font-mono font-semibold text-[#010440]">{w.warning_date}</div>
+                      <div className="text-[10px] font-semibold text-rose-700">{w.category}</div>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <div className="font-semibold text-[#010440]">
+                        {isAnonymousSelf ? "Assigned to You" : w.floor_user_name || "Floor Incharge"}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        By {w.issued_by_name || "Building Incharge"} {w.building_code ? `· ${w.building_code}` : ""}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="cell-2line max-w-[320px] text-[#010440]">{w.reason}</div>
+                    </td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      {w.status === "ACKNOWLEDGED" ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50 text-[10px] font-bold text-[#010440]">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Acknowledged
+                        </span>
+                      ) : isAnonymousSelf ? (
+                        <button
+                          type="button"
+                          disabled={ackBusyId === w.id}
+                          onClick={() => void acknowledgeFloorWarning(w.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[10px] font-semibold btn-tactile disabled:opacity-60"
+                        >
+                          {ackBusyId === w.id ? "..." : "Acknowledge"}
+                        </button>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                          OPEN
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <SideDrawer
+        open={Boolean(warnTarget)}
+        onClose={() => setWarnTarget(null)}
+        title={warnTarget ? `Issue Warning — ${warnTarget.floorUserName}` : "Issue Floor Warning"}
+        subtitle="Delivered directly to Floor Incharge panel & accountability history"
+      >
+        {warnTarget && (
+          <form onSubmit={submitFloorWarning} className="card-clean rounded-md p-4 bg-white space-y-4">
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-[#010440] block">Warning Category</span>
+              <select
+                value={warnCategory}
+                onChange={(e) => setWarnCategory(e.target.value as WarnDraftTarget["category"])}
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+              >
+                <option value="MISSED_ENTRY">MISSED_ENTRY (Missed 30m Class Start)</option>
+                <option value="MISSED_EXIT">MISSED_EXIT (Missed 30m Class Exit)</option>
+                <option value="INCOMPLETE_SLOT">INCOMPLETE_SLOT</option>
+                <option value="MANUAL">MANUAL (Direct Supervision Note)</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-[#010440] block">Warning Reason (Min 5 chars) *</span>
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                maxLength={500}
+                value={warnReason}
+                onChange={(e) => setWarnReason(e.target.value)}
+                placeholder="Explain the missed submission window or supervision issue..."
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+              />
+            </label>
+
+            {warnError && (
+              <div className="p-2 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {warnError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setWarnTarget(null)}
+                className="px-3.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold text-[#010440] btn-tactile"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={warnBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] border-0 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                {warnBusy ? "Sending..." : "Send Floor Warning"}
+              </button>
+            </div>
+          </form>
+        )}
+      </SideDrawer>
     </div>
   );
 }

@@ -83,6 +83,15 @@ export function setAuthSession(token: string, user: AuthUser): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
   window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  window.dispatchEvent(new CustomEvent("pcp:user-updated", { detail: user }));
+}
+
+export function updateStoredUser(partialOrFull: AuthUser | Partial<AuthUser>): void {
+  if (typeof window === "undefined") return;
+  const current = getStoredUser();
+  const next = (current ? { ...current, ...partialOrFull } : partialOrFull) as AuthUser;
+  window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(next));
+  window.dispatchEvent(new CustomEvent("pcp:user-updated", { detail: next }));
 }
 
 export function clearAuthSession(): void {

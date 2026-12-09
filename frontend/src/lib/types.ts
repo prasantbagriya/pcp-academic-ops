@@ -105,6 +105,7 @@ export interface AuthUser {
   name: string;
   email: string;
   phone: string | null;
+  avatar_url?: string | null;
   role: UserRole;
   role_label: string;
   is_super_admin?: boolean;
@@ -460,6 +461,7 @@ export interface FullProfile {
   faculty_code: string | null;
   email: string | null;
   phone: string | null;
+  avatar_url?: string | null;
   subject: string | null;
   department: string | null;
   designation: string | null;
@@ -806,6 +808,7 @@ export interface OperationalPolicySettings {
   weekly_late_days_threshold: number;
   weekly_late_total_minutes_threshold: number;
   weekly_flag_require_both: boolean;
+  floor_submission_window_minutes: number;
   updated_at?: string | null;
   updated_by?: { id: number; name: string } | null;
 }
@@ -945,6 +948,42 @@ export interface CampusManagedItem {
   batches_count?: number;
 }
 
+export interface FloorInchargeWarningItem {
+  id: number;
+  floor_user_id: number;
+  floor_user_name?: string | null;
+  issued_by_user_id?: number | null;
+  issued_by_name?: string | null;
+  building_id?: number | null;
+  building_code?: string | null;
+  dpr_task_id?: number | null;
+  slot_label?: string | null;
+  warning_date: string;
+  week_start_date?: string;
+  category: "MISSED_ENTRY" | "MISSED_EXIT" | "INCOMPLETE_SLOT" | "MANUAL" | string;
+  reason: string;
+  status: "OPEN" | "ACKNOWLEDGED" | string;
+  acknowledged_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface FloorDefaultEventItem {
+  task_id: number;
+  date: string;
+  scheduled_slot: string;
+  building_id?: number | null;
+  building_code: string | null;
+  floor_label: string;
+  room_no: string;
+  batch_display: string;
+  floor_default_type: string;
+  floor_miss_reason: string | null;
+  logged_by_user_id: number | null;
+  logged_by_name: string;
+  corrected_by_name?: string | null;
+  corrected_at?: string | null;
+}
+
 export interface FloorAccountabilityKpis {
   total_assigned_slots: number;
   elapsed_slots: number;
@@ -952,6 +991,10 @@ export interface FloorAccountabilityKpis {
   not_submitted_count: number;
   missing_exit_count: number;
   missed_before_next_class_count: number;
+  floor_defaults_count?: number;
+  missed_entry_defaults_count?: number;
+  missed_exit_defaults_count?: number;
+  warnings_issued_count?: number;
   delayed_room_joins_count?: number;
   delayed_room_join_minutes_total?: number;
   resolutions_raised_count: number;
@@ -979,6 +1022,7 @@ export interface FloorInchargeBadge {
 export interface FloorBuildingOversightPayload {
   viewer_mode: "FLOOR_INCHARGE_ANONYMOUS" | "BUILDING_INCHARGE_OVERSIGHT" | "ADMIN_ALL_FLOORS";
   teacher_identities_redacted: boolean;
+  floor_submission_window_minutes?: number;
   week_start: string;
   week_end: string;
   week_label: string;
@@ -993,11 +1037,14 @@ export interface FloorBuildingOversightPayload {
     not_submitted: number;
     missing_exit: number;
     missed_before_next_class: number;
+    floor_defaults_count?: number;
     delayed_room_joins?: number;
     delayed_room_join_minutes?: number;
     resolutions_count: number;
     timing_objections_count: number;
   }>;
+  floor_default_events?: FloorDefaultEventItem[];
+  floor_warnings?: FloorInchargeWarningItem[];
   room_delay_events?: Array<{
     task_id: number;
     date: string;
@@ -1045,6 +1092,11 @@ export interface FloorBuildingOversightPayload {
     actual_out_time: string | null;
     exit_pending: boolean;
     missed_before_next_class: boolean;
+    floor_defaulted?: boolean;
+    floor_default_type?: string | null;
+    floor_miss_reason?: string | null;
+    corrected_by_name?: string | null;
+    corrected_at?: string | null;
     teacher_arrived_on_time?: boolean;
     teacher_arrived_at?: string | null;
     late_room_join_minutes?: number;

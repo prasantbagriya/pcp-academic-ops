@@ -23,6 +23,7 @@ export default function SettingsPage() {
   const [weeklyLateDays, setWeeklyLateDays] = useState("3");
   const [weeklyLateMins, setWeeklyLateMins] = useState("8");
   const [weeklyRequireBoth, setWeeklyRequireBoth] = useState(false);
+  const [floorWindowMinutes, setFloorWindowMinutes] = useState("30");
 
   const loadSettings = useCallback(async () => {
     setBusy(true);
@@ -40,6 +41,7 @@ export default function SettingsPage() {
       setWeeklyLateDays(String(p.weekly_late_days_threshold));
       setWeeklyLateMins(String(p.weekly_late_total_minutes_threshold));
       setWeeklyRequireBoth(Boolean(p.weekly_flag_require_both));
+      setFloorWindowMinutes(String(p.floor_submission_window_minutes ?? 30));
     } catch (err) {
       setBannerMsg({
         type: "err",
@@ -81,6 +83,7 @@ export default function SettingsPage() {
           weekly_late_days_threshold: Number(weeklyLateDays),
           weekly_late_total_minutes_threshold: Number(weeklyLateMins),
           weekly_flag_require_both: weeklyRequireBoth,
+          floor_submission_window_minutes: Number(floorWindowMinutes),
         }),
       });
       setPolicy(res.data);
@@ -307,6 +310,45 @@ export default function SettingsPage() {
                   </span>
                 </span>
               </label>
+            </div>
+          </div>
+
+          {/* Floor Manager Submission Window Governance (Rule 2) */}
+          <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#010440] text-white flex items-center justify-between gap-2">
+              <div className="text-xs font-bold tracking-wide">
+                Floor / House Manager Entry &amp; Exit Submission Window
+              </div>
+              <span className="text-[10px] font-mono text-[#99A637]">
+                Strict 30-Min Default · Building Incharge Escalation
+              </span>
+            </div>
+            <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs items-center">
+              <label className="space-y-1 block">
+                <span className="font-semibold text-[#010440] block">
+                  Entry &amp; Exit Submission Window (Minutes)
+                </span>
+                <input
+                  type="number"
+                  min={5}
+                  max={120}
+                  value={floorWindowMinutes}
+                  onChange={(e) => setFloorWindowMinutes(e.target.value)}
+                  required
+                  className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                />
+                <span className="text-[10px] text-slate-500 block">
+                  Default: 30 min after scheduled start (for Entry) &amp; 30 min after scheduled end (for Exit)
+                </span>
+              </label>
+              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
+                <div className="font-bold text-[#010440]">How this rule works:</div>
+                <p>
+                  • Completed Floor entries lock immediately (no edits after submission).
+                  <br />• Missing the {floorWindowMinutes || 30}-min Entry or Exit deadline moves the slot to Incomplete &amp; escalates to the Building Incharge.
+                  <br />• Building Incharge fixes Teacher attendance cleanly with a Floor Miss Reason while retaining a permanent Floor Default &amp; Warning option.
+                </p>
+              </div>
             </div>
           </div>
 

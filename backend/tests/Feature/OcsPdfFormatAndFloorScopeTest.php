@@ -285,6 +285,9 @@ final class OcsPdfFormatAndFloorScopeTest extends TestCase
 
             Sanctum::actingAs($fiUser, [UserRole::FLOOR_INCHARGE->value]);
 
+            // Move live clock to 08:20 (within 30m Entry window of 08:00 taskFloor3; 09:30 taskFloor1 hasn't opened yet; past-08:00 is incomplete so taskFloor3 shows)
+            Carbon::setTestNow(Carbon::create(2026, 12, 9, 8, 20, 0, 'Asia/Kolkata'));
+
             $queueRes = $this->getJson('/api/v1/floor/queue?date=2026-12-09')->assertOk();
             $queueRes->assertJsonPath('data.stationed_scope.is_locked_to_building', true)
                 ->assertJsonPath('data.stationed_scope.is_locked_to_floor', true)
@@ -299,7 +302,14 @@ final class OcsPdfFormatAndFloorScopeTest extends TestCase
                 'hui_activity' => 'AS_SCHEDULED',
             ])->assertStatus(403);
 
-            // Can log task on own assigned 3rd Floor
+            // Can log Entry on own assigned 3rd Floor at 08:20, and complete Exit at 09:20
+            $this->postJson("/api/v1/floor/dpr-tasks/{$taskFloor3->id}/log", [
+                'status' => MonitoringStatus::HELD->value,
+                'hui_activity' => 'AS_SCHEDULED',
+                'actual_in_time' => '08:02',
+            ])->assertOk();
+
+            Carbon::setTestNow(Carbon::create(2026, 12, 9, 9, 20, 0, 'Asia/Kolkata'));
             $this->postJson("/api/v1/floor/dpr-tasks/{$taskFloor3->id}/log", [
                 'status' => MonitoringStatus::HELD->value,
                 'hui_activity' => 'AS_SCHEDULED',

@@ -12,7 +12,6 @@ use App\Enums\UserRole;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
-use App\Models\MonitoringLog;
 use App\Models\User;
 use App\Services\LegacyDprExcelImporter;
 use Carbon\Carbon;
@@ -115,7 +114,16 @@ final class RoleAccessAndLockTest extends TestCase
             'hui_activity' => HuiActivity::AS_SCHEDULED->value,
         ])->assertStatus(403);
 
-        // Same-campus PARC task log succeeds
+        // Entry logged within 30m window (at 08:10 for 08:00 start), then Exit logged within 30m after 09:20
+        Carbon::setTestNow(Carbon::now('Asia/Kolkata')->setTime(8, 10, 0));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$this->parcTask->id}/log", [
+            'status' => MonitoringStatus::HELD->value,
+            'hui_activity' => HuiActivity::ARRANGEMENT->value,
+            'substitute_faculty_id' => $this->facB->id,
+            'actual_in_time' => '08:02',
+        ])->assertOk();
+
+        Carbon::setTestNow(Carbon::now('Asia/Kolkata')->setTime(9, 21, 0));
         $this->postJson("/api/v1/floor/dpr-tasks/{$this->parcTask->id}/log", [
             'status' => MonitoringStatus::HELD->value,
             'hui_activity' => HuiActivity::ARRANGEMENT->value,
@@ -124,13 +132,10 @@ final class RoleAccessAndLockTest extends TestCase
             'actual_out_time' => '09:20',
         ])->assertOk()
             ->assertJsonPath('data.credit_faculty_id', $this->facB->id)
-            ->assertJsonPath('data.credit_minutes', 78);
+            ->assertJsonPath('data.credit_minutes', 78)
+            ->assertJsonPath('data.is_locked', true);
 
-        // Simulate lock window expiry
-        MonitoringLog::query()
-            ->where('dpr_task_id', $this->parcTask->id)
-            ->update(['lock_at' => now()->subMinute()]);
-
+        // Once completed, Floor Manager is IMMEDIATELY locked out of edits (423)
         $this->postJson("/api/v1/floor/dpr-tasks/{$this->parcTask->id}/log", [
             'status' => MonitoringStatus::NAHI_HUA->value,
             'hui_activity' => HuiActivity::SELF_STUDY->value,

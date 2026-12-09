@@ -46,6 +46,7 @@ final class SettingsAndGovernanceController extends Controller
             'weekly_late_days_threshold' => ['required', 'integer', 'min:1', 'max:7'],
             'weekly_late_total_minutes_threshold' => ['required', 'integer', 'min:1', 'max:300'],
             'weekly_flag_require_both' => ['sometimes', 'boolean'],
+            'floor_submission_window_minutes' => ['sometimes', 'integer', 'min:5', 'max:120'],
         ]);
 
         $policy = OperationalPolicy::current();
@@ -62,6 +63,9 @@ final class SettingsAndGovernanceController extends Controller
             'weekly_flag_require_both' => array_key_exists('weekly_flag_require_both', $data)
                 ? filter_var($data['weekly_flag_require_both'], FILTER_VALIDATE_BOOLEAN)
                 : $policy->weekly_flag_require_both,
+            'floor_submission_window_minutes' => array_key_exists('floor_submission_window_minutes', $data)
+                ? (int) $data['floor_submission_window_minutes']
+                : ($policy->floor_submission_window_minutes ?? 30),
             'updated_by_user_id' => $request->user()->id,
         ])->save();
 

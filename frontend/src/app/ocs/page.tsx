@@ -1956,7 +1956,7 @@ export default function OcsMatrixPage() {
                                       isMatch ? "opacity-100" : "opacity-25"
                                     } ${
                                       normalizedSearch && isMatch
-                                        ? "ring-2 ring-[#3B4FBF] ring-offset-1"
+                                        ? "border-[#3B4FBF] shadow-none"
                                         : ""
                                     } ${
                                       clash

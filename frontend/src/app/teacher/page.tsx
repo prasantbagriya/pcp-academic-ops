@@ -572,6 +572,7 @@ export default function TeacherPortalPage() {
         {/* App-Style Teacher Home Hero */}
         <RoleAppHomeHero
           monogram={getInitialsMonogram(activeFacultyName, activeFacultyCode)}
+          avatarUrl={schedule?.is_teacher_owner || !canPreviewFaculty ? user.avatar_url : undefined}
           eyebrow={`${getIstGreeting("Good Evening")} · ${
             canPreviewFaculty && !schedule?.is_teacher_owner ? "Faculty Preview" : "Teacher Home"
           }`}
