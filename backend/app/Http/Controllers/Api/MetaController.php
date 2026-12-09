@@ -32,9 +32,9 @@ final class MetaController extends Controller
         );
         $canViewTopology = $user->hasPermission('ocs_scheduler', 'floor_manager', 'faculty_dpr');
 
-        $campuses = Campus::query()->orderBy('sort_order')->get();
+        $campuses = Campus::query()->where('is_active', true)->orderBy('sort_order')->orderBy('name')->get();
         $buildings = $canViewTopology ? Building::query()->with('campus')->orderBy('sort_order')->get() : [];
-        $rooms = $canViewTopology ? Room::query()->with(['campus', 'building'])->orderBy('room_no')->get() : [];
+        $rooms = $canViewTopology ? Room::query()->with(['campus', 'building'])->where('is_active', true)->orderBy('room_no')->get() : [];
         $divisions = $canViewTopology ? OcsDivision::query()->with('campus')->orderBy('sort_order')->get() : [];
         $batches = $canViewTopology
             ? Batch::query()

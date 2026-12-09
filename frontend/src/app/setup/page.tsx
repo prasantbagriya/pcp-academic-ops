@@ -4,12 +4,13 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
-import { apiRequest } from "@/lib/api";
+import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
   Batch,
-  BootstrapData,
   BuildingManagedItem,
+  CampusManagedItem,
+  OcsDivisionManagedItem,
   RoomManagedItem,
 } from "@/lib/types";
 import {
@@ -17,7 +18,9 @@ import {
   CalendarDays,
   CheckCircle2,
   DoorOpen,
+  Grid3X3,
   Layers,
+  MapPin,
   Pencil,
   Plus,
   RefreshCw,
@@ -26,9 +29,10 @@ import {
   Users,
 } from "lucide-react";
 
-type SetupTab = "batches" | "buildings" | "rooms";
+type SetupTab = "campuses" | "divisions" | "buildings" | "rooms" | "batches";
 
-const STREAM_OPTIONS = ["NEET", "JEE", "MIXED", "ALL"] as const;
+const BUILDING_STREAMS = ["NEET", "JEE", "MIXED", "ALL"] as const;
+const DIVISION_STREAMS = ["NEET", "JEE", "PRE_FDN", "MIXED", "ALL"] as const;
 const ROOM_TYPE_OPTIONS = [
   "CLASSROOM",
   "STUDIO",
@@ -65,29 +69,37 @@ export default function SetupMasterPage() {
     permissions: ["ocs_scheduler", "user_access_management"],
   });
 
-  const [activeTab, setActiveTab] = useState<SetupTab>("batches");
-  const [meta, setMeta] = useState<BootstrapData | null>(null);
+  const [activeTab, setActiveTab] = useState<SetupTab>("campuses");
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
 
-  // Batch tab state
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [batchCampusFilter, setBatchCampusFilter] = useState<string>("ALL");
-  const [batchDivisionFilter, setBatchDivisionFilter] = useState<string>("ALL");
-  const [batchSearch, setBatchSearch] = useState("");
-  const [batchEditingId, setBatchEditingId] = useState<number | null>(null);
-  const [batchCampusId, setBatchCampusId] = useState<string>("");
-  const [batchDivisionId, setBatchDivisionId] = useState<string>("");
-  const [batchName, setBatchName] = useState("");
-  const [batchShortLabel, setBatchShortLabel] = useState("11th NEET");
-  const [batchCode, setBatchCode] = useState("");
-  const [batchActive, setBatchActive] = useState(true);
-  const [batchSaving, setBatchSaving] = useState(false);
+  // Campuses / Wings state
+  const [campuses, setCampuses] = useState<CampusManagedItem[]>([]);
+  const [campusSearch, setCampusSearch] = useState("");
+  const [campusEditingId, setCampusEditingId] = useState<number | null>(null);
+  const [campusCode, setCampusCode] = useState("");
+  const [campusName, setCampusName] = useState("");
+  const [campusShortName, setCampusShortName] = useState("");
+  const [campusSortOrder, setCampusSortOrder] = useState("10");
+  const [campusActive, setCampusActive] = useState(true);
+  const [campusSaving, setCampusSaving] = useState(false);
 
-  // Buildings tab state
+  // OCS Divisions state
+  const [divisions, setDivisions] = useState<OcsDivisionManagedItem[]>([]);
+  const [divCampusFilter, setDivCampusFilter] = useState<string>("ALL");
+  const [divSearch, setDivSearch] = useState("");
+  const [divEditingId, setDivEditingId] = useState<number | null>(null);
+  const [divCampusId, setDivCampusId] = useState<string>("");
+  const [divCode, setDivCode] = useState("");
+  const [divName, setDivName] = useState("");
+  const [divStream, setDivStream] = useState<string>("NEET");
+  const [divSortOrder, setDivSortOrder] = useState("10");
+  const [divSaving, setDivSaving] = useState(false);
+
+  // Buildings state
   const [buildings, setBuildings] = useState<BuildingManagedItem[]>([]);
   const [bldCampusFilter, setBldCampusFilter] = useState<string>("ALL");
   const [bldSearch, setBldSearch] = useState("");
@@ -99,7 +111,7 @@ export default function SetupMasterPage() {
   const [bldSortOrder, setBldSortOrder] = useState<string>("10");
   const [bldSaving, setBldSaving] = useState(false);
 
-  // Rooms & Floors tab state
+  // Rooms & Floors state
   const [rooms, setRooms] = useState<RoomManagedItem[]>([]);
   const [floorOptions, setFloorOptions] = useState<string[]>(DEFAULT_FLOOR_OPTIONS);
   const [roomCampusFilter, setRoomCampusFilter] = useState<string>("ALL");
@@ -116,12 +128,30 @@ export default function SetupMasterPage() {
   const [roomActive, setRoomActive] = useState(true);
   const [roomSaving, setRoomSaving] = useState(false);
 
+  // Batches state
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [batchCampusFilter, setBatchCampusFilter] = useState<string>("ALL");
+  const [batchDivisionFilter, setBatchDivisionFilter] = useState<string>("ALL");
+  const [batchSearch, setBatchSearch] = useState("");
+  const [batchEditingId, setBatchEditingId] = useState<number | null>(null);
+  const [batchCampusId, setBatchCampusId] = useState<string>("");
+  const [batchDivisionId, setBatchDivisionId] = useState<string>("");
+  const [batchName, setBatchName] = useState("");
+  const [batchShortLabel, setBatchShortLabel] = useState("11th NEET");
+  const [batchCode, setBatchCode] = useState("");
+  const [batchActive, setBatchActive] = useState(true);
+  const [batchSaving, setBatchSaving] = useState(false);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [bootRes, batchRes, bldRes, roomRes] = await Promise.all([
-        apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap"),
-        apiRequest<{ success: boolean; data: { batches: Batch[] } }>("/ocs/batches"),
+      const [campusRes, divRes, bldRes, roomRes, batchRes] = await Promise.all([
+        apiRequest<{ success: boolean; data: { campuses: CampusManagedItem[] } }>(
+          "/ocs/campuses"
+        ),
+        apiRequest<{ success: boolean; data: { divisions: OcsDivisionManagedItem[] } }>(
+          "/ocs/divisions"
+        ),
         apiRequest<{ success: boolean; data: { buildings: BuildingManagedItem[] } }>(
           "/ocs/buildings"
         ),
@@ -129,32 +159,39 @@ export default function SetupMasterPage() {
           success: boolean;
           data: { rooms: RoomManagedItem[]; floor_options?: string[] };
         }>("/ocs/rooms"),
+        apiRequest<{ success: boolean; data: { batches: Batch[] } }>("/ocs/batches"),
       ]);
-      const boot = bootRes.data;
-      const loadedBatches = batchRes.data?.batches || [];
+
+      const loadedCampuses = campusRes.data?.campuses || [];
+      const loadedDivisions = divRes.data?.divisions || [];
       const loadedBuildings = bldRes.data?.buildings || [];
       const loadedRooms = roomRes.data?.rooms || [];
       const loadedFloors = roomRes.data?.floor_options || [];
+      const loadedBatches = batchRes.data?.batches || [];
 
-      setMeta(boot);
-      setBatches(loadedBatches);
+      setCampuses(loadedCampuses);
+      setDivisions(loadedDivisions);
       setBuildings(loadedBuildings);
       setRooms(loadedRooms);
+      setBatches(loadedBatches);
       if (loadedFloors.length > 0) {
         setFloorOptions(loadedFloors);
       }
 
-      if (boot.campuses.length > 0) {
-        const defaultCampusId = String(boot.campuses[0].id);
-        setBatchCampusId((prev) => prev || defaultCampusId);
+      if (loadedCampuses.length > 0) {
+        const defaultCampusId = String(loadedCampuses[0].id);
+        setDivCampusId((prev) => prev || defaultCampusId);
         setBldCampusId((prev) => prev || defaultCampusId);
         setRoomCampusId((prev) => prev || defaultCampusId);
-        const firstDiv = boot.ocs_divisions.find(
+        setBatchCampusId((prev) => prev || defaultCampusId);
+
+        const firstDiv = loadedDivisions.find(
           (d) => String(d.campus_id) === defaultCampusId
         );
         if (firstDiv) {
           setBatchDivisionId((prev) => prev || String(firstDiv.id));
         }
+
         const firstBld = loadedBuildings.find(
           (b) => String(b.campus_id) === defaultCampusId
         );
@@ -165,7 +202,7 @@ export default function SetupMasterPage() {
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to load setup records",
+        text: err instanceof Error ? err.message : "Failed to load setup records.",
       });
     } finally {
       setLoading(false);
@@ -183,35 +220,32 @@ export default function SetupMasterPage() {
     };
   }, [authLoading, user, loadAll]);
 
-  // Derived filtered slices
-  const filteredDivisionsForBatchForm = useMemo(() => {
-    if (!meta) return [];
-    if (!batchCampusId) return meta.ocs_divisions;
-    return meta.ocs_divisions.filter(
-      (d) => String(d.campus_id) === batchCampusId
-    );
-  }, [meta, batchCampusId]);
+  const activeCampuses = useMemo(
+    () => campuses.filter((c) => c.is_active),
+    [campuses]
+  );
 
-  const filteredBatches = useMemo(() => {
-    const q = batchSearch.trim().toLowerCase();
-    return batches.filter((b) => {
-      if (batchCampusFilter !== "ALL" && String(b.campus_id) !== batchCampusFilter) {
-        return false;
-      }
-      if (
-        batchDivisionFilter !== "ALL" &&
-        String(b.ocs_division_id || "") !== batchDivisionFilter
-      ) {
+  // Derived filters
+  const filteredCampuses = useMemo(() => {
+    const q = campusSearch.trim().toLowerCase();
+    if (!q) return campuses;
+    return campuses.filter((c) =>
+      `${c.code} ${c.name} ${c.short_name}`.toLowerCase().includes(q)
+    );
+  }, [campuses, campusSearch]);
+
+  const filteredDivisions = useMemo(() => {
+    const q = divSearch.trim().toLowerCase();
+    return divisions.filter((d) => {
+      if (divCampusFilter !== "ALL" && String(d.campus_id) !== divCampusFilter) {
         return false;
       }
       if (!q) return true;
-      return `${b.name} ${b.code} ${b.short_class_label} ${b.campus_code || ""} ${
-        b.ocs_division_name || ""
-      }`
+      return `${d.code} ${d.name} ${d.stream} ${d.campus_code || ""} ${d.campus_name || ""}`
         .toLowerCase()
         .includes(q);
     });
-  }, [batches, batchCampusFilter, batchDivisionFilter, batchSearch]);
+  }, [divisions, divCampusFilter, divSearch]);
 
   const filteredBuildings = useMemo(() => {
     const q = bldSearch.trim().toLowerCase();
@@ -260,103 +294,202 @@ export default function SetupMasterPage() {
     });
   }, [rooms, roomCampusFilter, roomBuildingFilter, roomFloorFilter, roomSearch]);
 
-  // Batch CRUD handlers
-  function resetBatchForm() {
-    setBatchEditingId(null);
-    setBatchName("");
-    setBatchCode("");
-    setBatchShortLabel("11th NEET");
-    setBatchActive(true);
-    if (meta && meta.campuses.length > 0) {
-      const cId = String(meta.campuses[0].id);
-      setBatchCampusId(cId);
-      const firstDiv = meta.ocs_divisions.find((d) => String(d.campus_id) === cId);
-      setBatchDivisionId(firstDiv ? String(firstDiv.id) : "");
-    }
+  const filteredDivisionsForBatchForm = useMemo(() => {
+    if (!batchCampusId) return divisions;
+    return divisions.filter((d) => String(d.campus_id) === batchCampusId);
+  }, [divisions, batchCampusId]);
+
+  const filteredBatches = useMemo(() => {
+    const q = batchSearch.trim().toLowerCase();
+    return batches.filter((b) => {
+      if (batchCampusFilter !== "ALL" && String(b.campus_id) !== batchCampusFilter) {
+        return false;
+      }
+      if (
+        batchDivisionFilter !== "ALL" &&
+        String(b.ocs_division_id || "") !== batchDivisionFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return `${b.name} ${b.code} ${b.short_class_label} ${b.campus_code || ""} ${
+        b.ocs_division_name || ""
+      }`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [batches, batchCampusFilter, batchDivisionFilter, batchSearch]);
+
+  // Campus CRUD
+  function resetCampusForm() {
+    setCampusEditingId(null);
+    setCampusCode("");
+    setCampusName("");
+    setCampusShortName("");
+    setCampusSortOrder("10");
+    setCampusActive(true);
   }
 
-  function startEditBatch(b: Batch) {
-    setBatchEditingId(b.id);
-    setBatchCampusId(String(b.campus_id));
-    setBatchDivisionId(b.ocs_division_id ? String(b.ocs_division_id) : "");
-    setBatchName(b.name);
-    setBatchShortLabel(b.short_class_label);
-    setBatchCode(b.code || "");
-    setBatchActive(b.is_active !== false);
+  function startEditCampus(c: CampusManagedItem) {
+    setCampusEditingId(c.id);
+    setCampusCode(c.code);
+    setCampusName(c.name);
+    setCampusShortName(c.short_name);
+    setCampusSortOrder(String(c.sort_order ?? 10));
+    setCampusActive(c.is_active !== false);
     setFeedback(null);
   }
 
-  async function handleSaveBatch(e: React.FormEvent) {
+  async function handleSaveCampus(e: React.FormEvent) {
     e.preventDefault();
-    if (!batchName.trim() || !batchShortLabel.trim() || !batchDivisionId) {
-      setFeedback({
-        type: "err",
-        text: "Select Campus & OCS Division, and enter Batch Name + Class Label.",
-      });
+    if (!campusCode.trim() || !campusName.trim()) {
+      setFeedback({ type: "err", text: "Provide Campus Code and Campus Full Name." });
       return;
     }
-    setBatchSaving(true);
+    setCampusSaving(true);
     setFeedback(null);
     try {
       const payload = {
-        campus_id: Number(batchCampusId),
-        ocs_division_id: Number(batchDivisionId),
-        name: batchName.trim(),
-        short_class_label: batchShortLabel.trim(),
-        code: batchCode.trim() || undefined,
-        is_active: batchActive,
+        code: campusCode.trim().toUpperCase(),
+        name: campusName.trim(),
+        short_name: campusShortName.trim() || campusCode.trim().toUpperCase(),
+        sort_order: Number(campusSortOrder || "10"),
+        is_active: campusActive,
       };
-      if (batchEditingId) {
-        await apiRequest(`/ocs/batches/${batchEditingId}`, {
+      if (campusEditingId) {
+        await apiRequest(`/ocs/campuses/${campusEditingId}`, {
           method: "PUT",
           body: JSON.stringify(payload),
         });
-        setFeedback({ type: "ok", text: "Batch placement updated." });
+        setFeedback({ type: "ok", text: "Campus / Wing updated cleanly." });
       } else {
-        await apiRequest("/ocs/batches", {
+        await apiRequest("/ocs/campuses", {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        setFeedback({ type: "ok", text: "Batch created under selected division." });
+        setFeedback({ type: "ok", text: "New Campus / Wing created." });
       }
-      resetBatchForm();
+      resetCampusForm();
       await loadAll();
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to save batch",
+        text: err instanceof ApiError ? err.message : "Failed to save campus.",
       });
     } finally {
-      setBatchSaving(false);
+      setCampusSaving(false);
     }
   }
 
-  async function handleDeleteBatch(b: Batch) {
+  async function handleDeleteCampus(c: CampusManagedItem) {
     setFeedback(null);
     try {
-      const res = await apiRequest<{ message: string }>(`/ocs/batches/${b.id}`, {
+      const res = await apiRequest<{ message: string }>(`/ocs/campuses/${c.id}`, {
         method: "DELETE",
       });
-      if (batchEditingId === b.id) resetBatchForm();
-      setFeedback({ type: "ok", text: res.message || "Batch removed." });
+      if (campusEditingId === c.id) resetCampusForm();
+      setFeedback({ type: "ok", text: res.message || "Campus removed." });
       await loadAll();
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to delete batch",
+        text: err instanceof ApiError ? err.message : "Failed to delete campus.",
       });
     }
   }
 
-  // Building CRUD handlers
+  // OCS Division CRUD
+  function resetDivisionForm() {
+    setDivEditingId(null);
+    setDivCode("");
+    setDivName("");
+    setDivStream("NEET");
+    setDivSortOrder("10");
+    if (campuses.length > 0) {
+      setDivCampusId(String(campuses[0].id));
+    }
+  }
+
+  function startEditDivision(d: OcsDivisionManagedItem) {
+    setDivEditingId(d.id);
+    setDivCampusId(String(d.campus_id));
+    setDivCode(d.code);
+    setDivName(d.name);
+    setDivStream(d.stream || "NEET");
+    setDivSortOrder(String(d.sort_order ?? 10));
+    setFeedback(null);
+  }
+
+  async function handleSaveDivision(e: React.FormEvent) {
+    e.preventDefault();
+    if (!divCampusId || !divCode.trim() || !divName.trim()) {
+      setFeedback({
+        type: "err",
+        text: "Select Campus / Wing and provide Division Code & Name.",
+      });
+      return;
+    }
+    setDivSaving(true);
+    setFeedback(null);
+    try {
+      const payload = {
+        campus_id: Number(divCampusId),
+        code: divCode.trim().toUpperCase(),
+        name: divName.trim(),
+        stream: divStream,
+        sort_order: Number(divSortOrder || "10"),
+      };
+      if (divEditingId) {
+        await apiRequest(`/ocs/divisions/${divEditingId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "OCS Division Sheet updated cleanly." });
+      } else {
+        await apiRequest("/ocs/divisions", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "New OCS Division Sheet created." });
+      }
+      resetDivisionForm();
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to save OCS division.",
+      });
+    } finally {
+      setDivSaving(false);
+    }
+  }
+
+  async function handleDeleteDivision(d: OcsDivisionManagedItem) {
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ message: string }>(`/ocs/divisions/${d.id}`, {
+        method: "DELETE",
+      });
+      if (divEditingId === d.id) resetDivisionForm();
+      setFeedback({ type: "ok", text: res.message || "OCS Division removed." });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to remove OCS division.",
+      });
+    }
+  }
+
+  // Building CRUD
   function resetBuildingForm() {
     setBldEditingId(null);
     setBldCode("");
     setBldName("");
     setBldStream("NEET");
     setBldSortOrder("10");
-    if (meta && meta.campuses.length > 0) {
-      setBldCampusId(String(meta.campuses[0].id));
+    if (campuses.length > 0) {
+      setBldCampusId(String(campuses[0].id));
     }
   }
 
@@ -407,7 +540,7 @@ export default function SetupMasterPage() {
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to save building",
+        text: err instanceof ApiError ? err.message : "Failed to save building.",
       });
     } finally {
       setBldSaving(false);
@@ -426,12 +559,12 @@ export default function SetupMasterPage() {
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to delete building",
+        text: err instanceof ApiError ? err.message : "Failed to delete building.",
       });
     }
   }
 
-  // Room & Floor CRUD handlers
+  // Room & Floor CRUD
   function resetRoomForm() {
     setRoomEditingId(null);
     setRoomNo("");
@@ -492,7 +625,7 @@ export default function SetupMasterPage() {
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to save room",
+        text: err instanceof ApiError ? err.message : "Failed to save room.",
       });
     } finally {
       setRoomSaving(false);
@@ -511,109 +644,214 @@ export default function SetupMasterPage() {
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to delete room",
+        text: err instanceof ApiError ? err.message : "Failed to delete room.",
+      });
+    }
+  }
+
+  // Batch CRUD
+  function resetBatchForm() {
+    setBatchEditingId(null);
+    setBatchName("");
+    setBatchCode("");
+    setBatchShortLabel("11th NEET");
+    setBatchActive(true);
+    if (campuses.length > 0) {
+      const cId = String(campuses[0].id);
+      setBatchCampusId(cId);
+      const firstDiv = divisions.find((d) => String(d.campus_id) === cId);
+      setBatchDivisionId(firstDiv ? String(firstDiv.id) : "");
+    }
+  }
+
+  function startEditBatch(b: Batch) {
+    setBatchEditingId(b.id);
+    setBatchCampusId(String(b.campus_id));
+    setBatchDivisionId(b.ocs_division_id ? String(b.ocs_division_id) : "");
+    setBatchName(b.name);
+    setBatchShortLabel(b.short_class_label);
+    setBatchCode(b.code || "");
+    setBatchActive(b.is_active !== false);
+    setFeedback(null);
+  }
+
+  async function handleSaveBatch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!batchName.trim() || !batchShortLabel.trim() || !batchDivisionId) {
+      setFeedback({
+        type: "err",
+        text: "Select Campus & OCS Division, and enter Batch Name + Class Label.",
+      });
+      return;
+    }
+    setBatchSaving(true);
+    setFeedback(null);
+    try {
+      const payload = {
+        campus_id: Number(batchCampusId),
+        ocs_division_id: Number(batchDivisionId),
+        name: batchName.trim(),
+        short_class_label: batchShortLabel.trim(),
+        code: batchCode.trim() || undefined,
+        is_active: batchActive,
+      };
+      if (batchEditingId) {
+        await apiRequest(`/ocs/batches/${batchEditingId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "Batch placement updated." });
+      } else {
+        await apiRequest("/ocs/batches", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "Batch created under selected division." });
+      }
+      resetBatchForm();
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to save batch.",
+      });
+    } finally {
+      setBatchSaving(false);
+    }
+  }
+
+  async function handleDeleteBatch(b: Batch) {
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ message: string }>(`/ocs/batches/${b.id}`, {
+        method: "DELETE",
+      });
+      if (batchEditingId === b.id) resetBatchForm();
+      setFeedback({ type: "ok", text: res.message || "Batch removed." });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to delete batch.",
       });
     }
   }
 
   if (authLoading || !user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f1f5f9]">
-        <LoadingState label="Loading Setup Workspace..." />
-      </div>
-    );
+    return <LoadingState label="Loading Master Topology Setup..." />;
   }
+
+  const tabs: Array<{ id: SetupTab; label: string; count: number; icon: React.ReactNode }> = [
+    {
+      id: "campuses",
+      label: "Campuses / Wings",
+      count: campuses.length,
+      icon: <MapPin className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "divisions",
+      label: "OCS Divisions",
+      count: divisions.length,
+      icon: <Grid3X3 className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "buildings",
+      label: "Buildings & Blocks",
+      count: buildings.length,
+      icon: <Building2 className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "rooms",
+      label: "Rooms & Floors",
+      count: rooms.length,
+      icon: <DoorOpen className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "batches",
+      label: "Batches",
+      count: batches.length,
+      icon: <Users className="w-3.5 h-3.5" />,
+    },
+  ];
+
+  const inputCls =
+    "w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none font-medium text-[#010440]";
+  const selectCls =
+    "w-full px-2.5 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none font-semibold text-[#010440]";
+  const labelCls = "block text-[10px] font-bold uppercase text-[#4B71BF] mb-1";
 
   return (
     <AppShell
       user={user}
-      title="Buildings, Rooms & Batches"
-      subtitle="Master campus infrastructure, floor placement, and OCS division batches"
+      title="Campus, Divisions & Setup"
+      subtitle="Master directory for Campuses / Wings, OCS Division Sheets, Buildings, Rooms / Floors, and Batches"
+      headerActions={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Link
+            href="/ocs"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold btn-tactile"
+          >
+            <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF]" />
+            OCS Scheduler
+          </Link>
+          <Link
+            href="/floor"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold btn-tactile"
+          >
+            <Layers className="w-3.5 h-3.5 text-[#3B4FBF]" />
+            Floor Monitor
+          </Link>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold btn-tactile"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#3B4FBF] ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
+      }
     >
-      <div className="space-y-4">
-        {/* Top Tab Navigation + Quick Links */}
-        <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("batches");
-                setFeedback(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border-0 transition-colors ${
-                activeTab === "batches"
-                  ? "bg-[#1e3a8a] !text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              Batches & Divisions ({batches.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("buildings");
-                setFeedback(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border-0 transition-colors ${
-                activeTab === "buildings"
-                  ? "bg-[#1e3a8a] !text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              Buildings & Blocks ({buildings.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("rooms");
-                setFeedback(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border-0 transition-colors ${
-                activeTab === "rooms"
-                  ? "bg-[#1e3a8a] !text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              <DoorOpen className="w-3.5 h-3.5" />
-              Rooms & Floors ({rooms.length})
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/ocs"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold"
-            >
-              <CalendarDays className="w-3.5 h-3.5 text-[#1e3a8a]" />
-              OCS Scheduler
-            </Link>
-            <Link
-              href="/floor"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#1e3a8a]" />
-              Floor Monitor
-            </Link>
-            <button
-              type="button"
-              onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border-0"
-              title="Refresh data"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-              Refresh
-            </button>
+      <div className="w-full space-y-4">
+        {/* Master Category Tab Strip */}
+        <div className="card-clean rounded-md p-3 bg-white">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(t.id);
+                  setFeedback(null);
+                }}
+                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                  activeTab === t.id
+                    ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+                <span
+                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] tabular-nums ${
+                    activeTab === t.id
+                      ? "bg-white/20 !text-white"
+                      : "bg-white border border-slate-200 text-[#4B71BF]"
+                  }`}
+                >
+                  {t.count}
+                </span>
+              </button>
+            ))}
           </div>
         </div>
 
         {feedback && (
           <div
-            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
               feedback.type === "ok"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                : "bg-rose-50 border-rose-200 text-rose-800"
+                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                : "bg-rose-50 border-rose-300 text-rose-800"
             }`}
           >
             <div className="flex items-center gap-2">
@@ -623,271 +861,199 @@ export default function SetupMasterPage() {
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="text-[11px] font-bold opacity-70 hover:opacity-100 border-0 bg-transparent"
+              className="text-xs underline border-0 bg-transparent"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {loading && !meta ? (
-          <LoadingState label="Loading campuses, divisions, buildings, rooms & batches..." compact />
+        {loading && campuses.length === 0 ? (
+          <LoadingState
+            label="Loading Campuses, OCS Divisions, Buildings, Rooms & Batches..."
+            compact
+          />
         ) : (
           <>
-            {/* TAB 1: BATCHES & DIVISIONS */}
-            {activeTab === "batches" && (
+            {/* TAB 1: CAMPUSES / WINGS */}
+            {activeTab === "campuses" && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-                {/* Create / Edit Batch Card */}
                 <form
-                  onSubmit={handleSaveBatch}
-                  className="xl:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-3 h-fit"
+                  onSubmit={handleSaveCampus}
+                  className="xl:col-span-4 card-clean rounded-md p-4 bg-white space-y-3 h-fit"
                 >
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                    <h2 className="text-sm font-bold text-[#0f172a]">
-                      {batchEditingId ? "Edit Batch Placement" : "Create Batch & Division"}
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2.5">
+                    <h2 className="text-sm font-bold text-[#010440]">
+                      {campusEditingId ? "Edit Campus / Wing" : "Create Campus / Wing"}
                     </h2>
-                    {batchEditingId && (
+                    {campusEditingId && (
                       <button
                         type="button"
-                        onClick={resetBatchForm}
-                        className="text-xs font-semibold text-slate-600 hover:text-slate-900 border-0 bg-transparent"
+                        onClick={resetCampusForm}
+                        className="text-[11px] font-semibold text-[#3B4FBF] hover:underline border-0 bg-transparent"
                       >
                         Cancel Edit
                       </button>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Campus / Wing
-                      </label>
-                      <select
-                        value={batchCampusId}
-                        onChange={(e) => {
-                          const cId = e.target.value;
-                          setBatchCampusId(cId);
-                          const firstDiv = meta?.ocs_divisions.find(
-                            (d) => String(d.campus_id) === cId
-                          );
-                          setBatchDivisionId(firstDiv ? String(firstDiv.id) : "");
-                        }}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                      <label className={labelCls}>Campus Code</label>
+                      <input
+                        type="text"
+                        value={campusCode}
+                        onChange={(e) => setCampusCode(e.target.value.toUpperCase())}
+                        placeholder="e.g. PARC or KOTA"
+                        className={`${inputCls} font-mono uppercase`}
                         required
-                      >
-                        {meta?.campuses.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.code} — {c.name}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
-
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        OCS Division Sheet
-                      </label>
-                      <select
-                        value={batchDivisionId}
-                        onChange={(e) => setBatchDivisionId(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                        required
-                      >
-                        <option value="">Select OCS Division...</option>
-                        {filteredDivisionsForBatchForm.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name} ({d.stream})
-                          </option>
-                        ))}
-                      </select>
+                      <label className={labelCls}>Short Label</label>
+                      <input
+                        type="text"
+                        value={campusShortName}
+                        onChange={(e) => setCampusShortName(e.target.value)}
+                        placeholder="e.g. PaRC"
+                        className={inputCls}
+                      />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                      Batch Display Name
-                    </label>
+                    <label className={labelCls}>Campus / Wing Full Name</label>
                     <input
                       type="text"
-                      value={batchName}
-                      onChange={(e) => setBatchName(e.target.value)}
-                      placeholder="e.g. J-Igniters Phase-Beta (EM)"
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                      value={campusName}
+                      onChange={(e) => setCampusName(e.target.value)}
+                      placeholder="e.g. Palwas Road Campus"
+                      className={inputCls}
                       required
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2.5 items-end">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Class Label
-                      </label>
+                      <label className={labelCls}>Sort Order</label>
                       <input
-                        type="text"
-                        list="setup-short-class-list"
-                        value={batchShortLabel}
-                        onChange={(e) => setBatchShortLabel(e.target.value)}
-                        placeholder="e.g. 11th JEE"
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                        required
-                      />
-                      <datalist id="setup-short-class-list">
-                        {SHORT_CLASS_SUGGESTIONS.map((s) => (
-                          <option key={s} value={s} />
-                        ))}
-                      </datalist>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Batch Code (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={batchCode}
-                        onChange={(e) => setBatchCode(e.target.value)}
-                        placeholder="Auto if blank"
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={campusSortOrder}
+                        onChange={(e) => setCampusSortOrder(e.target.value)}
+                        className={inputCls}
                       />
                     </div>
-                  </div>
-
-                  {batchEditingId && (
-                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 pt-1">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#010440] pb-2">
                       <input
                         type="checkbox"
-                        checked={batchActive}
-                        onChange={(e) => setBatchActive(e.target.checked)}
-                        className="rounded border-slate-300"
+                        checked={campusActive}
+                        onChange={(e) => setCampusActive(e.target.checked)}
+                        className="rounded border-slate-300 text-[#3B4FBF]"
                       />
-                      Batch is active for scheduling
+                      Active Wing
                     </label>
-                  )}
+                  </div>
 
                   <button
                     type="submit"
-                    disabled={batchSaving}
-                    className="w-full h-9 rounded-lg bg-[#1e3a8a] hover:bg-[#172554] !text-white text-xs font-bold border-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    disabled={campusSaving}
+                    className="w-full py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    {batchSaving
+                    {campusSaving
                       ? "Saving..."
-                      : batchEditingId
-                        ? "Update Batch Placement"
-                        : "Create Batch"}
+                      : campusEditingId
+                        ? "Update Campus / Wing"
+                        : "Create Campus / Wing"}
                   </button>
                 </form>
 
-                {/* Batches Table Card */}
-                <div className="xl:col-span-8 bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <div className="xl:col-span-8 card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#010440] inline-flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Campuses &amp; Wings Directory ({filteredCampuses.length})
+                    </span>
+                    <div className="relative sm:w-64">
+                      <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
                       <input
                         type="text"
-                        value={batchSearch}
-                        onChange={(e) => setBatchSearch(e.target.value)}
-                        placeholder="Search batch, code or label..."
-                        className="w-full h-9 pl-8 pr-2.5 rounded-lg border border-slate-200 text-xs font-semibold"
+                        value={campusSearch}
+                        onChange={(e) => setCampusSearch(e.target.value)}
+                        placeholder="Search code or name..."
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                       />
                     </div>
-                    <select
-                      value={batchCampusFilter}
-                      onChange={(e) => {
-                        setBatchCampusFilter(e.target.value);
-                        setBatchDivisionFilter("ALL");
-                      }}
-                      className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
-                    >
-                      <option value="ALL">All Campuses</option>
-                      {meta?.campuses.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.code} — {c.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={batchDivisionFilter}
-                      onChange={(e) => setBatchDivisionFilter(e.target.value)}
-                      className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
-                    >
-                      <option value="ALL">All OCS Divisions</option>
-                      {(batchCampusFilter === "ALL"
-                        ? meta?.ocs_divisions
-                        : meta?.ocs_divisions.filter(
-                            (d) => String(d.campus_id) === batchCampusFilter
-                          )
-                      )?.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name}
-                        </option>
-                      ))}
-                    </select>
                   </div>
 
-                  {filteredBatches.length === 0 ? (
-                    <div className="border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
-                      <div className="font-bold text-slate-800">No batches match current filter</div>
-                      <p className="mt-1">
-                        Create a new batch on the left or widen the campus/division filter.
-                      </p>
+                  {filteredCampuses.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No campuses match your search. Create one on the left.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 text-[11px] font-bold uppercase text-slate-600 border-b border-slate-200">
-                            <th className="px-3 py-2">Batch & Code</th>
-                            <th className="px-3 py-2">Campus / OCS Division</th>
-                            <th className="px-3 py-2">Class Label</th>
-                            <th className="px-3 py-2 text-center">Slots</th>
-                            <th className="px-3 py-2 text-right">Actions</th>
+                    <div className="overflow-x-auto ocs-scroll">
+                      <table className="w-full text-left text-xs tabular-nums">
+                        <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <tr>
+                            <th className="px-3 py-2.5">Code &amp; Name</th>
+                            <th className="px-3 py-2.5 text-center">Divisions</th>
+                            <th className="px-3 py-2.5 text-center">Buildings</th>
+                            <th className="px-3 py-2.5 text-center">Rooms</th>
+                            <th className="px-3 py-2.5 text-center">Batches</th>
+                            <th className="px-3 py-2.5 text-center">Status</th>
+                            <th className="px-3 py-2.5 text-right">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {filteredBatches.map((b) => (
-                            <tr
-                              key={b.id}
-                              className={b.is_active === false ? "bg-slate-50/70 opacity-75" : ""}
-                            >
+                        <tbody className="divide-y divide-[#CCD3D9]/60">
+                          {filteredCampuses.map((c) => (
+                            <tr key={c.id} className={c.is_active ? "" : "bg-[#F6F8FA] opacity-75"}>
                               <td className="px-3 py-2">
-                                <div className="font-bold text-slate-900">{b.name}</div>
-                                <div className="text-[11px] font-mono text-slate-500">
-                                  {b.code}
-                                  {b.is_active === false ? " · ARCHIVED" : ""}
+                                <div className="font-bold text-[#010440]">
+                                  {c.code}{" "}
+                                  <span className="font-normal text-slate-500">({c.short_name})</span>
                                 </div>
+                                <div className="text-[11px] text-slate-600">{c.name}</div>
                               </td>
-                              <td className="px-3 py-2">
-                                <div className="font-semibold text-slate-800">
-                                  {b.ocs_division_name || "Unassigned Division"}
-                                </div>
-                                <div className="text-[11px] text-slate-500">
-                                  Campus: {b.campus_code || b.campus_id}
-                                </div>
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
+                                {c.divisions_count ?? 0}
                               </td>
-                              <td className="px-3 py-2">
-                                <span className="inline-flex px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[11px] font-bold">
-                                  {b.short_class_label}
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
+                                {c.buildings_count ?? 0}
+                              </td>
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
+                                {c.rooms_count ?? 0}
+                              </td>
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
+                                {c.batches_count ?? 0}
+                              </td>
+                              <td className="px-3 py-2 text-center">
+                                <span
+                                  className={`inline-flex px-2 py-0.5 rounded-[4px] text-[10px] font-bold ${
+                                    c.is_active
+                                      ? "bg-[#99A637]/20 text-[#495113]"
+                                      : "bg-slate-200 text-slate-700"
+                                  }`}
+                                >
+                                  {c.is_active ? "ACTIVE" : "INACTIVE"}
                                 </span>
                               </td>
-                              <td className="px-3 py-2 text-center font-bold text-slate-700">
-                                {b.slots_count ?? 0}
-                              </td>
-                              <td className="px-3 py-2 text-right">
+                              <td className="px-3 py-2 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
-                                    onClick={() => startEditBatch(b)}
-                                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border-0"
-                                    title="Edit batch"
+                                    onClick={() => startEditCampus(c)}
+                                    className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
+                                    title="Edit campus"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => void handleDeleteBatch(b)}
-                                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border-0"
-                                    title="Remove or archive batch"
+                                    onClick={() => void handleDeleteCampus(c)}
+                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                    title="Remove campus (when unused)"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -903,22 +1069,22 @@ export default function SetupMasterPage() {
               </div>
             )}
 
-            {/* TAB 2: BUILDINGS & BLOCKS */}
-            {activeTab === "buildings" && (
+            {/* TAB 2: OCS DIVISIONS / SHEETS */}
+            {activeTab === "divisions" && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
                 <form
-                  onSubmit={handleSaveBuilding}
-                  className="xl:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-3 h-fit"
+                  onSubmit={handleSaveDivision}
+                  className="xl:col-span-4 card-clean rounded-md p-4 bg-white space-y-3 h-fit"
                 >
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                    <h2 className="text-sm font-bold text-[#0f172a]">
-                      {bldEditingId ? "Edit Building / Block" : "Create Building / Block"}
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2.5">
+                    <h2 className="text-sm font-bold text-[#010440]">
+                      {divEditingId ? "Edit OCS Division Sheet" : "Create OCS Division Sheet"}
                     </h2>
-                    {bldEditingId && (
+                    {divEditingId && (
                       <button
                         type="button"
-                        onClick={resetBuildingForm}
-                        className="text-xs font-semibold text-slate-600 hover:text-slate-900 border-0 bg-transparent"
+                        onClick={resetDivisionForm}
+                        className="text-[11px] font-semibold text-[#3B4FBF] hover:underline border-0 bg-transparent"
                       >
                         Cancel Edit
                       </button>
@@ -926,16 +1092,14 @@ export default function SetupMasterPage() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                      Campus / Wing
-                    </label>
+                    <label className={labelCls}>Campus / Wing</label>
                     <select
-                      value={bldCampusId}
-                      onChange={(e) => setBldCampusId(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                      value={divCampusId}
+                      onChange={(e) => setDivCampusId(e.target.value)}
+                      className={selectCls}
                       required
                     >
-                      {meta?.campuses.map((c) => (
+                      {activeCampuses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.code} — {c.name}
                         </option>
@@ -945,28 +1109,24 @@ export default function SetupMasterPage() {
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Building Code
-                      </label>
+                      <label className={labelCls}>Division Code</label>
                       <input
                         type="text"
-                        value={bldCode}
-                        onChange={(e) => setBldCode(e.target.value.toUpperCase())}
-                        placeholder="e.g. B5 or BLOCK-A"
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-bold uppercase text-slate-900"
+                        value={divCode}
+                        onChange={(e) => setDivCode(e.target.value.toUpperCase())}
+                        placeholder="e.g. PARC_FOUNDATION"
+                        className={`${inputCls} font-mono uppercase`}
                         required
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Primary Stream
-                      </label>
+                      <label className={labelCls}>Stream</label>
                       <select
-                        value={bldStream}
-                        onChange={(e) => setBldStream(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        value={divStream}
+                        onChange={(e) => setDivStream(e.target.value)}
+                        className={selectCls}
                       >
-                        {STREAM_OPTIONS.map((s) => (
+                        {DIVISION_STREAMS.map((s) => (
                           <option key={s} value={s}>
                             {s}
                           </option>
@@ -977,29 +1137,226 @@ export default function SetupMasterPage() {
 
                   <div className="grid grid-cols-3 gap-2.5">
                     <div className="col-span-2">
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Building Display Name
-                      </label>
+                      <label className={labelCls}>OCS Division Display Name</label>
+                      <input
+                        type="text"
+                        value={divName}
+                        onChange={(e) => setDivName(e.target.value)}
+                        placeholder="e.g. PaRC — Foundation Division"
+                        className={inputCls}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Sort Order</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={divSortOrder}
+                        onChange={(e) => setDivSortOrder(e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={divSaving}
+                    className="w-full py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {divSaving
+                      ? "Saving..."
+                      : divEditingId
+                        ? "Update OCS Division Sheet"
+                        : "Create OCS Division Sheet"}
+                  </button>
+                </form>
+
+                <div className="xl:col-span-8 card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
+                      <input
+                        type="text"
+                        value={divSearch}
+                        onChange={(e) => setDivSearch(e.target.value)}
+                        placeholder="Search OCS division code, name or stream..."
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      />
+                    </div>
+                    <select
+                      value={divCampusFilter}
+                      onChange={(e) => setDivCampusFilter(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    >
+                      <option value="ALL">All Campuses / Wings</option>
+                      {campuses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} — {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {filteredDivisions.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No OCS divisions match your filter. Create a sheet on the left.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto ocs-scroll">
+                      <table className="w-full text-left text-xs tabular-nums">
+                        <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <tr>
+                            <th className="px-3 py-2.5">Division Name &amp; Code</th>
+                            <th className="px-3 py-2.5">Campus / Wing</th>
+                            <th className="px-3 py-2.5">Stream</th>
+                            <th className="px-3 py-2.5 text-center">Batches</th>
+                            <th className="px-3 py-2.5 text-center">Slots</th>
+                            <th className="px-3 py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#CCD3D9]/60">
+                          {filteredDivisions.map((d) => (
+                            <tr key={d.id}>
+                              <td className="px-3 py-2">
+                                <div className="font-bold text-[#010440]">{d.name}</div>
+                                <div className="text-[11px] font-mono text-slate-500">
+                                  {d.code} · order {d.sort_order}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 font-semibold text-[#010440]">
+                                {d.campus_code || d.campus_name || d.campus_id}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold">
+                                  {d.stream}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
+                                {d.batches_count ?? 0}
+                              </td>
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
+                                {d.slots_count ?? 0}
+                              </td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditDivision(d)}
+                                    className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
+                                    title="Edit division"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteDivision(d)}
+                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                    title="Delete division (only when empty)"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: BUILDINGS & BLOCKS */}
+            {activeTab === "buildings" && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                <form
+                  onSubmit={handleSaveBuilding}
+                  className="xl:col-span-4 card-clean rounded-md p-4 bg-white space-y-3 h-fit"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2.5">
+                    <h2 className="text-sm font-bold text-[#010440]">
+                      {bldEditingId ? "Edit Building / Block" : "Create Building / Block"}
+                    </h2>
+                    {bldEditingId && (
+                      <button
+                        type="button"
+                        onClick={resetBuildingForm}
+                        className="text-[11px] font-semibold text-[#3B4FBF] hover:underline border-0 bg-transparent"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Campus / Wing</label>
+                    <select
+                      value={bldCampusId}
+                      onChange={(e) => setBldCampusId(e.target.value)}
+                      className={selectCls}
+                      required
+                    >
+                      {activeCampuses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} — {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={labelCls}>Building Code</label>
+                      <input
+                        type="text"
+                        value={bldCode}
+                        onChange={(e) => setBldCode(e.target.value.toUpperCase())}
+                        placeholder="e.g. B5 or BLOCK-A"
+                        className={`${inputCls} font-mono uppercase`}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Primary Stream</label>
+                      <select
+                        value={bldStream}
+                        onChange={(e) => setBldStream(e.target.value)}
+                        className={selectCls}
+                      >
+                        {BUILDING_STREAMS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="col-span-2">
+                      <label className={labelCls}>Building Display Name</label>
                       <input
                         type="text"
                         value={bldName}
                         onChange={(e) => setBldName(e.target.value)}
                         placeholder="e.g. Academic Block B5"
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        className={inputCls}
                         required
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Sort Order
-                      </label>
+                      <label className={labelCls}>Sort Order</label>
                       <input
                         type="number"
                         min={0}
                         max={999}
                         value={bldSortOrder}
                         onChange={(e) => setBldSortOrder(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        className={inputCls}
                       />
                     </div>
                   </div>
@@ -1007,7 +1364,7 @@ export default function SetupMasterPage() {
                   <button
                     type="submit"
                     disabled={bldSaving}
-                    className="w-full h-9 rounded-lg bg-[#1e3a8a] hover:bg-[#172554] !text-white text-xs font-bold border-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="w-full py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     {bldSaving
@@ -1018,25 +1375,25 @@ export default function SetupMasterPage() {
                   </button>
                 </form>
 
-                <div className="xl:col-span-8 bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="xl:col-span-8 card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                      <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
                       <input
                         type="text"
                         value={bldSearch}
                         onChange={(e) => setBldSearch(e.target.value)}
                         placeholder="Search building code, name or stream..."
-                        className="w-full h-9 pl-8 pr-2.5 rounded-lg border border-slate-200 text-xs font-semibold"
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                       />
                     </div>
                     <select
                       value={bldCampusFilter}
                       onChange={(e) => setBldCampusFilter(e.target.value)}
-                      className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                     >
-                      <option value="ALL">All Campuses</option>
-                      {meta?.campuses.map((c) => (
+                      <option value="ALL">All Campuses / Wings</option>
+                      {campuses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.code} — {c.name}
                         </option>
@@ -1045,52 +1402,49 @@ export default function SetupMasterPage() {
                   </div>
 
                   {filteredBuildings.length === 0 ? (
-                    <div className="border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
-                      <div className="font-bold text-slate-800">No buildings found</div>
-                      <p className="mt-1">
-                        Create a building block on the left to start assigning rooms and floors.
-                      </p>
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No buildings found. Create a building block on the left.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 text-[11px] font-bold uppercase text-slate-600 border-b border-slate-200">
-                            <th className="px-3 py-2">Code & Name</th>
-                            <th className="px-3 py-2">Campus</th>
-                            <th className="px-3 py-2">Stream</th>
-                            <th className="px-3 py-2 text-center">Rooms</th>
-                            <th className="px-3 py-2 text-center">Order</th>
-                            <th className="px-3 py-2 text-right">Actions</th>
+                    <div className="overflow-x-auto ocs-scroll">
+                      <table className="w-full text-left text-xs tabular-nums">
+                        <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <tr>
+                            <th className="px-3 py-2.5">Code &amp; Name</th>
+                            <th className="px-3 py-2.5">Campus</th>
+                            <th className="px-3 py-2.5">Stream</th>
+                            <th className="px-3 py-2.5 text-center">Rooms</th>
+                            <th className="px-3 py-2.5 text-center">Order</th>
+                            <th className="px-3 py-2.5 text-right">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-[#CCD3D9]/60">
                           {filteredBuildings.map((b) => (
                             <tr key={b.id}>
                               <td className="px-3 py-2">
-                                <div className="font-bold text-slate-900">{b.code}</div>
-                                <div className="text-[11px] text-slate-500">{b.name}</div>
+                                <div className="font-bold text-[#010440]">{b.code}</div>
+                                <div className="text-[11px] text-slate-600">{b.name}</div>
                               </td>
-                              <td className="px-3 py-2 font-semibold text-slate-700">
+                              <td className="px-3 py-2 font-semibold text-[#010440]">
                                 {b.campus_code || b.campus_name || b.campus_id}
                               </td>
                               <td className="px-3 py-2">
-                                <span className="inline-flex px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold">
                                   {b.stream}
                                 </span>
                               </td>
-                              <td className="px-3 py-2 text-center font-bold text-slate-700">
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
                                 {b.rooms_count ?? 0}
                               </td>
                               <td className="px-3 py-2 text-center text-slate-500">
                                 {b.sort_order}
                               </td>
-                              <td className="px-3 py-2 text-right">
+                              <td className="px-3 py-2 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() => startEditBuilding(b)}
-                                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border-0"
+                                    className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
                                     title="Edit building"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
@@ -1098,7 +1452,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteBuilding(b)}
-                                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border-0"
+                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                     title="Delete building (only when empty)"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1115,22 +1469,22 @@ export default function SetupMasterPage() {
               </div>
             )}
 
-            {/* TAB 3: ROOMS & FLOORS */}
+            {/* TAB 4: ROOMS & FLOORS */}
             {activeTab === "rooms" && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
                 <form
                   onSubmit={handleSaveRoom}
-                  className="xl:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-3 h-fit"
+                  className="xl:col-span-4 card-clean rounded-md p-4 bg-white space-y-3 h-fit"
                 >
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                    <h2 className="text-sm font-bold text-[#0f172a]">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2.5">
+                    <h2 className="text-sm font-bold text-[#010440]">
                       {roomEditingId ? "Edit Room & Floor" : "Create Room & Assign Floor"}
                     </h2>
                     {roomEditingId && (
                       <button
                         type="button"
                         onClick={resetRoomForm}
-                        className="text-xs font-semibold text-slate-600 hover:text-slate-900 border-0 bg-transparent"
+                        className="text-[11px] font-semibold text-[#3B4FBF] hover:underline border-0 bg-transparent"
                       >
                         Cancel Edit
                       </button>
@@ -1139,9 +1493,7 @@ export default function SetupMasterPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Campus / Wing
-                      </label>
+                      <label className={labelCls}>Campus / Wing</label>
                       <select
                         value={roomCampusId}
                         onChange={(e) => {
@@ -1152,10 +1504,10 @@ export default function SetupMasterPage() {
                           );
                           setRoomBuildingId(firstBld ? String(firstBld.id) : "");
                         }}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        className={selectCls}
                         required
                       >
-                        {meta?.campuses.map((c) => (
+                        {activeCampuses.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.code} — {c.name}
                           </option>
@@ -1164,13 +1516,11 @@ export default function SetupMasterPage() {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Building / Block
-                      </label>
+                      <label className={labelCls}>Building / Block</label>
                       <select
                         value={roomBuildingId}
                         onChange={(e) => setRoomBuildingId(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        className={selectCls}
                         required
                       >
                         <option value="">Select Building...</option>
@@ -1185,26 +1535,22 @@ export default function SetupMasterPage() {
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Room No. / Label
-                      </label>
+                      <label className={labelCls}>Room No. / Label</label>
                       <input
                         type="text"
                         value={roomNo}
                         onChange={(e) => setRoomNo(e.target.value)}
-                        placeholder="e.g. B5-305 or Room 204"
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-900"
+                        placeholder="e.g. B5-305"
+                        className={`${inputCls} font-mono`}
                         required
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Floor Assignment
-                      </label>
+                      <label className={labelCls}>Floor Assignment</label>
                       <select
                         value={roomFloorLabel}
                         onChange={(e) => setRoomFloorLabel(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        className={selectCls}
                         required
                       >
                         {floorOptions.map((fl) => (
@@ -1218,13 +1564,11 @@ export default function SetupMasterPage() {
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Room Type
-                      </label>
+                      <label className={labelCls}>Room Type</label>
                       <select
                         value={roomType}
                         onChange={(e) => setRoomType(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        className={selectCls}
                       >
                         {ROOM_TYPE_OPTIONS.map((rt) => (
                           <option key={rt} value={rt}>
@@ -1234,9 +1578,7 @@ export default function SetupMasterPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Capacity (Optional)
-                      </label>
+                      <label className={labelCls}>Capacity (Optional)</label>
                       <input
                         type="number"
                         min={1}
@@ -1244,27 +1586,27 @@ export default function SetupMasterPage() {
                         value={roomCapacity}
                         onChange={(e) => setRoomCapacity(e.target.value)}
                         placeholder="e.g. 120"
-                        className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
+                        className={inputCls}
                       />
                     </div>
                   </div>
 
                   {roomEditingId && (
-                    <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 pt-1">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#010440] pt-1">
                       <input
                         type="checkbox"
                         checked={roomActive}
                         onChange={(e) => setRoomActive(e.target.checked)}
-                        className="rounded border-slate-300"
+                        className="rounded border-slate-300 text-[#3B4FBF]"
                       />
-                      Room is active in schedule matrix
+                      Room active in schedule matrix
                     </label>
                   )}
 
                   <button
                     type="submit"
                     disabled={roomSaving}
-                    className="w-full h-9 rounded-lg bg-[#1e3a8a] hover:bg-[#172554] !text-white text-xs font-bold border-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="w-full py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     {roomSaving
@@ -1275,16 +1617,16 @@ export default function SetupMasterPage() {
                   </button>
                 </form>
 
-                <div className="xl:col-span-8 bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="xl:col-span-8 card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                     <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                      <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
                       <input
                         type="text"
                         value={roomSearch}
                         onChange={(e) => setRoomSearch(e.target.value)}
                         placeholder="Search room or floor..."
-                        className="w-full h-9 pl-8 pr-2.5 rounded-lg border border-slate-200 text-xs font-semibold"
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
                       />
                     </div>
                     <select
@@ -1293,10 +1635,10 @@ export default function SetupMasterPage() {
                         setRoomCampusFilter(e.target.value);
                         setRoomBuildingFilter("ALL");
                       }}
-                      className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                     >
                       <option value="ALL">All Campuses</option>
-                      {meta?.campuses.map((c) => (
+                      {campuses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.code} — {c.name}
                         </option>
@@ -1305,7 +1647,7 @@ export default function SetupMasterPage() {
                     <select
                       value={roomBuildingFilter}
                       onChange={(e) => setRoomBuildingFilter(e.target.value)}
-                      className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                     >
                       <option value="ALL">All Buildings</option>
                       {buildingsForRoomFilter.map((b) => (
@@ -1317,7 +1659,7 @@ export default function SetupMasterPage() {
                     <select
                       value={roomFloorFilter}
                       onChange={(e) => setRoomFloorFilter(e.target.value)}
-                      className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                     >
                       <option value="ALL">All Floors</option>
                       {floorOptions.map((fl) => (
@@ -1329,40 +1671,37 @@ export default function SetupMasterPage() {
                   </div>
 
                   {filteredRooms.length === 0 ? (
-                    <div className="border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
-                      <div className="font-bold text-slate-800">No rooms match filter</div>
-                      <p className="mt-1">
-                        Create a new room on the left or change the Building / Floor filter.
-                      </p>
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No rooms match filter. Create a room on the left or change filters.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 text-[11px] font-bold uppercase text-slate-600 border-b border-slate-200">
-                            <th className="px-3 py-2">Room No.</th>
-                            <th className="px-3 py-2">Building & Campus</th>
-                            <th className="px-3 py-2">Floor</th>
-                            <th className="px-3 py-2">Type</th>
-                            <th className="px-3 py-2 text-center">Slots</th>
-                            <th className="px-3 py-2 text-right">Actions</th>
+                    <div className="overflow-x-auto ocs-scroll">
+                      <table className="w-full text-left text-xs tabular-nums">
+                        <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <tr>
+                            <th className="px-3 py-2.5">Room No.</th>
+                            <th className="px-3 py-2.5">Building &amp; Campus</th>
+                            <th className="px-3 py-2.5">Floor</th>
+                            <th className="px-3 py-2.5">Type</th>
+                            <th className="px-3 py-2.5 text-center">Slots</th>
+                            <th className="px-3 py-2.5 text-right">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-[#CCD3D9]/60">
                           {filteredRooms.map((r) => (
                             <tr
                               key={r.id}
-                              className={r.is_active === false ? "bg-slate-50/70 opacity-75" : ""}
+                              className={r.is_active === false ? "bg-[#F6F8FA] opacity-75" : ""}
                             >
                               <td className="px-3 py-2">
-                                <div className="font-bold text-slate-900">{r.room_no}</div>
+                                <div className="font-bold text-[#010440]">{r.room_no}</div>
                                 <div className="text-[11px] text-slate-500">
                                   {r.capacity ? `Cap ${r.capacity}` : "Cap N/A"}
                                   {r.is_active === false ? " · ARCHIVED" : ""}
                                 </div>
                               </td>
                               <td className="px-3 py-2">
-                                <div className="font-semibold text-slate-800">
+                                <div className="font-semibold text-[#010440]">
                                   {r.building_code || r.building_id}
                                 </div>
                                 <div className="text-[11px] text-slate-500">
@@ -1370,22 +1709,22 @@ export default function SetupMasterPage() {
                                 </div>
                               </td>
                               <td className="px-3 py-2">
-                                <span className="inline-flex px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 text-[11px] font-bold">
+                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
                                   {r.floor_label}
                                 </span>
                               </td>
                               <td className="px-3 py-2 font-semibold text-slate-700">
                                 {r.room_type}
                               </td>
-                              <td className="px-3 py-2 text-center font-bold text-slate-700">
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
                                 {r.slots_count ?? 0}
                               </td>
-                              <td className="px-3 py-2 text-right">
+                              <td className="px-3 py-2 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() => startEditRoom(r)}
-                                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border-0"
+                                    className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
                                     title="Edit room & floor"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
@@ -1393,8 +1732,262 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteRoom(r)}
-                                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border-0"
+                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
                                     title="Remove or archive room"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: BATCHES */}
+            {activeTab === "batches" && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                <form
+                  onSubmit={handleSaveBatch}
+                  className="xl:col-span-4 card-clean rounded-md p-4 bg-white space-y-3 h-fit"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2.5">
+                    <h2 className="text-sm font-bold text-[#010440]">
+                      {batchEditingId ? "Edit Batch Placement" : "Create Batch & Placement"}
+                    </h2>
+                    {batchEditingId && (
+                      <button
+                        type="button"
+                        onClick={resetBatchForm}
+                        className="text-[11px] font-semibold text-[#3B4FBF] hover:underline border-0 bg-transparent"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5">
+                    <div>
+                      <label className={labelCls}>Campus / Wing</label>
+                      <select
+                        value={batchCampusId}
+                        onChange={(e) => {
+                          const cId = e.target.value;
+                          setBatchCampusId(cId);
+                          const firstDiv = divisions.find(
+                            (d) => String(d.campus_id) === cId
+                          );
+                          setBatchDivisionId(firstDiv ? String(firstDiv.id) : "");
+                        }}
+                        className={selectCls}
+                        required
+                      >
+                        {activeCampuses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className={labelCls}>OCS Division Sheet</label>
+                      <select
+                        value={batchDivisionId}
+                        onChange={(e) => setBatchDivisionId(e.target.value)}
+                        className={selectCls}
+                        required
+                      >
+                        <option value="">Select OCS Division...</option>
+                        {filteredDivisionsForBatchForm.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.stream})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Batch Display Name</label>
+                    <input
+                      type="text"
+                      value={batchName}
+                      onChange={(e) => setBatchName(e.target.value)}
+                      placeholder="e.g. J-Igniters Phase-Beta (EM)"
+                      className={inputCls}
+                      required
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={labelCls}>Class Label</label>
+                      <input
+                        type="text"
+                        list="setup-short-class-list"
+                        value={batchShortLabel}
+                        onChange={(e) => setBatchShortLabel(e.target.value)}
+                        placeholder="e.g. 11th JEE"
+                        className={inputCls}
+                        required
+                      />
+                      <datalist id="setup-short-class-list">
+                        {SHORT_CLASS_SUGGESTIONS.map((s) => (
+                          <option key={s} value={s} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    <div>
+                      <label className={labelCls}>Batch Code (Optional)</label>
+                      <input
+                        type="text"
+                        value={batchCode}
+                        onChange={(e) => setBatchCode(e.target.value)}
+                        placeholder="Auto if blank"
+                        className={`${inputCls} font-mono`}
+                      />
+                    </div>
+                  </div>
+
+                  {batchEditingId && (
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#010440] pt-1">
+                      <input
+                        type="checkbox"
+                        checked={batchActive}
+                        onChange={(e) => setBatchActive(e.target.checked)}
+                        className="rounded border-slate-300 text-[#3B4FBF]"
+                      />
+                      Batch is active for scheduling
+                    </label>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={batchSaving}
+                    className="w-full py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {batchSaving
+                      ? "Saving..."
+                      : batchEditingId
+                        ? "Update Batch Placement"
+                        : "Create Batch"}
+                  </button>
+                </form>
+
+                <div className="xl:col-span-8 card-clean rounded-md overflow-hidden bg-white">
+                  <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
+                      <input
+                        type="text"
+                        value={batchSearch}
+                        onChange={(e) => setBatchSearch(e.target.value)}
+                        placeholder="Search batch, code or label..."
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                      />
+                    </div>
+                    <select
+                      value={batchCampusFilter}
+                      onChange={(e) => {
+                        setBatchCampusFilter(e.target.value);
+                        setBatchDivisionFilter("ALL");
+                      }}
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    >
+                      <option value="ALL">All Campuses</option>
+                      {campuses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} — {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={batchDivisionFilter}
+                      onChange={(e) => setBatchDivisionFilter(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
+                    >
+                      <option value="ALL">All OCS Divisions</option>
+                      {(batchCampusFilter === "ALL"
+                        ? divisions
+                        : divisions.filter(
+                            (d) => String(d.campus_id) === batchCampusFilter
+                          )
+                      ).map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {filteredBatches.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No batches match filter. Create a batch on the left.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto ocs-scroll">
+                      <table className="w-full text-left text-xs tabular-nums">
+                        <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <tr>
+                            <th className="px-3 py-2.5">Batch &amp; Code</th>
+                            <th className="px-3 py-2.5">Campus / OCS Division</th>
+                            <th className="px-3 py-2.5">Class Label</th>
+                            <th className="px-3 py-2.5 text-center">Slots</th>
+                            <th className="px-3 py-2.5 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#CCD3D9]/60">
+                          {filteredBatches.map((b) => (
+                            <tr
+                              key={b.id}
+                              className={b.is_active === false ? "bg-[#F6F8FA] opacity-75" : ""}
+                            >
+                              <td className="px-3 py-2">
+                                <div className="font-bold text-[#010440]">{b.name}</div>
+                                <div className="text-[11px] font-mono text-slate-500">
+                                  {b.code}
+                                  {b.is_active === false ? " · ARCHIVED" : ""}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="font-semibold text-[#010440]">
+                                  {b.ocs_division_name || "Unassigned Division"}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  Campus: {b.campus_code || b.campus_id}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2">
+                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 text-[#495113] text-[10px] font-bold">
+                                  {b.short_class_label}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-center font-semibold text-[#010440]">
+                                {b.slots_count ?? 0}
+                              </td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditBatch(b)}
+                                    className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] btn-tactile"
+                                    title="Edit batch"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteBatch(b)}
+                                    className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                    title="Remove or archive batch"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>

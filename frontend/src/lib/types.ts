@@ -710,3 +710,29 @@ export interface RoomManagedItem {
   is_active: boolean;
   slots_count?: number;
 }
+
+export interface CampusManagedItem {
+  id: number;
+  code: string;
+  name: string;
+  short_name: string;
+  is_active: boolean;
+  sort_order: number;
+  divisions_count?: number;
+  buildings_count?: number;
+  rooms_count?: number;
+  batches_count?: number;
+}
+
+export interface OcsDivisionManagedItem {
+  id: number;
+  campus_id: number;
+  campus_code?: string | null;
+  campus_name?: string | null;
+  code: string;
+  name: string;
+  stream: "NEET" | "JEE" | "PRE_FDN" | "MIXED" | "ALL" | string;
+  sort_order: number;
+  batches_count?: number;
+  slots_count?: number;
+}

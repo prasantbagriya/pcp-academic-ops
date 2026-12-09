@@ -68,8 +68,18 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/ocs/publish', [OcsMatrixController::class, 'publish']);
         });
 
-        // Campus Infrastructure & Batch Setup (Buildings, Rooms/Floors, Batches)
+        // Campus Infrastructure & Batch Setup (Campuses, Divisions, Buildings, Rooms/Floors, Batches)
         Route::middleware('perm:ocs_scheduler,user_access_management')->prefix('ocs')->group(function (): void {
+            Route::get('/campuses', [InfrastructureController::class, 'campusesIndex']);
+            Route::post('/campuses', [InfrastructureController::class, 'storeCampus']);
+            Route::put('/campuses/{campus}', [InfrastructureController::class, 'updateCampus']);
+            Route::delete('/campuses/{campus}', [InfrastructureController::class, 'destroyCampus']);
+
+            Route::get('/divisions', [InfrastructureController::class, 'divisionsIndex']);
+            Route::post('/divisions', [InfrastructureController::class, 'storeDivision']);
+            Route::put('/divisions/{ocsDivision}', [InfrastructureController::class, 'updateDivision']);
+            Route::delete('/divisions/{ocsDivision}', [InfrastructureController::class, 'destroyDivision']);
+
             Route::get('/batches', [BatchController::class, 'index']);
             Route::post('/batches', [BatchController::class, 'store']);
             Route::put('/batches/{batch}', [BatchController::class, 'update']);

@@ -2698,7 +2698,7 @@ export default function OcsMatrixPage() {
             onClick={() => setInspectingCol(null)}
           >
             <div
-              className="bg-white rounded-xl border border-slate-200 max-w-md w-full overflow-hidden text-xs"
+              className="card-clean rounded-md bg-white max-w-md w-full overflow-hidden text-xs"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-4 py-3 bg-[#010440] text-white flex items-center justify-between gap-2">
@@ -2713,7 +2713,7 @@ export default function OcsMatrixPage() {
                 <button
                   type="button"
                   onClick={() => setInspectingCol(null)}
-                  className="p-1 rounded border border-white/25 hover:border-white !text-white"
+                  className="p-1 rounded-[4px] border border-white/25 hover:border-white !text-white"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2721,47 +2721,47 @@ export default function OcsMatrixPage() {
 
               <div className="p-4 space-y-3">
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[10px] uppercase font-bold text-slate-500">Campus / Wing</div>
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Campus / Wing</div>
                     <div className="font-bold text-[#010440] mt-0.5">
                       {inspectingCol.campus_code || "—"}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[10px] uppercase font-bold text-slate-500">OCS Division</div>
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-[#4B71BF]">OCS Division</div>
                     <div className="font-bold text-[#010440] mt-0.5 truncate">
                       {inspectingCol.ocs_division_name || inspectingCol.ocs_division_code || "—"}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[10px] uppercase font-bold text-slate-500">Building &amp; Floor</div>
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Building &amp; Floor</div>
                     <div className="font-bold text-[#010440] mt-0.5">
                       {inspectingCol.building_name || inspectingCol.building_code} ·{" "}
                       {inspectingCol.floor_label || "—"}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[10px] uppercase font-bold text-slate-500">Room Type</div>
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Room Type</div>
                     <div className="font-bold text-[#010440] mt-0.5">
                       {inspectingCol.room_type}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[10px] uppercase font-bold text-slate-500">Primary Batch</div>
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Primary Batch</div>
                     <div className="font-bold text-[#010440] mt-0.5 truncate">
                       {inspectingCol.primary_batch || "—"}
                     </div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                    <div className="text-[10px] uppercase font-bold text-slate-500">Class Label</div>
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Class Label</div>
                     <div className="font-bold text-[#010440] mt-0.5">
                       {inspectingCol.primary_class || "—"}
                     </div>
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-1.5">
-                  <div className="text-[10px] uppercase font-bold text-slate-500">
+                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-1.5">
+                  <div className="text-[10px] uppercase font-bold text-[#4B71BF]">
                     Stationed Floor Incharge(s)
                   </div>
                   {flView && flView.floor_incharges.length > 0 ? (
@@ -2824,7 +2824,7 @@ export default function OcsMatrixPage() {
           onClick={() => setTableInfoOpen(false)}
         >
           <div
-            className="bg-white rounded-xl border border-slate-200 max-w-md w-full overflow-hidden text-xs"
+            className="card-clean rounded-md bg-white max-w-md w-full overflow-hidden text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 bg-[#010440] text-white flex items-center justify-between gap-2">
@@ -2837,7 +2837,7 @@ export default function OcsMatrixPage() {
               <button
                 type="button"
                 onClick={() => setTableInfoOpen(false)}
-                className="p-1 rounded border border-white/25 hover:border-white !text-white"
+                className="p-1 rounded-[4px] border border-white/25 hover:border-white !text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2845,26 +2845,26 @@ export default function OcsMatrixPage() {
 
             <div className="p-4 space-y-3">
               <div className="grid grid-cols-2 gap-2.5 tabular-nums">
-                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                  <div className="text-[10px] uppercase font-bold text-slate-500">Total Slots</div>
+                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Total Slots</div>
                   <div className="text-base font-bold text-[#010440]">
                     {matrix?.slots.length || 0}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                  <div className="text-[10px] uppercase font-bold text-slate-500">Rooms Shown</div>
+                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Rooms Shown</div>
                   <div className="text-base font-bold text-[#010440]">
                     {visibleColumns.length} / {matrix?.columns.length || 0}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                  <div className="text-[10px] uppercase font-bold text-slate-500">Time Windows</div>
+                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Time Windows</div>
                   <div className="text-base font-bold text-[#010440]">
                     {matrix?.time_rows.length || 0}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                  <div className="text-[10px] uppercase font-bold text-slate-500">Clashes / Edits</div>
+                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Clashes / Edits</div>
                   <div className="text-base font-bold text-[#010440]">
                     {clashCount} clash ·{" "}
                     {matrix?.publication_meta?.unpublished_changes_count || 0} draft/edited
@@ -2872,8 +2872,8 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-2">
-                <div className="text-[10px] uppercase font-bold text-slate-500">
+              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2">
+                <div className="text-[10px] uppercase font-bold text-[#4B71BF]">
                   Cell Highlight Guide
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
@@ -2897,7 +2897,7 @@ export default function OcsMatrixPage() {
                   href="/setup"
                   className="text-xs font-semibold text-[#3B4FBF] hover:underline"
                 >
-                  Configure Buildings, Rooms &amp; Batches →
+                  Configure Campuses, Divisions, Rooms &amp; Batches →
                 </Link>
                 <button
                   type="button"

@@ -6,10 +6,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
+use App\Models\Batch;
 use App\Models\Building;
+use App\Models\Campus;
+use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\User;
 use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +23,329 @@ use Illuminate\Validation\Rule;
 
 final class InfrastructureController extends Controller
 {
+    public function campusesIndex(Request $request): JsonResponse
+    {
+        $search = strtolower(trim((string) $request->query('search', '')));
+
+        $divisionCounts = OcsDivision::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
+        $buildingCounts = Building::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
+        $roomCounts = Room::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
+        $batchCounts = Batch::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
+
+        $campuses = Campus::query()
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->filter(function (Campus $c) use ($search): bool {
+                if ($search === '') {
+                    return true;
+                }
+
+                return str_contains(
+                    strtolower("{$c->code} {$c->name} {$c->short_name}"),
+                    $search,
+                );
+            })
+            ->map(fn (Campus $c): array => [
+                'id' => $c->id,
+                'code' => $c->code,
+                'name' => $c->name,
+                'short_name' => $c->short_name,
+                'is_active' => (bool) $c->is_active,
+                'sort_order' => (int) $c->sort_order,
+                'divisions_count' => (int) ($divisionCounts[$c->id] ?? 0),
+                'buildings_count' => (int) ($buildingCounts[$c->id] ?? 0),
+                'rooms_count' => (int) ($roomCounts[$c->id] ?? 0),
+                'batches_count' => (int) ($batchCounts[$c->id] ?? 0),
+            ])
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'campuses' => $campuses,
+            ],
+        ]);
+    }
+
+    public function storeCampus(Request $request): JsonResponse
+    {
+        $request->merge(['code' => strtoupper(trim((string) $request->input('code', '')))]);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:16', Rule::unique('campuses', 'code')],
+            'name' => ['required', 'string', 'max:120'],
+            'short_name' => ['nullable', 'string', 'max:32'],
+            'is_active' => ['sometimes', 'boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $shortName = trim((string) ($validated['short_name'] ?? ''));
+        if ($shortName === '') {
+            $shortName = $validated['code'];
+        }
+
+        $campus = DB::transaction(function () use ($request, $validated, $shortName): Campus {
+            $c = Campus::query()->create([
+                'code' => $validated['code'],
+                'name' => trim($validated['name']),
+                'short_name' => $shortName,
+                'is_active' => (bool) ($validated['is_active'] ?? true),
+                'sort_order' => (int) ($validated['sort_order'] ?? 20),
+            ]);
+
+            $this->recordAudit($request->user()->id, 'Campus', $c->id, 'CREATE_CAMPUS', null, $c->toArray());
+
+            return $c;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Campus '{$campus->code}' created cleanly.",
+            'data' => ['campus' => $campus],
+        ], 201);
+    }
+
+    public function updateCampus(Request $request, Campus $campus): JsonResponse
+    {
+        if ($request->filled('code')) {
+            $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
+        }
+
+        $validated = $request->validate([
+            'code' => ['sometimes', 'required', 'string', 'max:16', Rule::unique('campuses', 'code')->ignore($campus->id)],
+            'name' => ['sometimes', 'required', 'string', 'max:120'],
+            'short_name' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'is_active' => ['sometimes', 'boolean'],
+            'sort_order' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $oldValues = $campus->toArray();
+        $nextCode = $validated['code'] ?? $campus->code;
+        $nextShort = array_key_exists('short_name', $validated)
+            ? (trim((string) ($validated['short_name'] ?? '')) ?: $nextCode)
+            : $campus->short_name;
+
+        $campus->update([
+            'code' => $nextCode,
+            'name' => isset($validated['name']) ? trim($validated['name']) : $campus->name,
+            'short_name' => $nextShort,
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $campus->is_active,
+            'sort_order' => array_key_exists('sort_order', $validated) ? (int) ($validated['sort_order'] ?? $campus->sort_order) : $campus->sort_order,
+        ]);
+
+        $this->recordAudit($request->user()->id, 'Campus', $campus->id, 'UPDATE_CAMPUS', $oldValues, $campus->fresh()->toArray());
+
+        return response()->json([
+            'success' => true,
+            'message' => "Campus '{$campus->code}' updated.",
+            'data' => ['campus' => $campus->fresh()],
+        ]);
+    }
+
+    public function destroyCampus(Request $request, Campus $campus): JsonResponse
+    {
+        $linked = Building::query()->where('campus_id', $campus->id)->count()
+            + OcsDivision::query()->where('campus_id', $campus->id)->count()
+            + Batch::query()->where('campus_id', $campus->id)->count()
+            + User::query()->where('campus_id', $campus->id)->count()
+            + Faculty::query()->where('home_campus_id', $campus->id)->count()
+            + OcsSlot::query()->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id)->count()
+            + FacultyDprTask::query()->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id)->count();
+
+        if ($linked > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Cannot delete campus '{$campus->code}' while {$linked} linked division(s)/building(s)/record(s) depend on it. Deactivate it via Edit instead.",
+            ], 422);
+        }
+
+        $oldValues = $campus->toArray();
+        $code = $campus->code;
+        $campusId = $campus->id;
+        $campus->delete();
+
+        $this->recordAudit($request->user()->id, 'Campus', $campusId, 'DELETE_CAMPUS', $oldValues, null);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Campus '{$code}' removed cleanly.",
+        ]);
+    }
+
+    public function divisionsIndex(Request $request): JsonResponse
+    {
+        $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        $search = strtolower(trim((string) $request->query('search', '')));
+
+        $batchCounts = Batch::query()->whereNotNull('ocs_division_id')->selectRaw('ocs_division_id, COUNT(*) as cnt')->groupBy('ocs_division_id')->pluck('cnt', 'ocs_division_id');
+        $slotCounts = OcsSlot::query()->selectRaw('ocs_division_id, COUNT(*) as cnt')->groupBy('ocs_division_id')->pluck('cnt', 'ocs_division_id');
+
+        $divisions = OcsDivision::query()
+            ->with('campus:id,code,name')
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->filter(function (OcsDivision $d) use ($search): bool {
+                if ($search === '') {
+                    return true;
+                }
+
+                return str_contains(
+                    strtolower("{$d->code} {$d->name} {$d->stream} {$d->campus?->code} {$d->campus?->name}"),
+                    $search,
+                );
+            })
+            ->map(fn (OcsDivision $d): array => [
+                'id' => $d->id,
+                'campus_id' => $d->campus_id,
+                'campus_code' => $d->campus?->code,
+                'campus_name' => $d->campus?->name,
+                'code' => $d->code,
+                'name' => $d->name,
+                'stream' => $d->stream,
+                'sort_order' => (int) $d->sort_order,
+                'batches_count' => (int) ($batchCounts[$d->id] ?? 0),
+                'slots_count' => (int) ($slotCounts[$d->id] ?? 0),
+            ])
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'divisions' => $divisions,
+            ],
+        ]);
+    }
+
+    public function storeDivision(Request $request): JsonResponse
+    {
+        $request->merge([
+            'code' => strtoupper(trim((string) $request->input('code', ''))),
+            'stream' => strtoupper(trim((string) $request->input('stream', 'MIXED'))),
+        ]);
+
+        $validated = $request->validate([
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'code' => ['required', 'string', 'max:32', Rule::unique('ocs_divisions', 'code')],
+            'name' => ['required', 'string', 'max:120'],
+            'stream' => ['required', Rule::in(['NEET', 'JEE', 'PRE_FDN', 'MIXED', 'ALL'])],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $division = DB::transaction(function () use ($request, $validated): OcsDivision {
+            $d = OcsDivision::query()->create([
+                'campus_id' => (int) $validated['campus_id'],
+                'code' => $validated['code'],
+                'name' => trim($validated['name']),
+                'stream' => $validated['stream'],
+                'sort_order' => (int) ($validated['sort_order'] ?? 20),
+            ]);
+
+            $this->recordAudit($request->user()->id, 'OcsDivision', $d->id, 'CREATE_DIVISION', null, $d->toArray());
+
+            return $d;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "OCS Division '{$division->name}' created cleanly.",
+            'data' => ['division' => $division->load('campus:id,code,name')],
+        ], 201);
+    }
+
+    public function updateDivision(Request $request, OcsDivision $ocsDivision): JsonResponse
+    {
+        if ($request->filled('code')) {
+            $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
+        }
+        if ($request->filled('stream')) {
+            $request->merge(['stream' => strtoupper(trim((string) $request->input('stream')))]);
+        }
+
+        $validated = $request->validate([
+            'campus_id' => ['sometimes', 'required', 'integer', 'exists:campuses,id'],
+            'code' => ['sometimes', 'required', 'string', 'max:32', Rule::unique('ocs_divisions', 'code')->ignore($ocsDivision->id)],
+            'name' => ['sometimes', 'required', 'string', 'max:120'],
+            'stream' => ['sometimes', 'required', Rule::in(['NEET', 'JEE', 'PRE_FDN', 'MIXED', 'ALL'])],
+            'sort_order' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $nextCampusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : $ocsDivision->campus_id;
+        if ($nextCampusId !== $ocsDivision->campus_id) {
+            $linkedCount = Batch::query()->where('ocs_division_id', $ocsDivision->id)->count()
+                + OcsSlot::query()->where('ocs_division_id', $ocsDivision->id)->count();
+            if ($linkedCount > 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Cannot switch Campus while {$linkedCount} batch(es)/slot(s) already belong to '{$ocsDivision->code}'.",
+                ], 422);
+            }
+        }
+
+        $oldValues = $ocsDivision->toArray();
+        $ocsDivision->update([
+            'campus_id' => $nextCampusId,
+            'code' => $validated['code'] ?? $ocsDivision->code,
+            'name' => isset($validated['name']) ? trim($validated['name']) : $ocsDivision->name,
+            'stream' => $validated['stream'] ?? $ocsDivision->stream,
+            'sort_order' => array_key_exists('sort_order', $validated) ? (int) ($validated['sort_order'] ?? $ocsDivision->sort_order) : $ocsDivision->sort_order,
+        ]);
+
+        $this->recordAudit($request->user()->id, 'OcsDivision', $ocsDivision->id, 'UPDATE_DIVISION', $oldValues, $ocsDivision->fresh()->toArray());
+
+        return response()->json([
+            'success' => true,
+            'message' => "OCS Division '{$ocsDivision->name}' updated.",
+            'data' => ['division' => $ocsDivision->fresh('campus:id,code,name')],
+        ]);
+    }
+
+    public function destroyDivision(Request $request, OcsDivision $ocsDivision): JsonResponse
+    {
+        $batchesCount = Batch::query()->where('ocs_division_id', $ocsDivision->id)->count();
+        $slotsCount = OcsSlot::query()->where('ocs_division_id', $ocsDivision->id)->count();
+        if (($batchesCount + $slotsCount) > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Cannot remove OCS division '{$ocsDivision->code}' while {$batchesCount} batch(es) and {$slotsCount} slot(s) belong to it.",
+            ], 422);
+        }
+
+        $oldValues = $ocsDivision->toArray();
+        $code = $ocsDivision->code;
+        $divId = $ocsDivision->id;
+        $ocsDivision->delete();
+
+        $this->recordAudit($request->user()->id, 'OcsDivision', $divId, 'DELETE_DIVISION', $oldValues, null);
+
+        return response()->json([
+            'success' => true,
+            'message' => "OCS Division '{$code}' removed cleanly.",
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $oldValues
+     * @param  array<string, mixed>|null  $newValues
+     */
+    private function recordAudit(int $actorUserId, string $entityType, int $entityId, string $action, ?array $oldValues, ?array $newValues): void
+    {
+        AuditTrail::query()->create([
+            'actor_user_id' => $actorUserId,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+            'action' => $action,
+            'old_values' => $oldValues,
+            'new_values' => $newValues,
+            'created_at' => now(),
+        ]);
+    }
+
     public function buildingsIndex(Request $request): JsonResponse
     {
         $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;

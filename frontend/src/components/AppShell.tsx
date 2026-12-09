@@ -132,7 +132,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/setup",
-    label: "Buildings, Rooms & Batches",
+    label: "Campus, Divisions & Setup",
     mobileLabel: "Setup",
     showOnMobileBar: false,
     group: "Account & Admin",

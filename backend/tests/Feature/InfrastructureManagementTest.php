@@ -154,6 +154,8 @@ final class InfrastructureManagementTest extends TestCase
         $teacher->save();
 
         Sanctum::actingAs($teacher);
+        $this->getJson('/api/v1/ocs/campuses')->assertStatus(403);
+        $this->getJson('/api/v1/ocs/divisions')->assertStatus(403);
         $this->getJson('/api/v1/ocs/buildings')->assertStatus(403);
         $this->postJson('/api/v1/ocs/rooms', [])->assertStatus(403);
         $this->getJson('/api/v1/notifications')
@@ -201,5 +203,72 @@ final class InfrastructureManagementTest extends TestCase
         $migration->up();
 
         $this->assertSame('11th JEE', $brokenBatch->fresh()->short_class_label);
+    }
+
+    public function test_admin_can_crud_campuses_and_ocs_divisions_with_guards(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        // Create Campus / Wing
+        $campusRes = $this->postJson('/api/v1/ocs/campuses', [
+            'code' => 'KOTA',
+            'name' => 'Kota Test Wing',
+            'short_name' => 'Kota',
+            'sort_order' => 15,
+        ]);
+        $campusRes->assertStatus(201)
+            ->assertJsonPath('data.campus.code', 'KOTA')
+            ->assertJsonPath('data.campus.short_name', 'Kota');
+        $campusId = (int) $campusRes->json('data.campus.id');
+
+        // Create OCS Division under new Campus
+        $divRes = $this->postJson('/api/v1/ocs/divisions', [
+            'campus_id' => $campusId,
+            'code' => 'KOTA_FDN',
+            'name' => 'Kota — Foundation Wing',
+            'stream' => 'PRE_FDN',
+            'sort_order' => 12,
+        ]);
+        $divRes->assertStatus(201)
+            ->assertJsonPath('data.division.code', 'KOTA_FDN')
+            ->assertJsonPath('data.division.stream', 'PRE_FDN');
+        $divId = (int) $divRes->json('data.division.id');
+
+        // Cannot delete Campus while Division belongs to it
+        $this->deleteJson("/api/v1/ocs/campuses/{$campusId}")
+            ->assertStatus(422);
+
+        // Update OCS Division
+        $this->putJson("/api/v1/ocs/divisions/{$divId}", [
+            'name' => 'Kota — Pre-Foundation Sheet',
+            'stream' => 'ALL',
+        ])->assertOk()
+            ->assertJsonPath('data.division.name', 'Kota — Pre-Foundation Sheet')
+            ->assertJsonPath('data.division.stream', 'ALL');
+
+        // Verify Campus & Division show in setup listings & bootstrap
+        $this->getJson('/api/v1/ocs/campuses?search=kota')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.campuses')
+            ->assertJsonPath('data.campuses.0.divisions_count', 1);
+
+        $this->getJson("/api/v1/ocs/divisions?campus_id={$campusId}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.divisions');
+
+        // Deactivating campus hides it from bootstrap active list while keeping in setup index
+        $this->putJson("/api/v1/ocs/campuses/{$campusId}", [
+            'is_active' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.campus.is_active', false);
+
+        $bootCodes = collect($this->getJson('/api/v1/meta/bootstrap')->json('data.campuses'))
+            ->pluck('code')
+            ->all();
+        $this->assertNotContains('KOTA', $bootCodes);
+
+        // Clean delete: delete division first, then empty campus
+        $this->deleteJson("/api/v1/ocs/divisions/{$divId}")->assertOk();
+        $this->deleteJson("/api/v1/ocs/campuses/{$campusId}")->assertOk();
     }
 }
