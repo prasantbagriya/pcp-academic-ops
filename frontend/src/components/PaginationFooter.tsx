@@ -39,7 +39,7 @@ export function PaginationFooter({
           type="button"
           onClick={() => onPageChange(Math.max(1, page - 1))}
           disabled={busy || page <= 1}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white border border-slate-300 text-xs font-semibold text-[#010440] hover:border-[#3B4FBF] transition-colors btn-tactile disabled:opacity-40"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white border border-slate-300 text-xs font-semibold text-[#010440] hover:border-[#3B4FBF]/45 transition-colors btn-tactile disabled:opacity-40"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
           Prev
@@ -53,7 +53,7 @@ export function PaginationFooter({
           type="button"
           onClick={() => onPageChange(Math.min(lastPage, page + 1))}
           disabled={busy || page >= lastPage}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white border border-slate-300 text-xs font-semibold text-[#010440] hover:border-[#3B4FBF] transition-colors btn-tactile disabled:opacity-40"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white border border-slate-300 text-xs font-semibold text-[#010440] hover:border-[#3B4FBF]/45 transition-colors btn-tactile disabled:opacity-40"
         >
           Next
           <ChevronRight className="w-3.5 h-3.5" />

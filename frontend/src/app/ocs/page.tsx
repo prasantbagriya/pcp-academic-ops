@@ -1132,53 +1132,62 @@ export default function OcsMatrixPage() {
               />
             </div>
 
-            <div className="inline-flex items-center gap-1">
+            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setViewMode("matrix")}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-[4px] text-[10px] sm:text-xs font-semibold border whitespace-nowrap btn-tactile ${
                   viewMode === "matrix"
-                    ? "bg-[#010440] !text-white border-[#010440]"
-                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                    ? "bg-[#010440] !text-white border-[#010440] hover:border-[#3B4FBF]/45"
+                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                Compact Matrix
+                <LayoutGrid className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="truncate">Compact Matrix</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode("pdf")}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-[4px] text-[10px] sm:text-xs font-semibold border whitespace-nowrap btn-tactile ${
                   viewMode === "pdf"
-                    ? "bg-[#010440] !text-white border-[#010440]"
-                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                    ? "bg-[#010440] !text-white border-[#010440] hover:border-[#3B4FBF]/45"
+                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <Table2 className="w-3.5 h-3.5" />
-                PDF Format View
+                <Table2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="truncate">PDF Format View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (viewMode === "pdf") setViewMode("matrix");
+                  setShowEmptyRooms((v) => !v);
+                }}
+                className={`inline-flex items-center justify-center gap-1 px-1.5 sm:px-2.5 py-1.5 rounded-[4px] text-[10px] sm:text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                  viewMode === "matrix" && showEmptyRooms
+                    ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
+                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  readOnly
+                  checked={viewMode === "matrix" && showEmptyRooms}
+                  tabIndex={-1}
+                  className="pointer-events-none w-3 h-3 rounded border-slate-300 accent-[#99A637] shrink-0"
+                />
+                <span className="truncate">Show Empty Rooms</span>
               </button>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-            {viewMode === "matrix" && (
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none mr-1">
-                <input
-                  type="checkbox"
-                  checked={showEmptyRooms}
-                  onChange={(e) => setShowEmptyRooms(e.target.checked)}
-                  className="rounded border-slate-200 text-[#3B4FBF]"
-                />
-                Show Empty Rooms
-              </label>
-            )}
-
             <div className="flex flex-wrap items-center gap-1.5">
               {viewMode === "pdf" && (
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
                 >
                   <Printer className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   Print Sheet
@@ -1191,7 +1200,7 @@ export default function OcsMatrixPage() {
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap btn-tactile ${
                   copiedQuick
                     ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
                 }`}
               >
                 {copiedQuick ? (
@@ -1552,7 +1561,7 @@ export default function OcsMatrixPage() {
                                                             ? "bg-amber-50/95 border-amber-300 text-[#010440]"
                                                             : isRec
                                                             ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                                                            : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
+                                                            : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
                                                         }`}
                                                       >
                                                         <div className="font-semibold text-[11px] truncate">
@@ -2353,7 +2362,7 @@ export default function OcsMatrixPage() {
                   className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors btn-tactile ${
                     setDrawerTab === "text"
                       ? "bg-[#3B4FBF] !text-white border-0"
-                      : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                      : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                   }`}
                 >
                   Text Editor (Copy / Edit / Publish)
@@ -2367,7 +2376,7 @@ export default function OcsMatrixPage() {
                   className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors btn-tactile ${
                     setDrawerTab === "clone"
                       ? "bg-[#3B4FBF] !text-white border-0"
-                      : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                      : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                   }`}
                 >
                   Clone Set to Date (Draft)
@@ -2384,7 +2393,7 @@ export default function OcsMatrixPage() {
                       type="button"
                       onClick={() => openSetDrawer("text", scheduleDate)}
                       disabled={setLoadingText}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/50 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 text-[#3B4FBF] ${setLoadingText ? "animate-spin" : ""}`} />
                       Load {scheduleDate}
@@ -2396,7 +2405,7 @@ export default function OcsMatrixPage() {
                       className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile disabled:opacity-60 ${
                         copiedDrawer
                           ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                          : "bg-white border-slate-200 hover:border-[#3B4FBF]/50 text-[#010440]"
+                          : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
                       }`}
                     >
                       {copiedDrawer ? (
@@ -2410,7 +2419,7 @@ export default function OcsMatrixPage() {
                       type="button"
                       onClick={handleDownloadTextFile}
                       disabled={!textEditorValue}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/50 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
                     >
                       <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       Save .txt
@@ -2508,7 +2517,7 @@ export default function OcsMatrixPage() {
                       type="button"
                       onClick={() => handleApplyTextSet({ dryRun: true })}
                       disabled={applyingText || !textEditorValue.trim()}
-                      className="px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/50 text-xs font-semibold text-[#010440] bg-white btn-tactile disabled:opacity-60"
+                      className="px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] bg-white btn-tactile disabled:opacity-60"
                     >
                       Validate Text
                     </button>
@@ -2772,7 +2781,7 @@ export default function OcsMatrixPage() {
                     {canManageSetup && (
                       <Link
                         href="/setup"
-                        className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] font-semibold text-[#010440]"
+                        className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 font-semibold text-[#010440]"
                       >
                         Edit Floor/Room
                       </Link>

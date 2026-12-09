@@ -1287,7 +1287,7 @@ export default function SetupMasterPage() {
                                 <button
                                   type="button"
                                   onClick={() => startEditCampus(c)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                 >
                                   <Pencil className="w-3 h-3" />
                                   Edit
@@ -1416,7 +1416,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditDivision(d)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -1540,7 +1540,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditBuilding(b)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -1709,7 +1709,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditRoom(r)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit
@@ -1862,7 +1862,7 @@ export default function SetupMasterPage() {
                                   <button
                                     type="button"
                                     onClick={() => startEditBatch(b)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
                                   >
                                     <Pencil className="w-3 h-3" />
                                     Edit

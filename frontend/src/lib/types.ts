@@ -3,7 +3,8 @@ export type UserRole =
   | "SCHEDULER"
   | "BUILDING_INCHARGE"
   | "FLOOR_INCHARGE"
-  | "TEACHER";
+  | "TEACHER"
+  | "PLATFORM_OWNER";
 
 export interface AssignedBuildingSummary {
   id: number;
@@ -555,6 +556,8 @@ export interface ReportsOverviewData {
     offline_classes: number;
     held_tasks: number;
     held_rate_pct: number;
+    scheduled_minutes?: number;
+    credited_minutes?: number;
     scheduled_hours: number;
     credited_hours: number;
     duty_attainment_pct: number;
@@ -565,6 +568,9 @@ export interface ReportsOverviewData {
     resolutions_pending: number;
     notices_total: number;
     notices_acknowledged: number;
+    late_arrivals_count?: number;
+    avg_late_minutes?: number;
+    substitute_classes_count?: number;
   };
   visual_series: {
     task_type_breakdown: Array<{
@@ -590,6 +596,21 @@ export interface ReportsOverviewData {
       scheduled_hours: number;
       credit_hours: number;
       clash_count: number;
+    }>;
+    subject_breakdown?: Array<{
+      subject: string;
+      faculty_count: number;
+      batches_count: number;
+      tasks_count: number;
+      held_count: number;
+      eod_count: number;
+      scheduled_minutes: number;
+      credited_minutes: number;
+      scheduled_hours: number;
+      credited_hours: number;
+      share_pct: number;
+      eod_coverage_pct: number;
+      attainment_pct: number;
     }>;
     daily_trend: Array<{
       date: string;
@@ -663,6 +684,69 @@ export interface ReportsOverviewData {
     weekly_summary: ReportsOverviewData["visual_series"]["weekly_trend"];
     monthly_summary: PeriodSummaryRow[];
     yearly_summary: PeriodSummaryRow[];
+    subject_summary?: Array<{
+      subject: string;
+      faculty_count: number;
+      batches_count: number;
+      tasks_count: number;
+      held_count: number;
+      eod_count: number;
+      scheduled_minutes: number;
+      credited_minutes: number;
+      scheduled_hours: number;
+      credited_hours: number;
+      share_pct: number;
+      eod_coverage_pct: number;
+      attainment_pct: number;
+    }>;
+    batch_summary?: Array<{
+      batch_display: string;
+      campus_codes: string;
+      subjects: string;
+      faculty_count: number;
+      tasks_count: number;
+      held_count: number;
+      eod_count: number;
+      scheduled_minutes: number;
+      credited_minutes: number;
+      eod_coverage_pct: number;
+      attainment_pct: number;
+    }>;
+    room_utilization?: Array<{
+      campus_code: string;
+      building_code: string;
+      floor_label: string;
+      room_no: string;
+      faculty_count: number;
+      tasks_count: number;
+      held_count: number;
+      not_held_count: number;
+      substitute_count: number;
+      scheduled_minutes: number;
+      credited_minutes: number;
+      utilization_pct: number;
+    }>;
+    punctuality_proxy?: Array<{
+      task_id: number;
+      date: string;
+      faculty_code: string | null;
+      faculty_name: string | null;
+      campus_code: string | null;
+      room_no: string;
+      batch_display: string;
+      scheduled_slot: string;
+      actual_in: string | null;
+      actual_out: string | null;
+      status: string;
+      late_minutes: number;
+      early_exit_minutes: number;
+      scheduled_minutes: number;
+      credited_minutes: number;
+      is_substitute: boolean;
+      substitute_faculty_code: string | null;
+      substitute_faculty_name: string | null;
+      missed_before_next_class: boolean;
+    }>;
     eod_coverage: Array<{
       task_id: number;
       date: string;

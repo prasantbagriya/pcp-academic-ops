@@ -183,7 +183,21 @@ final class ReportBuilderTest extends TestCase
             ->assertJsonCount(2, 'data.tables.all_faculty_summary')
             ->assertJsonCount(1, 'data.tables.monthly_summary')
             ->assertJsonCount(1, 'data.tables.yearly_summary')
+            ->assertJsonCount(2, 'data.tables.subject_summary')
+            ->assertJsonCount(2, 'data.tables.batch_summary')
+            ->assertJsonCount(2, 'data.tables.room_utilization')
+            ->assertJsonCount(2, 'data.tables.punctuality_proxy')
+            ->assertJsonCount(2, 'data.visual_series.subject_breakdown')
             ->assertJsonCount(2, 'data.visual_series.campus_comparison');
+
+        $subCsv = $this->get('/api/v1/reports/export-csv?report_type=subject_summary');
+        $subCsv->assertOk();
+        $this->assertStringContainsString('Biology', $subCsv->streamedContent());
+        $this->assertStringContainsString('Chemistry', $subCsv->streamedContent());
+
+        $puncCsv = $this->get('/api/v1/reports/export-csv?report_type=punctuality_proxy');
+        $puncCsv->assertOk();
+        $this->assertStringContainsString('RSZ', $puncCsv->streamedContent());
 
         $indRes = $this->getJson("/api/v1/reports/overview?scope=INDIVIDUAL&faculty_id={$this->mkpc->id}");
         $indRes->assertOk()

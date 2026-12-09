@@ -390,7 +390,7 @@ export default function UsersAccessControlPage() {
                   }}
                   className={`px-3 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
                     roleFilter === chip.id
-                      ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
+                      ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                       : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                   }`}
                 >
@@ -969,7 +969,7 @@ export default function UsersAccessControlPage() {
                               className={`p-2.5 rounded-[4px] border cursor-pointer flex items-start gap-2 btn-tactile ${
                                 checked
                                   ? "border-[#3B4FBF] bg-[#3B4FBF]/5"
-                                  : "border-slate-200 bg-[#F6F8FA] hover:border-[#4B71BF]"
+                                  : "border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45"
                               }`}
                             >
                               <input

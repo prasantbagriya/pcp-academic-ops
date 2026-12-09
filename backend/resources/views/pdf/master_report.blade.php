@@ -4,18 +4,21 @@
     <meta charset="UTF-8" />
     <title>PCP Academic Operations Master Report</title>
     <style>
-        body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 9.5px; color: #010440; margin: 16px 18px; }
-        .header { background: #010440; color: #ffffff; padding: 12px 16px; border-radius: 4px; margin-bottom: 12px; }
-        .header-tag { color: #99a637; font-size: 8.5px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
-        .header-title { font-size: 15px; font-weight: bold; margin: 3px 0; }
-        .kpi-grid { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-        .kpi-grid td { border: 1px solid #ccd3d9; background: #f6f8fa; padding: 7px 9px; width: 16.6%; }
-        .kpi-lbl { font-size: 7.5px; color: #4b71bf; text-transform: uppercase; font-weight: bold; }
-        .kpi-val { font-size: 12px; font-weight: bold; color: #010440; margin-top: 2px; }
-        h2 { font-size: 11px; color: #010440; border-bottom: 1.5px solid #3b4fbf; padding-bottom: 3px; margin: 12px 0 6px; }
-        table.data { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        table.data th { background: #010440; color: #ffffff; font-size: 8px; text-align: left; padding: 5px 6px; border: 1px solid #010440; }
-        table.data td { font-size: 8.5px; padding: 4px 6px; border: 1px solid #ccd3d9; }
+        @page { margin: 10mm 12mm; }
+        body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 9px; color: #010440; margin: 0; line-height: 1.38; }
+        .header { background: #010440; color: #ffffff; padding: 11px 15px; border-radius: 4px; margin-bottom: 10px; }
+        .header-tag { color: #99a637; font-size: 8px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+        .header-title { font-size: 14px; font-weight: bold; margin: 2px 0; }
+        .kpi-grid { width: 100%; border-collapse: collapse; margin-bottom: 10px; page-break-inside: avoid; }
+        .kpi-grid td { border: 1px solid #ccd3d9; background: #f6f8fa; padding: 6px 8px; width: 16.6%; vertical-align: top; }
+        .kpi-lbl { font-size: 7px; color: #4b71bf; text-transform: uppercase; font-weight: bold; }
+        .kpi-val { font-size: 11px; font-weight: bold; color: #010440; margin-top: 2px; }
+        h2 { font-size: 10.5px; color: #010440; border-bottom: 1.5px solid #3b4fbf; padding-bottom: 3px; margin: 11px 0 5px; page-break-after: avoid; }
+        table.data { width: 100%; border-collapse: collapse; margin-bottom: 9px; }
+        table.data thead { display: table-header-group; }
+        table.data tr { page-break-inside: avoid; }
+        table.data th { background: #010440; color: #ffffff; font-size: 7.5px; text-align: left; padding: 4.5px 6px; border: 1px solid #010440; }
+        table.data td { font-size: 8px; padding: 4px 6px; border: 1px solid #ccd3d9; vertical-align: top; }
         .badge-ok { background: #eef3d3; color: #010440; padding: 1px 4px; font-weight: bold; }
         .badge-warn { background: #fee2e2; color: #7f1d1d; padding: 1px 4px; font-weight: bold; }
     </style>
@@ -38,14 +41,14 @@
         <tr>
             <td><div class="kpi-lbl">Faculty</div><div class="kpi-val">{{ $k['faculty_count'] }}</div></td>
             <td><div class="kpi-lbl">Total Tasks</div><div class="kpi-val">{{ $k['total_tasks'] }}</div></td>
-            <td><div class="kpi-lbl">Held Rate</div><div class="kpi-val">{{ $k['held_rate_pct'] }}%</div></td>
-            <td><div class="kpi-lbl">Scheduled / Credited</div><div class="kpi-val">{{ $k['scheduled_hours'] }}h / {{ $k['credited_hours'] }}h</div></td>
+            <td><div class="kpi-lbl">Held / Late</div><div class="kpi-val">{{ $k['held_rate_pct'] }}% · {{ $k['late_arrivals_count'] ?? 0 }}L</div></td>
+            <td><div class="kpi-lbl">Scheduled / Credited</div><div class="kpi-val">{{ \App\Support\DurationFormatter::formatMinutes($k['scheduled_minutes'] ?? ($k['scheduled_hours'] * 60)) }} / {{ \App\Support\DurationFormatter::formatMinutes($k['credited_minutes'] ?? ($k['credited_hours'] * 60)) }}</div></td>
             <td><div class="kpi-lbl">EOD Coverage</div><div class="kpi-val">{{ $k['eod_coverage_pct'] }}%</div></td>
             <td><div class="kpi-lbl">Resolutions / Notices</div><div class="kpi-val">{{ $k['resolutions_total'] }} / {{ $k['notices_total'] }}</div></td>
         </tr>
     </table>
 
-    <h2>Campus Execution Summary</h2>
+    <h2>1. Campus Execution Summary</h2>
     <table class="data">
         <thead>
             <tr>
@@ -53,8 +56,8 @@
                 <th>Faculty</th>
                 <th>Tasks</th>
                 <th>Held</th>
-                <th>Scheduled Hours</th>
-                <th>Credited Hours</th>
+                <th>Scheduled Duration</th>
+                <th>Credited Duration</th>
                 <th>Clashes</th>
             </tr>
         </thead>
@@ -65,8 +68,8 @@
                     <td>{{ $c['faculty_count'] }}</td>
                     <td>{{ $c['tasks_count'] }}</td>
                     <td>{{ $c['held_count'] }}</td>
-                    <td>{{ $c['scheduled_hours'] }}h</td>
-                    <td>{{ $c['credit_hours'] }}h</td>
+                    <td>{{ \App\Support\DurationFormatter::formatHours($c['scheduled_hours']) }}</td>
+                    <td>{{ \App\Support\DurationFormatter::formatHours($c['credit_hours']) }}</td>
                     <td>{{ $c['clash_count'] }}</td>
                 </tr>
             @empty
@@ -75,7 +78,7 @@
         </tbody>
     </table>
 
-    <h2>Faculty Duty, Punctuality &amp; Governance Table</h2>
+    <h2>2. Faculty Duty, Punctuality &amp; Governance Table</h2>
     <table class="data">
         <thead>
             <tr>
@@ -101,8 +104,8 @@
                     <td>{{ $row['department'] }}</td>
                     <td>{{ $row['home_campus_code'] }}</td>
                     <td>{{ $row['tasks_count'] }} / {{ $row['held_count'] }}</td>
-                    <td>{{ $row['scheduled_hours'] }}h / {{ $row['credited_hours'] }}h</td>
-                    <td>{{ $row['norm_hours'] }}h</td>
+                    <td>{{ \App\Support\DurationFormatter::formatHours($row['scheduled_hours']) }} / {{ \App\Support\DurationFormatter::formatHours($row['credited_hours']) }}</td>
+                    <td>{{ \App\Support\DurationFormatter::formatHours($row['norm_hours']) }}</td>
                     <td>{{ $row['eod_count'] }}</td>
                     <td>{{ $row['clash_count'] }}</td>
                     <td>
@@ -114,5 +117,111 @@
             @endforeach
         </tbody>
     </table>
+
+    @if(!empty($overview['tables']['subject_summary']))
+        <h2>3. Subject-Wise Delivery Summary</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Subject</th>
+                    <th>Faculty</th>
+                    <th>Batches</th>
+                    <th>Held / Tasks</th>
+                    <th>EOD Coverage</th>
+                    <th>Scheduled</th>
+                    <th>Credited</th>
+                    <th>Attainment</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(array_slice($overview['tables']['subject_summary'], 0, 25) as $sub)
+                    <tr>
+                        <td><strong>{{ $sub['subject'] }}</strong></td>
+                        <td>{{ $sub['faculty_count'] }}</td>
+                        <td>{{ $sub['batches_count'] }}</td>
+                        <td>{{ $sub['held_count'] }} / {{ $sub['tasks_count'] }}</td>
+                        <td>{{ $sub['eod_coverage_pct'] }}%</td>
+                        <td>{{ \App\Support\DurationFormatter::formatMinutes($sub['scheduled_minutes']) }}</td>
+                        <td>{{ \App\Support\DurationFormatter::formatMinutes($sub['credited_minutes']) }}</td>
+                        <td>{{ $sub['attainment_pct'] }}%</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if(!empty($overview['tables']['batch_summary']))
+        <h2>4. Batch / Division Execution Summary</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Batch</th>
+                    <th>Campuses</th>
+                    <th>Subjects</th>
+                    <th>Held / Tasks</th>
+                    <th>EOD %</th>
+                    <th>Scheduled</th>
+                    <th>Credited</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(array_slice($overview['tables']['batch_summary'], 0, 30) as $bat)
+                    <tr>
+                        <td><strong>{{ $bat['batch_display'] }}</strong></td>
+                        <td>{{ $bat['campus_codes'] }}</td>
+                        <td>{{ $bat['subjects'] }}</td>
+                        <td>{{ $bat['held_count'] }} / {{ $bat['tasks_count'] }}</td>
+                        <td>{{ $bat['eod_coverage_pct'] }}%</td>
+                        <td>{{ \App\Support\DurationFormatter::formatMinutes($bat['scheduled_minutes']) }}</td>
+                        <td>{{ \App\Support\DurationFormatter::formatMinutes($bat['credited_minutes']) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if(!empty($overview['tables']['punctuality_proxy']))
+        <h2>5. Punctuality, Late Arrivals &amp; Proxy Summary (Minutes &lt; 1h in Minutes)</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Faculty</th>
+                    <th>Batch / Room</th>
+                    <th>Scheduled</th>
+                    <th>Actual In / Out</th>
+                    <th>Late Delta</th>
+                    <th>Proxy / Note</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(array_slice($overview['tables']['punctuality_proxy'], 0, 45) as $p)
+                    <tr>
+                        <td>{{ $p['date'] }}</td>
+                        <td><strong>{{ $p['faculty_code'] ?? '—' }}</strong> {{ $p['faculty_name'] ?? '' }}</td>
+                        <td>{{ $p['batch_display'] }} · {{ $p['room_no'] }}</td>
+                        <td>{{ $p['scheduled_slot'] }}</td>
+                        <td>{{ $p['actual_in'] ?? '—' }} / {{ $p['actual_out'] ?? '—' }}</td>
+                        <td>
+                            @if($p['late_minutes'] > 0)
+                                <span class="badge-warn">+{{ \App\Support\DurationFormatter::formatMinutes($p['late_minutes']) }} late</span>
+                            @else
+                                <span class="badge-ok">On Time</span>
+                            @endif
+                        </td>
+                        <td>
+                            @if($p['is_substitute'])
+                                Proxy: {{ $p['substitute_faculty_code'] ?? 'SUB' }}
+                            @elseif($p['missed_before_next_class'])
+                                Missed Exit Window
+                            @else
+                                {{ $p['status'] }}
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
 </body>
 </html>

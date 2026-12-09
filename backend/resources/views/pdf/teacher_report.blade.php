@@ -4,13 +4,17 @@
     <meta charset="UTF-8" />
     <title>PCP Faculty Report - {{ $faculty->faculty_code }}</title>
     <style>
+        @page { margin: 12mm 13mm; }
         body {
             font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
-            font-size: 10.5px;
+            font-size: 10px;
             color: #010440;
-            margin: 18px 20px;
-            line-height: 1.45;
+            margin: 0;
+            line-height: 1.42;
         }
+        table.data thead { display: table-header-group; }
+        table.data tr, .summary-grid { page-break-inside: avoid; }
+        h2 { page-break-after: avoid; }
         .header {
             background: #010440;
             color: #ffffff;
@@ -113,7 +117,7 @@
             EMP: {{ $faculty->emp_code ?: '—' }} · Campus: {{ $faculty->homeCampus?->code ?: '—' }} · Subject: {{ $faculty->subject ?: 'General' }}
             <br />
             @if (!empty($date_from) && !empty($date_to) && $date_from !== $date_to)
-                Selected Period: {{ $date_from }} to {{ $date_to }} ({{ $period_summary['tasks_count'] ?? 0 }} tasks · {{ $period_summary['scheduled_hours'] ?? 0 }}h sched / {{ $period_summary['credited_hours'] ?? 0 }}h cred) ·
+                Selected Period: {{ $date_from }} to {{ $date_to }} ({{ $period_summary['tasks_count'] ?? 0 }} tasks · {{ \App\Support\DurationFormatter::formatHours($period_summary['scheduled_hours'] ?? 0) }} sched / {{ \App\Support\DurationFormatter::formatHours($period_summary['credited_hours'] ?? 0) }} cred) ·
             @endif
             Daily Date: {{ $date }} ({{ $window['day_name'] }}) · Week: {{ $window['week_label'] }} · Resolution Cutoff: {{ $window['resolution_deadline_label'] }} ({{ $window['is_finalized'] ? 'FINALIZED' : 'OPEN' }})
         </div>
@@ -123,15 +127,15 @@
         <tr>
             <td>
                 <div class="label">Effective Duty</div>
-                <div class="val">{{ $daily_summary['effective_duty_hours'] ?? 0 }} hrs</div>
+                <div class="val">{{ \App\Support\DurationFormatter::formatHours($daily_summary['effective_duty_hours'] ?? 0) }}</div>
             </td>
             <td>
                 <div class="label">Daily Norm</div>
-                <div class="val">{{ round(($daily_summary['norm_minutes'] ?? 480) / 60, 1) }} hrs</div>
+                <div class="val">{{ \App\Support\DurationFormatter::formatMinutes($daily_summary['norm_minutes'] ?? 480) }}</div>
             </td>
             <td>
                 <div class="label">Deficit / Clash</div>
-                <div class="val">{{ $daily_summary['deficit_hours'] ?? 0 }} h / {{ !empty($daily_summary['has_clash']) ? 'CLASH' : 'CLEAN' }}</div>
+                <div class="val">{{ \App\Support\DurationFormatter::formatHours($daily_summary['deficit_hours'] ?? 0) }} / {{ !empty($daily_summary['has_clash']) ? 'CLASH' : 'CLEAN' }}</div>
             </td>
             <td>
                 <div class="label">Notices &amp; Resolutions</div>
@@ -266,8 +270,8 @@
                     <td>{{ $wday['day'] }} ({{ $wday['date'] }})</td>
                     <td>{{ $wday['tasks_count'] }}</td>
                     <td>{{ $wday['held_count'] }}</td>
-                    <td>{{ $wday['scheduled_hours'] }} hrs</td>
-                    <td>{{ $wday['credited_hours'] }} hrs</td>
+                    <td>{{ \App\Support\DurationFormatter::formatHours($wday['scheduled_hours']) }}</td>
+                    <td>{{ \App\Support\DurationFormatter::formatHours($wday['credited_hours']) }}</td>
                 </tr>
             @endforeach
         </tbody>

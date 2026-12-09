@@ -142,6 +142,9 @@ final class PermissionCatalog
                 'notices_self',
                 'reports_self',
             ],
+            UserRole::PLATFORM_OWNER => [
+                'support_owner_panel',
+            ],
         };
     }
 }

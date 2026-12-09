@@ -202,7 +202,7 @@ export default function FacultyDprPage() {
                 className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
                   dirFilter === chip.id
                     ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                    : "bg-white text-slate-600 border-slate-200 hover:border-[#4B71BF]"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
                 {chip.label}

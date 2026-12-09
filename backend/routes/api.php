@@ -171,4 +171,6 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/floor/weekly-report', [FloorMonitoringController::class, 'weeklyReport'])
             ->middleware('perm:floor_manager,building_incharge,reports_all_faculty,audit_alerts');
     });
+
+    require app_path('SupportDesk/routes.php');
 });

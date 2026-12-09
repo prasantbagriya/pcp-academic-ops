@@ -113,7 +113,7 @@ body::-webkit-scrollbar-track,
   transition-timing-function: ease-out;
 }
 .card-interactive:hover {
-  border-color: rgba(59, 79, 191, 0.55);
+  border-color: rgba(59, 79, 191, 0.45);
 }
 
 .btn-tactile {
@@ -124,6 +124,10 @@ body::-webkit-scrollbar-track,
 
 .btn-tactile:not(.border-0):not(.border-transparent) {
   border-width: 0.5px;
+}
+
+.btn-tactile:not(.border-0):not(.border-transparent):hover {
+  border-color: rgba(59, 79, 191, 0.45);
 }
 
 .btn-sm-sharp {
@@ -142,10 +146,24 @@ body::-webkit-scrollbar-track,
 
 @media print {
   aside,
-  header {
+  header,
+  .no-print {
     display: none !important;
   }
   body {
     background: #ffffff !important;
+    color: #010440 !important;
+  }
+  .overflow-x-auto,
+  .ocs-scroll {
+    overflow: visible !important;
+  }
+  .card-clean,
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
   }
 }

@@ -9,6 +9,7 @@ use App\Enums\PublicationStage;
 use App\Models\Faculty;
 use App\Models\NotificationLog;
 use App\Models\User;
+use App\Support\DurationFormatter;
 use Illuminate\Support\Facades\Http;
 
 final class DualNotificationService
@@ -31,7 +32,7 @@ final class DualNotificationService
         ?User $actor = null,
         array $changes = [],
     ): array {
-        $hoursFormatted = number_format($totalMinutes / 60, 2);
+        $durationText = DurationFormatter::formatMinutes($totalMinutes);
         $stageText = match ($stage) {
             PublicationStage::TARGET_5PM => 'Evening Release (5:00 PM)',
             PublicationStage::FINAL_10PM => 'Final Cutoff Schedule (10:00 PM)',
@@ -42,11 +43,11 @@ final class DualNotificationService
         $reason = "{$stageText} published for {$scheduleDate}";
         $diffChanges = $changes !== [] ? $changes : [
             ['field' => 'Release Stage', 'old' => 'Draft / Previous', 'new' => $stageText],
-            ['field' => 'Scheduled Load', 'old' => '—', 'new' => "{$taskCount} tasks ({$hoursFormatted} hrs)"],
+            ['field' => 'Scheduled Load', 'old' => '—', 'new' => "{$taskCount} tasks ({$durationText})"],
         ];
 
         $title = "Schedule Published ({$scheduleDate})";
-        $body = "{$stageText}: {$faculty->faculty_code}, your schedule for {$scheduleDate} has been published ({$taskCount} tasks, {$hoursFormatted} hrs).";
+        $body = "{$stageText}: {$faculty->faculty_code}, your schedule for {$scheduleDate} has been published ({$taskCount} tasks, {$durationText}).";
 
         $payload = $this->buildPayload(
             scheduleDate: $scheduleDate,
@@ -196,13 +197,9 @@ final class DualNotificationService
             $recipient = $subCount > 0
                 ? "{$subCount} subscribed device(s)"
                 : ($targetUser->email ?? "user:{$targetUser->id}");
-
-            $fcmResult = $this->fcmService->sendToUser($targetUser, $title, $body, $eventType, $payload);
-            $status = $fcmResult['status'];
-            $errorMsg = $fcmResult['error'];
         }
 
-        NotificationLog::query()->create([
+        $log = NotificationLog::query()->create([
             'user_id' => $targetUser?->id ?? $faculty?->user_id,
             'faculty_id' => $faculty?->id,
             'channel' => NotificationChannel::WEB_PUSH->value,
@@ -216,6 +213,22 @@ final class DualNotificationService
             'error_message' => $errorMsg,
             'sent_at' => now(),
         ]);
+
+        if ($targetUser !== null) {
+            $sendFcm = function () use ($log, $targetUser, $title, $body, $eventType, $payload): void {
+                $fcmResult = $this->fcmService->sendToUser($targetUser, $title, $body, $eventType, $payload);
+                $log->update([
+                    'status' => $fcmResult['status'],
+                    'error_message' => $fcmResult['error'],
+                ]);
+            };
+
+            if (app()->runningUnitTests()) {
+                $sendFcm();
+            } else {
+                dispatch($sendFcm)->afterResponse();
+            }
+        }
 
         return 1;
     }
@@ -241,32 +254,11 @@ final class DualNotificationService
         }
 
         $waStatus = 'SANDBOX_LOGGED';
-        $waError = null;
         $whatsappEndpoint = config('services.whatsapp.api_url');
         $whatsappToken = config('services.whatsapp.token');
+        $hasGateway = is_string($whatsappEndpoint) && $whatsappEndpoint !== '' && is_string($whatsappToken) && $whatsappToken !== '';
 
-        if (is_string($whatsappEndpoint) && $whatsappEndpoint !== '' && is_string($whatsappToken) && $whatsappToken !== '') {
-            try {
-                $response = Http::withToken($whatsappToken)
-                    ->timeout(5)
-                    ->post($whatsappEndpoint, [
-                        'messaging_product' => 'whatsapp',
-                        'to' => $faculty->phone,
-                        'type' => 'text',
-                        'text' => ['body' => "{$title}\n{$body}"],
-                    ]);
-
-                $waStatus = $response->successful() ? 'SENT' : 'FAILED';
-                if (! $response->successful()) {
-                    $waError = 'HTTP '.$response->status();
-                }
-            } catch (\Throwable $e) {
-                $waStatus = 'FAILED';
-                $waError = $e->getMessage();
-            }
-        }
-
-        NotificationLog::query()->create([
+        $log = NotificationLog::query()->create([
             'user_id' => $faculty->user_id,
             'faculty_id' => $faculty->id,
             'channel' => NotificationChannel::WHATSAPP->value,
@@ -276,10 +268,47 @@ final class DualNotificationService
             'title' => $title,
             'body' => $body,
             'payload' => $payload,
-            'status' => $waStatus,
-            'error_message' => $waError,
+            'status' => $hasGateway ? 'QUEUED_WHATSAPP' : $waStatus,
+            'error_message' => null,
             'sent_at' => now(),
         ]);
+
+        if ($hasGateway) {
+            $phone = $faculty->phone;
+            $sendWa = function () use ($log, $whatsappEndpoint, $whatsappToken, $phone, $title, $body): void {
+                $waStatusNext = 'SENT';
+                $waError = null;
+                try {
+                    $response = Http::withToken($whatsappToken)
+                        ->timeout(5)
+                        ->post($whatsappEndpoint, [
+                            'messaging_product' => 'whatsapp',
+                            'to' => $phone,
+                            'type' => 'text',
+                            'text' => ['body' => "{$title}\n{$body}"],
+                        ]);
+
+                    if (! $response->successful()) {
+                        $waStatusNext = 'FAILED';
+                        $waError = 'HTTP '.$response->status();
+                    }
+                } catch (\Throwable $e) {
+                    $waStatusNext = 'FAILED';
+                    $waError = $e->getMessage();
+                }
+
+                $log->update([
+                    'status' => $waStatusNext,
+                    'error_message' => $waError,
+                ]);
+            };
+
+            if (app()->runningUnitTests()) {
+                $sendWa();
+            } else {
+                dispatch($sendWa)->afterResponse();
+            }
+        }
 
         return 1;
     }

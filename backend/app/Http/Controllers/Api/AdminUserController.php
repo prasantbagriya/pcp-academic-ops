@@ -34,6 +34,7 @@ final class AdminUserController extends Controller
 
         $users = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])
+            ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'BUILDING_INCHARGE' THEN 2 WHEN 'FLOOR_INCHARGE' THEN 3 ELSE 4 END")
@@ -79,8 +80,12 @@ final class AdminUserController extends Controller
         ];
 
         if ($includeLookups) {
+            $manageableRoles = array_values(array_filter(
+                UserRole::cases(),
+                fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER,
+            ));
             $roleDefaults = [];
-            foreach (UserRole::cases() as $roleCase) {
+            foreach ($manageableRoles as $roleCase) {
                 $roleDefaults[$roleCase->value] = PermissionCatalog::defaultsForRole(
                     $roleCase,
                     $roleCase === UserRole::ADMIN_HEAD,
@@ -92,7 +97,7 @@ final class AdminUserController extends Controller
             $data['roles'] = array_map(fn (UserRole $r): array => [
                 'value' => $r->value,
                 'label' => $r->label(),
-            ], UserRole::cases());
+            ], $manageableRoles);
             $data['campuses'] = Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']);
             $data['buildings'] = Building::query()
                 ->with('campus:id,code')
@@ -130,7 +135,10 @@ final class AdminUserController extends Controller
             'email' => ['required', 'email', 'max:160', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:24'],
             'password' => ['required', 'string', 'min:6', 'max:100'],
-            'role' => ['required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
+            'role' => ['required', 'string', Rule::in(array_map(
+                fn (UserRole $r) => $r->value,
+                array_filter(UserRole::cases(), fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER),
+            ))],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'assigned_building_id' => ['nullable', 'integer', 'exists:buildings,id'],
             'assigned_building_ids' => ['nullable', 'array'],
@@ -272,6 +280,13 @@ final class AdminUserController extends Controller
 
     public function update(Request $request, User $targetUser): JsonResponse
     {
+        if ($targetUser->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: isolated owner account is outside institute user management.',
+            ], 403);
+        }
+
         $actor = $request->user();
         $validKeys = PermissionCatalog::keys();
 
@@ -280,7 +295,10 @@ final class AdminUserController extends Controller
             'email' => ['sometimes', 'required', 'email', 'max:160', Rule::unique('users', 'email')->ignore($targetUser->id)],
             'phone' => ['nullable', 'string', 'max:24'],
             'password' => ['nullable', 'string', 'min:6', 'max:100'],
-            'role' => ['sometimes', 'required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
+            'role' => ['sometimes', 'required', 'string', Rule::in(array_map(
+                fn (UserRole $r) => $r->value,
+                array_filter(UserRole::cases(), fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER),
+            ))],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'assigned_building_id' => ['nullable', 'integer', 'exists:buildings,id'],
             'assigned_building_ids' => ['nullable', 'array'],

@@ -25,10 +25,15 @@ const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
   BUILDING_INCHARGE: ["building_incharge", "floor_manager", "reports_self"],
   FLOOR_INCHARGE: ["floor_manager", "reports_self"],
   TEACHER: ["teacher_portal", "resolutions_self", "notices_self", "reports_self"],
+  PLATFORM_OWNER: ["support_owner_panel"],
 };
 
 export function userHasPermission(user: AuthUser | null | undefined, ...required: string[]): boolean {
   if (!user) return false;
+  if (required.includes("support_owner_panel")) {
+    return user.role === "PLATFORM_OWNER";
+  }
+  if (user.role === "PLATFORM_OWNER") return false;
   if (user.is_super_admin || user.role === "ADMIN_HEAD") return true;
   if (required.length === 0) return true;
   const granted = Array.isArray(user.permissions)
@@ -38,6 +43,7 @@ export function userHasPermission(user: AuthUser | null | undefined, ...required
 }
 
 export function defaultRouteForRole(role: UserRole): string {
+  if (role === "PLATFORM_OWNER") return "/support-admin";
   if (role === "TEACHER") return "/teacher";
   if (role === "BUILDING_INCHARGE") return "/reports";
   if (role === "FLOOR_INCHARGE") return "/floor";
@@ -45,6 +51,9 @@ export function defaultRouteForRole(role: UserRole): string {
 }
 
 export function defaultRouteForUser(user: AuthUser): string {
+  if (user.role === "PLATFORM_OWNER" || userHasPermission(user, "support_owner_panel")) {
+    return "/support-admin";
+  }
   if (userHasPermission(user, "ocs_scheduler")) return "/ocs";
   if (userHasPermission(user, "building_incharge")) return "/reports";
   if (userHasPermission(user, "floor_manager")) return "/floor";
@@ -62,8 +71,13 @@ function isAuthorizedUser(
     return userHasPermission(user, ...requiredPerms);
   }
   if (allowedRoles && allowedRoles.length > 0) {
+    if (allowedRoles.includes("PLATFORM_OWNER")) {
+      return user.role === "PLATFORM_OWNER";
+    }
+    if (user.role === "PLATFORM_OWNER") return false;
     return Boolean(user.is_super_admin) || allowedRoles.includes(user.role);
   }
+  if (user.role === "PLATFORM_OWNER") return false;
   return true;
 }
 

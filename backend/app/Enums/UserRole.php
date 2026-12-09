@@ -11,6 +11,7 @@ enum UserRole: string
     case BUILDING_INCHARGE = 'BUILDING_INCHARGE';
     case FLOOR_INCHARGE = 'FLOOR_INCHARGE';
     case TEACHER = 'TEACHER';
+    case PLATFORM_OWNER = 'PLATFORM_OWNER';
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum UserRole: string
             self::BUILDING_INCHARGE => 'Building Incharge',
             self::FLOOR_INCHARGE => 'Floor / House Manager',
             self::TEACHER => 'Teacher (Faculty)',
+            self::PLATFORM_OWNER => 'Technical Support Owner',
         };
     }
 }

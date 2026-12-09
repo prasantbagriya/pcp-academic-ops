@@ -28,6 +28,7 @@ final class ProfileDirectoryService
         $users = User::query()
             ->with(['campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->where('is_active', true)
+            ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'BUILDING_INCHARGE' THEN 2 WHEN 'FLOOR_INCHARGE' THEN 3 ELSE 4 END")
             ->orderBy('name')
             ->get();

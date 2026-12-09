@@ -372,7 +372,7 @@ final class OcsMatrixController extends Controller
         ]);
 
         $dprTask = $this->syncService->syncSlot($slot);
-        $freshSlot = $slot->fresh(['faculty.user.pushSubscriptions', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
+        $freshSlot = $slot->fresh(['faculty.user', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
         AuditTrail::query()->create([
             'actor_user_id' => $request->user()->id,
@@ -466,7 +466,7 @@ final class OcsMatrixController extends Controller
             ], 409);
         }
 
-        $oldSlot = $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'executionCampus']);
+        $oldSlot = $ocsSlot->loadMissing(['faculty.user', 'campus', 'building', 'room', 'executionCampus']);
         $oldValues = $oldSlot->toArray();
         $oldFaculty = $oldSlot->faculty;
         $oldLocation = trim(($oldSlot->campus?->code ?? '').' '.($oldSlot->building?->code ?? '').' '.($oldSlot->room?->room_no ?? 'COMMON'));
@@ -505,7 +505,7 @@ final class OcsMatrixController extends Controller
         ]);
 
         $dprTask = $this->syncService->syncSlot($ocsSlot->fresh());
-        $freshSlot = $ocsSlot->fresh(['faculty.user.pushSubscriptions', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
+        $freshSlot = $ocsSlot->fresh(['faculty.user', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
         AuditTrail::query()->create([
             'actor_user_id' => $request->user()->id,

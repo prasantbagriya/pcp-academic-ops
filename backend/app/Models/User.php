@@ -149,11 +149,20 @@ final class User extends Authenticatable
         return $this->role === UserRole::TEACHER;
     }
 
+    public function isSupportOwner(): bool
+    {
+        return $this->role === UserRole::PLATFORM_OWNER;
+    }
+
     /**
      * @return list<string>
      */
     public function resolvedPermissions(): array
     {
+        if ($this->isSupportOwner()) {
+            return ['support_owner_panel'];
+        }
+
         if ($this->isSuperAdmin()) {
             return PermissionCatalog::keys();
         }
@@ -167,6 +176,14 @@ final class User extends Authenticatable
 
     public function hasPermission(string ...$requiredPermissions): bool
     {
+        if (in_array('support_owner_panel', $requiredPermissions, true)) {
+            return $this->isSupportOwner();
+        }
+
+        if ($this->isSupportOwner()) {
+            return false;
+        }
+
         if ($this->isSuperAdmin()) {
             return true;
         }

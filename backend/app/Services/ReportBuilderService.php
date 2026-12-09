@@ -13,6 +13,7 @@ use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -53,7 +54,7 @@ final class ReportBuilderService
         );
 
         $tasksQuery = FacultyDprTask::query()
-            ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog', 'eodTeachingLog'])
+            ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->whereDate('schedule_date', '>=', $dateFrom)
             ->whereDate('schedule_date', '<=', $dateTo)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -128,6 +129,15 @@ final class ReportBuilderService
         $yearlyRows = $this->buildPeriodRollups($tasks, $objections, $notices, 'YEAR');
         $eodRows = $this->buildEodCoverageRows($tasks);
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
+        $subjectRows = $this->buildSubjectSummaryRows($tasks);
+        $batchRows = $this->buildBatchSummaryRows($tasks);
+        $roomRows = $this->buildRoomUtilizationRows($tasks);
+        $punctualityRows = $this->buildPunctualityAndProxyRows($tasks);
+        $lateRows = array_values(array_filter($punctualityRows, fn (array $r): bool => $r['late_minutes'] > 0));
+        $avgLateMinutes = $lateRows !== []
+            ? (int) round(array_sum(array_column($lateRows, 'late_minutes')) / count($lateRows))
+            : 0;
+        $substituteCount = count(array_filter($punctualityRows, fn (array $r): bool => $r['is_substitute']));
 
         $totalTasks = $tasks->count();
         $offlineClasses = $tasks->where('task_type', TaskType::OFFLINE_CLASS);
@@ -143,6 +153,8 @@ final class ReportBuilderService
             'offline_classes' => $offlineClasses->count(),
             'held_tasks' => $heldTasks,
             'held_rate_pct' => $totalTasks > 0 ? round(($heldTasks / $totalTasks) * 100, 1) : 0.0,
+            'scheduled_minutes' => $scheduledMinutes,
+            'credited_minutes' => $creditedMinutes,
             'scheduled_hours' => round($scheduledMinutes / 60, 2),
             'credited_hours' => round($creditedMinutes / 60, 2),
             'duty_attainment_pct' => $scheduledMinutes > 0 ? round(($creditedMinutes / $scheduledMinutes) * 100, 1) : 0.0,
@@ -153,12 +165,16 @@ final class ReportBuilderService
             'resolutions_pending' => $objections->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count(),
             'notices_total' => $notices->count(),
             'notices_acknowledged' => $notices->whereNotNull('acknowledged_at')->count(),
+            'late_arrivals_count' => count($lateRows),
+            'avg_late_minutes' => $avgLateMinutes,
+            'substitute_classes_count' => $substituteCount,
         ];
 
         $visualSeries = [
             'task_type_breakdown' => $this->buildTaskTypeVisual($tasks),
             'status_breakdown' => $this->buildStatusVisual($tasks),
             'campus_comparison' => $this->buildCampusVisual($tasks),
+            'subject_breakdown' => array_slice($subjectRows, 0, 12),
             'daily_trend' => $this->buildDailyTrendVisual($tasks),
             'weekly_trend' => array_reverse($weeklyRows),
             'monthly_trend' => array_reverse($monthlyRows),
@@ -191,6 +207,10 @@ final class ReportBuilderService
                 'weekly_summary' => $weeklyRows,
                 'monthly_summary' => $monthlyRows,
                 'yearly_summary' => $yearlyRows,
+                'subject_summary' => $subjectRows,
+                'batch_summary' => $batchRows,
+                'room_utilization' => $roomRows,
+                'punctuality_proxy' => $punctualityRows,
                 'eod_coverage' => $eodRows,
                 'governance_log' => $governanceRows,
             ],
@@ -729,5 +749,185 @@ final class ReportBuilderService
             ['bucket' => 'Clash Flagged', 'key' => 'CLASH', 'count' => $col->where('compliance_status', 'CLASH')->count()],
             ['bucket' => 'HOD / Board Exempt', 'key' => 'EXEMPT', 'count' => $col->where('compliance_status', 'EXEMPT')->count()],
         ];
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildSubjectSummaryRows(Collection $tasks): array
+    {
+        $totalScheduled = max(1, (int) $tasks->sum('duration_minutes'));
+
+        return $tasks
+            ->groupBy(function (FacultyDprTask $t): string {
+                $subj = trim((string) ($t->subject ?: $t->faculty?->subject ?: ''));
+
+                return $subj !== '' ? $subj : $t->task_type->label();
+            })
+            ->map(function (Collection $group, string $subject) use ($totalScheduled): array {
+                $schedMin = (int) $group->sum('duration_minutes');
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $heldCount = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+                $eodCount = $group->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+                $offlineCount = $group->where('task_type', TaskType::OFFLINE_CLASS)->count();
+
+                return [
+                    'subject' => $subject,
+                    'faculty_count' => $group->pluck('faculty_id')->filter()->unique()->count(),
+                    'batches_count' => $group->pluck('batch_display')->filter()->unique()->count(),
+                    'tasks_count' => $group->count(),
+                    'held_count' => $heldCount,
+                    'eod_count' => $eodCount,
+                    'scheduled_minutes' => $schedMin,
+                    'credited_minutes' => $credMin,
+                    'scheduled_hours' => round($schedMin / 60, 2),
+                    'credited_hours' => round($credMin / 60, 2),
+                    'share_pct' => round(($schedMin / $totalScheduled) * 100, 1),
+                    'eod_coverage_pct' => $offlineCount > 0 ? round(($eodCount / $offlineCount) * 100, 1) : 0.0,
+                    'attainment_pct' => $schedMin > 0 ? round(($credMin / $schedMin) * 100, 1) : 0.0,
+                ];
+            })
+            ->sortByDesc('scheduled_minutes')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildBatchSummaryRows(Collection $tasks): array
+    {
+        return $tasks
+            ->groupBy(function (FacultyDprTask $t): string {
+                $label = trim((string) ($t->batch_display ?: $t->short_class_label ?: ''));
+
+                return $label !== '' ? $label : $t->task_type->label();
+            })
+            ->map(function (Collection $group, string $batch): array {
+                $schedMin = (int) $group->sum('duration_minutes');
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $heldCount = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+                $eodCount = $group->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+                $subjects = $group->pluck('subject')->filter()->unique()->values()->all();
+                $campuses = $group->map(fn (FacultyDprTask $t): ?string => $t->campus?->code)->filter()->unique()->values()->all();
+
+                return [
+                    'batch_display' => $batch,
+                    'campus_codes' => $campuses !== [] ? implode(', ', $campuses) : 'NA',
+                    'subjects' => $subjects !== [] ? implode(', ', array_slice($subjects, 0, 5)) : 'General',
+                    'faculty_count' => $group->pluck('faculty_id')->filter()->unique()->count(),
+                    'tasks_count' => $group->count(),
+                    'held_count' => $heldCount,
+                    'eod_count' => $eodCount,
+                    'scheduled_minutes' => $schedMin,
+                    'credited_minutes' => $credMin,
+                    'eod_coverage_pct' => $group->count() > 0 ? round(($eodCount / $group->count()) * 100, 1) : 0.0,
+                    'attainment_pct' => $schedMin > 0 ? round(($credMin / $schedMin) * 100, 1) : 0.0,
+                ];
+            })
+            ->sortByDesc('tasks_count')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildRoomUtilizationRows(Collection $tasks): array
+    {
+        return $tasks
+            ->groupBy(fn (FacultyDprTask $t): string => implode('::', [
+                $t->campus?->code ?? 'NA',
+                $t->building?->code ?? 'GEN',
+                $t->room?->room_no ?? 'COMMON',
+            ]))
+            ->map(function (Collection $group): array {
+                $first = $group->first();
+                $bCode = $first?->building?->code ?? 'GEN';
+                $rNo = $first?->room?->room_no ?? 'COMMON';
+                $floorLabel = $first?->room?->floor_label
+                    ?? RoomFloorResolver::resolve($bCode, $rNo)['floor_label'];
+
+                $schedMin = (int) $group->sum('duration_minutes');
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $held = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+                $notHeld = $group->filter(fn (FacultyDprTask $t): bool => in_array($t->monitoringLog?->status?->value, ['NAHI_HUA', 'CHHUTTI'], true))->count();
+                $subCount = $group->filter(fn (FacultyDprTask $t): bool => (bool) ($t->monitoringLog?->substitute_faculty_id))->count();
+
+                return [
+                    'campus_code' => $first?->campus?->code ?? 'NA',
+                    'building_code' => $bCode,
+                    'floor_label' => $floorLabel,
+                    'room_no' => $rNo,
+                    'faculty_count' => $group->pluck('faculty_id')->filter()->unique()->count(),
+                    'tasks_count' => $group->count(),
+                    'held_count' => $held,
+                    'not_held_count' => $notHeld,
+                    'substitute_count' => $subCount,
+                    'scheduled_minutes' => $schedMin,
+                    'credited_minutes' => $credMin,
+                    'utilization_pct' => $schedMin > 0 ? round(($credMin / $schedMin) * 100, 1) : 0.0,
+                ];
+            })
+            ->sortByDesc('tasks_count')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildPunctualityAndProxyRows(Collection $tasks): array
+    {
+        return $tasks->map(function (FacultyDprTask $t): array {
+            $log = $t->monitoringLog;
+            $schedStart = substr((string) $t->start_time, 0, 5);
+            $schedEnd = substr((string) $t->end_time, 0, 5);
+            $actualIn = $log?->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null;
+            $actualOut = $log?->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null;
+
+            $toMin = static function (?string $hhmm): ?int {
+                if ($hhmm === null || ! str_contains($hhmm, ':')) {
+                    return null;
+                }
+                [$h, $m] = array_map('intval', explode(':', $hhmm));
+
+                return $h * 60 + $m;
+            };
+
+            $sIn = $toMin($schedStart);
+            $aIn = $toMin($actualIn);
+            $sOut = $toMin($schedEnd);
+            $aOut = $toMin($actualOut);
+
+            $lateMinutes = ($sIn !== null && $aIn !== null && $aIn > $sIn) ? ($aIn - $sIn) : 0;
+            $earlyExitMinutes = ($sOut !== null && $aOut !== null && $aOut < $sOut) ? ($sOut - $aOut) : 0;
+
+            return [
+                'task_id' => $t->id,
+                'date' => $t->schedule_date->toDateString(),
+                'faculty_code' => $t->faculty?->faculty_code,
+                'faculty_name' => $t->faculty?->name,
+                'campus_code' => $t->campus?->code,
+                'room_no' => $t->room?->room_no ?? 'COMMON',
+                'batch_display' => $t->batch_display ?: ($t->short_class_label ?: $t->task_type->label()),
+                'scheduled_slot' => "{$schedStart}–{$schedEnd}",
+                'actual_in' => $actualIn,
+                'actual_out' => $actualOut,
+                'status' => $log?->status?->value ?? 'PENDING',
+                'late_minutes' => $lateMinutes,
+                'early_exit_minutes' => $earlyExitMinutes,
+                'scheduled_minutes' => $t->duration_minutes,
+                'credited_minutes' => (int) ($log?->credit_minutes ?? 0),
+                'is_substitute' => $log?->substitute_faculty_id !== null,
+                'substitute_faculty_code' => $log?->substituteFaculty?->faculty_code,
+                'substitute_faculty_name' => $log?->substituteFaculty?->name,
+                'missed_before_next_class' => (bool) ($log?->missed_before_next_class ?? false),
+            ];
+        })->values()->all();
     }
 }

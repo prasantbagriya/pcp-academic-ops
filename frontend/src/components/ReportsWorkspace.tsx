@@ -26,6 +26,11 @@ import {
   downloadReportCsv,
   downloadTeacherReportPdf,
 } from "@/lib/api";
+import {
+  formatDurationHours,
+  formatDurationMinutes,
+  formatLateArrival,
+} from "@/lib/formatDuration";
 import { userHasPermission } from "@/lib/useAuthGuard";
 import type { AuthUser, FloorBuildingOversightPayload, ReportsOverviewData } from "@/lib/types";
 
@@ -36,6 +41,10 @@ type ReportSubTab =
   | "daily"
   | "weekly"
   | "monthly"
+  | "subject_summary"
+  | "batch_summary"
+  | "room_utilization"
+  | "punctuality_proxy"
   | "eod"
   | "governance";
 
@@ -245,7 +254,6 @@ function SvgHoursLineChart({
           <svg viewBox={`0 0 ${width} ${height}`} className="w-full min-w-[320px] h-48">
             {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
               const y = padT + chartH - frac * chartH;
-              const val = (maxVal * frac).toFixed(0);
               return (
                 <g key={frac}>
                   <line
@@ -263,7 +271,7 @@ function SvgHoursLineChart({
                     fontSize="10"
                     fill="#64748b"
                   >
-                    {val}h
+                    {formatDurationHours(maxVal * frac)}
                   </text>
                 </g>
               );
@@ -535,6 +543,38 @@ export function ReportsWorkspace({
     );
   }, [data, queryTerm]);
 
+  const filteredSubjectRows = useMemo(() => {
+    const rows = data?.tables.subject_summary || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) => r.subject.toLowerCase().includes(queryTerm));
+  }, [data, queryTerm]);
+
+  const filteredBatchRows = useMemo(() => {
+    const rows = data?.tables.batch_summary || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.batch_display} ${r.campus_codes} ${r.subjects}`.toLowerCase().includes(queryTerm)
+    );
+  }, [data, queryTerm]);
+
+  const filteredRoomRows = useMemo(() => {
+    const rows = data?.tables.room_utilization || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.campus_code} ${r.building_code} ${r.floor_label} ${r.room_no}`.toLowerCase().includes(queryTerm)
+    );
+  }, [data, queryTerm]);
+
+  const filteredPunctualityRows = useMemo(() => {
+    const rows = data?.tables.punctuality_proxy || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.date} ${r.faculty_code || ""} ${r.faculty_name || ""} ${r.batch_display} ${r.room_no} ${r.substitute_faculty_code || ""} ${r.status}`
+        .toLowerCase()
+        .includes(queryTerm)
+    );
+  }, [data, queryTerm]);
+
   const k = data?.headline_kpis;
   const maxCampusHrs = Math.max(
     1,
@@ -570,6 +610,10 @@ export function ReportsWorkspace({
       { id: "daily", label: `Daily (${filteredDailyRows.length})` },
       { id: "weekly", label: `Weekly (${filteredWeeklyRows.length})` },
       { id: "monthly", label: `Monthly (${filteredMonthlyRows.length})` },
+      { id: "subject_summary", label: `Subjects (${filteredSubjectRows.length})` },
+      { id: "batch_summary", label: `Batches (${filteredBatchRows.length})` },
+      { id: "room_utilization", label: `Rooms (${filteredRoomRows.length})` },
+      { id: "punctuality_proxy", label: `Punctuality (${filteredPunctualityRows.length})` },
       { id: "eod", label: `EOD (${filteredEodRows.length})` },
       { id: "governance", label: `Governance (${filteredGovernanceRows.length})` },
     ];
@@ -596,6 +640,10 @@ export function ReportsWorkspace({
     filteredDailyRows.length,
     filteredWeeklyRows.length,
     filteredMonthlyRows.length,
+    filteredSubjectRows.length,
+    filteredBatchRows.length,
+    filteredRoomRows.length,
+    filteredPunctualityRows.length,
     filteredEodRows.length,
     filteredGovernanceRows.length,
   ]);
@@ -639,7 +687,7 @@ export function ReportsWorkspace({
                 onClick={() => setScope("ALL")}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                   scope === "ALL"
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                     : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
@@ -651,7 +699,7 @@ export function ReportsWorkspace({
                 onClick={() => setScope("INDIVIDUAL")}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
                   scope === "INDIVIDUAL"
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                     : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
@@ -869,13 +917,19 @@ export function ReportsWorkspace({
               </div>
               <div className="card-clean rounded-md p-3 bg-white">
                 <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Scheduled</div>
-                <div className="text-lg font-bold text-[#010440] mt-0.5">{k.scheduled_hours}h</div>
+                <div className="text-lg font-bold text-[#010440] mt-0.5">
+                  {formatDurationMinutes(k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60))}
+                </div>
                 <div className="text-[11px] text-slate-500">{k.offline_classes} classes</div>
               </div>
               <div className="card-clean rounded-md p-3 bg-white">
                 <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Credited</div>
-                <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">{k.credited_hours}h</div>
-                <div className="text-[11px] text-slate-500">{k.duty_attainment_pct}% attained</div>
+                <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">
+                  {formatDurationMinutes(k.credited_minutes ?? Math.round(k.credited_hours * 60))}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {k.duty_attainment_pct}% · {k.late_arrivals_count || 0} late
+                </div>
               </div>
               <div className="card-clean rounded-md p-3 bg-[#99A637]/10 border-[#99A637]">
                 <div className="text-[10px] font-bold uppercase text-[#010440]">Classes Held</div>
@@ -949,7 +1003,11 @@ export function ReportsWorkspace({
                         <DonutMetric
                           pct={k.duty_attainment_pct}
                           label="Credit Attainment"
-                          sub={`${k.credited_hours}h cred / ${k.scheduled_hours}h sched`}
+                          sub={`${formatDurationMinutes(
+                            k.credited_minutes ?? Math.round(k.credited_hours * 60)
+                          )} cred / ${formatDurationMinutes(
+                            k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60)
+                          )} sched`}
                           color="#3B4FBF"
                         />
                         <DonutMetric
@@ -973,7 +1031,9 @@ export function ReportsWorkspace({
 
                       <MultiSegmentDonut
                         title="Work-Type Split Circle Chart"
-                        centerValue={`${k.scheduled_hours}h`}
+                        centerValue={formatDurationMinutes(
+                          k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60)
+                        )}
                         centerLabel="Scheduled"
                         segments={data.visual_series.task_type_breakdown.map((t) => ({
                           label: t.label,
@@ -985,11 +1045,11 @@ export function ReportsWorkspace({
 
                     {/* Row 2: Multi-Series SVG Trend Line Chart */}
                     <SvgHoursLineChart
-                      title={`Duty Hours Trend Line Chart (${periodPreset.toUpperCase()})`}
+                      title={`Duty Duration Trend Line Chart (${periodPreset.toUpperCase()})`}
                       points={linePoints}
                     />
 
-                    {/* Row 3: Bar Charts (Work-Type Bars + Campus Comparison Bars + Compliance Mix) */}
+                    {/* Row 3: Bar Charts (Work-Type Bars + Campus Comparison Bars + Subject Load & Punctuality) */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                       <div className="card-clean rounded-md p-4 bg-white space-y-3">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
@@ -1004,7 +1064,7 @@ export function ReportsWorkspace({
                                   {item.label}
                                 </span>
                                 <span className="font-mono text-[#3B4FBF] font-bold shrink-0">
-                                  {item.hours}h ({item.pct}%)
+                                  {formatDurationMinutes(item.minutes)} ({item.pct}%)
                                 </span>
                               </div>
                               <div className="h-2.5 bg-[#F6F8FA] border border-slate-200">
@@ -1031,7 +1091,8 @@ export function ReportsWorkspace({
                                   {c.campus_code} ({c.faculty_count} fac · {c.tasks_count} slots)
                                 </span>
                                 <span className="font-mono text-[#3B4FBF] font-semibold shrink-0">
-                                  {c.scheduled_hours}h / {c.credit_hours}h cred
+                                  {formatDurationHours(c.scheduled_hours)} /{" "}
+                                  {formatDurationHours(c.credit_hours)} cred
                                 </span>
                               </div>
                               <div className="h-2.5 bg-[#F6F8FA] border border-slate-200">
@@ -1067,6 +1128,68 @@ export function ReportsWorkspace({
                         )}
                       </div>
                     </div>
+
+                    {/* Row 4: Subject-Wise Load Bars + Punctuality & Proxy Quick Summary */}
+                    {(data.visual_series.subject_breakdown?.length || 0) > 0 && (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="card-clean rounded-md p-4 bg-white space-y-3">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
+                            <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                            Subject-Wise Delivery Load
+                          </h3>
+                          <div className="space-y-2 tabular-nums">
+                            {(data.visual_series.subject_breakdown || []).slice(0, 7).map((sub) => (
+                              <div key={sub.subject} className="space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="font-semibold text-[#010440] truncate">
+                                    {sub.subject} ({sub.held_count}/{sub.tasks_count} held)
+                                  </span>
+                                  <span className="font-mono text-[#3B4FBF] font-bold shrink-0">
+                                    {formatDurationMinutes(sub.scheduled_minutes)} ({sub.share_pct}%)
+                                  </span>
+                                </div>
+                                <div className="h-2 bg-[#F6F8FA] border border-slate-200">
+                                  <div
+                                    className="h-full bg-[#99A637]"
+                                    style={{ width: `${Math.max(3, sub.share_pct)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="card-clean rounded-md p-4 bg-white space-y-3">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
+                            <TrendingUp className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                            Punctuality &amp; Proxy Snapshot (Under 1h in Minutes)
+                          </h3>
+                          <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                              <div className="text-[10px] font-bold uppercase text-rose-700">Late Arrivals</div>
+                              <div className="text-lg font-bold text-[#010440] mt-0.5">
+                                {k.late_arrivals_count ?? 0}
+                              </div>
+                              <div className="text-[10px] text-slate-500">Logged slots</div>
+                            </div>
+                            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                              <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Avg Late Delta</div>
+                              <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">
+                                {formatDurationMinutes(k.avg_late_minutes ?? 0)}
+                              </div>
+                              <div className="text-[10px] text-slate-500">Minutes under 1h</div>
+                            </div>
+                            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                              <div className="text-[10px] font-bold uppercase text-[#495113]">Proxy / Sub</div>
+                              <div className="text-lg font-bold text-[#010440] mt-0.5">
+                                {k.substitute_classes_count ?? 0}
+                              </div>
+                              <div className="text-[10px] text-slate-500">Substitute classes</div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -1150,9 +1273,12 @@ export function ReportsWorkspace({
                                   {r.held_count} / {r.tasks_count}
                                 </td>
                                 <td className="px-3 py-2 font-semibold whitespace-nowrap">
-                                  {r.scheduled_hours}h / {r.credited_hours}h
+                                  {formatDurationHours(r.scheduled_hours)} /{" "}
+                                  {formatDurationHours(r.credited_hours)}
                                 </td>
-                                <td className="px-3 py-2 whitespace-nowrap">{r.norm_hours}h</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {formatDurationHours(r.norm_hours)}
+                                </td>
                                 <td className="px-3 py-2 whitespace-nowrap">{r.eod_count}</td>
                                 <td className="px-3 py-2 whitespace-nowrap">
                                   <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 text-[10px] font-bold whitespace-nowrap">
@@ -1197,43 +1323,57 @@ export function ReportsWorkspace({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
-                            {filteredDailyRows.slice(0, 150).map((r) => (
-                              <tr key={r.task_id} className="hover:bg-[#F6F8FA]">
-                                <td className="px-3 py-2 font-mono whitespace-nowrap">
-                                  {r.date} ({r.day})
-                                </td>
-                                <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[220px]">
-                                    <span className="font-mono font-bold text-[#3B4FBF]">
-                                      {r.faculty_code}
-                                    </span>{" "}
-                                    {r.faculty_name}
-                                  </div>
-                                </td>
-                                <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[160px]">
-                                    {r.campus_code} · {r.room_no}
-                                  </div>
-                                </td>
-                                <td className="px-3 py-2 whitespace-nowrap">{r.task_type}</td>
-                                <td className="px-3 py-2 font-mono whitespace-nowrap">{r.time_slot}</td>
-                                <td className="px-3 py-2 font-mono whitespace-nowrap">
-                                  {r.actual_in || "—"} – {r.actual_out || "—"}
-                                </td>
-                                <td className="px-3 py-2 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-bold whitespace-nowrap">
-                                    {r.log_status === "NAHI_HUA"
-                                      ? "NOT HELD"
-                                      : r.log_status === "CHHUTTI"
-                                      ? "ON LEAVE"
-                                      : r.log_status}
-                                  </span>
-                                </td>
-                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
-                                  {r.credited_minutes}m / {r.scheduled_minutes}m
-                                </td>
-                              </tr>
-                            ))}
+                            {filteredDailyRows.slice(0, 150).map((r) => {
+                              const lateInfo = formatLateArrival(
+                                r.time_slot.split("–")[0],
+                                r.actual_in
+                              );
+                              return (
+                                <tr key={r.task_id} className="hover:bg-[#F6F8FA]">
+                                  <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                    {r.date} ({r.day})
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <div className="cell-2line max-w-[220px]">
+                                      <span className="font-mono font-bold text-[#3B4FBF]">
+                                        {r.faculty_code}
+                                      </span>{" "}
+                                      {r.faculty_name}
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <div className="cell-2line max-w-[160px]">
+                                      {r.campus_code} · {r.room_no}
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-2 whitespace-nowrap">{r.task_type}</td>
+                                  <td className="px-3 py-2 font-mono whitespace-nowrap">{r.time_slot}</td>
+                                  <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                    <div>
+                                      {r.actual_in || "—"} – {r.actual_out || "—"}
+                                    </div>
+                                    {lateInfo.lateMinutes > 0 && (
+                                      <div className="text-[10px] font-bold text-rose-700">
+                                        {lateInfo.label}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2 whitespace-nowrap">
+                                    <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-bold whitespace-nowrap">
+                                      {r.log_status === "NAHI_HUA"
+                                        ? "NOT HELD"
+                                        : r.log_status === "CHHUTTI"
+                                        ? "ON LEAVE"
+                                        : r.log_status}
+                                    </span>
+                                  </td>
+                                  <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
+                                    {formatDurationMinutes(r.credited_minutes)} /{" "}
+                                    {formatDurationMinutes(r.scheduled_minutes)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
@@ -1265,9 +1405,11 @@ export function ReportsWorkspace({
                                   {w.held_count} / {w.tasks_count}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">{w.eod_count}</td>
-                                <td className="px-3 py-2 whitespace-nowrap">{w.scheduled_hours}h</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {formatDurationHours(w.scheduled_hours)}
+                                </td>
                                 <td className="px-3 py-2 font-bold text-[#3B4FBF] whitespace-nowrap">
-                                  {w.credited_hours}h
+                                  {formatDurationHours(w.credited_hours)}
                                 </td>
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{w.compliance_pct}%</td>
                                 <td className="px-3 py-2 whitespace-nowrap">{w.window_status}</td>
@@ -1287,8 +1429,8 @@ export function ReportsWorkspace({
                               <th className="px-3 py-2 whitespace-nowrap">Active Days</th>
                               <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
                               <th className="px-3 py-2 whitespace-nowrap">EOD Logs</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled Hours</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Credited Hours</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
                               <th className="px-3 py-2 whitespace-nowrap">Compliance %</th>
                               <th className="px-3 py-2 whitespace-nowrap">Notices / Res</th>
                             </tr>
@@ -1304,13 +1446,206 @@ export function ReportsWorkspace({
                                   {row.held_count} / {row.tasks_count}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">{row.eod_count}</td>
-                                <td className="px-3 py-2 whitespace-nowrap">{row.scheduled_hours}h</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {formatDurationHours(row.scheduled_hours)}
+                                </td>
                                 <td className="px-3 py-2 font-bold text-[#3B4FBF] whitespace-nowrap">
-                                  {row.credited_hours}h
+                                  {formatDurationHours(row.credited_hours)}
                                 </td>
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{row.compliance_pct}%</td>
                                 <td className="px-3 py-2 whitespace-nowrap">
                                   {row.notices_count}N · {row.resolutions_count}R
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {currentTab === "subject_summary" && (
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                        <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                            <tr>
+                              <th className="px-3 py-2 whitespace-nowrap">Subject</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Batches</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th className="px-3 py-2 whitespace-nowrap">EOD %</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Attainment</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#CCD3D9]/60">
+                            {filteredSubjectRows.map((sub) => (
+                              <tr key={sub.subject} className="hover:bg-[#F6F8FA]">
+                                <td className="px-3 py-2 font-bold text-[#010440]">{sub.subject}</td>
+                                <td className="px-3 py-2">{sub.faculty_count}</td>
+                                <td className="px-3 py-2">{sub.batches_count}</td>
+                                <td className="px-3 py-2">
+                                  {sub.held_count} / {sub.tasks_count}
+                                </td>
+                                <td className="px-3 py-2 font-mono">
+                                  {formatDurationMinutes(sub.scheduled_minutes)}
+                                </td>
+                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF]">
+                                  {formatDurationMinutes(sub.credited_minutes)}
+                                </td>
+                                <td className="px-3 py-2 font-mono">{sub.eod_coverage_pct}%</td>
+                                <td className="px-3 py-2 font-mono font-bold">{sub.attainment_pct}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {currentTab === "batch_summary" && (
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                        <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
+                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                            <tr>
+                              <th className="px-3 py-2 whitespace-nowrap">Batch / Division</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Campuses</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Subjects</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th className="px-3 py-2 whitespace-nowrap">EOD %</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#CCD3D9]/60">
+                            {filteredBatchRows.map((bat) => (
+                              <tr key={bat.batch_display} className="hover:bg-[#F6F8FA]">
+                                <td className="px-3 py-2 font-bold text-[#010440]">{bat.batch_display}</td>
+                                <td className="px-3 py-2 font-mono">{bat.campus_codes}</td>
+                                <td className="px-3 py-2">
+                                  <div className="cell-2line max-w-[220px]">{bat.subjects}</div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  {bat.held_count} / {bat.tasks_count}
+                                </td>
+                                <td className="px-3 py-2 font-mono">
+                                  {formatDurationMinutes(bat.scheduled_minutes)}
+                                </td>
+                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF]">
+                                  {formatDurationMinutes(bat.credited_minutes)}
+                                </td>
+                                <td className="px-3 py-2 font-mono">{bat.eod_coverage_pct}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {currentTab === "room_utilization" && (
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                        <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
+                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                            <tr>
+                              <th className="px-3 py-2 whitespace-nowrap">Room</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Building · Floor</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Not Held / Proxy</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Utilization</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#CCD3D9]/60">
+                            {filteredRoomRows.map((rm) => (
+                              <tr
+                                key={`${rm.campus_code}-${rm.building_code}-${rm.room_no}`}
+                                className="hover:bg-[#F6F8FA]"
+                              >
+                                <td className="px-3 py-2 font-bold text-[#010440]">
+                                  {rm.campus_code} · {rm.room_no}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="cell-2line max-w-[180px]">
+                                    {rm.building_code} · {rm.floor_label}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  {rm.held_count} / {rm.tasks_count}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {rm.not_held_count} NH · {rm.substitute_count} Sub
+                                </td>
+                                <td className="px-3 py-2 font-mono">
+                                  {formatDurationMinutes(rm.scheduled_minutes)}
+                                </td>
+                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF]">
+                                  {formatDurationMinutes(rm.credited_minutes)}
+                                </td>
+                                <td className="px-3 py-2 font-mono font-bold">{rm.utilization_pct}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {currentTab === "punctuality_proxy" && (
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
+                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                            <tr>
+                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Room · Batch</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Actual In / Out</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Late / Early Exit</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Proxy / Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#CCD3D9]/60">
+                            {filteredPunctualityRows.slice(0, 150).map((p) => (
+                              <tr key={p.task_id} className="hover:bg-[#F6F8FA]">
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{p.date}</td>
+                                <td className="px-3 py-2">
+                                  <div className="cell-2line max-w-[200px]">
+                                    <span className="font-mono font-bold text-[#3B4FBF]">
+                                      {p.faculty_code}
+                                    </span>{" "}
+                                    {p.faculty_name}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="cell-2line max-w-[190px]">
+                                    {p.room_no} · {p.batch_display}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{p.scheduled_slot}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                  {p.actual_in || "—"} / {p.actual_out || "—"}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {p.late_minutes > 0 ? (
+                                    <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[10px]">
+                                      +{formatDurationMinutes(p.late_minutes)} late
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50 text-[#010440] font-semibold text-[10px]">
+                                      On Time
+                                    </span>
+                                  )}
+                                  {p.early_exit_minutes > 0 && (
+                                    <span className="ml-1 text-[10px] text-amber-700 font-semibold">
+                                      (-{formatDurationMinutes(p.early_exit_minutes)})
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {p.is_substitute
+                                    ? `Proxy: ${p.substitute_faculty_code || "SUB"}`
+                                    : p.missed_before_next_class
+                                    ? "Missed Exit"
+                                    : p.status}
                                 </td>
                               </tr>
                             ))}

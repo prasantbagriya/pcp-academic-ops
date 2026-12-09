@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, IdCard, Search, Shield, Users } from "lucide-react";
+import { Building2, Headset, IdCard, Search, Shield, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest } from "@/lib/api";
+import { openProfileSupportEnquiry } from "@/support-desk/bugBus";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type { Campus, FullProfile } from "@/lib/types";
 
@@ -150,18 +151,38 @@ export default function ProfileAndDirectoryPage() {
           />
         )}
 
-        {(tab === "mine" || !canViewDirectory) &&
-          (myProfile ? (
-            <ProfileBioCard
-              profile={myProfile}
-              isAdminViewer={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
-              onSave={saveMyBio}
-            />
-          ) : (
-            <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
-              Loading your profile bio-data...
+        {(tab === "mine" || !canViewDirectory) && (
+          <div className="space-y-3">
+            <div className="card-clean rounded-[4px] p-3 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-[#010440]">
+                <Headset className="w-4 h-4 text-[#3B4FBF] shrink-0" />
+                <span>
+                  Need technical help or want to send an enquiry / screenshot to Support?
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={openProfileSupportEnquiry}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-xs font-semibold btn-tactile"
+              >
+                <Headset className="w-3.5 h-3.5 text-[#99A637]" />
+                Technical Support / Enquiry
+              </button>
             </div>
-          ))}
+
+            {myProfile ? (
+              <ProfileBioCard
+                profile={myProfile}
+                isAdminViewer={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
+                onSave={saveMyBio}
+              />
+            ) : (
+              <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
+                Loading your profile bio-data...
+              </div>
+            )}
+          </div>
+        )}
 
         {canViewDirectory && tab === "directory" && (
           <div className="space-y-4">
@@ -185,7 +206,7 @@ export default function ProfileAndDirectoryPage() {
                     onClick={() => setRoleGroup(r.id as typeof roleGroup)}
                     className={`px-3 min-h-[38px] py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
                       roleGroup === r.id
-                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/70"
+                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                         : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                     }`}
                   >

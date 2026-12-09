@@ -1,4 +1,5 @@
 import type { AuthUser } from "./types";
+import { reportRuntimeBug } from "@/support-desk/bugBus";
 
 const ENV_API_BASE = process.env.NEXT_PUBLIC_API_URL;
 export const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
@@ -104,15 +105,34 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${getApiBaseUrl()}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (err) {
+    if (!path.startsWith("/support-desk")) {
+      reportRuntimeBug({
+        title: `Network Error on ${path}`,
+        details: err instanceof Error ? err.stack || err.message : String(err),
+        technicalContext: { kind: "network", endpoint: path },
+      });
+    }
+    throw err;
+  }
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && typeof window !== "undefined") {
       clearAuthSession();
+    }
+    if (res.status >= 500 && !path.startsWith("/support-desk")) {
+      reportRuntimeBug({
+        title: `Server Error (${res.status}) on ${path}`,
+        details: json?.message || `HTTP ${res.status}`,
+        technicalContext: { kind: "api_5xx", status: res.status, endpoint: path },
+      });
     }
     throw new ApiError(
       json?.message || `Request failed (${res.status})`,
@@ -177,7 +197,18 @@ export async function downloadTeacherReportPdf(
 }
 
 export async function downloadReportCsv(
-  reportType: "all_faculty" | "daily" | "weekly" | "monthly" | "yearly" | "eod" | "governance",
+  reportType:
+    | "all_faculty"
+    | "daily"
+    | "weekly"
+    | "monthly"
+    | "yearly"
+    | "subject_summary"
+    | "batch_summary"
+    | "room_utilization"
+    | "punctuality_proxy"
+    | "eod"
+    | "governance",
   params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}
 ): Promise<void> {
   const qs = new URLSearchParams({ report_type: reportType });

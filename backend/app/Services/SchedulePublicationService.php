@@ -13,6 +13,7 @@ use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
 use App\Models\SchedulePublication;
 use App\Models\User;
+use App\Support\DurationFormatter;
 use Illuminate\Support\Facades\DB;
 
 final class SchedulePublicationService
@@ -31,7 +32,10 @@ final class SchedulePublicationService
     ): SchedulePublication {
         $this->clashService->recomputeForDate($scheduleDate);
 
-        $publication = DB::transaction(function () use ($scheduleDate, $stage, $actorUserId, $campusId, $notes): SchedulePublication {
+        $dispatchJobs = [];
+        $actor = null;
+
+        $publication = DB::transaction(function () use ($scheduleDate, $stage, $actorUserId, $campusId, $notes, &$dispatchJobs, &$actor): SchedulePublication {
             $now = now();
 
             $slotQuery = OcsSlot::query()
@@ -139,12 +143,12 @@ final class SchedulePublicationService
                 }
 
                 $totalMins = $tasks->sum('duration_minutes');
-                $hoursText = number_format($totalMins / 60, 2);
+                $durationText = DurationFormatter::formatMinutes($totalMins);
                 $clashCount = $tasks->filter(fn ($t) => $t->has_fac_clash || $t->has_room_clash)->count();
 
                 $changes = [
                     ['field' => 'Release Stage', 'old' => 'Previous / Draft', 'new' => $stageLabel],
-                    ['field' => 'Total Schedule', 'old' => '—', 'new' => "{$tasks->count()} tasks ({$hoursText} hrs)"],
+                    ['field' => 'Total Schedule', 'old' => '—', 'new' => "{$tasks->count()} tasks ({$durationText})"],
                 ];
                 if (! empty($changeNotesByFaculty[(int) $facId])) {
                     $changes[] = [
@@ -157,19 +161,13 @@ final class SchedulePublicationService
                     $changes[] = ['field' => 'Clashes Flagged', 'old' => '0', 'new' => "{$clashCount} conflict(s) require attention"];
                 }
 
-                $result = $this->notificationService->sendScheduleUpdatedAlert(
-                    faculty: $faculty,
-                    scheduleDate: $scheduleDate,
-                    stage: $stage,
-                    taskCount: $tasks->count(),
-                    totalMinutes: $totalMins,
-                    actor: $actor,
-                    changes: $changes,
-                );
-
-                if ($result['web_push_logged'] > 0 || $result['whatsapp_logged'] > 0) {
-                    $notifiedCount++;
-                }
+                $dispatchJobs[] = [
+                    'faculty' => $faculty,
+                    'taskCount' => $tasks->count(),
+                    'totalMinutes' => (int) $totalMins,
+                    'changes' => $changes,
+                ];
+                $notifiedCount++;
             }
 
             $pub = SchedulePublication::query()->create([
@@ -203,6 +201,18 @@ final class SchedulePublicationService
 
             return $pub;
         });
+
+        foreach ($dispatchJobs as $job) {
+            $this->notificationService->sendScheduleUpdatedAlert(
+                faculty: $job['faculty'],
+                scheduleDate: $scheduleDate,
+                stage: $stage,
+                taskCount: $job['taskCount'],
+                totalMinutes: $job['totalMinutes'],
+                actor: $actor,
+                changes: $job['changes'],
+            );
+        }
 
         return $publication;
     }

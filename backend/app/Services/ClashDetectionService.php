@@ -9,6 +9,7 @@ use App\Enums\TaskType;
 use App\Models\FacultyDprTask;
 use App\Models\Room;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 final class ClashDetectionService
 {
@@ -169,11 +170,24 @@ final class ClashDetectionService
     {
         /** @var Collection<int, FacultyDprTask> $tasks */
         $tasks = FacultyDprTask::query()
-            ->with(['campus', 'building', 'room', 'faculty'])
+            ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,room_type'])
             ->whereDate('schedule_date', $scheduleDate)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time')
-            ->get();
+            ->get([
+                'id',
+                'schedule_date',
+                'faculty_id',
+                'campus_id',
+                'building_id',
+                'room_id',
+                'task_type',
+                'start_time',
+                'end_time',
+                'has_fac_clash',
+                'has_room_clash',
+                'clash_details',
+            ]);
 
         $facGroups = $tasks
             ->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, [TaskType::LUNCH_BREAK, TaskType::SELF_REPORTING], true))
@@ -284,12 +298,17 @@ final class ClashDetectionService
                 ? ['faculty_clashes' => $fList, 'room_clashes' => $rList]
                 : null;
 
-            if ($task->has_fac_clash !== $hasFac || $task->has_room_clash !== $hasRoom || $task->clash_details !== $details) {
-                $task->update([
-                    'has_fac_clash' => $hasFac,
-                    'has_room_clash' => $hasRoom,
-                    'clash_details' => $details,
-                ]);
+            $existingJson = $task->clash_details !== null ? json_encode($task->clash_details) : null;
+            $nextJson = $details !== null ? json_encode($details) : null;
+
+            if ((bool) $task->has_fac_clash !== $hasFac || (bool) $task->has_room_clash !== $hasRoom || $existingJson !== $nextJson) {
+                DB::table('faculty_dpr_tasks')
+                    ->where('id', $task->id)
+                    ->update([
+                        'has_fac_clash' => $hasFac,
+                        'has_room_clash' => $hasRoom,
+                        'clash_details' => $nextJson,
+                    ]);
             }
         }
 

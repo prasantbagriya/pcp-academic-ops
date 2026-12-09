@@ -29,6 +29,7 @@ import {
   IS_STATIC_EXPORT,
   navigateClientHref,
 } from "@/lib/api";
+import { formatDurationHours } from "@/lib/formatDuration";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
@@ -529,7 +530,7 @@ export default function TeacherPortalPage() {
                 <div className="px-3 py-2 rounded-xl bg-[#F6F8FA] border border-slate-200 text-center">
                   <div className="text-[10px] uppercase text-[#4B71BF] font-bold">Duty</div>
                   <div className="text-sm sm:text-base font-bold text-[#010440]">
-                    {schedule.summary?.effective_duty_hours ?? 0}h
+                    {formatDurationHours(schedule.summary?.effective_duty_hours ?? 0)}
                   </div>
                 </div>
                 <div className="px-3 py-2 rounded-xl bg-[#99A637]/15 border border-[#99A637] text-center">
@@ -1361,11 +1362,15 @@ export default function TeacherPortalPage() {
                     <div className="grid grid-cols-3 gap-2 text-xs tabular-nums pt-1">
                       <div>
                         <div className="text-[10px] text-slate-500">Scheduled</div>
-                        <div className="font-bold text-[#010440]">{wk.scheduled_hours}h</div>
+                        <div className="font-bold text-[#010440]">
+                          {formatDurationHours(wk.scheduled_hours)}
+                        </div>
                       </div>
                       <div>
                         <div className="text-[10px] text-slate-500">Credited</div>
-                        <div className="font-bold text-[#3B4FBF]">{wk.credited_hours}h</div>
+                        <div className="font-bold text-[#3B4FBF]">
+                          {formatDurationHours(wk.credited_hours)}
+                        </div>
                       </div>
                       <div>
                         <div className="text-[10px] text-slate-500">Held / Total</div>
@@ -1411,7 +1416,10 @@ export default function TeacherPortalPage() {
                           {day.held_count} held / {day.tasks_count} tasks
                         </td>
                         <td className="px-3.5 py-2.5 whitespace-nowrap">
-                          {day.scheduled_hours}h / <strong className="text-[#3B4FBF]">{day.credited_hours}h</strong>
+                          {formatDurationHours(day.scheduled_hours)} /{" "}
+                          <strong className="text-[#3B4FBF]">
+                            {formatDurationHours(day.credited_hours)}
+                          </strong>
                         </td>
                         <td className="px-3.5 py-2.5 whitespace-nowrap">
                           <span
@@ -1565,7 +1573,7 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setEodTask(null)}
-                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/70 bg-white rounded-[4px] btn-tactile"
+                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
@@ -1672,7 +1680,7 @@ export default function TeacherPortalPage() {
               <button
                 type="button"
                 onClick={() => setResTask(null)}
-                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/70 bg-white rounded-[4px] btn-tactile"
+                className="px-3.5 py-2 text-xs font-semibold border border-slate-200 hover:border-[#3B4FBF]/45 bg-white rounded-[4px] btn-tactile"
               >
                 Cancel
               </button>
