@@ -60,6 +60,7 @@ interface FloorTaskItem {
   duration_minutes: number;
   can_log_now?: boolean;
   is_prestart_window?: boolean;
+  is_early_entry_window?: boolean;
   is_live_now?: boolean;
   has_ended?: boolean;
   exit_pending?: boolean;
@@ -685,8 +686,8 @@ export default function FloorQueuePage() {
             <div className="text-[11px] text-[#010440] bg-[#99A637]/15 border border-[#99A637]/40 rounded-[4px] px-3 py-1.5 font-medium flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5 text-[#010440] shrink-0" />
               {isStrictFloorMode
-                ? "Live Floor Mode: Batches unlock 10 minutes before class start. Submit Class Entry + mandatory Class Exit before the next class begins."
-                : "Direct Mode: Floor monitoring saves directly; Class Exit (Out Time) is mandatory before starting the next class."}
+                ? "Live Floor Mode: Batches appear 10m before start. Next teacher entry unlocks up to 3m early ONLY after the previous class in that room completes & submits Out-Time."
+                : "Direct Mode: Floor monitoring saves directly; previous room class Out-Time must be submitted before starting the next class (3m early entry allowed once room clears)."}
             </div>
           </div>
 
@@ -759,10 +760,16 @@ export default function FloorQueuePage() {
                               {t.start_time}–{t.end_time}
                             </span>
                             <div className="flex items-center gap-1">
-                              {t.is_prestart_window && (
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-indigo-50 border border-indigo-200 text-[#010440]">
-                                  Starts ≤10m
+                              {t.is_early_entry_window && !blockedPrior && !t.monitoring_log ? (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#010440]">
+                                  3m Early Ready
                                 </span>
+                              ) : (
+                                t.is_prestart_window && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-indigo-50 border border-indigo-200 text-[#010440]">
+                                    Starts ≤10m
+                                  </span>
+                                )
                               )}
                               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                                 {t.short_class_label || t.task_type}
@@ -839,10 +846,10 @@ export default function FloorQueuePage() {
                                   : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
                               }`}
                             >
-                              {blockedPremature
-                                ? `Starts ${t.start_time}`
-                                : blockedPrior
+                              {blockedPrior
                                 ? "Finish Prior"
+                                : blockedPremature
+                                ? `Entry -3m (${t.start_time})`
                                 : locked && user.role !== "ADMIN_HEAD"
                                 ? "Locked"
                                 : t.exit_pending || (t.has_ended && !t.monitoring_log)
@@ -954,10 +961,10 @@ export default function FloorQueuePage() {
                                     : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
                                 }`}
                               >
-                                {blockedPremature
-                                  ? `Starts ${t.start_time}`
-                                  : blockedPrior
+                                {blockedPrior
                                   ? "Finish Prior"
+                                  : blockedPremature
+                                  ? `Entry -3m (${t.start_time})`
                                   : locked && user.role !== "ADMIN_HEAD"
                                   ? "Locked"
                                   : t.exit_pending || (t.has_ended && !t.monitoring_log)

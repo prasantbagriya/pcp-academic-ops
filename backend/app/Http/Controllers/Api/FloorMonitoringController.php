@@ -269,11 +269,13 @@ final class FloorMonitoringController extends Controller
                         ? ['floor_number' => $t->room->floor_number ?? 99, 'floor_label' => $t->room->floor_label]
                         : RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no);
 
-                    $blockingPrior = $this->findBlockingPriorTask($t, $allScopedTasks, $floorInfo['floor_label']);
+                    $blockingPrior = $this->findBlockingPriorTask($t, $allScopedTasks, $floorInfo['floor_label'], $nowIst);
                     $log = $t->monitoringLog;
                     $exitPending = $log !== null && $log->status === MonitoringStatus::HELD && $log->actual_out_time === null;
                     $hasEnded = $endAt !== false && $nowIst->greaterThanOrEqualTo($endAt);
+                    $earliestEntryAt = $startAt !== false ? $startAt->copy()->subMinutes(3) : false;
                     $inPrestart = $startAt !== false && $nowIst->greaterThanOrEqualTo($startAt->copy()->subMinutes(10)) && $nowIst->lessThan($startAt);
+                    $inEarlyEntry = $startAt !== false && $earliestEntryAt !== false && $nowIst->greaterThanOrEqualTo($earliestEntryAt) && $nowIst->lessThan($startAt);
                     $isLiveNow = $startAt !== false && $endAt !== false && $nowIst->greaterThanOrEqualTo($startAt) && $nowIst->lessThanOrEqualTo($endAt);
                     $exitRequiredNow = $hasEnded && ($log === null || $exitPending);
 
@@ -296,13 +298,14 @@ final class FloorMonitoringController extends Controller
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
                         'duration_minutes' => $t->duration_minutes,
-                        'can_log_now' => $user->isAdminHead() || ($startAt !== false && $nowIst->greaterThanOrEqualTo($startAt)),
+                        'can_log_now' => $user->isAdminHead() || ($earliestEntryAt !== false && $nowIst->greaterThanOrEqualTo($earliestEntryAt)),
                         'is_prestart_window' => $inPrestart,
+                        'is_early_entry_window' => $inEarlyEntry,
                         'is_live_now' => $isLiveNow,
                         'has_ended' => $hasEnded,
                         'exit_pending' => $exitPending,
                         'exit_required_now' => $exitRequiredNow,
-                        'blocked_by_prior_task' => ($user->isFloorIncharge() && ! $user->isAdminHead() && $blockingPrior !== null)
+                        'blocked_by_prior_task' => (! $user->isAdminHead() && $blockingPrior !== null)
                             ? [
                                 'id' => $blockingPrior->id,
                                 'room_no' => $blockingPrior->room?->room_no,
@@ -418,15 +421,16 @@ final class FloorMonitoringController extends Controller
             'Asia/Kolkata'
         );
 
-        if (! $user->isAdminHead() && $nowIst->lessThan($taskStartAt)) {
+        $earliestEntryAt = $taskStartAt !== false ? $taskStartAt->copy()->subMinutes(3) : false;
+        if (! $user->isAdminHead() && $earliestEntryAt !== false && $nowIst->lessThan($earliestEntryAt)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Conditional lock: Attendance cannot be logged before the scheduled slot start time ('.substr((string) $task->start_time, 0, 5)." IST on {$taskDate}).",
+                'message' => 'Conditional lock: Attendance can be logged at earliest 3 minutes before scheduled start (opens at '.$earliestEntryAt->format('H:i')." IST on {$taskDate}).",
             ], 422);
         }
 
-        // Enforce mandatory submission & Class Exit completion BEFORE moving on to the next class
-        if ($user->isFloorIncharge() && ! $user->isAdminHead()) {
+        // Enforce mandatory prior Class Exit completion BEFORE starting/logging the next class
+        if (! $user->isAdminHead()) {
             $taskFloor = $task->room?->floor_label
                 ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label'];
 
@@ -440,14 +444,14 @@ final class FloorMonitoringController extends Controller
                 ->orderBy('start_time')
                 ->get();
 
-            $blockingPrior = $this->findBlockingPriorTask($task, $dayFloorTasks, $taskFloor);
+            $blockingPrior = $this->findBlockingPriorTask($task, $dayFloorTasks, $taskFloor, $nowIst);
             if ($blockingPrior !== null) {
                 $bTime = substr((string) $blockingPrior->start_time, 0, 5).'–'.substr((string) $blockingPrior->end_time, 0, 5);
                 $bRoom = $blockingPrior->room?->room_no ?: ($blockingPrior->building?->code ?? 'Room');
 
                 return response()->json([
                     'success' => false,
-                    'message' => "Previous class exit/submission pending: Please submit final Class Exit for {$bRoom} ({$bTime}) before logging the next class.",
+                    'message' => "Previous class exit/submission pending: Please submit final Class Exit for {$bRoom} ({$bTime}) before starting the next class.",
                     'blocking_task_id' => $blockingPrior->id,
                 ], 422);
             }
@@ -471,6 +475,18 @@ final class FloorMonitoringController extends Controller
 
         $inTime = isset($data['actual_in_time']) ? $data['actual_in_time'].':00' : null;
         $outTime = isset($data['actual_out_time']) ? $data['actual_out_time'].':00' : null;
+
+        if (
+            $inTime !== null
+            && ! $user->isAdminHead()
+            && $earliestEntryAt !== false
+            && $inTime < $earliestEntryAt->format('H:i:s')
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Actual In Time can be at earliest 3 minutes before scheduled start ('.$earliestEntryAt->format('H:i').' IST).',
+            ], 422);
+        }
 
         if (
             $status === MonitoringStatus::HELD
@@ -623,8 +639,9 @@ final class FloorMonitoringController extends Controller
     }
 
     /**
-     * Find any earlier scheduled slot on the same building & floor that ended at or before `$task->start_time`
-     * without a complete submission (either unlogged OR HELD missing actual_out_time).
+     * Find any earlier scheduled slot blocking `$task`:
+     * - Same room: ALWAYS blocks until previous class's final Exit/status is submitted (no overlapping class in room).
+     * - Other rooms on same building & floor: blocks once their scheduled end_time has elapsed without Exit.
      *
      * @param  Collection<int, FacultyDprTask>  $sameDayTasks
      */
@@ -632,7 +649,10 @@ final class FloorMonitoringController extends Controller
         FacultyDprTask $task,
         Collection $sameDayTasks,
         string $taskFloorLabel,
+        ?Carbon $nowIst = null,
     ): ?FacultyDprTask {
+        $nowHis = ($nowIst ?? now('Asia/Kolkata'))->format('H:i:s');
+
         foreach ($sameDayTasks as $candidate) {
             if ($candidate->id === $task->id) {
                 continue;
@@ -646,6 +666,11 @@ final class FloorMonitoringController extends Controller
                 continue;
             }
             if ((string) $candidate->end_time > (string) $task->start_time) {
+                continue;
+            }
+
+            $sameRoom = $task->room_id !== null && $candidate->room_id !== null && $candidate->room_id === $task->room_id;
+            if (! $sameRoom && (string) $candidate->end_time > $nowHis) {
                 continue;
             }
 

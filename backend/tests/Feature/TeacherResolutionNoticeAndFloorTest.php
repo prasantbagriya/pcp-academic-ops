@@ -476,37 +476,51 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         $this->assertContains($taskB->id, $visibleIds);
         $this->assertNotContains($taskC->id, $visibleIds);
 
-        // 2. Trying to log HELD on ended Task A without Class Exit Out-Time must fail (422)
-        $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
-            'status' => 'HELD',
-            'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '08:02',
-        ])->assertStatus(422);
-
-        // 3. Trying to log Task B at 09:32 before closing prior Task A must be blocked (422)
-        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 32, 0, 'Asia/Kolkata'));
+        // 2. At 09:22 (8m early for 09:30 Task B), logging > 3m before start must fail (422)
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:30',
+            'actual_in_time' => '09:22',
         ])->assertStatus(422);
 
-        // 4. Close Task A cleanly WITH Class Exit Out-Time (submitted late after Task B started -> missed_before_next_class = true)
+        // Trying to log HELD on ended Task A without Class Exit Out-Time must fail (422)
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
             'actual_in_time' => '08:02',
-            'actual_out_time' => '09:20',
+        ])->assertStatus(422);
+
+        // 3. Even inside 3m early window (09:27 for 09:30 Task B), logging Task B BEFORE Task A's Out-Time is submitted MUST be blocked (422)
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 27, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:27',
+        ])->assertStatus(422);
+
+        // 4. Close Task A WITH Class Exit Out-Time (09:19) before Task B starts -> NOT overdue, AND unlocks 3m early entry for Task B!
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:02',
+            'actual_out_time' => '09:19',
         ])->assertOk()
             ->assertJsonPath('exit_completed', true)
-            ->assertJsonPath('data.credit_minutes', 78)
-            ->assertJsonPath('data.missed_before_next_class', true);
+            ->assertJsonPath('data.credit_minutes', 77)
+            ->assertJsonPath('data.missed_before_next_class', false);
 
-        // 5. Log Entry ONLY for currently running Task B (actual_out_time = null) -> Exit Pending
+        // Attempting > 3m early In-Time (09:20 for 09:30) fails (422)
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:31',
+            'actual_in_time' => '09:20',
+        ])->assertStatus(422);
+
+        // 5. Log Entry 3 minutes early (09:27 for 09:30 Task B, after Task A exited!) -> SUCCEEDS cleanly with Exit Pending
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:27',
         ])->assertOk()
             ->assertJsonPath('exit_completed', false)
             ->assertJsonPath('data.credit_minutes', 0);
@@ -519,15 +533,15 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             'actual_in_time' => '11:01',
         ])->assertStatus(422);
 
-        // Complete Task B Exit -> credit updated cleanly & completed Task A disappears from live queue
+        // Complete Task B Exit -> credit updated cleanly (09:27–10:50 = 83m)
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:31',
+            'actual_in_time' => '09:27',
             'actual_out_time' => '10:50',
         ])->assertOk()
             ->assertJsonPath('exit_completed', true)
-            ->assertJsonPath('data.credit_minutes', 79);
+            ->assertJsonPath('data.credit_minutes', 83);
 
         // Now logging Task C succeeds cleanly
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskC->id}/log", [
