@@ -48,13 +48,15 @@ Route::prefix('v1')->group(function (): void {
             ->whereIn('kind', ['user', 'faculty'])
             ->middleware('perm:profile_directory,user_access_management');
 
-        // Visual + Tabular Reports & Exports (Daily / Weekly / Monthly / Yearly / Custom; strict role isolation inside service)
+        // Visual + Tabular Reports & Exports (Daily / Weekly / Monthly / Custom; strict role isolation inside service)
         Route::get('/reports/overview', [ReportController::class, 'overview'])
-            ->middleware('perm:reports_self,reports_all_faculty,floor_manager');
+            ->middleware('perm:reports_self,reports_all_faculty,floor_manager,building_incharge');
         Route::get('/reports/export-csv', [ReportController::class, 'exportCsv'])
-            ->middleware('perm:reports_self,reports_all_faculty,floor_manager');
+            ->middleware('perm:reports_self,reports_all_faculty,floor_manager,building_incharge');
         Route::get('/reports/master-pdf', [ReportController::class, 'masterPdf'])
-            ->middleware('perm:reports_all_faculty,floor_manager');
+            ->middleware('perm:reports_all_faculty,floor_manager,building_incharge');
+        Route::get('/reports/floor-building', [ReportController::class, 'floorBuildingOversight'])
+            ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
 
         // OCS Timetable Scheduler
         Route::middleware('perm:ocs_scheduler')->group(function (): void {
@@ -161,12 +163,12 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware(['role:TEACHER', 'perm:notices_self']);
         });
 
-        // Floor / House Manager Campus-Scoped Monitoring Queue & Weekly Accountability Report
-        Route::prefix('floor')->middleware('perm:floor_manager')->group(function (): void {
+        // Floor / House Manager & Building Incharge Monitoring Queue & Weekly Accountability Report
+        Route::prefix('floor')->middleware('perm:floor_manager,building_incharge')->group(function (): void {
             Route::get('/queue', [FloorMonitoringController::class, 'queue']);
             Route::post('/dpr-tasks/{task}/log', [FloorMonitoringController::class, 'logTask']);
         });
         Route::get('/floor/weekly-report', [FloorMonitoringController::class, 'weeklyReport'])
-            ->middleware('perm:floor_manager,reports_all_faculty,audit_alerts');
+            ->middleware('perm:floor_manager,building_incharge,reports_all_faculty,audit_alerts');
     });
 });

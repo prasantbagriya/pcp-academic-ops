@@ -649,6 +649,189 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         $this->assertStringNotContainsString('secret teacher note', (string) $rawJson);
     }
 
+    public function test_admin_assigns_multiple_buildings_to_building_incharge_and_oversight_reports_work(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 18, 30, 0, 'Asia/Kolkata'));
+
+        $pirc = Campus::query()->where('code', 'PIRC')->firstOrFail();
+        $b5 = Building::query()->where('campus_id', $this->parc->id)->where('code', '!=', 'B4')->first();
+        if (! $b5) {
+            $b5 = Building::query()->create([
+                'campus_id' => $this->parc->id,
+                'code' => 'B5',
+                'name' => 'Block 5 Extra',
+                'stream' => 'NEET',
+                'sort_order' => 2,
+                'is_active' => true,
+            ]);
+        }
+        $pircBld = Building::query()->where('campus_id', $pirc->id)->first();
+        if (! $pircBld) {
+            $pircBld = Building::query()->create([
+                'campus_id' => $pirc->id,
+                'code' => 'PB1',
+                'name' => 'PIRC Block 1',
+                'stream' => 'JEE',
+                'sort_order' => 3,
+                'is_active' => true,
+            ]);
+        }
+
+        $roomB5 = Room::query()->create([
+            'campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_no' => 'B5-102',
+            'room_type' => 'CLASSROOM',
+        ]);
+        $roomPirc = Room::query()->create([
+            'campus_id' => $pirc->id,
+            'building_id' => $pircBld->id,
+            'room_no' => 'PB1-201',
+            'room_type' => 'CLASSROOM',
+        ]);
+
+        // Admin Head creates a Building Incharge covering B4 (PARC) + PIRC Block (unlimited multi-campus/multi-building)
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+        $createRes = $this->postJson('/api/v1/admin/users', [
+            'name' => 'Devendra Building Head',
+            'email' => 'devendra.bi@pcp.edu',
+            'phone' => '9800007788',
+            'password' => 'Pcp@2026',
+            'role' => 'BUILDING_INCHARGE',
+            'campus_id' => $this->parc->id,
+            'assigned_building_ids' => [$this->b4->id, $pircBld->id],
+            'use_role_defaults' => true,
+        ])->assertCreated();
+
+        $biId = (int) $createRes->json('data.user.id');
+        $this->assertSame('BUILDING_INCHARGE', $createRes->json('data.user.role'));
+        $assignedIds = $createRes->json('data.user.assigned_building_ids');
+        $this->assertEqualsCanonicalizing([$this->b4->id, $pircBld->id], $assignedIds);
+
+        // Create slots across B4 (assigned), PIRC (assigned), and B5 (unassigned)
+        $taskB4 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'B4 Target Alpha',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $taskPirc = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->mkpc->id,
+            'campus_id' => $pirc->id,
+            'credit_campus_id' => $pirc->id,
+            'building_id' => $pircBld->id,
+            'room_id' => $roomPirc->id,
+            'batch_display' => 'PIRC Alpha Batch',
+            'subject' => 'Chemistry',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '10:00:00',
+            'end_time' => '11:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $taskUnassignedB5 = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_id' => $roomB5->id,
+            'batch_display' => 'Unassigned B5 Secret Batch',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '12:00:00',
+            'end_time' => '13:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        MonitoringLog::query()->create([
+            'dpr_task_id' => $taskB4->id,
+            'logged_by_user_id' => $this->floorUser->id,
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:00:00',
+            'actual_out_time' => '09:20:00',
+            'credit_faculty_id' => $this->rsz->id,
+            'credit_minutes' => 80,
+        ]);
+
+        $biUser = User::query()->findOrFail($biId);
+        Sanctum::actingAs($biUser, [UserRole::BUILDING_INCHARGE->value]);
+
+        // Building Incharge sees BOTH assigned buildings on /floor/queue, NEVER unassigned B5
+        $queueRes = $this->getJson('/api/v1/floor/queue?date=2026-12-08')->assertOk();
+        $queueBatchNames = collect($queueRes->json('data.tasks'))->pluck('batch_display')->all();
+        $this->assertContains('B4 Target Alpha', $queueBatchNames);
+        $this->assertContains('PIRC Alpha Batch', $queueBatchNames);
+        $this->assertNotContains('Unassigned B5 Secret Batch', $queueBatchNames);
+
+        $this->getJson("/api/v1/floor/queue?date=2026-12-08&building_id={$b5->id}")->assertStatus(403);
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskUnassignedB5->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '12:00',
+            'actual_out_time' => '13:20',
+        ])->assertStatus(403);
+
+        // Building Incharge inspects Floor Incharges & Building Report in BOTH /floor/weekly-report & /reports/floor-building
+        $oversightRes = $this->getJson('/api/v1/reports/floor-building?date_from=2026-12-08&date_to=2026-12-08')
+            ->assertOk()
+            ->assertJsonPath('data.viewer_mode', 'BUILDING_INCHARGE_OVERSIGHT')
+            ->assertJsonPath('data.teacher_identities_redacted', true)
+            ->assertJsonPath('data.kpis.total_assigned_slots', 2)
+            ->assertJsonPath('data.kpis.completed_submissions_count', 1)
+            ->assertJsonPath('data.kpis.not_submitted_count', 1);
+
+        $this->assertCount(2, (array) $oversightRes->json('data.assigned_buildings'));
+        $floorCompIds = collect($oversightRes->json('data.floor_incharges_comparison'))->pluck('incharge.id')->all();
+        $this->assertContains($this->floorUser->id, $floorCompIds);
+        $this->assertNotEmpty($oversightRes->json('data.floor_logs_ledger'));
+        $this->assertStringNotContainsString('Unassigned B5 Secret Batch', (string) $oversightRes->getContent());
+        $this->assertStringNotContainsString($this->rsz->name, (string) $oversightRes->getContent());
+
+        // Probing an unassigned building returns 403
+        $this->getJson("/api/v1/reports/floor-building?building_id={$b5->id}")->assertStatus(403);
+
+        // Blocked from Admin-only user management
+        $this->getJson('/api/v1/admin/users')->assertStatus(403);
+
+        // Admin Head sees Building Incharges & Floor Incharges summary inside /reports/floor-building
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+        $adminReport = $this->getJson('/api/v1/reports/floor-building?date_from=2026-12-08&date_to=2026-12-08')
+            ->assertOk()
+            ->assertJsonPath('data.viewer_mode', 'ADMIN_ALL_FLOORS')
+            ->assertJsonPath('data.kpis.total_assigned_slots', 3);
+
+        $biIds = collect($adminReport->json('data.building_incharges_comparison'))->pluck('incharge.id')->all();
+        $this->assertContains($biId, $biIds);
+        $this->assertGreaterThanOrEqual(2, count((array) $adminReport->json('data.building_summary')));
+
+        // Admin can dynamically expand the Building Incharge to cover a 3rd building (B5)
+        $expandRes = $this->putJson("/api/v1/admin/users/{$biId}", [
+            'name' => 'Devendra Building Head',
+            'email' => 'devendra.bi@pcp.edu',
+            'role' => 'BUILDING_INCHARGE',
+            'campus_id' => $this->parc->id,
+            'assigned_building_ids' => [$this->b4->id, $pircBld->id, $b5->id],
+            'use_role_defaults' => true,
+        ])->assertOk();
+        $this->assertEqualsCanonicalizing(
+            [$this->b4->id, $pircBld->id, $b5->id],
+            $expandRes->json('data.user.assigned_building_ids')
+        );
+    }
+
     public function test_unauthenticated_api_request_without_json_accept_returns_401(): void
     {
         $this->get('/api/v1/teacher/schedule')

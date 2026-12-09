@@ -16,6 +16,7 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import {
@@ -26,10 +27,11 @@ import {
   downloadTeacherReportPdf,
 } from "@/lib/api";
 import { userHasPermission } from "@/lib/useAuthGuard";
-import type { AuthUser, ReportsOverviewData } from "@/lib/types";
+import type { AuthUser, FloorBuildingOversightPayload, ReportsOverviewData } from "@/lib/types";
 
 type ReportSubTab =
   | "visuals"
+  | "floor_building"
   | "all_faculty"
   | "daily"
   | "weekly"
@@ -323,6 +325,15 @@ export function ReportsWorkspace({
   forcedFacultyId?: number;
 }) {
   const canAllFaculty = userHasPermission(user, "reports_all_faculty");
+  const canFloorBuilding = userHasPermission(
+    user,
+    "building_incharge",
+    "reports_all_faculty",
+    "floor_manager",
+    "audit_alerts"
+  );
+  const isPureBuildingOversight =
+    userHasPermission(user, "building_incharge") && !canAllFaculty && !user.faculty;
   const canMasterPdf = userHasPermission(user, "reports_all_faculty", "floor_manager");
   const canExportExcel = userHasPermission(user, "audit_alerts");
   const canSwitchScope = canAllFaculty && !forcedFacultyId;
@@ -342,7 +353,13 @@ export function ReportsWorkspace({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ReportSubTab>("visuals");
+  const [activeTab, setActiveTab] = useState<ReportSubTab>(
+    isPureBuildingOversight ? "floor_building" : "visuals"
+  );
+  const [floorOversight, setFloorOversight] = useState<FloorBuildingOversightPayload | null>(null);
+  const [floorOversightLoading, setFloorOversightLoading] = useState(false);
+  const [oversightBuildingId, setOversightBuildingId] = useState<number>(0);
+  const [oversightFloorUserId, setOversightFloorUserId] = useState<number>(0);
   const [tableSearch, setTableSearch] = useState<string>("");
   const [facultyComplianceFilter, setFacultyComplianceFilter] = useState<
     "ALL" | "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT"
@@ -397,6 +414,39 @@ export function ReportsWorkspace({
     };
   }, [loadReport]);
 
+  const loadFloorOversight = useCallback(async () => {
+    if (!canFloorBuilding) return;
+    setFloorOversightLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (dateFrom) qs.set("date_from", dateFrom);
+      if (dateTo) qs.set("date_to", dateTo);
+      if (oversightBuildingId > 0) qs.set("building_id", String(oversightBuildingId));
+      if (oversightFloorUserId > 0) qs.set("floor_user_id", String(oversightFloorUserId));
+      const res = await apiRequest<{
+        success: boolean;
+        data: FloorBuildingOversightPayload;
+      }>(`/reports/floor-building?${qs.toString()}`);
+      setFloorOversight(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load floor & building report.");
+    } finally {
+      setFloorOversightLoading(false);
+    }
+  }, [canFloorBuilding, dateFrom, dateTo, oversightBuildingId, oversightFloorUserId]);
+
+  useEffect(() => {
+    if (!canFloorBuilding) return;
+    if (activeTab !== "floor_building" && !isPureBuildingOversight) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadFloorOversight();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canFloorBuilding, activeTab, isPureBuildingOversight, loadFloorOversight]);
+
   function applyPreset(preset: PeriodPreset) {
     setPeriodPreset(preset);
     const anchorStr = dateTo || data?.date_to || "2026-12-08";
@@ -408,19 +458,19 @@ export function ReportsWorkspace({
     if (preset === "daily") {
       setDateFrom(anchorStr);
       setDateTo(anchorStr);
-      if (activeTab !== "visuals") setActiveTab("daily");
+      if (activeTab !== "visuals" && activeTab !== "floor_building") setActiveTab("daily");
     } else if (preset === "weekly") {
       const start = new Date(anchor);
       start.setUTCDate(anchor.getUTCDate() - 6);
       setDateFrom(fmt(start));
       setDateTo(anchorStr);
-      if (activeTab !== "visuals") setActiveTab("weekly");
+      if (activeTab !== "visuals" && activeTab !== "floor_building") setActiveTab("weekly");
     } else if (preset === "monthly") {
       const start = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1));
       const end = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 0));
       setDateFrom(fmt(start));
       setDateTo(fmt(end));
-      if (activeTab !== "visuals") setActiveTab("monthly");
+      if (activeTab !== "visuals" && activeTab !== "floor_building") setActiveTab("monthly");
     }
   }
 
@@ -512,6 +562,9 @@ export function ReportsWorkspace({
   }
 
   const tabOptions = useMemo(() => {
+    if (isPureBuildingOversight) {
+      return [{ id: "floor_building" as ReportSubTab, label: "Building & Floor Oversight" }];
+    }
     const items: Array<{ id: ReportSubTab; label: string }> = [
       { id: "visuals", label: "Visual Charts" },
       { id: "daily", label: `Daily (${filteredDailyRows.length})` },
@@ -526,8 +579,16 @@ export function ReportsWorkspace({
         label: `All Faculty (${filteredFacultyRows.length})`,
       });
     }
+    if (canFloorBuilding && !forcedFacultyId) {
+      items.push({
+        id: "floor_building",
+        label: "Floor & Building Oversight",
+      });
+    }
     return items;
   }, [
+    isPureBuildingOversight,
+    canFloorBuilding,
     canAllFaculty,
     forcedFacultyId,
     scope,
@@ -539,7 +600,9 @@ export function ReportsWorkspace({
     filteredGovernanceRows.length,
   ]);
 
-  const currentTab: ReportSubTab = tabOptions.some((o) => o.id === activeTab) ? activeTab : "visuals";
+  const currentTab: ReportSubTab = tabOptions.some((o) => o.id === activeTab)
+    ? activeTab
+    : tabOptions[0]?.id || "visuals";
 
   const linePoints = useMemo(() => {
     if (!data) return [];
@@ -770,7 +833,10 @@ export function ReportsWorkspace({
           <div className={canSwitchScope && scope === "INDIVIDUAL" ? "lg:col-span-2" : "lg:col-span-3"}>
             <button
               type="button"
-              onClick={() => void loadReport()}
+              onClick={() => {
+                void loadReport();
+                if (canFloorBuilding) void loadFloorOversight();
+              }}
               className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
             >
               <Filter className="w-3.5 h-3.5" />
@@ -786,13 +852,13 @@ export function ReportsWorkspace({
         </div>
       )}
 
-      {loading && !data ? (
+      {loading && !data && !isPureBuildingOversight ? (
         <LoadingState label="Building visual & tabular reports..." compact />
       ) : (
-        data &&
-        k && (
+        ((data && k) || isPureBuildingOversight) && (
           <>
             {/* Headline KPI Grid */}
+            {!isPureBuildingOversight && k && (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 tabular-nums">
               <div className="card-clean rounded-md p-3 bg-white">
                 <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Scope</div>
@@ -837,6 +903,7 @@ export function ReportsWorkspace({
                 </div>
               </div>
             </div>
+            )}
 
             {/* Organized Sub-Tabs: Visual Charts vs Tabular Views */}
             <div className="card-clean rounded-md overflow-hidden bg-white">
@@ -848,7 +915,23 @@ export function ReportsWorkspace({
               />
 
               <div className="p-3.5 sm:p-4 space-y-4">
-                {currentTab === "visuals" ? (
+                {currentTab === "floor_building" ? (
+                  floorOversightLoading && !floorOversight ? (
+                    <LoadingState label="Computing Building & Floor Oversight Report..." compact />
+                  ) : floorOversight ? (
+                    <FloorBuildingOversightView
+                      report={floorOversight}
+                      selectedBuildingId={oversightBuildingId}
+                      onSelectBuildingId={setOversightBuildingId}
+                      selectedFloorUserId={oversightFloorUserId}
+                      onSelectFloorUserId={setOversightFloorUserId}
+                    />
+                  ) : (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      Select a period or click Generate Report to inspect Building &amp; Floor oversight data.
+                    </div>
+                  )
+                ) : !data || !k ? null : currentTab === "visuals" ? (
                   <div className="space-y-4">
                     {/* Row 1: Compliance Ring Gauges + Two Multi-Segment Circle Pie Charts */}
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

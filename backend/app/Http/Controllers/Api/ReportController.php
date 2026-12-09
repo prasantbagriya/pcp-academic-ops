@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\FloorAccountabilityReportService;
 use App\Services\ReportBuilderService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +15,43 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class ReportController extends Controller
 {
-    public function __construct(private readonly ReportBuilderService $reportService) {}
+    public function __construct(
+        private readonly ReportBuilderService $reportService,
+        private readonly FloorAccountabilityReportService $floorReportService,
+    ) {}
+
+    public function floorBuildingOversight(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $date = $request->filled('week_start')
+            ? (string) $request->query('week_start')
+            : ($request->filled('date') ? (string) $request->query('date') : null);
+        $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
+        $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
+        $buildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
+        $floorUserId = $request->filled('floor_user_id') ? (int) $request->query('floor_user_id') : null;
+
+        if ($user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->hasPermission('reports_all_faculty', 'audit_alerts')) {
+            if ($buildingId !== null && ! in_array($buildingId, $user->assignedBuildingIds(), true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Building Incharge can inspect only their assigned building(s).',
+                ], 403);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->floorReportService->buildWeeklyReport(
+                viewer: $user,
+                referenceDate: $date,
+                targetFloorUserId: $floorUserId,
+                dateFrom: $dateFrom,
+                dateTo: $dateTo,
+                buildingFilterId: $buildingId,
+            ),
+        ]);
+    }
 
     public function overview(Request $request): JsonResponse
     {

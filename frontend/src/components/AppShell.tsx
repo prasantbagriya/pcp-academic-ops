@@ -79,7 +79,7 @@ const NAV_ITEMS: NavItem[] = [
     mobileLabel: "Floor",
     group: "Live Operations",
     icon: <CheckSquare className="w-4 h-4 shrink-0" />,
-    permissions: ["floor_manager"],
+    permissions: ["building_incharge", "floor_manager"],
   },
   {
     href: "/teacher",
@@ -120,7 +120,7 @@ const NAV_ITEMS: NavItem[] = [
     mobileLabel: "Reports",
     group: "Reports & Analytics",
     icon: <PieChart className="w-4 h-4 shrink-0" />,
-    permissions: ["reports_self", "reports_all_faculty", "floor_manager"],
+    permissions: ["building_incharge", "reports_self", "reports_all_faculty", "floor_manager"],
   },
   {
     href: "/users",

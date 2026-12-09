@@ -9,6 +9,7 @@ use App\Support\PermissionCatalog;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -87,6 +88,27 @@ final class User extends Authenticatable
         return $this->belongsTo(Building::class, 'assigned_building_id');
     }
 
+    public function assignedBuildings(): BelongsToMany
+    {
+        return $this->belongsToMany(Building::class, 'user_building_assignments')
+            ->withTimestamps()
+            ->orderBy('buildings.sort_order')
+            ->orderBy('buildings.code');
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function assignedBuildingIds(): array
+    {
+        $ids = $this->assignedBuildings()->pluck('buildings.id')->map(fn ($id): int => (int) $id)->all();
+        if ($this->assigned_building_id !== null) {
+            $ids[] = (int) $this->assigned_building_id;
+        }
+
+        return array_values(array_unique(array_filter($ids, fn (int $id): bool => $id > 0)));
+    }
+
     public function faculty(): HasOne
     {
         return $this->hasOne(Faculty::class);
@@ -110,6 +132,11 @@ final class User extends Authenticatable
     public function isScheduler(): bool
     {
         return $this->role === UserRole::SCHEDULER;
+    }
+
+    public function isBuildingIncharge(): bool
+    {
+        return $this->role === UserRole::BUILDING_INCHARGE;
     }
 
     public function isFloorIncharge(): bool

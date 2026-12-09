@@ -8,6 +8,7 @@ enum UserRole: string
 {
     case ADMIN_HEAD = 'ADMIN_HEAD';
     case SCHEDULER = 'SCHEDULER';
+    case BUILDING_INCHARGE = 'BUILDING_INCHARGE';
     case FLOOR_INCHARGE = 'FLOOR_INCHARGE';
     case TEACHER = 'TEACHER';
 
@@ -16,6 +17,7 @@ enum UserRole: string
         return match ($this) {
             self::ADMIN_HEAD => 'Super Admin / Academic Head',
             self::SCHEDULER => 'Academic Scheduler',
+            self::BUILDING_INCHARGE => 'Building Incharge',
             self::FLOOR_INCHARGE => 'Floor / House Manager',
             self::TEACHER => 'Teacher (Faculty)',
         };

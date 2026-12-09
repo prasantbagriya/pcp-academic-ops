@@ -22,6 +22,7 @@ const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
     "user_access_management",
   ],
   SCHEDULER: ["ocs_scheduler", "faculty_dpr", "reports_all_faculty", "reports_self"],
+  BUILDING_INCHARGE: ["building_incharge", "floor_manager", "reports_self"],
   FLOOR_INCHARGE: ["floor_manager", "reports_self"],
   TEACHER: ["teacher_portal", "resolutions_self", "notices_self", "reports_self"],
 };
@@ -38,12 +39,14 @@ export function userHasPermission(user: AuthUser | null | undefined, ...required
 
 export function defaultRouteForRole(role: UserRole): string {
   if (role === "TEACHER") return "/teacher";
+  if (role === "BUILDING_INCHARGE") return "/reports";
   if (role === "FLOOR_INCHARGE") return "/floor";
   return "/ocs";
 }
 
 export function defaultRouteForUser(user: AuthUser): string {
   if (userHasPermission(user, "ocs_scheduler")) return "/ocs";
+  if (userHasPermission(user, "building_incharge")) return "/reports";
   if (userHasPermission(user, "floor_manager")) return "/floor";
   if (userHasPermission(user, "teacher_portal")) return "/teacher";
   if (userHasPermission(user, "reports_self", "reports_all_faculty")) return "/reports";

@@ -7,7 +7,7 @@ import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 
 export default function ReportsPage() {
   const { user, loading } = useAuthGuard({
-    permissions: ["reports_self", "reports_all_faculty", "floor_manager"],
+    permissions: ["building_incharge", "reports_self", "reports_all_faculty", "floor_manager"],
   });
 
   if (loading || !user) {

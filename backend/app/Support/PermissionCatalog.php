@@ -29,6 +29,12 @@ final class PermissionCatalog
                 'description' => 'Inspect all faculty daily timelines, non-OCS duties, and add/remove manual tasks.',
             ],
             [
+                'key' => 'building_incharge',
+                'label' => 'Building Incharge Oversight',
+                'category' => 'Live Operations',
+                'description' => 'Inspect live room queues and accountability reports across all Floor Incharges inside assigned building(s).',
+            ],
+            [
                 'key' => 'floor_manager',
                 'label' => 'Floor & House Manager Queue',
                 'category' => 'Live Operations',
@@ -119,6 +125,11 @@ final class PermissionCatalog
                 'ocs_scheduler',
                 'faculty_dpr',
                 'reports_all_faculty',
+                'reports_self',
+            ],
+            UserRole::BUILDING_INCHARGE => [
+                'building_incharge',
+                'floor_manager',
                 'reports_self',
             ],
             UserRole::FLOOR_INCHARGE => [

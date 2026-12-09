@@ -1,4 +1,18 @@
-export type UserRole = "ADMIN_HEAD" | "SCHEDULER" | "FLOOR_INCHARGE" | "TEACHER";
+export type UserRole =
+  | "ADMIN_HEAD"
+  | "SCHEDULER"
+  | "BUILDING_INCHARGE"
+  | "FLOOR_INCHARGE"
+  | "TEACHER";
+
+export interface AssignedBuildingSummary {
+  id: number;
+  code: string;
+  name: string;
+  campus_id?: number;
+  campus_code?: string | null;
+  campus_name?: string | null;
+}
 
 export type TaskType =
   | "OFFLINE_CLASS"
@@ -96,6 +110,8 @@ export interface AuthUser {
   permissions?: string[];
   campus: Campus | null;
   assigned_building?: { id: number; code: string; name: string } | null;
+  assigned_buildings?: AssignedBuildingSummary[];
+  assigned_building_ids?: number[];
   assigned_floor?: string | null;
   faculty: {
     id: number;
@@ -506,6 +522,8 @@ export interface ManagedUserItem {
   resolved_permissions: string[];
   campus: { id: number; code: string; name: string } | null;
   assigned_building?: { id: number; code: string; name: string } | null;
+  assigned_buildings?: AssignedBuildingSummary[];
+  assigned_building_ids?: number[];
   assigned_floor?: string | null;
   faculty: {
     id: number;
@@ -725,6 +743,93 @@ export interface CampusManagedItem {
   buildings_count?: number;
   rooms_count?: number;
   batches_count?: number;
+}
+
+export interface FloorAccountabilityKpis {
+  total_assigned_slots: number;
+  elapsed_slots: number;
+  completed_submissions_count: number;
+  not_submitted_count: number;
+  missing_exit_count: number;
+  missed_before_next_class_count: number;
+  resolutions_raised_count: number;
+  timing_objections_count: number;
+  status_objections_count: number;
+  schedule_objections_count: number;
+  credit_disputes_count: number;
+  approved_corrections_count: number;
+  pending_objections_count: number;
+  rejected_objections_count: number;
+  compliance_rate_pct: number;
+  accuracy_rate_pct: number;
+}
+
+export interface FloorInchargeBadge {
+  id: number;
+  name: string;
+  role?: string;
+  campus_code?: string | null;
+  building_code?: string | null;
+  floor_label: string;
+  is_active: boolean;
+}
+
+export interface FloorBuildingOversightPayload {
+  viewer_mode: "FLOOR_INCHARGE_ANONYMOUS" | "BUILDING_INCHARGE_OVERSIGHT" | "ADMIN_ALL_FLOORS";
+  teacher_identities_redacted: boolean;
+  week_start: string;
+  week_end: string;
+  week_label: string;
+  assigned_buildings: AssignedBuildingSummary[];
+  selected_incharge: FloorInchargeBadge | null;
+  kpis: FloorAccountabilityKpis;
+  daily_rows: Array<{
+    date: string;
+    day_name: string;
+    assigned_slots: number;
+    submitted_complete: number;
+    not_submitted: number;
+    missing_exit: number;
+    missed_before_next_class: number;
+    resolutions_count: number;
+    timing_objections_count: number;
+  }>;
+  floor_incharges_comparison: Array<{
+    incharge: FloorInchargeBadge;
+    kpis: FloorAccountabilityKpis;
+  }>;
+  building_incharges_comparison: Array<{
+    incharge: FloorInchargeBadge;
+    assigned_buildings: AssignedBuildingSummary[];
+    floor_incharges_count: number;
+    kpis: FloorAccountabilityKpis;
+  }>;
+  building_summary: Array<{
+    building_id: number;
+    building_code: string;
+    building_name: string;
+    campus_code: string | null;
+    floor_incharges_count: number;
+    kpis: FloorAccountabilityKpis;
+  }>;
+  floor_logs_ledger: Array<{
+    task_id: number;
+    date: string;
+    time: string;
+    building_code: string | null;
+    floor_label: string;
+    room_no: string;
+    batch_display: string;
+    logged_by_user_id: number | null;
+    logged_by_name: string;
+    status: string;
+    actual_in_time: string | null;
+    actual_out_time: string | null;
+    exit_pending: boolean;
+    missed_before_next_class: boolean;
+    objections_count: number;
+    timing_objections_count: number;
+  }>;
 }
 
 export interface OcsDivisionManagedItem {

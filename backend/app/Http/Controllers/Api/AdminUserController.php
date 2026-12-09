@@ -33,10 +33,10 @@ final class AdminUserController extends Controller
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
 
         $users = User::query()
-            ->with(['campus', 'assignedBuilding', 'faculty.homeCampus'])
+            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])
             ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
-            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'FLOOR_INCHARGE' THEN 2 ELSE 3 END")
+            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'BUILDING_INCHARGE' THEN 2 WHEN 'FLOOR_INCHARGE' THEN 3 ELSE 4 END")
             ->orderBy('name')
             ->get()
             ->filter(function (User $u) use ($search, $roleFilter, $statusFilter): bool {
@@ -133,6 +133,8 @@ final class AdminUserController extends Controller
             'role' => ['required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'assigned_building_id' => ['nullable', 'integer', 'exists:buildings,id'],
+            'assigned_building_ids' => ['nullable', 'array'],
+            'assigned_building_ids.*' => ['integer', 'exists:buildings,id'],
             'assigned_floor' => ['nullable', 'string', 'max:32'],
             'employee_code' => ['nullable', 'string', 'max:32'],
             'department' => ['nullable', 'string', 'max:80'],
@@ -150,11 +152,20 @@ final class AdminUserController extends Controller
         $role = UserRole::from($validated['role']);
         $isSuperAdmin = (bool) ($validated['is_super_admin'] ?? ($role === UserRole::ADMIN_HEAD));
         $useDefaults = (bool) ($validated['use_role_defaults'] ?? true);
-        $assignedBuildingId = isset($validated['assigned_building_id']) ? (int) $validated['assigned_building_id'] : null;
+
+        $buildingIds = [];
+        if (array_key_exists('assigned_building_ids', $validated) && is_array($validated['assigned_building_ids'])) {
+            $buildingIds = array_values(array_unique(array_filter(array_map('intval', $validated['assigned_building_ids']), fn (int $id): bool => $id > 0)));
+        }
+        $assignedBuildingId = $buildingIds[0] ?? (isset($validated['assigned_building_id']) ? (int) $validated['assigned_building_id'] : null);
+        if ($buildingIds === [] && $assignedBuildingId !== null) {
+            $buildingIds = [$assignedBuildingId];
+        }
+
         $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : null;
         if ($assignedBuildingId !== null) {
             $bld = Building::query()->find($assignedBuildingId);
-            if ($campusId !== null && $bld !== null && $bld->campus_id !== $campusId) {
+            if ($role !== UserRole::BUILDING_INCHARGE && count($buildingIds) === 1 && $campusId !== null && $bld !== null && $bld->campus_id !== $campusId) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Assigned Building does not belong to the selected Campus.',
@@ -176,6 +187,7 @@ final class AdminUserController extends Controller
             $useDefaults,
             $campusId,
             $assignedBuildingId,
+            $buildingIds,
             $assignedFloor
         ): User {
             $user = new User([
@@ -197,6 +209,10 @@ final class AdminUserController extends Controller
                 ? null
                 : array_values(array_unique($validated['permissions'] ?? []));
             $user->save();
+
+            if ($buildingIds !== []) {
+                $user->assignedBuildings()->sync($buildingIds);
+            }
 
             if (! empty($validated['faculty_id'])) {
                 $linkedFac = Faculty::query()
@@ -249,7 +265,7 @@ final class AdminUserController extends Controller
             'success' => true,
             'message' => "User {$createdUser->name} created successfully.",
             'data' => [
-                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'assignedBuilding', 'faculty.homeCampus'])),
+                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])),
             ],
         ], 201);
     }
@@ -267,6 +283,8 @@ final class AdminUserController extends Controller
             'role' => ['sometimes', 'required', 'string', Rule::in(array_map(fn (UserRole $r) => $r->value, UserRole::cases()))],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'assigned_building_id' => ['nullable', 'integer', 'exists:buildings,id'],
+            'assigned_building_ids' => ['nullable', 'array'],
+            'assigned_building_ids.*' => ['integer', 'exists:buildings,id'],
             'assigned_floor' => ['nullable', 'string', 'max:32'],
             'employee_code' => ['nullable', 'string', 'max:32'],
             'department' => ['nullable', 'string', 'max:80'],
@@ -278,15 +296,27 @@ final class AdminUserController extends Controller
             'permissions.*' => ['string', Rule::in($validKeys)],
         ]);
 
-        $nextBuildingId = array_key_exists('assigned_building_id', $validated)
-            ? ($validated['assigned_building_id'] ? (int) $validated['assigned_building_id'] : null)
-            : $targetUser->assigned_building_id;
+        $nextRole = isset($validated['role']) ? UserRole::from($validated['role']) : $targetUser->role;
+        $hasMultiBuildings = array_key_exists('assigned_building_ids', $validated);
+        $nextBuildingIds = $hasMultiBuildings
+            ? array_values(array_unique(array_filter(array_map('intval', $validated['assigned_building_ids'] ?? []), fn (int $id): bool => $id > 0)))
+            : $targetUser->assignedBuildingIds();
+
+        $nextBuildingId = $hasMultiBuildings
+            ? ($nextBuildingIds[0] ?? null)
+            : (array_key_exists('assigned_building_id', $validated)
+                ? ($validated['assigned_building_id'] ? (int) $validated['assigned_building_id'] : null)
+                : $targetUser->assigned_building_id);
+        if (! $hasMultiBuildings && array_key_exists('assigned_building_id', $validated)) {
+            $nextBuildingIds = $nextBuildingId !== null ? [$nextBuildingId] : [];
+        }
+
         $nextCampusId = array_key_exists('campus_id', $validated)
             ? ($validated['campus_id'] ? (int) $validated['campus_id'] : null)
             : $targetUser->campus_id;
         if ($nextBuildingId !== null) {
             $bld = Building::query()->find($nextBuildingId);
-            if ($nextCampusId !== null && $bld !== null && $bld->campus_id !== $nextCampusId) {
+            if ($nextRole !== UserRole::BUILDING_INCHARGE && count($nextBuildingIds) === 1 && $nextCampusId !== null && $bld !== null && $bld->campus_id !== $nextCampusId) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Assigned Building does not belong to the selected Campus.',
@@ -296,8 +326,6 @@ final class AdminUserController extends Controller
                 $nextCampusId = $bld->campus_id;
             }
         }
-
-        $nextRole = isset($validated['role']) ? UserRole::from($validated['role']) : $targetUser->role;
         $nextSuperAdmin = array_key_exists('is_super_admin', $validated)
             ? (bool) $validated['is_super_admin']
             : (bool) $targetUser->is_super_admin;
@@ -333,6 +361,8 @@ final class AdminUserController extends Controller
             $nextActive,
             $nextCampusId,
             $nextBuildingId,
+            $nextBuildingIds,
+            $hasMultiBuildings,
             $oldSnapshot
         ): void {
             if (array_key_exists('name', $validated)) {
@@ -348,7 +378,7 @@ final class AdminUserController extends Controller
                 $targetUser->password = $validated['password'];
             }
             $targetUser->campus_id = $nextCampusId;
-            if (array_key_exists('assigned_building_id', $validated)) {
+            if ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
                 $targetUser->assigned_building_id = $nextBuildingId;
             }
             if (array_key_exists('assigned_floor', $validated)) {
@@ -377,6 +407,10 @@ final class AdminUserController extends Controller
             }
 
             $targetUser->save();
+
+            if ($hasMultiBuildings || array_key_exists('assigned_building_id', $validated)) {
+                $targetUser->assignedBuildings()->sync($nextBuildingIds);
+            }
 
             if (! $nextActive) {
                 $targetUser->tokens()->delete();
@@ -409,7 +443,7 @@ final class AdminUserController extends Controller
                 ? "Access & account updated for {$targetUser->name}."
                 : "Account deactivated for {$targetUser->name}. All past schedules, DPR & report records remain saved, and login/sessions are now blocked.",
             'data' => [
-                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'faculty.homeCampus'])),
+                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])),
             ],
         ]);
     }
@@ -463,7 +497,7 @@ final class AdminUserController extends Controller
                 ? "Account activated for {$targetUser->name}. Member can now sign in."
                 : "Account deactivated for {$targetUser->name}. Past schedules, DPR & reports remain saved, and login is now blocked.",
             'data' => [
-                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'faculty.homeCampus'])),
+                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])),
             ],
         ]);
     }
@@ -568,7 +602,23 @@ final class AdminUserController extends Controller
      */
     private function serializeManagedUser(User $u): array
     {
-        $u->loadMissing(['campus', 'assignedBuilding', 'faculty.homeCampus']);
+        $u->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus']);
+        $assignedBuildings = $u->assignedBuildings->map(fn (Building $b): array => [
+            'id' => $b->id,
+            'campus_id' => $b->campus_id,
+            'campus_code' => $b->campus?->code,
+            'code' => $b->code,
+            'name' => $b->name,
+        ])->values()->all();
+        if ($assignedBuildings === [] && $u->assignedBuilding !== null) {
+            $assignedBuildings = [[
+                'id' => $u->assignedBuilding->id,
+                'campus_id' => $u->assignedBuilding->campus_id,
+                'campus_code' => null,
+                'code' => $u->assignedBuilding->code,
+                'name' => $u->assignedBuilding->name,
+            ]];
+        }
 
         return [
             'id' => $u->id,
@@ -594,6 +644,8 @@ final class AdminUserController extends Controller
                 'code' => $u->assignedBuilding->code,
                 'name' => $u->assignedBuilding->name,
             ] : null,
+            'assigned_buildings' => $assignedBuildings,
+            'assigned_building_ids' => $u->assignedBuildingIds(),
             'assigned_floor' => $u->assigned_floor,
             'faculty' => $u->faculty ? [
                 'id' => $u->faculty->id,

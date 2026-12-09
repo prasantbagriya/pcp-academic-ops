@@ -23,11 +23,12 @@ export default function ProfileAndDirectoryPage() {
     ALL: 0,
     ADMIN_HEAD: 0,
     SCHEDULER: 0,
+    BUILDING_INCHARGE: 0,
     FLOOR_INCHARGE: 0,
     TEACHER: 0,
   });
   const [roleGroup, setRoleGroup] = useState<
-    "ALL" | "TEACHER" | "FLOOR_INCHARGE" | "SCHEDULER" | "ADMIN_HEAD"
+    "ALL" | "TEACHER" | "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER" | "ADMIN_HEAD"
   >("ALL");
   const [campusId, setCampusId] = useState<string>("");
   const [search, setSearch] = useState("");
@@ -171,6 +172,10 @@ export default function ProfileAndDirectoryPage() {
                   { id: "ALL", label: `All (${counts.ALL})` },
                   { id: "TEACHER", label: `Teachers (${counts.TEACHER})` },
                   { id: "FLOOR_INCHARGE", label: `Floor Incharges (${counts.FLOOR_INCHARGE})` },
+                  {
+                    id: "BUILDING_INCHARGE",
+                    label: `Building Incharges (${counts.BUILDING_INCHARGE || 0})`,
+                  },
                   { id: "SCHEDULER", label: `Schedulers (${counts.SCHEDULER})` },
                   { id: "ADMIN_HEAD", label: `Admin Heads (${counts.ADMIN_HEAD})` },
                 ].map((r) => (

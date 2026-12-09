@@ -484,7 +484,23 @@ final class AuthController extends Controller
      */
     private function serializeUser(User $user): array
     {
-        $user->loadMissing(['campus', 'assignedBuilding', 'faculty.homeCampus']);
+        $user->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus']);
+        $assignedBuildings = $user->assignedBuildings->map(fn ($b): array => [
+            'id' => $b->id,
+            'campus_id' => $b->campus_id,
+            'campus_code' => $b->campus?->code,
+            'code' => $b->code,
+            'name' => $b->name,
+        ])->values()->all();
+        if ($assignedBuildings === [] && $user->assignedBuilding !== null) {
+            $assignedBuildings = [[
+                'id' => $user->assignedBuilding->id,
+                'campus_id' => $user->assignedBuilding->campus_id,
+                'campus_code' => null,
+                'code' => $user->assignedBuilding->code,
+                'name' => $user->assignedBuilding->name,
+            ]];
+        }
 
         return [
             'id' => $user->id,
@@ -505,6 +521,8 @@ final class AuthController extends Controller
                 'code' => $user->assignedBuilding->code,
                 'name' => $user->assignedBuilding->name,
             ] : null,
+            'assigned_buildings' => $assignedBuildings,
+            'assigned_building_ids' => $user->assignedBuildingIds(),
             'assigned_floor' => $user->assigned_floor,
             'faculty' => $user->faculty ? [
                 'id' => $user->faculty->id,

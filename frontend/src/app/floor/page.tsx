@@ -15,14 +15,14 @@ import {
   Lock,
   LogOut,
   Search,
-  ShieldCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { BootstrapData } from "@/lib/types";
+import type { BootstrapData, FloorBuildingOversightPayload } from "@/lib/types";
 
 interface FloorBuilding {
   id: number;
@@ -87,61 +87,6 @@ interface FloorTaskItem {
   } | null;
 }
 
-interface FloorWeeklyKpis {
-  total_assigned_slots: number;
-  elapsed_slots: number;
-  completed_submissions_count: number;
-  not_submitted_count: number;
-  missing_exit_count: number;
-  missed_before_next_class_count: number;
-  resolutions_raised_count: number;
-  timing_objections_count: number;
-  status_objections_count: number;
-  schedule_objections_count: number;
-  credit_disputes_count: number;
-  approved_corrections_count: number;
-  pending_objections_count: number;
-  rejected_objections_count: number;
-  compliance_rate_pct: number;
-  accuracy_rate_pct: number;
-}
-
-interface FloorInchargeMeta {
-  id: number;
-  name: string;
-  campus_code: string | null;
-  building_code: string | null;
-  floor_label: string;
-  is_active: boolean;
-}
-
-interface FloorDailyRow {
-  date: string;
-  day_name: string;
-  assigned_slots: number;
-  submitted_complete: number;
-  not_submitted: number;
-  missing_exit: number;
-  missed_before_next_class: number;
-  resolutions_count: number;
-  timing_objections_count: number;
-}
-
-interface FloorWeeklyReportPayload {
-  viewer_mode: string;
-  teacher_identities_redacted: boolean;
-  week_start: string;
-  week_end: string;
-  week_label: string;
-  selected_incharge: FloorInchargeMeta | null;
-  kpis: FloorWeeklyKpis;
-  daily_rows: FloorDailyRow[];
-  floor_incharges_comparison: Array<{
-    incharge: FloorInchargeMeta;
-    kpis: FloorWeeklyKpis;
-  }>;
-}
-
 function getTodayIstYmd(): string {
   try {
     return new Intl.DateTimeFormat("en-CA", {
@@ -163,7 +108,7 @@ function shiftDateYmd(baseYmd: string, deltaDays: number): string {
 }
 
 export default function FloorQueuePage() {
-  const { user, loading } = useAuthGuard({ permissions: ["floor_manager"] });
+  const { user, loading } = useAuthGuard({ permissions: ["floor_manager", "building_incharge"] });
   const [activeTab, setActiveTab] = useState<"queue" | "weekly_report">("queue");
 
   const [meta, setMeta] = useState<BootstrapData | null>(null);
@@ -190,6 +135,8 @@ export default function FloorQueuePage() {
     floor_label?: string | null;
     is_locked_to_building?: boolean;
     is_locked_to_floor?: boolean;
+    is_building_incharge?: boolean;
+    assigned_buildings?: FloorBuilding[];
   } | null>(null);
   const [queueSummary, setQueueSummary] = useState<{
     total_day_slots: number;
@@ -218,8 +165,9 @@ export default function FloorQueuePage() {
 
   // Weekly Accountability Report state
   const [reportDate, setReportDate] = useState<string>(() => getTodayIstYmd());
+  const [reportBuildingId, setReportBuildingId] = useState<number>(0);
   const [selectedFloorUserId, setSelectedFloorUserId] = useState<number>(0);
-  const [weeklyReport, setWeeklyReport] = useState<FloorWeeklyReportPayload | null>(null);
+  const [weeklyReport, setWeeklyReport] = useState<FloorBuildingOversightPayload | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
 
   useEffect(() => {
@@ -268,6 +216,8 @@ export default function FloorQueuePage() {
             floor_label?: string | null;
             is_locked_to_building?: boolean;
             is_locked_to_floor?: boolean;
+            is_building_incharge?: boolean;
+            assigned_buildings?: FloorBuilding[];
           };
           buildings: FloorBuilding[];
           floor_options?: string[];
@@ -301,17 +251,20 @@ export default function FloorQueuePage() {
     setReportBusy(true);
     try {
       const qs = new URLSearchParams({ date: reportDate });
+      if (reportBuildingId > 0) {
+        qs.set("building_id", String(reportBuildingId));
+      }
       if (selectedFloorUserId > 0) {
         qs.set("floor_user_id", String(selectedFloorUserId));
       }
-      const res = await apiRequest<{ success: boolean; data: FloorWeeklyReportPayload }>(
+      const res = await apiRequest<{ success: boolean; data: FloorBuildingOversightPayload }>(
         `/floor/weekly-report?${qs.toString()}`
       );
       setWeeklyReport(res.data);
     } finally {
       setReportBusy(false);
     }
-  }, [reportDate, selectedFloorUserId]);
+  }, [reportDate, reportBuildingId, selectedFloorUserId]);
 
   useEffect(() => {
     if (!user || activeTab !== "queue") return;
@@ -565,6 +518,10 @@ export default function FloorQueuePage() {
                     </option>
                   ))}
                 </select>
+              ) : stationedScope?.is_building_incharge ? (
+                <div className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold flex items-center truncate">
+                  BI Oversight · {stationedScope.assigned_buildings?.length || buildings.length} Building(s)
+                </div>
               ) : (
                 <div className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold flex items-center truncate">
                   {[
@@ -1156,221 +1113,16 @@ export default function FloorQueuePage() {
             </div>
           </div>
 
-          <div className="p-3 rounded-md bg-indigo-50/70 border border-indigo-200 text-xs text-[#010440] flex items-start gap-2">
-            <ShieldCheck className="w-4 h-4 shrink-0 text-[#3B4FBF] mt-0.5" />
-            <span>
-              <strong>Anonymous Compliance Report:</strong> Shows weekly missed submissions, incomplete class exits, and teacher objection totals (including timing disputes) — teacher names, faculty codes, and personal objection details are strictly hidden.
-            </span>
-          </div>
-
           {reportBusy && !weeklyReport ? (
             <LoadingState label="Computing Weekly Floor Accountability Report..." compact />
           ) : weeklyReport ? (
-            <>
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 text-xs">
-                <div className="card-clean rounded-md p-3 bg-white">
-                  <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Assigned Slots</div>
-                  <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
-                    {weeklyReport.kpis.total_assigned_slots}
-                  </div>
-                  <div className="text-[10px] text-slate-500">
-                    Elapsed: {weeklyReport.kpis.elapsed_slots}
-                  </div>
-                </div>
-
-                <div className="card-clean rounded-md p-3 bg-white">
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">Completed Exits</div>
-                  <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
-                    {weeklyReport.kpis.completed_submissions_count}
-                  </div>
-                  <div className="text-[10px] text-emerald-700 font-semibold">
-                    {weeklyReport.kpis.compliance_rate_pct}% Compliance
-                  </div>
-                </div>
-
-                <div className="card-clean rounded-md p-3 bg-white">
-                  <div className="text-[10px] font-bold uppercase text-rose-700">Not Submitted</div>
-                  <div className="text-xl font-bold text-rose-700 mt-1 tabular-nums">
-                    {weeklyReport.kpis.not_submitted_count}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Zero log recorded</div>
-                </div>
-
-                <div className="card-clean rounded-md p-3 bg-white">
-                  <div className="text-[10px] font-bold uppercase text-amber-700">Exit Missing</div>
-                  <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">
-                    {weeklyReport.kpis.missing_exit_count}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Out-Time not filed</div>
-                </div>
-
-                <div className="card-clean rounded-md p-3 bg-white">
-                  <div className="text-[10px] font-bold uppercase text-rose-700">Late Before Next</div>
-                  <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
-                    {weeklyReport.kpis.missed_before_next_class_count}
-                  </div>
-                  <div className="text-[10px] text-slate-500">Overdue past next start</div>
-                </div>
-
-                <div className="card-clean rounded-md p-3 bg-white">
-                  <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Teacher Objections</div>
-                  <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
-                    {weeklyReport.kpis.resolutions_raised_count}
-                  </div>
-                  <div className="text-[10px] text-[#3B4FBF] font-bold">
-                    Timing: {weeklyReport.kpis.timing_objections_count} · Approved: {weeklyReport.kpis.approved_corrections_count}
-                  </div>
-                </div>
-              </div>
-
-              {/* Breakdown by Objection Type & Accuracy */}
-              <div className="card-clean rounded-md p-3.5 bg-white grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="space-y-2">
-                  <div className="font-bold text-[#010440]">Teacher Objection Categories (Anonymous Counts)</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-                      <span className="font-medium text-slate-700">Timing Errors</span>
-                      <strong className="text-[#3B4FBF] tabular-nums">{weeklyReport.kpis.timing_objections_count}</strong>
-                    </div>
-                    <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-                      <span className="font-medium text-slate-700">Status Errors</span>
-                      <strong className="text-[#010440] tabular-nums">{weeklyReport.kpis.status_objections_count}</strong>
-                    </div>
-                    <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-                      <span className="font-medium text-slate-700">Schedule Errors</span>
-                      <strong className="text-[#010440] tabular-nums">{weeklyReport.kpis.schedule_objections_count}</strong>
-                    </div>
-                    <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-                      <span className="font-medium text-slate-700">Credit Disputes</span>
-                      <strong className="text-[#010440] tabular-nums">{weeklyReport.kpis.credit_disputes_count}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="font-bold text-[#010440]">Weekly Accuracy &amp; Verification Status</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="p-2.5 rounded-[4px] bg-emerald-50 border border-emerald-200 text-center">
-                      <div className="text-[10px] font-bold text-emerald-800 uppercase">Accuracy</div>
-                      <div className="text-base font-bold text-emerald-900 tabular-nums mt-0.5">
-                        {weeklyReport.kpis.accuracy_rate_pct}%
-                      </div>
-                    </div>
-                    <div className="p-2.5 rounded-[4px] bg-amber-50 border border-amber-200 text-center">
-                      <div className="text-[10px] font-bold text-amber-800 uppercase">Pending AH</div>
-                      <div className="text-base font-bold text-amber-900 tabular-nums mt-0.5">
-                        {weeklyReport.kpis.pending_objections_count}
-                      </div>
-                    </div>
-                    <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-center">
-                      <div className="text-[10px] font-bold text-rose-800 uppercase">Approved Corr.</div>
-                      <div className="text-base font-bold text-rose-900 tabular-nums mt-0.5">
-                        {weeklyReport.kpis.approved_corrections_count}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Admin Head Comparison Across All Floor Incharges */}
-              {weeklyReport.floor_incharges_comparison.length > 0 && (
-                <div className="card-clean rounded-md overflow-hidden bg-white">
-                  <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
-                    All Floor Incharges Weekly Summary (Click row to inspect day-wise details)
-                  </div>
-                  <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[760px] text-xs text-left tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
-                        <tr>
-                          <th className="px-3 py-2">Floor Incharge</th>
-                          <th className="px-3 py-2 text-center">Assigned</th>
-                          <th className="px-3 py-2 text-center">Completed</th>
-                          <th className="px-3 py-2 text-center">Not Submitted</th>
-                          <th className="px-3 py-2 text-center">Exit Missing</th>
-                          <th className="px-3 py-2 text-center">Late Next Class</th>
-                          <th className="px-3 py-2 text-center">Objections (Timing)</th>
-                          <th className="px-3 py-2 text-right">Compliance</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#CCD3D9]/60">
-                        {weeklyReport.floor_incharges_comparison.map((row) => {
-                          const selected = weeklyReport.selected_incharge?.id === row.incharge.id;
-                          return (
-                            <tr
-                              key={row.incharge.id}
-                              onClick={() => setSelectedFloorUserId(row.incharge.id)}
-                              className={`cursor-pointer ${selected ? "bg-indigo-50/70" : "hover:bg-[#F6F8FA]"}`}
-                            >
-                              <td className="px-3 py-2">
-                                <div className="cell-2line max-w-[220px]">
-                                  <div className="font-bold text-[#010440] truncate">{row.incharge.name}</div>
-                                  <div className="text-[10px] text-slate-500 truncate">
-                                    {[row.incharge.campus_code, row.incharge.building_code, row.incharge.floor_label]
-                                      .filter(Boolean)
-                                      .join(" · ")}
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-3 py-2 text-center font-semibold">{row.kpis.total_assigned_slots}</td>
-                              <td className="px-3 py-2 text-center text-emerald-700 font-bold">{row.kpis.completed_submissions_count}</td>
-                              <td className="px-3 py-2 text-center text-rose-700 font-bold">{row.kpis.not_submitted_count}</td>
-                              <td className="px-3 py-2 text-center text-amber-700 font-bold">{row.kpis.missing_exit_count}</td>
-                              <td className="px-3 py-2 text-center font-semibold">{row.kpis.missed_before_next_class_count}</td>
-                              <td className="px-3 py-2 text-center">
-                                <span className="font-bold text-[#010440]">{row.kpis.resolutions_raised_count}</span>{" "}
-                                <span className="text-[#3B4FBF]">({row.kpis.timing_objections_count}T)</span>
-                              </td>
-                              <td className="px-3 py-2 text-right font-bold text-[#010440]">
-                                {row.kpis.compliance_rate_pct}%
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* Day-Wise Mon–Sun Table */}
-              <div className="card-clean rounded-md overflow-hidden bg-white">
-                <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
-                  Day-Wise Anonymous Log &amp; Objection Counts ({weeklyReport.week_label})
-                </div>
-                <div className="overflow-x-auto ocs-scroll">
-                  <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
-                    <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
-                      <tr>
-                        <th className="px-3 py-2">Day &amp; Date</th>
-                        <th className="px-3 py-2 text-center">Assigned</th>
-                        <th className="px-3 py-2 text-center">Submitted</th>
-                        <th className="px-3 py-2 text-center">Not Submitted</th>
-                        <th className="px-3 py-2 text-center">Exit Missing</th>
-                        <th className="px-3 py-2 text-center">Missed Next</th>
-                        <th className="px-3 py-2 text-center">Resolutions</th>
-                        <th className="px-3 py-2 text-center">Timing Obj.</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#CCD3D9]/60">
-                      {weeklyReport.daily_rows.map((d) => (
-                        <tr key={d.date} className="hover:bg-[#F6F8FA]">
-                          <td className="px-3 py-2 font-semibold text-[#010440] whitespace-nowrap">
-                            {d.day_name} · <span className="font-mono">{d.date}</span>
-                          </td>
-                          <td className="px-3 py-2 text-center">{d.assigned_slots}</td>
-                          <td className="px-3 py-2 text-center text-emerald-700 font-semibold">{d.submitted_complete}</td>
-                          <td className="px-3 py-2 text-center text-rose-700 font-semibold">{d.not_submitted}</td>
-                          <td className="px-3 py-2 text-center text-amber-700 font-semibold">{d.missing_exit}</td>
-                          <td className="px-3 py-2 text-center">{d.missed_before_next_class}</td>
-                          <td className="px-3 py-2 text-center font-semibold">{d.resolutions_count}</td>
-                          <td className="px-3 py-2 text-center font-bold text-[#3B4FBF]">{d.timing_objections_count}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </>
+            <FloorBuildingOversightView
+              report={weeklyReport}
+              selectedBuildingId={reportBuildingId}
+              onSelectBuildingId={setReportBuildingId}
+              selectedFloorUserId={selectedFloorUserId}
+              onSelectFloorUserId={setSelectedFloorUserId}
+            />
           ) : null}
         </div>
       )}
