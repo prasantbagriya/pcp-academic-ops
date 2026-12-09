@@ -26,6 +26,10 @@ final class MonitoringLog extends Model
         'entry_submitted_at',
         'exit_submitted_at',
         'missed_before_next_class',
+        'teacher_arrived_on_time',
+        'teacher_arrived_at',
+        'delay_reason',
+        'late_room_join_minutes',
         'lock_at',
         'is_locked',
     ];
@@ -40,9 +44,35 @@ final class MonitoringLog extends Model
             'entry_submitted_at' => 'datetime',
             'exit_submitted_at' => 'datetime',
             'missed_before_next_class' => 'boolean',
+            'teacher_arrived_on_time' => 'boolean',
+            'late_room_join_minutes' => 'integer',
             'lock_at' => 'datetime',
             'is_locked' => 'boolean',
         ];
+    }
+
+    /**
+     * Join time reported on Teacher portals & Teacher punctuality reports.
+     * When the teacher arrived on time but waited outside because the room/previous class
+     * ran late, preserve the teacher's on-time start rather than blaming them for room delay.
+     */
+    public function effectiveTeacherInTime(?string $scheduledStartTime = null): ?string
+    {
+        if ($this->teacher_arrived_on_time) {
+            $sched = ($scheduledStartTime !== null && $scheduledStartTime !== '')
+                ? substr($scheduledStartTime, 0, 5)
+                : null;
+            if ($this->teacher_arrived_at !== null) {
+                $arrived = substr((string) $this->teacher_arrived_at, 0, 5);
+
+                return ($sched !== null && $arrived > $sched) ? $sched : $arrived;
+            }
+            if ($sched !== null) {
+                return $sched;
+            }
+        }
+
+        return $this->actual_in_time ? substr((string) $this->actual_in_time, 0, 5) : null;
     }
 
     public function dprTask(): BelongsTo

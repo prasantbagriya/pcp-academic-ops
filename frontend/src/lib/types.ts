@@ -836,6 +836,8 @@ export interface FloorAccountabilityKpis {
   not_submitted_count: number;
   missing_exit_count: number;
   missed_before_next_class_count: number;
+  delayed_room_joins_count?: number;
+  delayed_room_join_minutes_total?: number;
   resolutions_raised_count: number;
   timing_objections_count: number;
   status_objections_count: number;
@@ -875,8 +877,24 @@ export interface FloorBuildingOversightPayload {
     not_submitted: number;
     missing_exit: number;
     missed_before_next_class: number;
+    delayed_room_joins?: number;
+    delayed_room_join_minutes?: number;
     resolutions_count: number;
     timing_objections_count: number;
+  }>;
+  room_delay_events?: Array<{
+    task_id: number;
+    date: string;
+    scheduled_slot: string;
+    scheduled_start: string;
+    actual_in_time: string | null;
+    teacher_arrived_at: string | null;
+    late_room_join_minutes: number;
+    delay_reason: string | null;
+    building_code: string | null;
+    floor_label: string;
+    room_no: string;
+    batch_display: string;
   }>;
   floor_incharges_comparison: Array<{
     incharge: FloorInchargeBadge;
@@ -911,6 +929,10 @@ export interface FloorBuildingOversightPayload {
     actual_out_time: string | null;
     exit_pending: boolean;
     missed_before_next_class: boolean;
+    teacher_arrived_on_time?: boolean;
+    teacher_arrived_at?: string | null;
+    late_room_join_minutes?: number;
+    delay_reason?: string | null;
     objections_count: number;
     timing_objections_count: number;
   }>;

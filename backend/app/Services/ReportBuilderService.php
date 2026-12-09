@@ -362,7 +362,7 @@ final class ReportBuilderService
             'task_type' => $t->task_type->label(),
             'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
             'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
-            'actual_in' => $t->monitoringLog?->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
+            'actual_in' => $t->monitoringLog?->effectiveTeacherInTime((string) $t->start_time),
             'actual_out' => $t->monitoringLog?->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
             'log_status' => $t->monitoringLog?->status?->value ?? 'PENDING',
             'scheduled_minutes' => $t->duration_minutes,
@@ -887,7 +887,7 @@ final class ReportBuilderService
             $log = $t->monitoringLog;
             $schedStart = substr((string) $t->start_time, 0, 5);
             $schedEnd = substr((string) $t->end_time, 0, 5);
-            $actualIn = $log?->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null;
+            $actualIn = $log?->effectiveTeacherInTime((string) $t->start_time);
             $actualOut = $log?->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null;
 
             $toMin = static function (?string $hhmm): ?int {
@@ -904,7 +904,9 @@ final class ReportBuilderService
             $sOut = $toMin($schedEnd);
             $aOut = $toMin($actualOut);
 
-            $lateMinutes = ($sIn !== null && $aIn !== null && $aIn > $sIn) ? ($aIn - $sIn) : 0;
+            $lateMinutes = ($log?->teacher_arrived_on_time)
+                ? 0
+                : (($sIn !== null && $aIn !== null && $aIn > $sIn) ? ($aIn - $sIn) : 0);
             $earlyExitMinutes = ($sOut !== null && $aOut !== null && $aOut < $sOut) ? ($sOut - $aOut) : 0;
 
             return [

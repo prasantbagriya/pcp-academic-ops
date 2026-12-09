@@ -18,7 +18,6 @@ import {
   Menu,
   PieChart,
   Search,
-  Send,
   Shield,
   ShieldCheck,
   UserCircle,
@@ -307,20 +306,6 @@ export function AppShell({
     }
   }
 
-  async function triggerTestPush() {
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>(
-        "/push-subscriptions/test",
-        { method: "POST" }
-      );
-      setPushMsg(res.message);
-      await loadNotifications();
-      setTimeout(() => setPushMsg(null), 4000);
-    } catch (err) {
-      setPushMsg(err instanceof Error ? err.message : "Failed to send test push.");
-    }
-  }
-
   async function handleLogout() {
     try {
       await apiRequest("/auth/logout", { method: "POST" });
@@ -402,7 +387,7 @@ export function AppShell({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto nav-scroll px-2.5 py-4 space-y-5 bg-white">
+        <div className="flex-1 min-h-0 overflow-y-auto nav-scroll px-2.5 py-4 space-y-5 bg-white">
           {isMobileDrawer && canQuickJump && (
             <button
               type="button"
@@ -460,23 +445,23 @@ export function AppShell({
           ))}
         </div>
 
-        <div className="p-3 border-t border-slate-200 bg-[#F6F8FA] space-y-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={enableWebPush}
-            className={`w-full flex items-center justify-center gap-2 px-2.5 min-h-[36px] py-1.5 rounded-[4px] text-xs font-semibold btn-tactile ${
-              pushReady
-                ? "bg-[#99A637]/15 border border-[#99A637]/50 text-[#010440]"
-                : "bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
-            }`}
-          >
-            <Bell className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />
-            {!isSlim && (pushReady ? "PWA Push Ready" : "Enable Device Alerts")}
-          </button>
+        <div className="mt-auto p-3 border-t border-slate-200 bg-[#F6F8FA] shrink-0">
+          <div className={`flex items-center gap-2 ${isSlim ? "justify-center" : "justify-between"}`}>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign Out"
+              aria-label="Sign Out"
+              className={`inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7] btn-tactile shrink-0 ${
+                isSlim ? "p-2" : "px-2.5 py-2 text-xs font-semibold"
+              }`}
+            >
+              <LogOut className="w-4 h-4 shrink-0 text-[#010440]" />
+              {!isSlim && <span>Logout</span>}
+            </button>
 
-          <div className="flex items-center justify-between gap-2">
             {!isSlim && (
-              <div className="min-w-0 leading-tight">
+              <div className="min-w-0 leading-tight text-right">
                 <div className="text-xs font-bold text-[#010440] truncate">
                   {user.faculty?.faculty_code ? `${user.faculty.faculty_code} · ` : ""}
                   {user.name}
@@ -487,16 +472,6 @@ export function AppShell({
                 </div>
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className="p-2 rounded-[4px] bg-white border border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45 hover:bg-[#F1F4F7] btn-tactile shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
           </div>
         </div>
       </>
@@ -504,10 +479,10 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen flex bg-[var(--surface-canvas)] text-[#010440] overflow-x-hidden">
-      {/* Desktop Left Navigation Rail (Clean White + High-Contrast Ink) */}
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[#010440] overflow-x-clip">
+      {/* Desktop Left Navigation Rail: Strictly Fixed to Screen Height */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 bg-white text-[#010440] border-r border-slate-200 transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
+        className={`hidden lg:flex flex-col bg-white text-[#010440] border-r border-slate-200 transition-[width] duration-200 ease-out fixed inset-y-0 left-0 h-[100dvh] z-30 ${
           collapsed ? "w-[68px]" : "w-[228px] xl:w-[244px]"
         }`}
       >
@@ -535,8 +510,12 @@ export function AppShell({
         </aside>
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* Main Content Area (Independently Scrollable Page Content) */}
+      <div
+        className={`min-h-screen flex flex-col min-w-0 transition-[padding] duration-200 ease-out ${
+          collapsed ? "lg:pl-[68px]" : "lg:pl-[228px] xl:pl-[244px]"
+        }`}
+      >
         <header className="sticky top-0 z-20 bg-white border-b border-slate-200">
           <div className="w-full px-3 sm:px-5 lg:px-6 min-h-14 py-2 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -690,14 +669,6 @@ export function AppShell({
                 className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
               >
                 {pushReady ? "Device Push Active" : "Enable Device Push"}
-              </button>
-              <button
-                type="button"
-                onClick={triggerTestPush}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
-              >
-                <Send className="w-3.5 h-3.5" />
-                Send Test Alert
               </button>
             </div>
 

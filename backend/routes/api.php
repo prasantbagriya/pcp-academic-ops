@@ -166,6 +166,7 @@ Route::prefix('v1')->group(function (): void {
         // Floor / House Manager & Building Incharge Monitoring Queue & Weekly Accountability Report
         Route::prefix('floor')->middleware('perm:floor_manager,building_incharge')->group(function (): void {
             Route::get('/queue', [FloorMonitoringController::class, 'queue']);
+            Route::post('/dpr-tasks/{task}/mark-waiting', [FloorMonitoringController::class, 'markWaiting']);
             Route::post('/dpr-tasks/{task}/log', [FloorMonitoringController::class, 'logTask']);
         });
         Route::get('/floor/weekly-report', [FloorMonitoringController::class, 'weeklyReport'])

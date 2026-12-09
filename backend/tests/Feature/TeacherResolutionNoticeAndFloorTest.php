@@ -476,29 +476,28 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         $this->assertContains($taskB->id, $visibleIds);
         $this->assertNotContains($taskC->id, $visibleIds);
 
-        // 2. At 09:22 (8m early for 09:30 Task B), logging > 3m before start must fail (422)
-        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
-            'status' => 'HELD',
-            'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:22',
-        ])->assertStatus(422);
-
-        // Trying to log HELD on ended Task A without Class Exit Out-Time must fail (422)
+        // 2. Trying to log HELD on ended Task A without Class Exit Out-Time must fail (422)
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
             'actual_in_time' => '08:02',
         ])->assertStatus(422);
 
-        // 3. Even inside 3m early window (09:27 for 09:30 Task B), logging Task B BEFORE Task A's Out-Time is submitted MUST be blocked (422)
-        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 27, 0, 'Asia/Kolkata'));
+        // 3. Even before prior exit at 09:22 (no 3m lock), logging Task B BEFORE Task A's Out-Time is submitted MUST be blocked (422),
+        //    WHILE Floor Manager CAN already tick "Waiting On Time" for Teacher B!
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 22, 0, 'Asia/Kolkata'));
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:27',
+            'actual_in_time' => '09:22',
         ])->assertStatus(422);
 
-        // 4. Close Task A WITH Class Exit Out-Time (09:19) before Task B starts -> NOT overdue, AND unlocks 3m early entry for Task B!
+        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/mark-waiting", [
+            'arrived_at' => '09:22',
+            'reason' => 'Waiting for prior class in B4-09 to finish',
+        ])->assertOk()->assertJsonPath('data.teacher_waiting_on_time', true);
+
+        // 4. Close Task A WITH Class Exit Out-Time (09:19) before Task B starts -> NOT overdue, AND unlocks early entry for Task B without any -3m block!
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskA->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
@@ -509,18 +508,12 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             ->assertJsonPath('data.credit_minutes', 77)
             ->assertJsonPath('data.missed_before_next_class', false);
 
-        // Attempting > 3m early In-Time (09:20 for 09:30) fails (422)
+        // 5. Log Entry 8 minutes early (09:22 for 09:30 Task B, no 3m early restriction!) -> SUCCEEDS cleanly with Exit Pending
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:20',
-        ])->assertStatus(422);
-
-        // 5. Log Entry 3 minutes early (09:27 for 09:30 Task B, after Task A exited!) -> SUCCEEDS cleanly with Exit Pending
-        $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
-            'status' => 'HELD',
-            'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:27',
+            'actual_in_time' => '09:22',
+            'teacher_arrived_on_time' => false,
         ])->assertOk()
             ->assertJsonPath('exit_completed', false)
             ->assertJsonPath('data.credit_minutes', 0);
@@ -533,15 +526,16 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             'actual_in_time' => '11:01',
         ])->assertStatus(422);
 
-        // Complete Task B Exit -> credit updated cleanly (09:27–10:50 = 83m)
+        // Complete Task B Exit -> credit updated cleanly (09:22–10:50 = 88m)
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskB->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '09:27',
+            'actual_in_time' => '09:22',
             'actual_out_time' => '10:50',
+            'teacher_arrived_on_time' => false,
         ])->assertOk()
             ->assertJsonPath('exit_completed', true)
-            ->assertJsonPath('data.credit_minutes', 83);
+            ->assertJsonPath('data.credit_minutes', 88);
 
         // Now logging Task C succeeds cleanly
         $this->postJson("/api/v1/floor/dpr-tasks/{$taskC->id}/log", [
@@ -858,6 +852,110 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
         $masterPdfRes = $this->get('/api/v1/reports/master-pdf?date_from=2026-12-08&date_to=2026-12-08')
             ->assertOk();
         $this->assertStringStartsWith('%PDF-', (string) $masterPdfRes->getContent());
+    }
+
+    public function test_teacher_waiting_on_time_protects_teacher_report_and_records_floor_room_delay_with_reason(): void
+    {
+        $priorTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->mkpc->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Prior Batch Running Late',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:00:00',
+            'duration_minutes' => 60,
+            'status' => 'PUBLISHED',
+        ]);
+
+        $waitingTask = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-08',
+            'faculty_id' => $this->rsz->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->room->id,
+            'batch_display' => 'Next Teacher Waiting On Time',
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '09:00:00',
+            'end_time' => '10:30:00',
+            'duration_minutes' => 90,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // 1. At 09:00 while prior class is still running in B4-09, Floor Manager ticks Teacher B Waiting On Time
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 0, 0, 'Asia/Kolkata'));
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+
+        $this->postJson("/api/v1/floor/dpr-tasks/{$waitingTask->id}/mark-waiting", [
+            'arrived_at' => '09:00',
+            'reason' => 'Waiting outside for prior Physics class exit',
+        ])->assertOk()
+            ->assertJsonPath('data.teacher_waiting_on_time', true)
+            ->assertJsonPath('data.waiting_arrived_at', '09:00');
+
+        // 2. At 09:10 prior class completes exit at 09:08 -> room unlocks
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 9, 10, 0, 'Asia/Kolkata'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$priorTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:00',
+            'actual_out_time' => '09:08',
+        ])->assertOk();
+
+        // 3. Logging delayed room join (09:10 vs 09:00) with teacher_arrived_on_time=true REQUIRES delay_reason (422 if empty)
+        $this->postJson("/api/v1/floor/dpr-tasks/{$waitingTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:10',
+            'actual_out_time' => '10:30',
+            'teacher_arrived_on_time' => true,
+            'delay_reason' => '   ',
+        ])->assertStatus(422);
+
+        // 4. Submit with explicit delay_reason -> Floor saves actual_in=09:10 (+10m room delay) while protecting 90m full teacher credit!
+        $this->postJson("/api/v1/floor/dpr-tasks/{$waitingTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '09:10',
+            'actual_out_time' => '10:30',
+            'teacher_arrived_on_time' => true,
+            'delay_reason' => 'Previous class ran 10m over in B4-09',
+        ])->assertOk()
+            ->assertJsonPath('data.actual_in_time', '09:10:00')
+            ->assertJsonPath('data.teacher_arrived_on_time', true)
+            ->assertJsonPath('data.late_room_join_minutes', 10)
+            ->assertJsonPath('data.credit_minutes', 90);
+
+        // 5. Verify Floor Accountability Report shows +10m delayed room join & reason (with teacher identity still redacted)
+        $floorReport = $this->getJson('/api/v1/reports/floor-building?date_from=2026-12-08&date_to=2026-12-08')
+            ->assertOk()
+            ->assertJsonPath('data.kpis.delayed_room_joins_count', 1)
+            ->assertJsonPath('data.kpis.delayed_room_join_minutes_total', 10)
+            ->assertJsonPath('data.room_delay_events.0.actual_in_time', '09:10')
+            ->assertJsonPath('data.room_delay_events.0.late_room_join_minutes', 10)
+            ->assertJsonPath('data.room_delay_events.0.delay_reason', 'Previous class ran 10m over in B4-09');
+        $this->assertStringNotContainsString($this->rsz->name, (string) $floorReport->getContent());
+
+        // 6. Verify Teacher's own schedule & reports stay 100% On Time (09:00 join, 0m late, 90m credited)
+        Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
+        $teacherSchedule = $this->getJson('/api/v1/teacher/schedule?date=2026-12-08')->assertOk();
+        $slotRow = collect($teacherSchedule->json('data.tasks'))->firstWhere('id', $waitingTask->id);
+        $this->assertSame('09:00', $slotRow['monitoring_log']['actual_in_time']);
+        $this->assertSame(90, $slotRow['monitoring_log']['credit_minutes']);
+
+        $teacherReport = $this->getJson('/api/v1/reports/overview?scope=INDIVIDUAL&date_from=2026-12-08&date_to=2026-12-08')
+            ->assertOk()
+            ->assertJsonPath('data.headline_kpis.late_arrivals_count', 0);
+        $puncRow = collect($teacherReport->json('data.tables.punctuality_proxy'))->firstWhere('task_id', $waitingTask->id);
+        $this->assertSame('09:00', $puncRow['actual_in']);
+        $this->assertSame(0, $puncRow['late_minutes']);
+        $this->assertSame(90, $puncRow['credited_minutes']);
     }
 
     public function test_unauthenticated_api_request_without_json_accept_returns_401(): void

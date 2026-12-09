@@ -348,8 +348,8 @@ export function ReportsWorkspace({
     !user.faculty &&
     !userHasPermission(user, "building_incharge");
   const isPureOversightMode = isPureBuildingOversight || isPureFloorOversight;
-  const canMasterPdf = userHasPermission(user, "reports_all_faculty");
-  const canExportExcel = userHasPermission(user, "audit_alerts");
+  const canMasterPdf = userHasPermission(user, "reports_all_faculty") && !isPureOversightMode;
+  const canExportExcel = userHasPermission(user, "audit_alerts") && !isPureOversightMode;
   const canSwitchScope = canAllFaculty && !forcedFacultyId;
 
   const [scope, setScope] = useState<"ALL" | "INDIVIDUAL">(

@@ -38,6 +38,9 @@ final class FacultyDprTask extends Model
         'has_fac_clash',
         'has_room_clash',
         'clash_details',
+        'waiting_arrived_at',
+        'waiting_reason',
+        'waiting_marked_by_user_id',
     ];
 
     protected function casts(): array

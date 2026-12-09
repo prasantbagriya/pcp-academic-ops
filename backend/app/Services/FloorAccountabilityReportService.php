@@ -132,6 +132,7 @@ final class FloorAccountabilityReportService
                 'selected_incharge' => $this->serializeUserBadge($viewer),
                 'kpis' => $summary['kpis'],
                 'daily_rows' => $summary['daily_rows'],
+                'room_delay_events' => $summary['room_delay_events'],
                 'floor_incharges_comparison' => [],
                 'building_incharges_comparison' => [],
                 'building_summary' => [],
@@ -263,6 +264,10 @@ final class FloorAccountabilityReportService
                     'actual_out_time' => $log?->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null,
                     'exit_pending' => $log !== null && $log->status === MonitoringStatus::HELD && $log->actual_out_time === null,
                     'missed_before_next_class' => (bool) ($log?->missed_before_next_class ?? false),
+                    'teacher_arrived_on_time' => (bool) ($log?->teacher_arrived_on_time ?? false),
+                    'teacher_arrived_at' => $log?->teacher_arrived_at ? substr((string) $log->teacher_arrived_at, 0, 5) : null,
+                    'late_room_join_minutes' => (int) ($log?->late_room_join_minutes ?? 0),
+                    'delay_reason' => $log?->delay_reason,
                     'objections_count' => $taskObjs->count(),
                     'timing_objections_count' => $timingCount,
                 ];
@@ -286,6 +291,7 @@ final class FloorAccountabilityReportService
             'selected_incharge' => $selectedUser ? $this->serializeUserBadge($selectedUser) : null,
             'kpis' => $detailSummary['kpis'],
             'daily_rows' => $detailSummary['daily_rows'],
+            'room_delay_events' => $detailSummary['room_delay_events'],
             'floor_incharges_comparison' => $floorComparison,
             'building_incharges_comparison' => $buildingInchargesComparison,
             'building_summary' => $buildingSummary,
@@ -349,6 +355,8 @@ final class FloorAccountabilityReportService
         $notSubmitted = 0;
         $missingExit = 0;
         $missedBeforeNextClass = 0;
+        $delayedRoomJoinsCount = 0;
+        $delayedRoomJoinMinutesTotal = 0;
         $resolutionsTotal = 0;
         $timingObjections = 0;
         $statusObjections = 0;
@@ -357,6 +365,7 @@ final class FloorAccountabilityReportService
         $approvedCorrections = 0;
         $pendingObjections = 0;
         $rejectedObjections = 0;
+        $roomDelayEvents = [];
 
         $tasksByDate = $scopedTasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString());
         $dailyRows = [];
@@ -372,6 +381,8 @@ final class FloorAccountabilityReportService
             $dayNotSubmitted = 0;
             $dayMissingExit = 0;
             $dayMissedBeforeNext = 0;
+            $dayDelayedRoomJoins = 0;
+            $dayDelayedRoomMinutes = 0;
             $dayResolutions = 0;
             $dayTimingObj = 0;
 
@@ -417,6 +428,31 @@ final class FloorAccountabilityReportService
                         $missedBeforeNextClass++;
                         $dayMissedBeforeNext++;
                     }
+
+                    if ($log->teacher_arrived_on_time && (int) $log->late_room_join_minutes > 0) {
+                        $delayMins = (int) $log->late_room_join_minutes;
+                        $delayedRoomJoinsCount++;
+                        $delayedRoomJoinMinutesTotal += $delayMins;
+                        $dayDelayedRoomJoins++;
+                        $dayDelayedRoomMinutes += $delayMins;
+
+                        $floorInfo = $t->room?->floor_label
+                            ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
+                        $roomDelayEvents[] = [
+                            'task_id' => $t->id,
+                            'date' => $dStr,
+                            'scheduled_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+                            'scheduled_start' => substr((string) $t->start_time, 0, 5),
+                            'actual_in_time' => $log->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null,
+                            'teacher_arrived_at' => $log->teacher_arrived_at ? substr((string) $log->teacher_arrived_at, 0, 5) : null,
+                            'late_room_join_minutes' => $delayMins,
+                            'delay_reason' => $log->delay_reason,
+                            'building_code' => $t->building?->code,
+                            'floor_label' => $floorInfo,
+                            'room_no' => $t->room?->room_no ?: 'COMMON',
+                            'batch_display' => $t->batch_display ?: ($t->short_class_label ?: $t->task_type->value),
+                        ];
+                    }
                 }
 
                 /** @var Collection<int, PunctualityObjection> $taskObjs */
@@ -453,6 +489,8 @@ final class FloorAccountabilityReportService
                 'not_submitted' => $dayNotSubmitted,
                 'missing_exit' => $dayMissingExit,
                 'missed_before_next_class' => $dayMissedBeforeNext,
+                'delayed_room_joins' => $dayDelayedRoomJoins,
+                'delayed_room_join_minutes' => $dayDelayedRoomMinutes,
                 'resolutions_count' => $dayResolutions,
                 'timing_objections_count' => $dayTimingObj,
             ];
@@ -478,6 +516,8 @@ final class FloorAccountabilityReportService
                 'not_submitted_count' => $notSubmitted,
                 'missing_exit_count' => $missingExit,
                 'missed_before_next_class_count' => $missedBeforeNextClass,
+                'delayed_room_joins_count' => $delayedRoomJoinsCount,
+                'delayed_room_join_minutes_total' => $delayedRoomJoinMinutesTotal,
                 'resolutions_raised_count' => $resolutionsTotal,
                 'timing_objections_count' => $timingObjections,
                 'status_objections_count' => $statusObjections,
@@ -490,6 +530,7 @@ final class FloorAccountabilityReportService
                 'accuracy_rate_pct' => $accuracyPct,
             ],
             'daily_rows' => $dailyRows,
+            'room_delay_events' => array_reverse($roomDelayEvents),
         ];
     }
 

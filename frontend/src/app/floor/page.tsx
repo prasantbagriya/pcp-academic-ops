@@ -65,6 +65,9 @@ interface FloorTaskItem {
   has_ended?: boolean;
   exit_pending?: boolean;
   exit_required_now?: boolean;
+  teacher_waiting_on_time?: boolean;
+  waiting_arrived_at?: string | null;
+  waiting_reason?: string | null;
   blocked_by_prior_task?: {
     id: number;
     room_no: string | null;
@@ -84,8 +87,18 @@ interface FloorTaskItem {
     entry_submitted_at?: string | null;
     exit_submitted_at?: string | null;
     missed_before_next_class?: boolean;
+    teacher_arrived_on_time?: boolean;
+    teacher_arrived_at?: string | null;
+    delay_reason?: string | null;
+    late_room_join_minutes?: number;
     is_locked: boolean;
   } | null;
+}
+
+function hhmmToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
 }
 
 function getTodayIstYmd(): string {
@@ -161,6 +174,10 @@ export default function FloorQueuePage() {
   const [substituteId, setSubstituteId] = useState("");
   const [studentCount, setStudentCount] = useState("");
   const [remark, setRemark] = useState("");
+  const [teacherArrivedOnTime, setTeacherArrivedOnTime] = useState(false);
+  const [teacherArrivedAt, setTeacherArrivedAt] = useState("");
+  const [delayReason, setDelayReason] = useState("");
+  const [waitingBusyId, setWaitingBusyId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
@@ -369,7 +386,80 @@ export default function FloorQueuePage() {
     setSubstituteId("");
     setStudentCount(task.monitoring_log?.student_count ? String(task.monitoring_log.student_count) : "");
     setRemark(task.monitoring_log?.remark || "");
+    const waitingActive = Boolean(
+      task.monitoring_log?.teacher_arrived_on_time ?? task.teacher_waiting_on_time
+    );
+    setTeacherArrivedOnTime(waitingActive);
+    setTeacherArrivedAt(
+      task.monitoring_log?.teacher_arrived_at ||
+        task.waiting_arrived_at ||
+        task.start_time
+    );
+    setDelayReason(
+      task.monitoring_log?.delay_reason ||
+        task.waiting_reason ||
+        ""
+    );
     setFeedback(null);
+  }
+
+  async function toggleWaitingOnTime(task: FloorTaskItem, enable: boolean) {
+    setWaitingBusyId(task.id);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/floor/dpr-tasks/${task.id}/mark-waiting`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            waiting: enable,
+            arrived_at: liveTimeIst || task.start_time,
+            reason: "Waiting outside for previous class to finish",
+          }),
+        }
+      );
+      setBannerMsg(
+        res.message || "Teacher waiting status updated."
+      );
+      setTimeout(() => setBannerMsg(null), 4000);
+      await loadQueue();
+    } catch (err) {
+      setBannerMsg(
+        err instanceof Error ? err.message : "Failed to update waiting status."
+      );
+      setTimeout(() => setBannerMsg(null), 4000);
+    } finally {
+      setWaitingBusyId(null);
+    }
+  }
+
+  function renderWaitingChip(task: FloorTaskItem, compact = false) {
+    if (task.monitoring_log || task.has_ended) return null;
+    const isWaiting = Boolean(task.teacher_waiting_on_time);
+    const busyBtn = waitingBusyId === task.id;
+    return (
+      <button
+        type="button"
+        disabled={busyBtn}
+        onClick={() => void toggleWaitingOnTime(task, !isWaiting)}
+        title={
+          isWaiting
+            ? "Click to clear On-Time Waiting mark"
+            : "Tick if teacher arrived on time and is waiting for prior class exit"
+        }
+        className={`inline-flex items-center gap-1 rounded-[4px] border font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 ${
+          compact ? "px-2 py-1 text-[10px]" : "px-2.5 py-1 text-[11px]"
+        } ${
+          isWaiting
+            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+            : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
+        }`}
+      >
+        <CheckCircle2 className={`w-3 h-3 shrink-0 ${isWaiting ? "text-[#495113]" : "text-[#3B4FBF]"}`} />
+        {isWaiting
+          ? `On Time (${task.waiting_arrived_at || task.start_time})`
+          : "Waiting On Time"}
+      </button>
+    );
   }
 
   async function submitLog(e: React.FormEvent) {
@@ -389,6 +479,9 @@ export default function FloorQueuePage() {
             substitute_faculty_id: substituteId ? Number(substituteId) : null,
             student_count: studentCount ? Number(studentCount) : null,
             remark: remark || null,
+            teacher_arrived_on_time: teacherArrivedOnTime,
+            teacher_arrived_at: teacherArrivedOnTime ? (teacherArrivedAt || null) : null,
+            delay_reason: delayReason.trim() || null,
           }),
         }
       );
@@ -686,8 +779,8 @@ export default function FloorQueuePage() {
             <div className="text-[11px] text-[#010440] bg-[#99A637]/15 border border-[#99A637]/40 rounded-[4px] px-3 py-1.5 font-medium flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5 text-[#010440] shrink-0" />
               {isStrictFloorMode
-                ? "Live Floor Mode: Batches appear 10m before start. Next teacher entry unlocks up to 3m early ONLY after the previous class in that room completes & submits Out-Time."
-                : "Direct Mode: Floor monitoring saves directly; previous room class Out-Time must be submitted before starting the next class (3m early entry allowed once room clears)."}
+                ? "Live Floor Mode: Batches appear 10m before start. Room entry unlocks once the previous class submits Out-Time — if the teacher arrived on time and is waiting outside, tick Waiting On Time so they get zero late penalty."
+                : "Direct Mode: Floor monitoring saves directly; prior room Out-Time clears the room, and ticking Waiting On Time protects punctual teachers while logging classroom delay & reason for Floor QA."}
             </div>
           </div>
 
@@ -760,16 +853,10 @@ export default function FloorQueuePage() {
                               {t.start_time}–{t.end_time}
                             </span>
                             <div className="flex items-center gap-1">
-                              {t.is_early_entry_window && !blockedPrior && !t.monitoring_log ? (
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#010440]">
-                                  3m Early Ready
+                              {t.is_prestart_window && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-indigo-50 border border-indigo-200 text-[#010440]">
+                                  Starts ≤10m
                                 </span>
-                              ) : (
-                                t.is_prestart_window && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-indigo-50 border border-indigo-200 text-[#010440]">
-                                    Starts ≤10m
-                                  </span>
-                                )
                               )}
                               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                                 {t.short_class_label || t.task_type}
@@ -798,7 +885,14 @@ export default function FloorQueuePage() {
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between gap-2 pt-1">
+                          {t.monitoring_log?.teacher_arrived_on_time &&
+                            (t.monitoring_log.late_room_join_minutes ?? 0) > 0 && (
+                              <div className="text-[10px] font-semibold text-[#3B4FBF] bg-indigo-50 border border-indigo-200 rounded-[4px] px-2 py-1 truncate">
+                                Room joined +{t.monitoring_log.late_room_join_minutes}m late ({t.monitoring_log.actual_in_time}) · Teacher On Time ({t.monitoring_log.delay_reason || "Wait"})
+                              </div>
+                            )}
+
+                          <div className="flex items-center justify-between gap-1.5 pt-1 flex-wrap">
                             {t.monitoring_log ? (
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold tabular-nums ${
@@ -832,32 +926,35 @@ export default function FloorQueuePage() {
                               </span>
                             )}
 
-                            <button
-                              type="button"
-                              disabled={
-                                blockedPremature ||
-                                blockedPrior ||
-                                (locked && user.role !== "ADMIN_HEAD")
-                              }
-                              onClick={() => openLogger(t)}
-                              className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
-                                t.exit_pending || t.exit_required_now
-                                  ? "bg-amber-600 hover:bg-amber-700 text-white"
-                                  : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
-                              }`}
-                            >
-                              {blockedPrior
-                                ? "Finish Prior"
-                                : blockedPremature
-                                ? `Entry -3m (${t.start_time})`
-                                : locked && user.role !== "ADMIN_HEAD"
-                                ? "Locked"
-                                : t.exit_pending || (t.has_ended && !t.monitoring_log)
-                                ? "Submit Exit"
-                                : t.monitoring_log
-                                ? "Update"
-                                : "Log Entry"}
-                            </button>
+                            <div className="flex items-center gap-1.5 ml-auto">
+                              {renderWaitingChip(t, true)}
+                              <button
+                                type="button"
+                                disabled={
+                                  blockedPremature ||
+                                  blockedPrior ||
+                                  (locked && user.role !== "ADMIN_HEAD")
+                                }
+                                onClick={() => openLogger(t)}
+                                className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  t.exit_pending || t.exit_required_now
+                                    ? "bg-amber-600 hover:bg-amber-700 text-white"
+                                    : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
+                                }`}
+                              >
+                                {blockedPrior
+                                  ? "Finish Prior"
+                                  : blockedPremature
+                                  ? `Starts ${t.start_time}`
+                                  : locked && user.role !== "ADMIN_HEAD"
+                                  ? "Locked"
+                                  : t.exit_pending || (t.has_ended && !t.monitoring_log)
+                                  ? "Submit Exit"
+                                  : t.monitoring_log
+                                  ? "Update"
+                                  : "Log Entry"}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -947,32 +1044,35 @@ export default function FloorQueuePage() {
                               )}
                             </td>
                             <td className="px-3 py-2 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                disabled={
-                                  blockedPremature ||
-                                  blockedPrior ||
-                                  (locked && user.role !== "ADMIN_HEAD")
-                                }
-                                onClick={() => openLogger(t)}
-                                className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
-                                  t.exit_pending || t.exit_required_now
-                                    ? "bg-amber-600 hover:bg-amber-700 text-white"
-                                    : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
-                                }`}
-                              >
-                                {blockedPrior
-                                  ? "Finish Prior"
-                                  : blockedPremature
-                                  ? `Entry -3m (${t.start_time})`
-                                  : locked && user.role !== "ADMIN_HEAD"
-                                  ? "Locked"
-                                  : t.exit_pending || (t.has_ended && !t.monitoring_log)
-                                  ? "Submit Exit"
-                                  : t.monitoring_log
-                                  ? "Update"
-                                  : "Log Entry"}
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {renderWaitingChip(t, true)}
+                                <button
+                                  type="button"
+                                  disabled={
+                                    blockedPremature ||
+                                    blockedPrior ||
+                                    (locked && user.role !== "ADMIN_HEAD")
+                                  }
+                                  onClick={() => openLogger(t)}
+                                  className={`px-2.5 py-1 rounded-[4px] border-0 text-[11px] font-semibold btn-tactile disabled:opacity-50 disabled:cursor-not-allowed ${
+                                    t.exit_pending || t.exit_required_now
+                                      ? "bg-amber-600 hover:bg-amber-700 text-white"
+                                      : "bg-[#3B4FBF] hover:bg-[#010440] text-white"
+                                  }`}
+                                >
+                                  {blockedPrior
+                                    ? "Finish Prior"
+                                    : blockedPremature
+                                    ? `Starts ${t.start_time}`
+                                    : locked && user.role !== "ADMIN_HEAD"
+                                    ? "Locked"
+                                    : t.exit_pending || (t.has_ended && !t.monitoring_log)
+                                    ? "Submit Exit"
+                                    : t.monitoring_log
+                                    ? "Update"
+                                    : "Log Entry"}
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1037,30 +1137,33 @@ export default function FloorQueuePage() {
                           </span>
                         )}
 
-                        <button
-                          type="button"
-                          disabled={
-                            blockedPremature ||
-                            blockedPrior ||
-                            (locked && user.role !== "ADMIN_HEAD")
-                          }
-                          onClick={() => openLogger(t)}
-                          className={`px-3 py-1.5 rounded-[4px] border-0 text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 ${
-                            t.exit_pending || t.exit_required_now
-                              ? "bg-amber-600 hover:bg-amber-700"
-                              : "bg-[#3B4FBF] hover:bg-[#010440]"
-                          }`}
-                        >
-                          {blockedPremature
-                            ? `Wait ${t.start_time}`
-                            : blockedPrior
-                            ? "Finish Prior"
-                            : locked && user.role !== "ADMIN_HEAD"
-                            ? "Locked"
-                            : t.exit_pending || (t.has_ended && !t.monitoring_log)
-                            ? "Submit Exit"
-                            : "Log Entry"}
-                        </button>
+                        <div className="flex items-center gap-1.5 ml-auto">
+                          {renderWaitingChip(t, true)}
+                          <button
+                            type="button"
+                            disabled={
+                              blockedPremature ||
+                              blockedPrior ||
+                              (locked && user.role !== "ADMIN_HEAD")
+                            }
+                            onClick={() => openLogger(t)}
+                            className={`px-3 py-1.5 rounded-[4px] border-0 text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50 ${
+                              t.exit_pending || t.exit_required_now
+                                ? "bg-amber-600 hover:bg-amber-700"
+                                : "bg-[#3B4FBF] hover:bg-[#010440]"
+                            }`}
+                          >
+                            {blockedPremature
+                              ? `Wait ${t.start_time}`
+                              : blockedPrior
+                              ? "Finish Prior"
+                              : locked && user.role !== "ADMIN_HEAD"
+                              ? "Locked"
+                              : t.exit_pending || (t.has_ended && !t.monitoring_log)
+                              ? "Submit Exit"
+                              : "Log Entry"}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1264,6 +1367,85 @@ export default function FloorQueuePage() {
                 />
               </div>
             </div>
+
+            {status === "HELD" && (() => {
+              const roomJoinDelayMins =
+                inTime && selectedTask && inTime > selectedTask.start_time
+                  ? Math.max(0, hhmmToMinutes(inTime) - hhmmToMinutes(selectedTask.start_time))
+                  : 0;
+              const needsDelayReason = teacherArrivedOnTime && roomJoinDelayMins > 0;
+              return (
+                <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2.5">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={teacherArrivedOnTime}
+                      onChange={(e) => setTeacherArrivedOnTime(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                    />
+                    <span className="text-xs leading-snug text-[#010440]">
+                      <strong>Teacher arrived on time (waiting for prior class / room)</strong>
+                      <span className="block text-[10px] text-slate-500 mt-0.5">
+                        Teacher report keeps scheduled join time &amp; full credit (0m late). Actual room delay &amp; reason appear only in Floor reports.
+                      </span>
+                    </span>
+                  </label>
+
+                  {teacherArrivedOnTime && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-slate-200/70">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+                          Waited Since
+                        </label>
+                        <input
+                          type="time"
+                          value={teacherArrivedAt}
+                          onChange={(e) => setTeacherArrivedAt(e.target.value)}
+                          className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+                          Delay Reason {needsDelayReason ? "(Required)" : "(Optional)"}
+                        </label>
+                        <input
+                          type="text"
+                          required={needsDelayReason}
+                          value={delayReason}
+                          onChange={(e) => setDelayReason(e.target.value)}
+                          placeholder="e.g. Waiting for previous class to exit room"
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {needsDelayReason && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-[#3B4FBF]">
+                        Floor Log: +{roomJoinDelayMins}m room join delay recorded ({selectedTask.start_time} → {inTime}) · Teacher stays On Time
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          "Previous class ran late (room occupied)",
+                          "Room cleaning / projector / AV setup",
+                          "Batch transition / student settling",
+                        ].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setDelayReason(preset)}
+                            className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-[10px] font-medium text-[#010440]"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div>
               <label className="block text-xs font-semibold text-[#010440] mb-1">

@@ -31,6 +31,9 @@ final class StoreFloorLogRequest extends FormRequest
             'substitute_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'student_count' => ['nullable', 'integer', 'min:0', 'max:1000'],
             'remark' => ['nullable', 'string', 'max:500'],
+            'teacher_arrived_on_time' => ['sometimes', 'boolean'],
+            'teacher_arrived_at' => ['nullable', 'date_format:H:i'],
+            'delay_reason' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

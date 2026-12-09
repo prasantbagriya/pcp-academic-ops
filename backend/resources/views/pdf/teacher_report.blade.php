@@ -165,7 +165,7 @@
                         @if ($task->monitoringLog)
                             <span class="badge badge-ok">{{ $task->monitoringLog->status->value }}</span>
                             ({{ $task->monitoringLog->credit_minutes }}m)<br />
-                            In: {{ $task->monitoringLog->actual_in_time ? substr((string) $task->monitoringLog->actual_in_time, 0, 5) : '—' }} /
+                            In: {{ $task->monitoringLog->effectiveTeacherInTime((string) $task->start_time) ?? '—' }} /
                             Out: {{ $task->monitoringLog->actual_out_time ? substr((string) $task->monitoringLog->actual_out_time, 0, 5) : '—' }}
                         @else
                             <span class="badge">Pending Floor Log</span>

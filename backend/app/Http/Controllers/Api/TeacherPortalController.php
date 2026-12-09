@@ -157,7 +157,7 @@ final class TeacherPortalController extends Controller
                             'id' => $t->monitoringLog->id,
                             'status' => $t->monitoringLog->status->value,
                             'hui_activity' => $t->monitoringLog->hui_activity->value,
-                            'actual_in_time' => $t->monitoringLog->actual_in_time ? substr((string) $t->monitoringLog->actual_in_time, 0, 5) : null,
+                            'actual_in_time' => $t->monitoringLog->effectiveTeacherInTime((string) $t->start_time),
                             'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
                             'credit_minutes' => $t->monitoringLog->credit_minutes,
                             'remark' => $t->monitoringLog->remark,

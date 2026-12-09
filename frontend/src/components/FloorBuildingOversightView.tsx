@@ -161,7 +161,11 @@ export function FloorBuildingOversightView({
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.missed_before_next_class_count}
           </div>
-          <div className="text-[10px] text-slate-500">Past next class start</div>
+          <div className="text-[10px] text-slate-500">
+            Past next start · {(report.kpis.delayed_room_joins_count ?? 0) > 0
+              ? `${report.kpis.delayed_room_joins_count} wait delays (${report.kpis.delayed_room_join_minutes_total ?? 0}m)`
+              : "0 wait delays"}
+          </div>
         </div>
 
         <div className="card-clean rounded-[4px] p-3 bg-white">
@@ -549,6 +553,11 @@ export function FloorBuildingOversightView({
                         <div className="text-[10px] font-mono text-slate-500">
                           {item.actual_in_time || "--:--"} → {item.actual_out_time || "--:--"}
                         </div>
+                        {item.teacher_arrived_on_time && (item.late_room_join_minutes ?? 0) > 0 && (
+                          <div className="text-[10px] text-[#3B4FBF] font-semibold truncate max-w-[230px]">
+                            +{item.late_room_join_minutes}m wait · {item.delay_reason || "Room wait"}
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -559,6 +568,64 @@ export function FloorBuildingOversightView({
                       ) : (
                         <span className="text-slate-400">0</span>
                       )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Room Transition Delays (Teacher On Time, Classroom Joined Later) — Redacted of Teacher Names */}
+      {(report.room_delay_events?.length ?? 0) > 0 && (
+        <div className="card-clean rounded-[4px] overflow-hidden bg-white">
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
+            Delayed Room Joins — Teacher Arrived On Time ({report.room_delay_events?.length})
+          </div>
+          <div className="overflow-x-auto ocs-scroll">
+            <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
+              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-3 py-2">Date &amp; Slot</th>
+                  <th className="px-3 py-2">Building · Room · Floor</th>
+                  <th className="px-3 py-2">Teacher Arrival</th>
+                  <th className="px-3 py-2">Room Joined (+Delay)</th>
+                  <th className="px-3 py-2">Floor Delay Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#CCD3D9]/60">
+                {(report.room_delay_events || []).map((ev) => (
+                  <tr key={ev.task_id} className="hover:bg-[#F6F8FA]">
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <div className="cell-2line">
+                        <div className="font-mono font-semibold text-[#010440]">{ev.date}</div>
+                        <div className="text-[10px] font-mono text-slate-500">{ev.scheduled_slot}</div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="cell-2line max-w-[180px]">
+                        <div className="font-bold text-[#010440] truncate">
+                          {ev.building_code ? `${ev.building_code} · ` : ""}
+                          {ev.room_no}
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">{ev.floor_label}</div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50 text-[10px] font-bold text-[#010440]">
+                        On Time ({ev.teacher_arrived_at || ev.scheduled_start})
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <span className="font-mono font-bold text-[#3B4FBF]">
+                        {ev.actual_in_time || "—"} (+{ev.late_room_join_minutes}m)
+                      </span>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="cell-2line max-w-[260px] text-[#010440]">
+                        {ev.delay_reason || "Waiting for previous class exit"}
+                      </div>
                     </td>
                   </tr>
                 ))}
