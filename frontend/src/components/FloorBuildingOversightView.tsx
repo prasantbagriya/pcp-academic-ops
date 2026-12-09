@@ -757,7 +757,7 @@ export function FloorBuildingOversightView({
               Floor Manager Missed Windows &amp; Permanent Defaults ({report.floor_default_events?.length})
             </span>
             <span className="text-[10px] font-medium text-rose-700">
-              Teacher records restored · Floor Default retained
+              Teacher data auto-applied (no approval needed) · Floor Default permanently counted
             </span>
           </div>
           <div className="overflow-x-auto ocs-scroll">

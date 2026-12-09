@@ -345,8 +345,8 @@ export default function SettingsPage() {
                 <div className="font-bold text-[#010440]">How this rule works:</div>
                 <p>
                   • Completed Floor entries lock immediately (no edits after submission).
-                  <br />• Missing the {floorWindowMinutes || 30}-min Entry or Exit deadline moves the slot to Incomplete &amp; escalates to the Building Incharge.
-                  <br />• Building Incharge fixes Teacher attendance cleanly with a Floor Miss Reason while retaining a permanent Floor Default &amp; Warning option.
+                  <br />• Missing the {floorWindowMinutes || 30}-min Entry or Exit deadline allows immediate Teacher submission with a mandatory Floor Miss Reason (no BI approval needed), while permanently counting under Floor Defaults for Warnings.
+                  <br />• Building Incharge views all defaults in their report and can issue Warnings or override if needed.
                 </p>
               </div>
             </div>

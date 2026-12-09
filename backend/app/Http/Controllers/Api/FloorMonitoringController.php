@@ -607,6 +607,16 @@ final class FloorMonitoringController extends Controller
             }
         }
 
+        $data = $request->validated();
+        $escalation = FloorMissedEscalation::query()->where('dpr_task_id', $task->id)->first();
+        $isWindowMissedFix = $entryExpired || $exitExpired;
+        $explicitMissReason = $request->exists('floor_miss_reason')
+            ? trim((string) ($data['floor_miss_reason'] ?? ''))
+            : null;
+        $providedMissReason = $explicitMissReason !== null
+            ? $explicitMissReason
+            : trim((string) ($escalation?->floor_miss_reason ?? $existing?->floor_miss_reason ?? ''));
+
         // Rule 1: Floor Manager CANNOT edit once a slot submission is completed (Exit logged or non-HELD finalized)
         if ($existing !== null && $isFloorManagerOnly && ! $existingNeedsExit) {
             return response()->json([
@@ -615,30 +625,40 @@ final class FloorMonitoringController extends Controller
             ], 423);
         }
 
-        // Rule 2: Configurable Entry & Exit submission deadline (default 30 min) for Floor Manager
-        if ($isFloorManagerOnly && $entryExpired) {
+        // Rule 2: Configurable Entry & Exit submission deadline (default 30 min) for Floor Manager.
+        // Without a Floor Delay Reason (>=5 chars), direct log is blocked (423).
+        // WITH a Floor Delay Reason, attendance auto-applies immediately for Teacher (NO BI approval needed)
+        // while permanently marking floor_defaulted=true for Floor/Building accountability reports.
+        if ($isFloorManagerOnly && $entryExpired && mb_strlen($providedMissReason) < 5) {
             $deadlineLabel = $win['entry_deadline']?->format('H:i') ?? 'deadline';
 
             return response()->json([
                 'success' => false,
                 'miss_type' => 'MISSED_ENTRY',
                 'can_escalate' => true,
-                'message' => "{$win['window_minutes']}-minute Floor Entry window expired at {$deadlineLabel}. This slot moved to Incomplete — submit a Missed-Window Escalation with your reason to Building Incharge.",
+                'message' => "{$win['window_minutes']}-minute Floor Entry window expired at {$deadlineLabel}. Enter a Floor Delay Reason (min 5 chars) to submit attendance now — Teacher data will apply automatically while recording a Floor Default.",
             ], 423);
         }
 
-        if ($isFloorManagerOnly && $exitExpired) {
+        if ($isFloorManagerOnly && $exitExpired && mb_strlen($providedMissReason) < 5) {
             $deadlineLabel = $win['exit_deadline']?->format('H:i') ?? 'deadline';
 
             return response()->json([
                 'success' => false,
                 'miss_type' => 'MISSED_EXIT',
                 'can_escalate' => true,
-                'message' => "{$win['window_minutes']}-minute Class Exit window expired at {$deadlineLabel}. This slot moved to Incomplete — submit a Missed-Window Escalation with your reason to Building Incharge.",
+                'message' => "{$win['window_minutes']}-minute Class Exit window expired at {$deadlineLabel}. Enter a Floor Delay Reason (min 5 chars) to submit attendance now — Teacher data will apply automatically while recording a Floor Default.",
             ], 423);
         }
 
-        $data = $request->validated();
+        if ($isWindowMissedFix && $user->isBuildingIncharge() && ! $user->isAdminHead() && mb_strlen($providedMissReason) < 5) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Floor Delay / Missed Reason (min 5 characters) is required when logging an overdue Floor Manager slot.',
+                'errors' => ['floor_miss_reason' => ['Floor Delay / Missed Reason is required.']],
+            ], 422);
+        }
+
         $status = MonitoringStatus::from($data['status']);
         $activity = HuiActivity::from($data['hui_activity']);
 
@@ -653,23 +673,6 @@ final class FloorMonitoringController extends Controller
                     'message' => 'Entry details are locked once submitted; only Class Exit Out-Time may be completed.',
                 ], 423);
             }
-        }
-
-        $escalation = FloorMissedEscalation::query()->where('dpr_task_id', $task->id)->first();
-        $isWindowMissedFix = $entryExpired || $exitExpired;
-        $explicitMissReason = $request->exists('floor_miss_reason')
-            ? trim((string) ($data['floor_miss_reason'] ?? ''))
-            : null;
-        $providedMissReason = $explicitMissReason !== null
-            ? $explicitMissReason
-            : trim((string) ($escalation?->floor_miss_reason ?? $existing?->floor_miss_reason ?? ''));
-
-        if ($isWindowMissedFix && $user->isBuildingIncharge() && ! $user->isAdminHead() && mb_strlen($providedMissReason) < 5) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Floor Delay / Missed Reason (min 5 characters) is required when fixing an overdue Floor Manager slot.',
-                'errors' => ['floor_miss_reason' => ['Floor Delay / Missed Reason is required.']],
-            ], 422);
         }
 
         $teacherArrivedOnTime = array_key_exists('teacher_arrived_on_time', $data)
@@ -781,14 +784,14 @@ final class FloorMonitoringController extends Controller
         }
 
         $effectiveLockAt = $existing?->lock_at ?? $lockAt;
-        $isFloorDefaulted = (bool) ($existing?->floor_defaulted ?? false) || ($canFixOrOverride && $isWindowMissedFix);
+        $isFloorDefaulted = (bool) ($existing?->floor_defaulted ?? false) || $isWindowMissedFix;
         $floorDefaultType = $existing?->floor_default_type;
-        if ($canFixOrOverride && $isWindowMissedFix) {
+        if ($isWindowMissedFix) {
             $floorDefaultType = $entryExpired ? 'MISSED_ENTRY' : 'MISSED_EXIT';
         }
         $floorMissReasonFinal = $providedMissReason !== '' ? $providedMissReason : $existing?->floor_miss_reason;
         $persistedLoggerId = $existing?->logged_by_user_id ?? $escalation?->floor_user_id ?? $user->id;
-        $isCorrectedNow = $canFixOrOverride && ($isWindowMissedFix || $existing !== null);
+        $isCorrectedByOversight = $canFixOrOverride && ($isWindowMissedFix || $existing !== null);
 
         $log = MonitoringLog::query()->updateOrCreate(
             ['dpr_task_id' => $task->id],
@@ -809,8 +812,8 @@ final class FloorMonitoringController extends Controller
                 'floor_defaulted' => $isFloorDefaulted,
                 'floor_default_type' => $floorDefaultType,
                 'floor_miss_reason' => $floorMissReasonFinal,
-                'corrected_by_user_id' => $isCorrectedNow ? $user->id : $existing?->corrected_by_user_id,
-                'corrected_at' => $isCorrectedNow ? now() : $existing?->corrected_at,
+                'corrected_by_user_id' => $isCorrectedByOversight ? $user->id : $existing?->corrected_by_user_id,
+                'corrected_at' => $isCorrectedByOversight ? now() : $existing?->corrected_at,
                 'teacher_arrived_on_time' => $teacherArrivedOnTime,
                 'teacher_arrived_at' => $teacherArrivedAtHis,
                 'delay_reason' => $delayReason !== '' ? $delayReason : null,
@@ -820,15 +823,39 @@ final class FloorMonitoringController extends Controller
             ],
         );
 
-        if ($escalation !== null && $escalation->status === 'PENDING') {
-            $escalation->forceFill([
-                'status' => 'APPLIED',
-                'resolved_by_user_id' => $user->id,
-                'resolved_at' => now(),
-            ])->save();
+        if ($isWindowMissedFix) {
+            $escStatus = $canFixOrOverride ? 'APPLIED' : 'AUTO_APPLIED';
+            FloorMissedEscalation::query()->updateOrCreate(
+                ['dpr_task_id' => $task->id],
+                [
+                    'floor_user_id' => $persistedLoggerId,
+                    'building_id' => $task->building_id,
+                    'miss_type' => $floorDefaultType ?: 'MISSED_ENTRY',
+                    'floor_miss_reason' => $floorMissReasonFinal ?: 'Missed 30-min submission window',
+                    'proposed_payload' => [
+                        'status' => $status->value,
+                        'hui_activity' => $activity->value,
+                        'actual_in_time' => $data['actual_in_time'] ?? null,
+                        'actual_out_time' => $data['actual_out_time'] ?? null,
+                    ],
+                    'status' => $escStatus,
+                    'resolved_by_user_id' => $canFixOrOverride ? $user->id : null,
+                    'resolved_at' => $canFixOrOverride ? now() : null,
+                ],
+            );
+
+            if ($isFloorManagerOnly) {
+                $this->notifyBuildingInchargesOfDefault(
+                    task: $task,
+                    floorUser: $user,
+                    missType: $floorDefaultType ?: 'MISSED_ENTRY',
+                    missReason: $floorMissReasonFinal ?: 'Missed deadline',
+                    windowMinutes: $win['window_minutes'],
+                );
+            }
         }
 
-        if ($canFixOrOverride && ($existing !== null || $isWindowMissedFix)) {
+        if ($isCorrectedByOversight) {
             AuditTrail::query()->create([
                 'actor_user_id' => $user->id,
                 'entity_type' => 'MonitoringLog',
@@ -899,12 +926,17 @@ final class FloorMonitoringController extends Controller
 
         return response()->json([
             'success' => true,
-            'approval_mode' => $isWindowMissedFix ? 'BUILDING_MISS_CORRECTION' : 'DIRECT_APPLIED',
+            'approval_mode' => $isWindowMissedFix
+                ? ($isFloorManagerOnly ? 'AUTO_APPLIED_WITH_DEFAULT' : 'BUILDING_MISS_CORRECTION')
+                : 'DIRECT_APPLIED',
             'requires_admin_approval' => false,
+            'requires_building_approval' => false,
             'exit_completed' => $isCompleteExit,
             'floor_defaulted' => $isFloorDefaulted,
             'message' => $isWindowMissedFix
-                ? 'Missed Floor slot corrected cleanly for Teacher records; Floor Manager window default recorded for Oversight.'
+                ? ($isFloorManagerOnly
+                    ? 'Teacher attendance applied immediately without approval; Floor Manager late-submission default recorded for Building Oversight.'
+                    : 'Missed Floor slot recorded cleanly for Teacher records; Floor Manager window default retained for Oversight.')
                 : ($isCompleteExit
                     ? 'Class monitoring & Exit applied and locked cleanly without extra edits.'
                     : 'Class Entry saved! Submit Class Exit within the configured post-class window.'),
@@ -914,109 +946,58 @@ final class FloorMonitoringController extends Controller
 
     public function escalateMissed(StoreFloorLogRequest $request, FacultyDprTask $task): JsonResponse
     {
-        $user = $request->user();
-        $task->loadMissing(['building', 'room', 'campus']);
-        if ($denied = $this->authorizeTaskScope($user, $task)) {
-            return $denied;
+        $response = $this->logTask($request, $task);
+        if ($response->getStatusCode() === 200) {
+            return response()->json($response->getData(true), 201);
         }
 
-        $nowIst = now('Asia/Kolkata');
-        $policy = OperationalPolicy::current();
-        $existing = MonitoringLog::query()->where('dpr_task_id', $task->id)->first();
-        $win = $this->evaluateTaskWindow($task, $existing, $policy, $nowIst);
+        return $response;
+    }
 
-        if ($win['is_completed']) {
-            return response()->json([
-                'success' => false,
-                'message' => 'This slot is already completed and does not require a Missed-Window escalation.',
-            ], 422);
+    private function notifyBuildingInchargesOfDefault(
+        FacultyDprTask $task,
+        User $floorUser,
+        string $missType,
+        string $missReason,
+        int $windowMinutes,
+    ): void {
+        if ($task->building_id === null) {
+            return;
         }
 
-        if (! $win['entry_window_expired'] && ! $win['exit_window_expired']) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Submission window is still open; submit this class directly in Floor Monitor.',
-            ], 422);
-        }
+        $task->loadMissing(['building', 'room']);
+        $buildingIncharges = User::query()
+            ->with('pushSubscriptions')
+            ->where('role', UserRole::BUILDING_INCHARGE->value)
+            ->where('is_active', true)
+            ->where(function ($q) use ($task): void {
+                $q->where('assigned_building_id', $task->building_id)
+                    ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('buildings.id', $task->building_id));
+            })
+            ->get();
 
-        $data = $request->validated();
-        $missReason = trim((string) ($data['floor_miss_reason'] ?? ''));
-        if (mb_strlen($missReason) < 5) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Please enter a valid Missed-Window Delay Reason (at least 5 characters) for your Building Incharge.',
-                'errors' => ['floor_miss_reason' => ['Delay reason must be at least 5 characters.']],
-            ], 422);
-        }
+        $slotTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+        $roomLabel = trim(($task->building?->code ?? '').' '.($task->room?->room_no ?? ''));
+        $taskDate = $task->schedule_date->toDateString();
 
-        $missType = $win['entry_window_expired'] ? 'MISSED_ENTRY' : 'MISSED_EXIT';
-        $escalation = FloorMissedEscalation::query()->updateOrCreate(
-            ['dpr_task_id' => $task->id],
-            [
-                'floor_user_id' => $user->id,
-                'building_id' => $task->building_id,
-                'miss_type' => $missType,
-                'floor_miss_reason' => $missReason,
-                'proposed_payload' => [
-                    'status' => $data['status'],
-                    'hui_activity' => $data['hui_activity'],
-                    'actual_in_time' => $data['actual_in_time'] ?? null,
-                    'actual_out_time' => $data['actual_out_time'] ?? null,
-                    'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
-                    'student_count' => $data['student_count'] ?? null,
-                    'remark' => $data['remark'] ?? null,
-                    'teacher_arrived_on_time' => array_key_exists('teacher_arrived_on_time', $data)
-                        ? filter_var($data['teacher_arrived_on_time'], FILTER_VALIDATE_BOOLEAN)
-                        : false,
-                    'teacher_arrived_at' => $data['teacher_arrived_at'] ?? null,
-                    'delay_reason' => $data['delay_reason'] ?? null,
+        foreach ($buildingIncharges as $bi) {
+            $this->notificationService->notifyChange(
+                faculty: null,
+                targetUser: $bi,
+                scheduleDate: $taskDate,
+                eventType: 'FLOOR_MISSED_DEFAULT',
+                eventLabel: 'Floor Missed Window Default (Auto-Applied)',
+                title: "Floor Default ({$missType}): {$roomLabel} ({$slotTime})",
+                reason: "{$floorUser->name} missed {$windowMinutes}m deadline; Teacher attendance auto-applied. Floor Reason: {$missReason}",
+                changes: [
+                    ['field' => 'Floor Status', 'old' => 'Timed Out', 'new' => "Default Recorded ({$missType})"],
+                    ['field' => 'Teacher Attendance', 'old' => 'Pending', 'new' => 'Applied Automatically'],
+                    ['field' => 'Floor Reason', 'old' => '—', 'new' => $missReason],
                 ],
-                'status' => 'PENDING',
-                'resolved_by_user_id' => null,
-                'resolved_at' => null,
-            ],
-        );
-
-        // Alert ONLY Building Incharges responsible for this building (Teacher is completely unaffected)
-        if ($task->building_id !== null) {
-            $buildingIncharges = User::query()
-                ->with('pushSubscriptions')
-                ->where('role', UserRole::BUILDING_INCHARGE->value)
-                ->where('is_active', true)
-                ->where(function ($q) use ($task): void {
-                    $q->where('assigned_building_id', $task->building_id)
-                        ->orWhereHas('assignedBuildings', fn ($bq) => $bq->where('buildings.id', $task->building_id));
-                })
-                ->get();
-
-            $slotTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
-            $roomLabel = trim(($task->building?->code ?? '').' '.($task->room?->room_no ?? ''));
-            $taskDate = $task->schedule_date->toDateString();
-
-            foreach ($buildingIncharges as $bi) {
-                $this->notificationService->notifyChange(
-                    faculty: null,
-                    targetUser: $bi,
-                    scheduleDate: $taskDate,
-                    eventType: 'FLOOR_MISSED_ESCALATION',
-                    eventLabel: 'Floor Missed Window Escalation',
-                    title: "Floor Missed Slot: {$roomLabel} ({$slotTime})",
-                    reason: "{$user->name} missed the {$win['window_minutes']}m {$missType} deadline: {$missReason}",
-                    changes: [
-                        ['field' => 'Slot', 'old' => 'Timed Out', 'new' => "{$roomLabel} {$slotTime} ({$missType})"],
-                        ['field' => 'Floor Reason', 'old' => '—', 'new' => $missReason],
-                    ],
-                    actor: $user,
-                    targetUrl: '/floor?date='.$taskDate,
-                );
-            }
+                actor: $floorUser,
+                targetUrl: '/floor?tab=weekly_report&date='.$taskDate,
+            );
         }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Missed-Window explanation submitted to Building Incharge. They can verify and update the room log without penalizing the Teacher.',
-            'data' => $escalation,
-        ], 201);
     }
 
     public function warningsIndex(Request $request): JsonResponse

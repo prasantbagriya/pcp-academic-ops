@@ -186,39 +186,48 @@ final class FloorRulesDefaultsAndAvatarTest extends TestCase
         Carbon::setTestNow(Carbon::create(2026, 12, 9, 10, 15, 0, 'Asia/Kolkata'));
         Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
 
-        // Floor Manager escalates with miss reason + proposed times to Building Incharge (Teacher not affected yet)
-        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/escalate-missed", [
+        // Submitting WITHOUT floor_miss_reason after 30m deadline is rejected (423)
+        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:00',
+            'actual_out_time' => '09:20',
+        ])->assertStatus(423)
+            ->assertJsonPath('miss_type', 'MISSED_ENTRY');
+
+        // Floor Manager submits WITH mandatory miss reason -> Teacher attendance AUTO-APPLIES immediately (NO BI approval needed!),
+        // slot is immediately locked for Floor Manager, AND permanent Floor Default is recorded!
+        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
             'status' => 'HELD',
             'hui_activity' => 'AS_SCHEDULED',
             'actual_in_time' => '08:00',
             'actual_out_time' => '09:20',
             'floor_miss_reason' => 'Handled emergency classroom projector issue on 2nd floor',
-        ])->assertCreated();
-
-        // Building Incharge attempts to fix WITHOUT floor_miss_reason -> rejected 422 if empty string forced
-        Sanctum::actingAs($this->buildingUser, [UserRole::BUILDING_INCHARGE->value]);
-        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
-            'status' => 'HELD',
-            'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '08:00',
-            'actual_out_time' => '09:20',
-            'floor_miss_reason' => ' ',
-        ])->assertStatus(422);
-
-        // Building Incharge fixes slot WITH mandatory miss reason -> Teacher gets full 80m credit, Floor stays permanently defaulted!
-        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
-            'status' => 'HELD',
-            'hui_activity' => 'AS_SCHEDULED',
-            'actual_in_time' => '08:00',
-            'actual_out_time' => '09:20',
-            'floor_miss_reason' => 'Projector fault caused late log; verified class held 08:00-09:20',
         ])->assertOk()
+            ->assertJsonPath('approval_mode', 'AUTO_APPLIED_WITH_DEFAULT')
+            ->assertJsonPath('requires_building_approval', false)
             ->assertJsonPath('floor_defaulted', true)
             ->assertJsonPath('data.floor_defaulted', true)
             ->assertJsonPath('data.credit_minutes', 80)
-            ->assertJsonPath('data.credit_faculty_id', $this->faculty->id);
+            ->assertJsonPath('data.credit_faculty_id', $this->faculty->id)
+            ->assertJsonPath('data.is_locked', true);
 
-        // Building Incharge Oversight & Floor Accountability report MUST retain Floor Default + Miss Reason
+        // Floor Manager cannot edit completed late submission
+        $this->postJson("/api/v1/floor/dpr-tasks/{$task->id}/log", [
+            'status' => 'NAHI_HUA',
+            'hui_activity' => 'SELF_STUDY',
+            'floor_miss_reason' => 'Trying to edit later',
+        ])->assertStatus(423);
+
+        // BEFORE any Building Incharge action, Teacher ALREADY sees clean 80m attendance and can raise Resolution!
+        Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
+        $this->getJson('/api/v1/reports/overview?scope=INDIVIDUAL&date_from=2026-12-09&date_to=2026-12-09')
+            ->assertOk()
+            ->assertJsonPath('data.headline_kpis.held_tasks', 1)
+            ->assertJsonPath('data.headline_kpis.late_arrivals_count', 0);
+
+        // Building Incharge immediately sees permanent Floor Default in Oversight Report (without having to approve!)
+        Sanctum::actingAs($this->buildingUser, [UserRole::BUILDING_INCHARGE->value]);
         $oversight = $this->getJson('/api/v1/reports/floor-building?date_from=2026-12-09&date_to=2026-12-09')
             ->assertOk()
             ->assertJsonPath('data.kpis.floor_defaults_count', 1)
@@ -226,7 +235,7 @@ final class FloorRulesDefaultsAndAvatarTest extends TestCase
 
         $this->assertLessThan(100.0, (float) $oversight->json('data.kpis.compliance_rate_pct'));
 
-        // Building Incharge issues warning to Floor Manager
+        // Building Incharge issues warning to Floor Manager based on their report default
         $warnRes = $this->postJson('/api/v1/floor/warnings', [
             'floor_user_id' => $this->floorUser->id,
             'dpr_task_id' => $task->id,
@@ -251,13 +260,8 @@ final class FloorRulesDefaultsAndAvatarTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'ACKNOWLEDGED');
 
-        // Teacher still sees clean 80m attendance and can raise Resolution normally
+        // Teacher still raises Resolution normally
         Sanctum::actingAs($this->teacherUser, [UserRole::TEACHER->value]);
-        $this->getJson('/api/v1/reports/overview?scope=INDIVIDUAL&date_from=2026-12-09&date_to=2026-12-09')
-            ->assertOk()
-            ->assertJsonPath('data.headline_kpis.held_tasks', 1)
-            ->assertJsonPath('data.headline_kpis.late_arrivals_count', 0);
-
         $this->postJson('/api/v1/teacher/resolutions', [
             'dpr_task_id' => $task->id,
             'resolution_type' => 'TIMING_ERROR',

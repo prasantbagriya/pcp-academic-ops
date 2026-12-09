@@ -640,7 +640,7 @@ export default function FloorQueuePage() {
           onClick={() => openLogger(t)}
           className={`${padClass} rounded-[4px] border-0 font-semibold whitespace-nowrap shrink-0 btn-tactile bg-amber-600 hover:bg-amber-700 text-white`}
         >
-          {t.missed_escalation ? "Resend Reason" : "Escalate Miss"}
+          Submit Late (Reason)
         </button>
       );
     }
@@ -1021,8 +1021,8 @@ export default function FloorQueuePage() {
               <span className="inline-flex items-center gap-1.5">
                 <Building2 className="w-3.5 h-3.5 text-[#010440] shrink-0" />
                 {isStrictFloorMode
-                  ? `Live Floor Mode (${floorWindowMinutes}m Entry & Exit Window): Completed entries lock immediately. Missed deadlines escalate to Building Incharge with a Floor Miss Reason (Teacher attendance stays penalty-free).`
-                  : `Oversight Mode (${floorWindowMinutes}m Floor Window): Building Incharge / Admin can fix missed Floor Manager slots cleanly for Teachers while retaining permanent Floor Defaults & issuing Warnings.`}
+                  ? `Live Floor Mode (${floorWindowMinutes}m Entry & Exit Window): Completed entries lock immediately. Submitting past deadline requires a Floor Miss Reason — Teacher attendance updates immediately without BI approval while counting under Floor Defaults.`
+                  : `Oversight Mode (${floorWindowMinutes}m Floor Window): Floor defaults auto-apply clean Teacher data while counting permanently in your Floor Report & Warning console; Building Incharge can override or warn anytime.`}
               </span>
               {typeof queueSummary?.pending_escalations_count === "number" &&
                 queueSummary.pending_escalations_count > 0 && (
@@ -1514,9 +1514,9 @@ export default function FloorQueuePage() {
         title={
           selectedTask
             ? selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
-              ? `Building Fix Missed Slot — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
+              ? `Oversight Fix / Override — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
               : selectedTask.floor_window_expired
-              ? `Escalate Missed Window — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
+              ? `Late Floor Submission (Default) — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
               : selectedTask.exit_pending
               ? `Submit Class Exit — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
               : `Log Entry / Exit — ${selectedTask.building_code || ""} ${selectedTask.room_no || "Room"}`
@@ -1538,9 +1538,9 @@ export default function FloorQueuePage() {
               }`}
             >
               {selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
-                ? `Building Incharge Correction (${floorWindowMinutes}m deadline expired): Verify timings below so Teacher attendance & credit stay accurate. Floor Manager's missed-window default remains permanently logged.`
+                ? `Building Incharge Correction (${floorWindowMinutes}m deadline expired): Verify timings below so Teacher attendance stays accurate. Floor Manager's default remains permanently counted.`
                 : selectedTask.floor_window_expired
-                ? `${floorWindowMinutes}-min submission deadline expired (${selectedTask.entry_window_expired ? "Entry" : "Exit"}). Submit your Floor Delay / Miss Reason + class details below to Building Incharge. Teacher records remain clean.`
+                ? `${floorWindowMinutes}-min deadline expired (${selectedTask.entry_window_expired ? "Entry" : "Exit"}). Submit your Floor Delay Reason + class details below: Teacher attendance updates immediately (no approval required), while permanently counting as a Floor Default in reports.`
                 : selectedTask.exit_pending
                 ? `Entry saved — submit Actual Out (Class Exit) before ${selectedTask.exit_deadline || "deadline"}. Once completed, entry locks permanently.`
                 : selectedTask.has_ended
@@ -1819,7 +1819,7 @@ export default function FloorQueuePage() {
                   : selectedTask.floor_window_expired && (isBuildingRole || isSuperHead)
                   ? "Fix & Apply (Record Default)"
                   : selectedTask.floor_window_expired
-                  ? "Send to Building Incharge"
+                  ? "Submit Teacher Data (Record Default)"
                   : status === "HELD" && !outTime
                   ? "Save Entry (Exit Pending)"
                   : selectedTask.exit_pending
