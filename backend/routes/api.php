@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\FacultyDprController;
 use App\Http\Controllers\Api\FloorMonitoringController;
+use App\Http\Controllers\Api\InfrastructureController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
 use App\Http\Controllers\Api\ProfileController;
@@ -60,15 +61,29 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/ocs/text-set', [OcsMatrixController::class, 'textSet']);
             Route::post('/ocs/clone-set', [OcsMatrixController::class, 'cloneSet']);
             Route::post('/ocs/apply-text-set', [OcsMatrixController::class, 'applyTextSet']);
-            Route::get('/ocs/batches', [BatchController::class, 'index']);
-            Route::post('/ocs/batches', [BatchController::class, 'store']);
-            Route::put('/ocs/batches/{batch}', [BatchController::class, 'update']);
-            Route::delete('/ocs/batches/{batch}', [BatchController::class, 'destroy']);
             Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash']);
             Route::post('/ocs/slots', [OcsMatrixController::class, 'store']);
             Route::put('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'update']);
             Route::delete('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'destroy']);
             Route::post('/ocs/publish', [OcsMatrixController::class, 'publish']);
+        });
+
+        // Campus Infrastructure & Batch Setup (Buildings, Rooms/Floors, Batches)
+        Route::middleware('perm:ocs_scheduler,user_access_management')->prefix('ocs')->group(function (): void {
+            Route::get('/batches', [BatchController::class, 'index']);
+            Route::post('/batches', [BatchController::class, 'store']);
+            Route::put('/batches/{batch}', [BatchController::class, 'update']);
+            Route::delete('/batches/{batch}', [BatchController::class, 'destroy']);
+
+            Route::get('/buildings', [InfrastructureController::class, 'buildingsIndex']);
+            Route::post('/buildings', [InfrastructureController::class, 'storeBuilding']);
+            Route::put('/buildings/{building}', [InfrastructureController::class, 'updateBuilding']);
+            Route::delete('/buildings/{building}', [InfrastructureController::class, 'destroyBuilding']);
+
+            Route::get('/rooms', [InfrastructureController::class, 'roomsIndex']);
+            Route::post('/rooms', [InfrastructureController::class, 'storeRoom']);
+            Route::put('/rooms/{room}', [InfrastructureController::class, 'updateRoom']);
+            Route::delete('/rooms/{room}', [InfrastructureController::class, 'destroyRoom']);
         });
 
         // Faculty DPR Directory & Duty Management

@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  HelpCircle,
   Layers,
   LayoutGrid,
   Plus,
@@ -21,7 +22,6 @@ import {
   Table2,
   Trash2,
   UserCheck,
-  Users,
   Video,
   X,
 } from "lucide-react";
@@ -31,7 +31,6 @@ import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
-  Batch,
   BootstrapData,
   ClashDetails,
   OcsDivision,
@@ -188,6 +187,9 @@ export default function OcsMatrixPage() {
   const [busy, setBusy] = useState(false);
 
   const [selectedBuildingCode, setSelectedBuildingCode] = useState<string>("ALL");
+  const [selectedFloorLabel, setSelectedFloorLabel] = useState<string>("ALL");
+  const [inspectingCol, setInspectingCol] = useState<MatrixColumn | null>(null);
+  const [tableInfoOpen, setTableInfoOpen] = useState(false);
   const [gridSearch, setGridSearch] = useState("");
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
   const [viewMode, setViewMode] = useState<"matrix" | "pdf">("matrix");
@@ -208,27 +210,6 @@ export default function OcsMatrixPage() {
   const [formBatch, setFormBatch] = useState("");
   const [formShortLabel, setFormShortLabel] = useState("");
   const [formSubject, setFormSubject] = useState("");
-  const [quickBatchOpen, setQuickBatchOpen] = useState(false);
-  const [quickBatchName, setQuickBatchName] = useState("");
-  const [quickBatchLabel, setQuickBatchLabel] = useState("");
-  const [quickBatchSaving, setQuickBatchSaving] = useState(false);
-
-  // Managed Batches Drawer State
-  const [batchDrawerOpen, setBatchDrawerOpen] = useState(false);
-  const [managedBatches, setManagedBatches] = useState<Batch[]>([]);
-  const [batchesLoading, setBatchesLoading] = useState(false);
-  const [batchSearch, setBatchSearch] = useState("");
-  const [batchEditingId, setBatchEditingId] = useState<number | null>(null);
-  const [batchFormCampusId, setBatchFormCampusId] = useState<number>(0);
-  const [batchFormDivisionId, setBatchFormDivisionId] = useState<number>(0);
-  const [batchFormName, setBatchFormName] = useState("");
-  const [batchFormClassLabel, setBatchFormClassLabel] = useState("");
-  const [batchFormCode, setBatchFormCode] = useState("");
-  const [batchSaving, setBatchSaving] = useState(false);
-  const [batchFeedback, setBatchFeedback] = useState<{
-    type: "ok" | "err";
-    text: string;
-  } | null>(null);
   const [formTaskType, setFormTaskType] = useState<TaskType>("OFFLINE_CLASS");
   const [formExecCampusId, setFormExecCampusId] = useState<string>("");
   const [formStartTime, setFormStartTime] = useState("08:00");
@@ -265,16 +246,6 @@ export default function OcsMatrixPage() {
   const [cloneScope, setCloneScope] = useState<"CURRENT" | "ALL">("CURRENT");
   const [cloneMode, setCloneMode] = useState<"REPLACE_SCOPE" | "APPEND_ONLY">("REPLACE_SCOPE");
   const [cloning, setCloning] = useState(false);
-
-  const refreshBootstrap = useCallback(async () => {
-    try {
-      const res = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
-      setMeta(res.data);
-      return res.data;
-    } catch {
-      return null;
-    }
-  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -406,10 +377,33 @@ export default function OcsMatrixPage() {
     return Array.from(seen.entries()).map(([code, name]) => ({ code, name }));
   }, [matrix]);
 
+  const matrixFloors = useMemo(() => {
+    if (!matrix) return [];
+    const seen = new Map<string, number>();
+    for (const c of matrix.columns) {
+      if (selectedBuildingCode !== "ALL" && c.building_code !== selectedBuildingCode) {
+        continue;
+      }
+      if (c.floor_label && !seen.has(c.floor_label)) {
+        seen.set(c.floor_label, c.floor_number ?? 99);
+      }
+    }
+    return Array.from(seen.entries())
+      .map(([floor_label, floor_number]) => ({ floor_label, floor_number }))
+      .sort((a, b) =>
+        a.floor_number !== b.floor_number
+          ? a.floor_number - b.floor_number
+          : a.floor_label.localeCompare(b.floor_label)
+      );
+  }, [matrix, selectedBuildingCode]);
+
   const visibleColumns = useMemo(() => {
     if (!matrix) return [];
     const base = matrix.columns.filter((col) => {
       if (selectedBuildingCode !== "ALL" && col.building_code !== selectedBuildingCode) {
+        return false;
+      }
+      if (selectedFloorLabel !== "ALL" && (col.floor_label || "") !== selectedFloorLabel) {
         return false;
       }
       if (!showEmptyRooms && (roomSlotCounts.get(col.room_id) || 0) === 0) {
@@ -424,7 +418,7 @@ export default function OcsMatrixPage() {
       if (cb !== ca) return cb - ca;
       return a.label.localeCompare(b.label);
     });
-  }, [matrix, selectedBuildingCode, showEmptyRooms, roomSlotCounts]);
+  }, [matrix, selectedBuildingCode, selectedFloorLabel, showEmptyRooms, roomSlotCounts]);
 
   useEffect(() => {
     if (
@@ -496,9 +490,6 @@ export default function OcsMatrixPage() {
     setFormBatch("");
     setFormShortLabel(matchedDiv.stream === "JEE" ? "11th JEE" : "11th NEET");
     setFormSubject("");
-    setQuickBatchOpen(false);
-    setQuickBatchName("");
-    setQuickBatchLabel("");
     setFormTaskType("OFFLINE_CLASS");
     setFormExecCampusId(String(matchedDiv.campus_id));
     if (presetTimeKey && presetTimeKey.includes("-")) {
@@ -524,9 +515,6 @@ export default function OcsMatrixPage() {
     setFormBatch(slot.batch_display || "");
     setFormShortLabel(slot.short_class_label || "");
     setFormSubject(slot.subject || "");
-    setQuickBatchOpen(false);
-    setQuickBatchName("");
-    setQuickBatchLabel("");
     setFormTaskType(slot.task_type);
     setFormExecCampusId(String(slot.execution_campus_id || slot.campus_id));
     setFormStartTime(slot.start_time);
@@ -614,133 +602,6 @@ export default function OcsMatrixPage() {
       });
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function loadManagedBatches() {
-    setBatchesLoading(true);
-    try {
-      const res = await apiRequest<{ success: boolean; data: { batches: Batch[] } }>("/ocs/batches");
-      setManagedBatches(res.data.batches || []);
-    } finally {
-      setBatchesLoading(false);
-    }
-  }
-
-  function openBatchDrawer() {
-    const defaultDiv =
-      division || filteredDivisions[0] || meta?.ocs_divisions[0] || null;
-    setBatchEditingId(null);
-    setBatchFormCampusId(defaultDiv?.campus_id || meta?.campuses[0]?.id || 0);
-    setBatchFormDivisionId(defaultDiv?.id || 0);
-    setBatchFormName("");
-    setBatchFormClassLabel(defaultDiv?.stream === "JEE" ? "XI-JEE (EM)" : "XI-NEET (EM)");
-    setBatchFormCode("");
-    setBatchFeedback(null);
-    setBatchDrawerOpen(true);
-    void loadManagedBatches();
-  }
-
-  function startEditManagedBatch(b: Batch) {
-    setBatchEditingId(b.id);
-    setBatchFormCampusId(b.campus_id);
-    setBatchFormDivisionId(b.ocs_division_id || 0);
-    setBatchFormName(b.name);
-    setBatchFormClassLabel(b.short_class_label);
-    setBatchFormCode(b.code);
-    setBatchFeedback(null);
-  }
-
-  async function handleQuickCreateBatch() {
-    if (!activeDrawerDivision || !quickBatchName.trim() || !quickBatchLabel.trim()) return;
-    setQuickBatchSaving(true);
-    try {
-      const res = await apiRequest<{
-        success: boolean;
-        message?: string;
-        data: { batch: Batch };
-      }>("/ocs/batches", {
-        method: "POST",
-        body: JSON.stringify({
-          campus_id: activeDrawerDivision.campus_id,
-          ocs_division_id: activeDrawerDivision.id,
-          name: quickBatchName.trim(),
-          short_class_label: quickBatchLabel.trim(),
-        }),
-      });
-      const created = res.data.batch;
-      await refreshBootstrap();
-      setFormBatchId(created.id);
-      setFormBatch(created.name);
-      setFormShortLabel(created.short_class_label);
-      setQuickBatchOpen(false);
-      setQuickBatchName("");
-      setQuickBatchLabel("");
-      setStatusBanner({
-        type: "ok",
-        text: res.message || `Batch '${created.name}' created & selected.`,
-      });
-    } catch (err) {
-      setStatusBanner({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to create batch.",
-      });
-    } finally {
-      setQuickBatchSaving(false);
-    }
-  }
-
-  async function handleSaveManagedBatch(e: React.FormEvent) {
-    e.preventDefault();
-    if (!batchFormDivisionId || !batchFormName.trim() || !batchFormClassLabel.trim()) return;
-    setBatchSaving(true);
-    setBatchFeedback(null);
-    try {
-      const body = {
-        campus_id: batchFormCampusId || null,
-        ocs_division_id: batchFormDivisionId,
-        name: batchFormName.trim(),
-        short_class_label: batchFormClassLabel.trim(),
-        ...(batchFormCode.trim() ? { code: batchFormCode.trim().toUpperCase() } : {}),
-      };
-      const res = batchEditingId
-        ? await apiRequest<{ success: boolean; message: string }>(
-            `/ocs/batches/${batchEditingId}`,
-            { method: "PUT", body: JSON.stringify(body) }
-          )
-        : await apiRequest<{ success: boolean; message: string }>("/ocs/batches", {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
-      setBatchEditingId(null);
-      setBatchFormName("");
-      setBatchFormCode("");
-      setBatchFeedback({ type: "ok", text: res.message });
-      await Promise.all([loadManagedBatches(), refreshBootstrap(), loadMatrix()]);
-    } catch (err) {
-      setBatchFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to save batch.",
-      });
-    } finally {
-      setBatchSaving(false);
-    }
-  }
-
-  async function handleDeleteManagedBatch(b: Batch) {
-    setBatchFeedback(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>(
-        `/ocs/batches/${b.id}`,
-        { method: "DELETE" }
-      );
-      setBatchFeedback({ type: "ok", text: res.message });
-      await Promise.all([loadManagedBatches(), refreshBootstrap(), loadMatrix()]);
-    } catch (err) {
-      setBatchFeedback({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove batch.",
-      });
     }
   }
 
@@ -1106,10 +967,10 @@ export default function OcsMatrixPage() {
         </div>
       }
     >
-      {/* Structured Wing / Campus / Block Selector Toolbar */}
+      {/* Structured Wing / Campus / Block / Floor Selector Toolbar */}
       <div className="card-clean rounded-md p-3.5 mb-4 space-y-3 bg-white">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-12 gap-2.5 items-end text-xs">
-          <label className="space-y-1 xl:col-span-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-12 gap-2.5 items-end text-xs">
+          <label className="space-y-1 xl:col-span-2">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               Campus / Wing
             </span>
@@ -1119,6 +980,7 @@ export default function OcsMatrixPage() {
                 setSelectedCampusFilter(e.target.value);
                 setSelectedDivId("ALL");
                 setSelectedBuildingCode("ALL");
+                setSelectedFloorLabel("ALL");
               }}
               className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
             >
@@ -1131,7 +993,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 xl:col-span-3">
+          <label className="space-y-1 xl:col-span-2">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               OCS Division / Sheet
             </span>
@@ -1140,6 +1002,7 @@ export default function OcsMatrixPage() {
               onChange={(e) => {
                 setSelectedDivId(e.target.value);
                 setSelectedBuildingCode("ALL");
+                setSelectedFloorLabel("ALL");
               }}
               className={`w-full px-2.5 py-1.5 text-xs border focus:border-[#3B4FBF] rounded-[4px] text-[#010440] font-semibold ${
                 (selectedDivId === "ALL"
@@ -1174,7 +1037,10 @@ export default function OcsMatrixPage() {
             </span>
             <select
               value={selectedBuildingCode}
-              onChange={(e) => setSelectedBuildingCode(e.target.value)}
+              onChange={(e) => {
+                setSelectedBuildingCode(e.target.value);
+                setSelectedFloorLabel("ALL");
+              }}
               className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
             >
               <option value="ALL">All Blocks ({matrix?.columns.length || 0})</option>
@@ -1187,13 +1053,26 @@ export default function OcsMatrixPage() {
           </label>
 
           <label className="space-y-1 xl:col-span-2">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center justify-between gap-1">
-              <span>Publish Stage</span>
-              {matrix?.publication_meta?.is_evening_window && (
-                <span className="px-1 rounded bg-[#010440] text-white text-[9px] font-bold">
-                  AUTO EVENING
-                </span>
-              )}
+            <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
+              <Layers className="w-3 h-3" /> Floor
+            </span>
+            <select
+              value={selectedFloorLabel}
+              onChange={(e) => setSelectedFloorLabel(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+            >
+              <option value="ALL">All Floors ({matrixFloors.length})</option>
+              {matrixFloors.map((fl) => (
+                <option key={fl.floor_label} value={fl.floor_label}>
+                  {fl.floor_label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1 xl:col-span-2">
+            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+              Publish Stage
             </span>
             <select
               value={publishStage}
@@ -1209,12 +1088,12 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <div className="sm:col-span-2 md:col-span-4 xl:col-span-2">
+          <div className="xl:col-span-2">
             <button
               type="button"
               onClick={handlePublish}
               disabled={publishing}
-              className="w-full xl:w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
             >
               <Send className="w-3.5 h-3.5" />
               {publishing
@@ -1226,140 +1105,98 @@ export default function OcsMatrixPage() {
           </div>
         </div>
 
-        {/* Auto-Stage & Change Status Bar */}
-        <div className="space-y-2.5 pt-2.5 border-t border-slate-200/50">
-          {matrix?.publication_meta && (
-            <div
-              className={`px-3 py-1.5 rounded-[4px] border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-                matrix.publication_meta.unpublished_changes_count > 0
-                  ? "bg-amber-50/90 border-amber-200 text-amber-950"
-                  : "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-              }`}
-            >
-              <span className="font-medium">
-                {matrix.publication_meta.unpublished_changes_count > 0 ? (
-                  <>
-                    <strong>{matrix.publication_meta.unpublished_changes_count} schedule change(s)</strong>{" "}
-                    highlighted below — only published when you click <strong>Publish</strong>.
-                  </>
-                ) : (
-                  matrix.publication_meta.auto_stage_reason
-                )}
-              </span>
-              {matrix.publication_meta.latest_publication ? (
-                <span className="font-mono text-[10px] font-semibold">
-                  Last Published: {matrix.publication_meta.latest_publication.stage} (
-                  {matrix.publication_meta.latest_publication.slots_count} slots)
-                </span>
-              ) : (
-                <span className="font-mono text-[10px] font-semibold">
-                  Not yet published for {scheduleDate}
-                </span>
-              )}
+        {/* Search, View Toggle & Text Set Controls */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/50">
+          <div className="flex flex-wrap items-center gap-2 flex-1">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
+              <input
+                type="text"
+                value={gridSearch}
+                onChange={(e) => setGridSearch(e.target.value)}
+                placeholder="Highlight faculty, batch, room..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+              />
             </div>
-          )}
 
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2 border-t border-slate-200/50">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative flex-1 min-w-[200px] max-w-md">
-                <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setViewMode("matrix")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                  viewMode === "matrix"
+                    ? "bg-[#010440] !text-white border-[#010440]"
+                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                Compact Matrix
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("pdf")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
+                  viewMode === "pdf"
+                    ? "bg-[#010440] !text-white border-[#010440]"
+                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                PDF Format View
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            {viewMode === "matrix" && (
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none mr-1">
                 <input
-                  type="text"
-                  value={gridSearch}
-                  onChange={(e) => setGridSearch(e.target.value)}
-                  placeholder="Highlight faculty, batch, room..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+                  type="checkbox"
+                  checked={showEmptyRooms}
+                  onChange={(e) => setShowEmptyRooms(e.target.checked)}
+                  className="rounded border-slate-200 text-[#3B4FBF]"
                 />
-              </div>
+                Show Empty Rooms
+              </label>
+            )}
 
-              <div className="inline-flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {viewMode === "pdf" && (
                 <button
                   type="button"
-                  onClick={() => setViewMode("matrix")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
-                    viewMode === "matrix"
-                      ? "bg-[#010440] !text-white border-[#010440]"
-                      : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  Compact Matrix
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("pdf")}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap btn-tactile ${
-                    viewMode === "pdf"
-                      ? "bg-[#010440] !text-white border-[#010440]"
-                      : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/50"
-                  }`}
-                >
-                  <Table2 className="w-3.5 h-3.5" />
-                  PDF Format View
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-              {viewMode === "matrix" && (
-                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none mr-1">
-                  <input
-                    type="checkbox"
-                    checked={showEmptyRooms}
-                    onChange={(e) => setShowEmptyRooms(e.target.checked)}
-                    className="rounded border-slate-200 text-[#3B4FBF]"
-                  />
-                  Show Empty Rooms
-                </label>
-              )}
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {viewMode === "pdf" && (
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                    Print Sheet
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={openBatchDrawer}
+                  onClick={() => window.print()}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
                 >
-                  <Users className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                  Batches ({meta?.batches.length || 0})
+                  <Printer className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                  Print Sheet
                 </button>
+              )}
 
-                <button
-                  type="button"
-                  onClick={handleQuickCopySet}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap btn-tactile ${
-                    copiedQuick
-                      ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                      : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
-                  }`}
-                >
-                  {copiedQuick ? (
-                    <Check className="w-3.5 h-3.5 text-[#495113]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                  )}
-                  {copiedQuick ? "Copied Set" : "Copy Set"}
-                </button>
+              <button
+                type="button"
+                onClick={handleQuickCopySet}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap btn-tactile ${
+                  copiedQuick
+                    ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/60 text-[#010440]"
+                }`}
+              >
+                {copiedQuick ? (
+                  <Check className="w-3.5 h-3.5 text-[#495113]" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                )}
+                {copiedQuick ? "Copied Set" : "Copy Set"}
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => openSetDrawer("text")}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Text Editor & Clone
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => openSetDrawer("text")}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Text Editor & Clone
+              </button>
             </div>
           </div>
         </div>
@@ -1520,8 +1357,10 @@ export default function OcsMatrixPage() {
                                       {shift.columns
                                         .filter(
                                           (c) =>
-                                            selectedBuildingCode === "ALL" ||
-                                            c.building_code === selectedBuildingCode
+                                            (selectedBuildingCode === "ALL" ||
+                                              c.building_code === selectedBuildingCode) &&
+                                            (selectedFloorLabel === "ALL" ||
+                                              c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
                                           <th
@@ -1552,8 +1391,10 @@ export default function OcsMatrixPage() {
                                       {shift.columns
                                         .filter(
                                           (c) =>
-                                            selectedBuildingCode === "ALL" ||
-                                            c.building_code === selectedBuildingCode
+                                            (selectedBuildingCode === "ALL" ||
+                                              c.building_code === selectedBuildingCode) &&
+                                            (selectedFloorLabel === "ALL" ||
+                                              c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
                                           <th
@@ -1573,8 +1414,10 @@ export default function OcsMatrixPage() {
                                       {shift.columns
                                         .filter(
                                           (c) =>
-                                            selectedBuildingCode === "ALL" ||
-                                            c.building_code === selectedBuildingCode
+                                            (selectedBuildingCode === "ALL" ||
+                                              c.building_code === selectedBuildingCode) &&
+                                            (selectedFloorLabel === "ALL" ||
+                                              c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
                                           <th
@@ -1594,8 +1437,10 @@ export default function OcsMatrixPage() {
                                       {shift.columns
                                         .filter(
                                           (c) =>
-                                            selectedBuildingCode === "ALL" ||
-                                            c.building_code === selectedBuildingCode
+                                            (selectedBuildingCode === "ALL" ||
+                                              c.building_code === selectedBuildingCode) &&
+                                            (selectedFloorLabel === "ALL" ||
+                                              c.floor_label === selectedFloorLabel)
                                         )
                                         .map((col) => (
                                           <th
@@ -1617,8 +1462,10 @@ export default function OcsMatrixPage() {
                                         {shift.columns
                                           .filter(
                                             (c) =>
-                                              selectedBuildingCode === "ALL" ||
-                                              c.building_code === selectedBuildingCode
+                                              (selectedBuildingCode === "ALL" ||
+                                                c.building_code === selectedBuildingCode) &&
+                                              (selectedFloorLabel === "ALL" ||
+                                                c.floor_label === selectedFloorLabel)
                                           )
                                           .map((col) => {
                                             const items =
@@ -1766,7 +1613,13 @@ export default function OcsMatrixPage() {
                           </div>
 
                           <div className="divide-y divide-slate-200">
-                            {bld.floors.map((fl) => (
+                            {bld.floors
+                              .filter(
+                                (fl) =>
+                                  selectedFloorLabel === "ALL" ||
+                                  fl.floor_label === selectedFloorLabel
+                              )
+                              .map((fl) => (
                               <div key={fl.floor_label} className="p-2.5 space-y-2 text-xs">
                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                                   <span className="font-bold text-[#010440] text-[11px]">
@@ -1961,10 +1814,17 @@ export default function OcsMatrixPage() {
               <table className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-20 bg-[#010440] text-white">
                   <tr>
-                    <th className="sticky left-0 z-30 bg-[#010440] border-b border-r border-white/15 px-3 py-2.5 text-left font-mono text-[11px] w-[120px] min-w-[120px]">
-                      <div>TIME</div>
-                      <div className="text-[9px] font-sans font-normal text-[#CCD3D9]/75 mt-0.5">
-                        DIV · FLOOR · BATCH
+                    <th className="sticky left-0 z-30 bg-[#010440] border-b border-r border-white/15 px-3 py-2 text-left font-mono text-[11px] w-[112px] min-w-[112px]">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span>TIME</span>
+                        <button
+                          type="button"
+                          onClick={() => setTableInfoOpen(true)}
+                          className="p-0.5 rounded bg-white/15 hover:bg-white/25 !text-white border-0"
+                          title="Inspect schedule overview & legend"
+                        >
+                          <HelpCircle className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </th>
                     {visibleColumns.map((col) => {
@@ -1972,33 +1832,35 @@ export default function OcsMatrixPage() {
                       return (
                         <th
                           key={`${col.building_id}-${col.room_id}`}
-                          className={`border-b border-r border-white/10 px-3 py-2 text-left min-w-[215px] ${
+                          className={`border-b border-r border-white/10 px-2.5 py-2 text-left min-w-[172px] ${
                             col.has_unpublished_changes ? "bg-amber-900/40" : ""
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] uppercase tracking-wider text-[#CCD3D9]/85 font-semibold whitespace-nowrap truncate">
-                              {col.ocs_division_code ? `${col.ocs_division_code} · ` : col.campus_code ? `${col.campus_code} · ` : ""}
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[10px] uppercase tracking-wider text-[#CCD3D9]/85 font-semibold truncate">
                               {col.building_code}
                               {col.floor_label ? ` · ${col.floor_label}` : ""}
                             </span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#3B4FBF]/40 text-white tabular-nums shrink-0">
-                              {count}
-                            </span>
-                          </div>
-                          <div className="font-bold text-white truncate mt-0.5 flex items-center justify-between gap-1.5">
-                            <span>{col.room_no}</span>
-                            {col.primary_class && (
-                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white/10 text-[#CCD3D9] whitespace-nowrap">
-                                {col.primary_class}
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setInspectingCol(col);
+                                }}
+                                className="p-0.5 rounded bg-white/15 hover:bg-white/25 !text-white border-0"
+                                title={`Inspect ${col.room_no} details`}
+                              >
+                                <HelpCircle className="w-3 h-3" />
+                              </button>
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#3B4FBF]/45 text-white tabular-nums">
+                                {count}
                               </span>
-                            )}
-                          </div>
-                          {col.primary_batch && (
-                            <div className="text-[10px] font-medium text-[#CCD3D9]/85 truncate mt-0.5">
-                              {col.primary_batch}
                             </div>
-                          )}
+                          </div>
+                          <div className="font-bold text-white text-xs truncate mt-0.5">
+                            {col.room_no}
+                          </div>
                         </th>
                       );
                     })}
@@ -2047,7 +1909,7 @@ export default function OcsMatrixPage() {
                                     type="button"
                                     onClick={() => openEditDrawer(slot)}
                                     title={slot.last_change_note || undefined}
-                                    className={`w-full text-left p-2.5 rounded-lg border btn-tactile transition-opacity ${
+                                    className={`w-full text-left p-2 rounded-lg border btn-tactile transition-opacity ${
                                       isMatch ? "opacity-100" : "opacity-25"
                                     } ${
                                       normalizedSearch && isMatch
@@ -2066,43 +1928,36 @@ export default function OcsMatrixPage() {
                                     }`}
                                   >
                                     <div className="flex items-center justify-between gap-1.5">
-                                      <span className="font-mono font-bold text-xs text-[#010440]">
+                                      <span className="font-mono font-bold text-xs text-[#010440] truncate">
                                         {slot.faculty_code || "UNASSIGNED"}
                                       </span>
                                       <span
-                                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[100px] ${
+                                        className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[92px] ${
                                           isChanged
                                             ? "bg-amber-200/75 text-amber-950"
                                             : "bg-[#99A637]/15 text-[#495113]"
                                         }`}
                                       >
-                                        {slot.short_class_label || (isRec ? "Recording" : "Class")}
+                                        {isRec && <Video className="w-2.5 h-2.5 text-[#99A637] shrink-0" />}
+                                        {slot.subject || (isRec ? "Recording" : "Class")}
                                       </span>
                                     </div>
 
-                                    <div className="cell-2line text-[11px] font-medium text-slate-700 mt-1">
-                                      {slot.batch_display || slot.subject || slot.task_type}
-                                    </div>
-
-                                    <div className="flex items-center justify-between mt-1 text-[10px] text-slate-500">
-                                      <span className="inline-flex items-center gap-1 truncate">
-                                        {isRec && <Video className="w-3 h-3 text-[#99A637]" />}
-                                        {slot.subject || "—"}
-                                        {slot.ocs_division_code ? ` · ${slot.ocs_division_code}` : ""}
+                                    <div className="flex items-center justify-between gap-1 mt-1 text-[11px] font-medium text-slate-700">
+                                      <span className="truncate">
+                                        {slot.batch_display || slot.short_class_label || slot.task_type}
                                       </span>
-                                      {isChanged && (
-                                        <span className="font-mono font-bold text-amber-900 shrink-0">
+                                      {clash ? (
+                                        <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
+                                          <AlertTriangle className="w-2.5 h-2.5" />
+                                          CLASH
+                                        </span>
+                                      ) : isChanged ? (
+                                        <span className="font-mono font-bold text-[9px] text-amber-900 shrink-0">
                                           {slot.status === "DRAFT" ? "DRAFT" : "EDITED"}
                                         </span>
-                                      )}
+                                      ) : null}
                                     </div>
-
-                                    {clash && (
-                                      <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-rose-700">
-                                        <AlertTriangle className="w-3 h-3" />
-                                        {slot.has_fac_clash ? "FAC CLASH" : "ROOM CLASH"}
-                                      </div>
-                                    )}
                                   </button>
                                 );
                               })}
@@ -2372,71 +2227,35 @@ export default function OcsMatrixPage() {
                   <label className="block text-xs font-semibold text-[#010440]">
                     Batch ({activeDrawerDivision.name})
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuickBatchOpen((v) => !v);
-                      setQuickBatchLabel(formShortLabel || (activeDrawerDivision.stream === "JEE" ? "XI-JEE (EM)" : "XI-NEET (EM)"));
-                    }}
+                  <Link
+                    href="/setup"
                     className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
                   >
-                    {quickBatchOpen ? "Cancel New Batch" : "+ Create Batch Here"}
-                  </button>
+                    Manage Batches in Setup →
+                  </Link>
                 </div>
 
-                {quickBatchOpen ? (
-                  <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 text-xs">
-                    <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                      Add New Batch under: {activeDrawerDivision.name}
-                    </div>
-                    <input
-                      type="text"
-                      value={quickBatchName}
-                      onChange={(e) => setQuickBatchName(e.target.value)}
-                      placeholder="Batch Name (e.g. N-Exponents Alpha (HM))"
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
-                    />
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={quickBatchLabel}
-                        onChange={(e) => setQuickBatchLabel(e.target.value)}
-                        placeholder="Class Label (e.g. XIII-NEET HM)"
-                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
-                      />
-                      <button
-                        type="button"
-                        disabled={quickBatchSaving || !quickBatchName.trim() || !quickBatchLabel.trim()}
-                        onClick={handleQuickCreateBatch}
-                        className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50"
-                      >
-                        {quickBatchSaving ? "Saving..." : "Save Batch"}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <select
-                    value={formBatchId}
-                    onChange={(e) => {
-                      const nextId = Number(e.target.value);
-                      setFormBatchId(nextId);
-                      const picked = divisionBatches.find((b) => b.id === nextId);
-                      if (picked) {
-                        setFormBatch(picked.name);
-                        setFormShortLabel(picked.short_class_label);
-                      }
-                    }}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium"
-                  >
-                    <option value={0}>-- Custom / Text Batch Display Below --</option>
-                    {divisionBatches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name} ({b.short_class_label})
-                        {b.ocs_division_code ? ` [${b.ocs_division_code}]` : ""}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <select
+                  value={formBatchId}
+                  onChange={(e) => {
+                    const nextId = Number(e.target.value);
+                    setFormBatchId(nextId);
+                    const picked = divisionBatches.find((b) => b.id === nextId);
+                    if (picked) {
+                      setFormBatch(picked.name);
+                      setFormShortLabel(picked.short_class_label);
+                    }
+                  }}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium"
+                >
+                  <option value={0}>-- Custom / Text Batch Display Below --</option>
+                  {divisionBatches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.short_class_label})
+                      {b.ocs_division_code ? ` [${b.ocs_division_code}]` : ""}
+                    </option>
+                  ))}
+                </select>
 
                 <input
                   type="text"
@@ -2858,241 +2677,235 @@ export default function OcsMatrixPage() {
         </div>
       )}
 
-      {/* Right Slide-Over Batch Creation & Division Placement Manager Drawer */}
-      {batchDrawerOpen && (
+      {/* ? Column Details Modal */}
+      {inspectingCol && (() => {
+        const bldView = matrix?.buildings_floor_view?.find(
+          (b) => b.building_id === inspectingCol.building_id
+        );
+        const flView = bldView?.floors.find(
+          (f) => f.floor_label === (inspectingCol.floor_label || "")
+        );
+        const colSlots = (matrix?.slots || []).filter(
+          (s) => s.room_id === inspectingCol.room_id
+        );
+        const pendingColEdits = colSlots.filter(
+          (s) => Boolean(s.has_unpublished_changes) || s.status === "DRAFT"
+        ).length;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-[#010440]/45 flex items-center justify-center p-4"
+            onClick={() => setInspectingCol(null)}
+          >
+            <div
+              className="bg-white rounded-xl border border-slate-200 max-w-md w-full overflow-hidden text-xs"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 bg-[#010440] text-white flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold">
+                    {inspectingCol.room_no} — Room Details
+                  </h3>
+                  <p className="text-[11px] text-[#CCD3D9]/85">
+                    {inspectingCol.building_code} · {inspectingCol.floor_label || "Unassigned Floor"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectingCol(null)}
+                  className="p-1 rounded border border-white/25 hover:border-white !text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-slate-500">Campus / Wing</div>
+                    <div className="font-bold text-[#010440] mt-0.5">
+                      {inspectingCol.campus_code || "—"}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-slate-500">OCS Division</div>
+                    <div className="font-bold text-[#010440] mt-0.5 truncate">
+                      {inspectingCol.ocs_division_name || inspectingCol.ocs_division_code || "—"}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-slate-500">Building &amp; Floor</div>
+                    <div className="font-bold text-[#010440] mt-0.5">
+                      {inspectingCol.building_name || inspectingCol.building_code} ·{" "}
+                      {inspectingCol.floor_label || "—"}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-slate-500">Room Type</div>
+                    <div className="font-bold text-[#010440] mt-0.5">
+                      {inspectingCol.room_type}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-slate-500">Primary Batch</div>
+                    <div className="font-bold text-[#010440] mt-0.5 truncate">
+                      {inspectingCol.primary_batch || "—"}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[10px] uppercase font-bold text-slate-500">Class Label</div>
+                    <div className="font-bold text-[#010440] mt-0.5">
+                      {inspectingCol.primary_class || "—"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-1.5">
+                  <div className="text-[10px] uppercase font-bold text-slate-500">
+                    Stationed Floor Incharge(s)
+                  </div>
+                  {flView && flView.floor_incharges.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {flView.floor_incharges.map((fi) => (
+                        <span
+                          key={fi.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#99A637]/15 border border-[#99A637]/40 text-[#010440] font-semibold"
+                        >
+                          <UserCheck className="w-3 h-3 text-[#495113]" />
+                          {fi.name} ({fi.scope_type})
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-slate-500">No floor incharge linked yet.</div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                  <div className="text-slate-600 tabular-nums">
+                    <strong className="text-[#010440]">{colSlots.length}</strong> scheduled slots
+                    {pendingColEdits > 0 && (
+                      <span className="ml-2 font-bold text-amber-800">
+                        ({pendingColEdits} pending)
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href="/setup"
+                      className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] font-semibold text-[#010440]"
+                    >
+                      Edit Floor/Room
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = inspectingCol;
+                        setInspectingCol(null);
+                        openCreateDrawer("08:00-09:20", target.room_id, target.building_id);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white font-semibold"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Slot
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ? Table Overview & Legend Modal */}
+      {tableInfoOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
-          onClick={() => setBatchDrawerOpen(false)}
+          className="fixed inset-0 z-50 bg-[#010440]/45 flex items-center justify-center p-4"
+          onClick={() => setTableInfoOpen(false)}
         >
           <div
-            className="bg-white h-full max-w-2xl w-full border-l border-slate-200 flex flex-col"
+            className="bg-white rounded-xl border border-slate-200 max-w-md w-full overflow-hidden text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 sm:px-5 py-3.5 bg-[#010440] text-white flex items-center justify-between gap-3">
+            <div className="px-4 py-3 bg-[#010440] text-white flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold">
-                  Manage Batches &amp; Division Placement
-                </h3>
-                <p className="text-[11px] text-[#CCD3D9]/85 mt-0.5">
-                  Create batches, choose exact Campus &amp; OCS Division placement, and assign class labels
+                <h3 className="text-sm font-bold">Schedule Table Overview</h3>
+                <p className="text-[11px] text-[#CCD3D9]/85">
+                  OCS Matrix Details for {scheduleDate}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setBatchDrawerOpen(false)}
-                className="p-1.5 rounded-[4px] border border-white/30 hover:border-white shrink-0"
+                onClick={() => setTableInfoOpen(false)}
+                className="p-1 rounded border border-white/25 hover:border-white !text-white"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto ocs-scroll p-4 sm:p-5 space-y-4">
-              <form
-                onSubmit={handleSaveManagedBatch}
-                className="p-3.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-3 text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-[#010440] uppercase text-[11px] tracking-wider">
-                    {batchEditingId ? `Edit Batch #${batchEditingId}` : "Create New Batch"}
-                  </h4>
-                  {batchEditingId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBatchEditingId(null);
-                        setBatchFormName("");
-                        setBatchFormCode("");
-                      }}
-                      className="text-[11px] text-[#3B4FBF] font-semibold hover:underline"
-                    >
-                      Switch to Create New
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <label className="space-y-1">
-                    <span className="font-semibold text-[#010440] block">Campus *</span>
-                    <select
-                      value={batchFormCampusId}
-                      onChange={(e) => {
-                        const cId = Number(e.target.value);
-                        setBatchFormCampusId(cId);
-                        const firstDiv = meta?.ocs_divisions.find((d) => d.campus_id === cId);
-                        setBatchFormDivisionId(firstDiv?.id || 0);
-                      }}
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
-                    >
-                      {(meta?.campuses || []).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.code} — {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold text-[#010440] block">
-                      Where to Add (OCS Division / Wing) *
-                    </span>
-                    <select
-                      required
-                      value={batchFormDivisionId}
-                      onChange={(e) => setBatchFormDivisionId(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
-                    >
-                      <option value={0}>-- Select Division --</option>
-                      {(meta?.ocs_divisions || [])
-                        .filter((d) => !batchFormCampusId || d.campus_id === batchFormCampusId)
-                        .map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name} ({d.stream})
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold text-[#010440] block">Batch Name *</span>
-                    <input
-                      type="text"
-                      required
-                      value={batchFormName}
-                      onChange={(e) => setBatchFormName(e.target.value)}
-                      placeholder="N-Exponents Alpha (HM)"
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="font-semibold text-[#010440] block">
-                      Class / Level Label *
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={batchFormClassLabel}
-                      onChange={(e) => setBatchFormClassLabel(e.target.value)}
-                      placeholder="XIII-NEET HM / XI-JEE (EM)"
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                    />
-                  </label>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={batchFormCode}
-                    onChange={(e) => setBatchFormCode(e.target.value)}
-                    placeholder="Optional Batch Code (auto-generated if blank)"
-                    className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={batchSaving || !batchFormDivisionId}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    {batchSaving
-                      ? "Saving..."
-                      : batchEditingId
-                      ? "Update Batch"
-                      : "Create Batch"}
-                  </button>
-                </div>
-              </form>
-
-              {batchFeedback && (
-                <div
-                  className={`px-3 py-2 rounded-[4px] border text-xs font-semibold ${
-                    batchFeedback.type === "ok"
-                      ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                      : "bg-rose-50 border-rose-200 text-rose-900"
-                  }`}
-                >
-                  {batchFeedback.text}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
-                  <input
-                    type="text"
-                    value={batchSearch}
-                    onChange={(e) => setBatchSearch(e.target.value)}
-                    placeholder="Filter managed batches by name, division, campus, or class..."
-                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white focus:border-[#3B4FBF] focus:outline-none"
-                  />
-                </div>
-
-                {batchesLoading ? (
-                  <LoadingState label="Loading batches directory..." compact />
-                ) : (
-                  <div className="border border-slate-200 rounded-[4px] overflow-x-auto ocs-scroll">
-                    <table className="w-full text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase">
-                        <tr>
-                          <th className="px-3 py-2">Batch Name</th>
-                          <th className="px-3 py-2">Class Label</th>
-                          <th className="px-3 py-2">Placement (Division)</th>
-                          <th className="px-3 py-2 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200/70">
-                        {managedBatches
-                          .filter((b) => {
-                            const q = batchSearch.trim().toLowerCase();
-                            if (!q) return true;
-                            return [
-                              b.name,
-                              b.code,
-                              b.short_class_label,
-                              b.campus_code,
-                              b.ocs_division_name,
-                            ]
-                              .filter(Boolean)
-                              .join(" ")
-                              .toLowerCase()
-                              .includes(q);
-                          })
-                          .map((b) => (
-                            <tr key={b.id} className="hover:bg-[#F6F8FA]">
-                              <td className="px-3 py-2">
-                                <div className="font-semibold text-[#010440]">{b.name}</div>
-                                <div className="text-[10px] font-mono text-slate-400">
-                                  {b.code} · {b.slots_count ?? 0} slot(s)
-                                  {b.is_active === false ? " · ARCHIVED" : ""}
-                                </div>
-                              </td>
-                              <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#495113]">
-                                {b.short_class_label}
-                              </td>
-                              <td className="px-3 py-2 whitespace-nowrap text-slate-600">
-                                {b.campus_code || "—"} · {b.ocs_division_name || b.ocs_division_code || "—"}
-                              </td>
-                              <td className="px-3 py-2 text-right whitespace-nowrap space-x-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => startEditManagedBatch(b)}
-                                  className="px-2 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] text-[11px] font-semibold text-[#010440] bg-white"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteManagedBatch(b)}
-                                  className="px-2 py-1 rounded-[4px] border border-rose-200 hover:border-rose-400 text-[11px] font-semibold text-rose-700 bg-white"
-                                >
-                                  {(b.slots_count ?? 0) > 0 ? "Archive" : "Delete"}
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
+            <div className="p-4 space-y-3">
+              <div className="grid grid-cols-2 gap-2.5 tabular-nums">
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-slate-500">Total Slots</div>
+                  <div className="text-base font-bold text-[#010440]">
+                    {matrix?.slots.length || 0}
                   </div>
-                )}
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-slate-500">Rooms Shown</div>
+                  <div className="text-base font-bold text-[#010440]">
+                    {visibleColumns.length} / {matrix?.columns.length || 0}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-slate-500">Time Windows</div>
+                  <div className="text-base font-bold text-[#010440]">
+                    {matrix?.time_rows.length || 0}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] uppercase font-bold text-slate-500">Clashes / Edits</div>
+                  <div className="text-base font-bold text-[#010440]">
+                    {clashCount} clash ·{" "}
+                    {matrix?.publication_meta?.unpublished_changes_count || 0} draft/edited
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200 space-y-2">
+                <div className="text-[10px] uppercase font-bold text-slate-500">
+                  Cell Highlight Guide
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded bg-white border border-slate-300" /> Published Slot
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300" /> Draft Slot
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded bg-sky-100 border border-sky-300" /> Edited Slot
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded bg-rose-100 border border-rose-300" /> Conflict / Clash
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                <Link
+                  href="/setup"
+                  className="text-xs font-semibold text-[#3B4FBF] hover:underline"
+                >
+                  Configure Buildings, Rooms &amp; Batches →
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setTableInfoOpen(false)}
+                  className="px-3 py-1.5 rounded-[4px] border-0 bg-[#010440] !text-white text-xs font-semibold"
+                >
+                  Close
+                </button>
               </div>
             </div>
           </div>

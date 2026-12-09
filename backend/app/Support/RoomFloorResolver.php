@@ -150,4 +150,21 @@ final class RoomFloorResolver
             'Common Area',
         ];
     }
+
+    public static function floorNumberForLabel(string $label): int
+    {
+        $norm = strtolower(trim($label));
+
+        return match ($norm) {
+            'basement' => -1,
+            'ground floor', 'old pcp block' => 0,
+            '1st floor', 'studio wing' => 1,
+            '2nd floor' => 2,
+            '3rd floor' => 3,
+            '4th floor' => 4,
+            '5th floor' => 5,
+            '6th floor' => 6,
+            default => preg_match('/^(\d+)/', $norm, $m) ? (int) $m[1] : 99,
+        };
+    }
 }

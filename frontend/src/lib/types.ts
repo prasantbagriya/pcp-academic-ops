@@ -682,3 +682,31 @@ export interface ReportsOverviewData {
     home_campus_code: string | null;
   }>;
 }
+
+export interface BuildingManagedItem {
+  id: number;
+  campus_id: number;
+  campus_code?: string | null;
+  campus_name?: string | null;
+  code: string;
+  name: string;
+  stream: "NEET" | "JEE" | "MIXED" | "ALL" | string;
+  sort_order: number;
+  rooms_count?: number;
+}
+
+export interface RoomManagedItem {
+  id: number;
+  campus_id: number;
+  campus_code?: string | null;
+  building_id: number;
+  building_code?: string | null;
+  building_name?: string | null;
+  room_no: string;
+  room_type: string;
+  floor_number: number;
+  floor_label: string;
+  capacity?: number | null;
+  is_active: boolean;
+  slots_count?: number;
+}

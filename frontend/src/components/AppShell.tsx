@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
   Bell,
+  Building2,
   CalendarDays,
   CheckSquare,
   ChevronLeft,
@@ -129,6 +130,15 @@ const NAV_ITEMS: NavItem[] = [
     icon: <Shield className="w-4 h-4 shrink-0" />,
     permissions: ["user_access_management"],
   },
+  {
+    href: "/setup",
+    label: "Buildings, Rooms & Batches",
+    mobileLabel: "Setup",
+    showOnMobileBar: false,
+    group: "Account & Admin",
+    icon: <Building2 className="w-4 h-4 shrink-0" />,
+    permissions: ["ocs_scheduler", "user_access_management"],
+  },
 ];
 
 export function AppShell({
@@ -151,6 +161,30 @@ export function AppShell({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLogs, setNotifLogs] = useState<NotificationLogItem[]>([]);
+  const [notifPubStatus, setNotifPubStatus] = useState<{
+    recommended_stage: string;
+    auto_stage_reason: string;
+    is_evening_window: boolean;
+    unpublished_changes_count: number;
+    latest_publication: {
+      stage: string;
+      slots_count: number;
+      notified_teachers_count: number;
+      published_by_name: string | null;
+      published_at: string | null;
+    } | null;
+  } | null>(null);
+  const [notifRecentPubs, setNotifRecentPubs] = useState<
+    Array<{
+      id: number;
+      schedule_date: string;
+      stage: string;
+      slots_count: number;
+      notified_teachers_count: number;
+      published_at: string;
+      campus?: { code: string } | null;
+    }>
+  >([]);
   const [notifLoading, setNotifLoading] = useState(false);
 
   const [pushReady, setPushReady] = useState(false);
@@ -165,8 +199,34 @@ export function AppShell({
     try {
       const res = await apiRequest<{
         success: boolean;
-        data: { notification_logs: NotificationLogItem[] };
+        data: {
+          publication_status?: {
+            recommended_stage: string;
+            auto_stage_reason: string;
+            is_evening_window: boolean;
+            unpublished_changes_count: number;
+            latest_publication: {
+              stage: string;
+              slots_count: number;
+              notified_teachers_count: number;
+              published_by_name: string | null;
+              published_at: string | null;
+            } | null;
+          } | null;
+          publications?: Array<{
+            id: number;
+            schedule_date: string;
+            stage: string;
+            slots_count: number;
+            notified_teachers_count: number;
+            published_at: string;
+            campus?: { code: string } | null;
+          }>;
+          notification_logs: NotificationLogItem[];
+        };
       }>("/notifications");
+      setNotifPubStatus(res.data.publication_status ?? null);
+      setNotifRecentPubs(res.data.publications || []);
       setNotifLogs(res.data.notification_logs || []);
     } catch {
       // ignore background notification fetch failure
@@ -641,7 +701,57 @@ export function AppShell({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto ocs-scroll p-4 bg-[#F6F8FA]">
+            <div className="flex-1 overflow-y-auto ocs-scroll p-4 bg-[#F6F8FA] space-y-3">
+              {notifPubStatus && (
+                <div
+                  className={`p-3 rounded-[4px] border text-xs space-y-1.5 ${
+                    notifPubStatus.unpublished_changes_count > 0
+                      ? "bg-amber-50/90 border-amber-300 text-amber-950"
+                      : "bg-white border-slate-200 text-[#010440]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 font-bold">
+                    <span>Schedule Publish Stage Status</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#010440] text-white font-mono text-[10px]">
+                      {notifPubStatus.recommended_stage}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">{notifPubStatus.auto_stage_reason}</p>
+                  {notifPubStatus.unpublished_changes_count > 0 && (
+                    <div className="text-[11px] font-semibold text-amber-900">
+                      {notifPubStatus.unpublished_changes_count} unpublished schedule change(s) pending.
+                    </div>
+                  )}
+                  {notifPubStatus.latest_publication && (
+                    <div className="text-[11px] font-mono text-[#4B71BF] pt-1 border-t border-slate-200/70">
+                      Last Published: {notifPubStatus.latest_publication.stage} (
+                      {notifPubStatus.latest_publication.slots_count} slots)
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {notifRecentPubs.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded-[4px] p-3 space-y-1.5 text-xs">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
+                    Recent OCS Publications
+                  </div>
+                  {notifRecentPubs.slice(0, 5).map((pub) => (
+                    <div
+                      key={pub.id}
+                      className="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-0 text-[11px]"
+                    >
+                      <span className="font-semibold text-[#010440]">
+                        {pub.campus?.code || "ALL"} · {pub.stage}
+                      </span>
+                      <span className="font-mono text-slate-500 tabular-nums">
+                        {pub.schedule_date} ({pub.slots_count} slots · {pub.notified_teachers_count} alerts)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {notifLoading ? (
                 <div className="py-10 text-center text-xs text-slate-500">
                   Loading notifications...

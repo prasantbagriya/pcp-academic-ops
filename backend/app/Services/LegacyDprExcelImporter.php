@@ -1212,20 +1212,16 @@ final class LegacyDprExcelImporter
     private function inferShortClassLabel(string $batchDisplay, string $campusCode, string $stream): string
     {
         $u = strtoupper($batchDisplay);
-        if (str_contains($u, 'IGNITER')) {
-            return '11th NEET';
+        $isJee = $stream === 'JEE' || str_contains($u, 'J-') || str_contains($u, 'JEE') || str_contains($u, 'TITAN') || str_contains($u, 'ZENITH') || str_contains($u, 'APEX');
+
+        if (str_contains($u, 'IGNITER') || str_contains($u, 'TITAN')) {
+            return $isJee ? '11th JEE' : '11th NEET';
         }
-        if (str_contains($u, 'EXPONENT')) {
-            return '12th NEET';
+        if (str_contains($u, 'EXPONENT') || str_contains($u, 'VENTURE') || str_contains($u, 'OPTIMUS') || str_contains($u, 'SPARTAN') || str_contains($u, '360') || str_contains($u, 'ZENITH') || str_contains($u, 'APEX')) {
+            return $isJee ? '12th JEE' : '12th NEET';
         }
-        if (str_contains($u, 'STRIKER') || str_contains($u, 'VEN')) {
-            return 'Target NEET';
-        }
-        if (str_contains($u, 'TITAN')) {
-            return '11th JEE';
-        }
-        if (str_contains($u, 'ZENITH') || str_contains($u, 'APEX')) {
-            return '12th JEE';
+        if (str_contains($u, 'STRIKER') || str_contains($u, 'REVOLTER') || str_contains($u, 'VEN')) {
+            return $isJee ? 'Target JEE' : 'Target NEET';
         }
         if (str_contains($u, 'VIII') || str_contains($u, '8TH')) {
             return '8th Pre-Fdn';

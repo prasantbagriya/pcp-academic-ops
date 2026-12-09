@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Enums\UserRole;
+use App\Models\Batch;
+use App\Models\Building;
+use App\Models\Campus;
+use App\Models\OcsDivision;
+use App\Models\OcsSlot;
+use App\Models\Room;
+use App\Models\User;
+use App\Services\LegacyDprExcelImporter;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use ReflectionMethod;
+use Tests\TestCase;
+
+final class InfrastructureManagementTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private Campus $parc;
+
+    private OcsDivision $parcJee;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        app(LegacyDprExcelImporter::class)->ensureTopologyAndBaseAccounts();
+
+        $this->admin = User::query()->where('email', 'pandey@pcp.edu')->firstOrFail();
+        $this->parc = Campus::query()->where('code', 'PARC')->firstOrFail();
+        $this->parcJee = OcsDivision::query()->where('code', 'PARC_JEE')->firstOrFail();
+    }
+
+    public function test_admin_can_crud_buildings_and_rooms_with_explicit_floors(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        // Create Building
+        $createBld = $this->postJson('/api/v1/ocs/buildings', [
+            'campus_id' => $this->parc->id,
+            'code' => 'B9',
+            'name' => 'Test Annex B9',
+            'stream' => 'JEE',
+            'sort_order' => 88,
+        ]);
+        $createBld->assertStatus(201);
+        $bldId = (int) $createBld->json('data.building.id');
+
+        // Update Building
+        $this->putJson("/api/v1/ocs/buildings/{$bldId}", [
+            'name' => 'Academic Block B9',
+            'stream' => 'MIXED',
+        ])->assertOk()
+            ->assertJsonPath('data.building.name', 'Academic Block B9')
+            ->assertJsonPath('data.building.stream', 'MIXED');
+
+        // Create Room with explicit floor assignment
+        $createRoom = $this->postJson('/api/v1/ocs/rooms', [
+            'campus_id' => $this->parc->id,
+            'building_id' => $bldId,
+            'room_no' => 'B9-402',
+            'room_type' => 'CLASSROOM',
+            'floor_label' => '4th Floor',
+            'capacity' => 110,
+        ]);
+        $createRoom->assertStatus(201)
+            ->assertJsonPath('data.room.floor_label', '4th Floor')
+            ->assertJsonPath('data.room.floor_number', 4);
+        $roomId = (int) $createRoom->json('data.room.id');
+
+        // Building cannot be deleted while room exists
+        $this->deleteJson("/api/v1/ocs/buildings/{$bldId}")
+            ->assertStatus(422);
+
+        // Filter rooms by floor_label
+        $this->getJson("/api/v1/ocs/rooms?building_id={$bldId}&floor_label=".urlencode('4th Floor'))
+            ->assertOk()
+            ->assertJsonCount(1, 'data.rooms')
+            ->assertJsonPath('data.rooms.0.room_no', 'B9-402');
+
+        // Update room to Ground Floor
+        $this->putJson("/api/v1/ocs/rooms/{$roomId}", [
+            'floor_label' => 'Ground Floor',
+            'capacity' => 125,
+        ])->assertOk()
+            ->assertJsonPath('data.room.floor_label', 'Ground Floor')
+            ->assertJsonPath('data.room.floor_number', 0);
+
+        // Delete empty room, then delete empty building
+        $this->deleteJson("/api/v1/ocs/rooms/{$roomId}")
+            ->assertOk()
+            ->assertJsonPath('archived', false);
+
+        $this->deleteJson("/api/v1/ocs/buildings/{$bldId}")
+            ->assertOk();
+    }
+
+    public function test_deleting_used_room_archives_instead_of_dropping(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $b5 = Building::query()->where('campus_id', $this->parc->id)->where('code', 'B5')->firstOrFail();
+        $room = Room::query()->create([
+            'campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_no' => 'B5-ARCHIVE-TEST',
+            'room_type' => 'CLASSROOM',
+            'floor_number' => 2,
+            'floor_label' => '2nd Floor',
+            'is_active' => true,
+        ]);
+
+        OcsSlot::query()->create([
+            'schedule_date' => '2026-12-08',
+            'weekday' => 'Tue',
+            'ocs_division_id' => $this->parcJee->id,
+            'campus_id' => $this->parc->id,
+            'execution_campus_id' => $this->parc->id,
+            'building_id' => $b5->id,
+            'room_id' => $room->id,
+            'batch_display' => 'J-Igniters Phase-Alpha (EM)',
+            'short_class_label' => '11th JEE',
+            'subject' => 'Physics',
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+            'duration_minutes' => 80,
+            'status' => 'DRAFT',
+        ]);
+
+        $this->deleteJson("/api/v1/ocs/rooms/{$room->id}")
+            ->assertOk()
+            ->assertJsonPath('archived', true);
+
+        $this->assertFalse((bool) $room->fresh()->is_active);
+    }
+
+    public function test_teacher_cannot_manage_infrastructure_and_notifications_include_pub_status(): void
+    {
+        $teacher = new User([
+            'name' => 'Teacher Guard',
+            'email' => 'guard.infra@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $teacher->role = UserRole::TEACHER;
+        $teacher->campus_id = $this->parc->id;
+        $teacher->save();
+
+        Sanctum::actingAs($teacher);
+        $this->getJson('/api/v1/ocs/buildings')->assertStatus(403);
+        $this->postJson('/api/v1/ocs/rooms', [])->assertStatus(403);
+        $this->getJson('/api/v1/notifications')
+            ->assertOk()
+            ->assertJsonPath('data.publication_status', null);
+
+        Sanctum::actingAs($this->admin);
+        $this->getJson('/api/v1/notifications?date=2026-12-08')
+            ->assertOk()
+            ->assertJsonStructure([
+                'success',
+                'data' => [
+                    'notification_logs',
+                    'publications',
+                    'publication_status' => [
+                        'recommended_stage',
+                        'auto_stage_reason',
+                        'is_evening_window',
+                        'unpublished_changes_count',
+                    ],
+                ],
+            ]);
+    }
+
+    public function test_jee_batch_short_label_inference_and_migration_repair(): void
+    {
+        $importer = app(LegacyDprExcelImporter::class);
+        $ref = new ReflectionMethod($importer, 'inferShortClassLabel');
+        $ref->setAccessible(true);
+
+        $this->assertSame('11th JEE', $ref->invoke($importer, 'J-Igniters Phase-Alpha (EM)', 'PARC', 'JEE'));
+        $this->assertSame('12th JEE', $ref->invoke($importer, 'J-Ventures Beta (EM)', 'PARC', 'JEE'));
+        $this->assertSame('11th NEET', $ref->invoke($importer, 'N-Igniters Phase-Alpha (EM)', 'PARC', 'NEET'));
+
+        $brokenBatch = Batch::query()->create([
+            'campus_id' => $this->parc->id,
+            'ocs_division_id' => $this->parcJee->id,
+            'code' => 'J_IGN_REPAIR_TEST',
+            'name' => 'J-Igniters Phase-Test (EM)',
+            'short_class_label' => '11th NEET',
+            'is_active' => true,
+        ]);
+
+        $migration = require database_path('migrations/2026_12_09_100001_fix_jee_batch_short_labels.php');
+        $migration->up();
+
+        $this->assertSame('11th JEE', $brokenBatch->fresh()->short_class_label);
+    }
+}

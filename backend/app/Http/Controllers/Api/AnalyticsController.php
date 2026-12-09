@@ -11,6 +11,7 @@ use App\Models\NotificationLog;
 use App\Models\SchedulePublication;
 use App\Services\DutyHoursCalculatorService;
 use App\Services\LegacyDprExcelImporter;
+use App\Services\SchedulePublicationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -22,6 +23,7 @@ final class AnalyticsController extends Controller
     public function __construct(
         private readonly DutyHoursCalculatorService $dutyService,
         private readonly LegacyDprExcelImporter $importer,
+        private readonly SchedulePublicationService $publicationService,
     ) {}
 
     public function daily(Request $request): JsonResponse
@@ -95,9 +97,18 @@ final class AnalyticsController extends Controller
             });
         }
 
+        $statusDate = (is_string($date) && $date !== '')
+            ? $date
+            : now('Asia/Kolkata')->toDateString();
+
+        $publicationStatus = $user->hasPermission('ocs_scheduler', 'audit_alerts')
+            ? $this->publicationService->recommendedStageForDate($statusDate)
+            : null;
+
         return response()->json([
             'success' => true,
             'data' => [
+                'publication_status' => $publicationStatus,
                 'publications' => $pubQuery->limit(25)->get(),
                 'notification_logs' => $logQuery->limit(100)->get(),
             ],
