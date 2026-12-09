@@ -36,7 +36,14 @@ final class MetaController extends Controller
         $buildings = $canViewTopology ? Building::query()->with('campus')->orderBy('sort_order')->get() : [];
         $rooms = $canViewTopology ? Room::query()->with(['campus', 'building'])->orderBy('room_no')->get() : [];
         $divisions = $canViewTopology ? OcsDivision::query()->with('campus')->orderBy('sort_order')->get() : [];
-        $batches = $canViewTopology ? Batch::query()->with('campus')->orderBy('short_class_label')->orderBy('name')->get() : [];
+        $batches = $canViewTopology
+            ? Batch::query()
+                ->with(['campus:id,code', 'ocsDivision:id,code,name'])
+                ->where('is_active', true)
+                ->orderBy('short_class_label')
+                ->orderBy('name')
+                ->get()
+            : [];
         $faculty = $canViewDirectoryData
             ? Faculty::query()
                 ->with(['homeCampus', 'campusAssignments.campus'])

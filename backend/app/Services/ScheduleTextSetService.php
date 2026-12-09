@@ -398,7 +398,7 @@ final class ScheduleTextSetService
                     'faculty_id' => $row['faculty_id'],
                     'batch_display' => $row['batch_display'],
                     'short_class_label' => $row['short_class_label'],
-                    'subject' => $row['subject'],
+                    'subject' => $row['subject'] ?? $row['faculty_subject'],
                     'task_type' => $row['task_type'],
                     'execution_campus_id' => $row['execution_campus_id'],
                     'start_time' => $startTime,
@@ -415,6 +415,18 @@ final class ScheduleTextSetService
                 if ($refId !== null && $existingSlots->has($refId)) {
                     /** @var OcsSlot $slot */
                     $slot = $existingSlots->get($refId);
+                    if ($slot->faculty_id !== $row['faculty_id']) {
+                        $prevFacSubj = (string) ($slot->faculty?->subject ?? '');
+                        $prevSlotSubj = (string) ($slot->subject ?? '');
+                        $submitted = (string) ($row['subject'] ?? '');
+                        if (
+                            $submitted === ''
+                            || strcasecmp($submitted, $prevSlotSubj) === 0
+                            || strcasecmp($submitted, $prevFacSubj) === 0
+                        ) {
+                            $payload['subject'] = $row['faculty_subject'];
+                        }
+                    }
                     $slot->update($payload);
                     $updated++;
                 } else {
@@ -739,6 +751,7 @@ final class ScheduleTextSetService
 
             $rawFacToken = trim($parts[4]);
             $facultyId = null;
+            $facultySubject = null;
             if ($rawFacToken !== '' && $rawFacToken !== '-' && ! in_array(strtoupper($rawFacToken), ['UNASSIGNED', 'NONE'], true)) {
                 $facUpper = strtoupper($rawFacToken);
                 $facObj = $facByCode->get($facUpper) ?? $facByEmp->get($facUpper);
@@ -751,6 +764,7 @@ final class ScheduleTextSetService
                     continue;
                 }
                 $facultyId = $facObj->id;
+                $facultySubject = $facObj->subject ? trim($facObj->subject) : null;
             }
 
             $taskType = $this->parseTaskType($parts[5]);
@@ -804,6 +818,7 @@ final class ScheduleTextSetService
                 'building_id' => $building->id,
                 'room_id' => $roomId,
                 'faculty_id' => $facultyId,
+                'faculty_subject' => $facultySubject,
                 'task_type' => $taskType->value,
                 'batch_display' => $batchDisplay ? mb_substr($batchDisplay, 0, 128) : null,
                 'short_class_label' => $shortLabel ? mb_substr($shortLabel, 0, 64) : null,

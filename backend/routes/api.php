@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AnalyticsController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\FacultyDprController;
 use App\Http\Controllers\Api\FloorMonitoringController;
 use App\Http\Controllers\Api\MetaController;
@@ -59,6 +60,10 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/ocs/text-set', [OcsMatrixController::class, 'textSet']);
             Route::post('/ocs/clone-set', [OcsMatrixController::class, 'cloneSet']);
             Route::post('/ocs/apply-text-set', [OcsMatrixController::class, 'applyTextSet']);
+            Route::get('/ocs/batches', [BatchController::class, 'index']);
+            Route::post('/ocs/batches', [BatchController::class, 'store']);
+            Route::put('/ocs/batches/{batch}', [BatchController::class, 'update']);
+            Route::delete('/ocs/batches/{batch}', [BatchController::class, 'destroy']);
             Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash']);
             Route::post('/ocs/slots', [OcsMatrixController::class, 'store']);
             Route::put('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'update']);

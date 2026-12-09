@@ -48,10 +48,18 @@ export interface OcsDivision {
 export interface Batch {
   id: number;
   campus_id: number;
+  campus_code?: string | null;
+  campus_name?: string | null;
   ocs_division_id: number | null;
+  ocs_division_code?: string | null;
+  ocs_division_name?: string | null;
   code: string;
   name: string;
   short_class_label: string;
+  is_active?: boolean;
+  slots_count?: number;
+  campus?: Campus;
+  ocs_division?: OcsDivision | null;
 }
 
 export interface FacultySummary {

@@ -14,8 +14,10 @@ use App\Http\Requests\CloneOcsSetRequest;
 use App\Http\Requests\PublishScheduleRequest;
 use App\Http\Requests\StoreOcsSlotRequest;
 use App\Models\AuditTrail;
+use App\Models\Batch;
 use App\Models\Building;
 use App\Models\Campus;
+use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
@@ -323,19 +325,20 @@ final class OcsMatrixController extends Controller
 
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+        $resolvedMeta = $this->resolveBatchAndSubject($data);
 
         $slot = OcsSlot::query()->create([
-            'ocs_division_id' => $data['ocs_division_id'] ?? null,
+            'ocs_division_id' => $resolvedMeta['ocs_division_id'],
             'schedule_date' => $data['schedule_date'],
             'weekday' => $dateObj->dayOfWeekIso,
             'campus_id' => (int) $data['campus_id'],
             'building_id' => (int) $data['building_id'],
             'room_id' => $data['room_id'] ?? null,
-            'batch_id' => $data['batch_id'] ?? null,
-            'batch_display' => $data['batch_display'] ?? null,
-            'short_class_label' => $data['short_class_label'] ?? null,
+            'batch_id' => $resolvedMeta['batch_id'],
+            'batch_display' => $resolvedMeta['batch_display'],
+            'short_class_label' => $resolvedMeta['short_class_label'],
             'faculty_id' => $data['faculty_id'] ?? null,
-            'subject' => $data['subject'] ?? null,
+            'subject' => $resolvedMeta['subject'],
             'task_type' => $taskType->value,
             'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
             'start_time' => $startTime,
@@ -446,19 +449,20 @@ final class OcsMatrixController extends Controller
 
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+        $resolvedMeta = $this->resolveBatchAndSubject($data, $oldSlot);
 
         $ocsSlot->update([
-            'ocs_division_id' => $data['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
+            'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
             'schedule_date' => $data['schedule_date'],
             'weekday' => $dateObj->dayOfWeekIso,
             'campus_id' => (int) $data['campus_id'],
             'building_id' => (int) $data['building_id'],
             'room_id' => $data['room_id'] ?? null,
-            'batch_id' => $data['batch_id'] ?? null,
-            'batch_display' => $data['batch_display'] ?? null,
-            'short_class_label' => $data['short_class_label'] ?? null,
+            'batch_id' => $resolvedMeta['batch_id'],
+            'batch_display' => $resolvedMeta['batch_display'],
+            'short_class_label' => $resolvedMeta['short_class_label'],
             'faculty_id' => $data['faculty_id'] ?? null,
-            'subject' => $data['subject'] ?? null,
+            'subject' => $resolvedMeta['subject'],
             'task_type' => $taskType->value,
             'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
             'start_time' => $startTime,
@@ -717,6 +721,69 @@ final class OcsMatrixController extends Controller
         }
 
         return true;
+    }
+
+    /**
+     * Resolve Batch entity metadata and enforce Faculty -> Subject synchronization on create/teacher swap.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{
+     *   ocs_division_id: ?int,
+     *   batch_id: ?int,
+     *   batch_display: ?string,
+     *   short_class_label: ?string,
+     *   subject: ?string
+     * }
+     */
+    private function resolveBatchAndSubject(array $data, ?OcsSlot $oldSlot = null): array
+    {
+        $divisionId = isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null;
+        $batchId = isset($data['batch_id']) ? (int) $data['batch_id'] : null;
+        $batchDisplay = isset($data['batch_display']) && trim((string) $data['batch_display']) !== ''
+            ? trim((string) $data['batch_display'])
+            : null;
+        $shortLabel = isset($data['short_class_label']) && trim((string) $data['short_class_label']) !== ''
+            ? trim((string) $data['short_class_label'])
+            : null;
+
+        if ($batchId !== null) {
+            $batch = Batch::query()->find($batchId);
+            if ($batch !== null) {
+                $divisionId ??= $batch->ocs_division_id;
+                $batchDisplay ??= $batch->name;
+                $shortLabel ??= $batch->short_class_label;
+            }
+        }
+
+        $newFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
+        $newFaculty = $newFacultyId !== null ? Faculty::query()->find($newFacultyId) : null;
+        $submittedSubject = isset($data['subject']) && trim((string) $data['subject']) !== ''
+            ? trim((string) $data['subject'])
+            : null;
+
+        if ($oldSlot === null) {
+            $resolvedSubject = $submittedSubject ?? ($newFaculty?->subject ? trim($newFaculty->subject) : null);
+        } else {
+            $oldFaculty = $oldSlot->faculty;
+            if ($oldFaculty?->id !== $newFaculty?->id) {
+                $matchesOld = $submittedSubject === null
+                    || strcasecmp($submittedSubject, trim((string) ($oldSlot->subject ?? ''))) === 0
+                    || strcasecmp($submittedSubject, trim((string) ($oldFaculty?->subject ?? ''))) === 0;
+                $resolvedSubject = $matchesOld
+                    ? ($newFaculty?->subject ? trim($newFaculty->subject) : null)
+                    : $submittedSubject;
+            } else {
+                $resolvedSubject = $submittedSubject ?? ($newFaculty?->subject ? trim($newFaculty->subject) : null);
+            }
+        }
+
+        return [
+            'ocs_division_id' => $divisionId,
+            'batch_id' => $batchId,
+            'batch_display' => $batchDisplay,
+            'short_class_label' => $shortLabel,
+            'subject' => $resolvedSubject,
+        ];
     }
 
     /**

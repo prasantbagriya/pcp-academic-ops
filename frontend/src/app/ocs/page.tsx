@@ -21,6 +21,7 @@ import {
   Table2,
   Trash2,
   UserCheck,
+  Users,
   Video,
   X,
 } from "lucide-react";
@@ -30,6 +31,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
+  Batch,
   BootstrapData,
   ClashDetails,
   OcsDivision,
@@ -202,9 +204,31 @@ export default function OcsMatrixPage() {
   const [formBuildingId, setFormBuildingId] = useState<number>(0);
   const [formRoomId, setFormRoomId] = useState<number>(0);
   const [formFacultyId, setFormFacultyId] = useState<string>("");
+  const [formBatchId, setFormBatchId] = useState<number>(0);
   const [formBatch, setFormBatch] = useState("");
   const [formShortLabel, setFormShortLabel] = useState("");
   const [formSubject, setFormSubject] = useState("");
+  const [quickBatchOpen, setQuickBatchOpen] = useState(false);
+  const [quickBatchName, setQuickBatchName] = useState("");
+  const [quickBatchLabel, setQuickBatchLabel] = useState("");
+  const [quickBatchSaving, setQuickBatchSaving] = useState(false);
+
+  // Managed Batches Drawer State
+  const [batchDrawerOpen, setBatchDrawerOpen] = useState(false);
+  const [managedBatches, setManagedBatches] = useState<Batch[]>([]);
+  const [batchesLoading, setBatchesLoading] = useState(false);
+  const [batchSearch, setBatchSearch] = useState("");
+  const [batchEditingId, setBatchEditingId] = useState<number | null>(null);
+  const [batchFormCampusId, setBatchFormCampusId] = useState<number>(0);
+  const [batchFormDivisionId, setBatchFormDivisionId] = useState<number>(0);
+  const [batchFormName, setBatchFormName] = useState("");
+  const [batchFormClassLabel, setBatchFormClassLabel] = useState("");
+  const [batchFormCode, setBatchFormCode] = useState("");
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchFeedback, setBatchFeedback] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
   const [formTaskType, setFormTaskType] = useState<TaskType>("OFFLINE_CLASS");
   const [formExecCampusId, setFormExecCampusId] = useState<string>("");
   const [formStartTime, setFormStartTime] = useState("08:00");
@@ -242,10 +266,22 @@ export default function OcsMatrixPage() {
   const [cloneMode, setCloneMode] = useState<"REPLACE_SCOPE" | "APPEND_ONLY">("REPLACE_SCOPE");
   const [cloning, setCloning] = useState(false);
 
+  const refreshBootstrap = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
+      setMeta(res.data);
+      return res.data;
+    } catch {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     if (!user) return;
+    let cancelled = false;
     apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap")
       .then((res) => {
+        if (cancelled) return;
         setMeta(res.data);
         if (
           res.data.available_dates.length > 0 &&
@@ -255,6 +291,9 @@ export default function OcsMatrixPage() {
         }
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
 
   const loadMatrix = useCallback(async () => {
@@ -318,6 +357,18 @@ export default function OcsMatrixPage() {
   const divisionBuildings = useMemo(() => {
     if (!meta || !activeDrawerDivision) return [];
     return meta.buildings.filter((b) => b.campus_id === activeDrawerDivision.campus_id);
+  }, [meta, activeDrawerDivision]);
+
+  const divisionBatches = useMemo(() => {
+    if (!meta || !activeDrawerDivision) return [];
+    return [...(meta.batches || [])]
+      .filter((b) => b.campus_id === activeDrawerDivision.campus_id)
+      .sort((a, b) => {
+        const aExact = a.ocs_division_id === activeDrawerDivision.id ? 0 : 1;
+        const bExact = b.ocs_division_id === activeDrawerDivision.id ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        return a.name.localeCompare(b.name);
+      });
   }, [meta, activeDrawerDivision]);
 
   const { slotLookup, roomSlotCounts, clashCount } = useMemo(() => {
@@ -441,9 +492,13 @@ export default function OcsMatrixPage() {
     setFormBuildingId(presetBuildingId || defaultRoom?.building_id || divBuildings[0]?.id || 0);
     setFormRoomId(presetRoomId || defaultRoom?.id || 0);
     setFormFacultyId("");
+    setFormBatchId(0);
     setFormBatch("");
     setFormShortLabel(matchedDiv.stream === "JEE" ? "11th JEE" : "11th NEET");
     setFormSubject("");
+    setQuickBatchOpen(false);
+    setQuickBatchName("");
+    setQuickBatchLabel("");
     setFormTaskType("OFFLINE_CLASS");
     setFormExecCampusId(String(matchedDiv.campus_id));
     if (presetTimeKey && presetTimeKey.includes("-")) {
@@ -465,9 +520,13 @@ export default function OcsMatrixPage() {
     setFormBuildingId(slot.building_id);
     setFormRoomId(slot.room_id || 0);
     setFormFacultyId(slot.faculty_id ? String(slot.faculty_id) : "");
+    setFormBatchId(slot.batch_id || 0);
     setFormBatch(slot.batch_display || "");
     setFormShortLabel(slot.short_class_label || "");
     setFormSubject(slot.subject || "");
+    setQuickBatchOpen(false);
+    setQuickBatchName("");
+    setQuickBatchLabel("");
     setFormTaskType(slot.task_type);
     setFormExecCampusId(String(slot.execution_campus_id || slot.campus_id));
     setFormStartTime(slot.start_time);
@@ -489,6 +548,7 @@ export default function OcsMatrixPage() {
       campus_id: activeDrawerDivision.campus_id,
       building_id: formBuildingId,
       room_id: formRoomId || null,
+      batch_id: formBatchId > 0 ? formBatchId : null,
       batch_display: formBatch || null,
       short_class_label: formShortLabel || null,
       faculty_id: formFacultyId ? Number(formFacultyId) : null,
@@ -554,6 +614,133 @@ export default function OcsMatrixPage() {
       });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function loadManagedBatches() {
+    setBatchesLoading(true);
+    try {
+      const res = await apiRequest<{ success: boolean; data: { batches: Batch[] } }>("/ocs/batches");
+      setManagedBatches(res.data.batches || []);
+    } finally {
+      setBatchesLoading(false);
+    }
+  }
+
+  function openBatchDrawer() {
+    const defaultDiv =
+      division || filteredDivisions[0] || meta?.ocs_divisions[0] || null;
+    setBatchEditingId(null);
+    setBatchFormCampusId(defaultDiv?.campus_id || meta?.campuses[0]?.id || 0);
+    setBatchFormDivisionId(defaultDiv?.id || 0);
+    setBatchFormName("");
+    setBatchFormClassLabel(defaultDiv?.stream === "JEE" ? "XI-JEE (EM)" : "XI-NEET (EM)");
+    setBatchFormCode("");
+    setBatchFeedback(null);
+    setBatchDrawerOpen(true);
+    void loadManagedBatches();
+  }
+
+  function startEditManagedBatch(b: Batch) {
+    setBatchEditingId(b.id);
+    setBatchFormCampusId(b.campus_id);
+    setBatchFormDivisionId(b.ocs_division_id || 0);
+    setBatchFormName(b.name);
+    setBatchFormClassLabel(b.short_class_label);
+    setBatchFormCode(b.code);
+    setBatchFeedback(null);
+  }
+
+  async function handleQuickCreateBatch() {
+    if (!activeDrawerDivision || !quickBatchName.trim() || !quickBatchLabel.trim()) return;
+    setQuickBatchSaving(true);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        message?: string;
+        data: { batch: Batch };
+      }>("/ocs/batches", {
+        method: "POST",
+        body: JSON.stringify({
+          campus_id: activeDrawerDivision.campus_id,
+          ocs_division_id: activeDrawerDivision.id,
+          name: quickBatchName.trim(),
+          short_class_label: quickBatchLabel.trim(),
+        }),
+      });
+      const created = res.data.batch;
+      await refreshBootstrap();
+      setFormBatchId(created.id);
+      setFormBatch(created.name);
+      setFormShortLabel(created.short_class_label);
+      setQuickBatchOpen(false);
+      setQuickBatchName("");
+      setQuickBatchLabel("");
+      setStatusBanner({
+        type: "ok",
+        text: res.message || `Batch '${created.name}' created & selected.`,
+      });
+    } catch (err) {
+      setStatusBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to create batch.",
+      });
+    } finally {
+      setQuickBatchSaving(false);
+    }
+  }
+
+  async function handleSaveManagedBatch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!batchFormDivisionId || !batchFormName.trim() || !batchFormClassLabel.trim()) return;
+    setBatchSaving(true);
+    setBatchFeedback(null);
+    try {
+      const body = {
+        campus_id: batchFormCampusId || null,
+        ocs_division_id: batchFormDivisionId,
+        name: batchFormName.trim(),
+        short_class_label: batchFormClassLabel.trim(),
+        ...(batchFormCode.trim() ? { code: batchFormCode.trim().toUpperCase() } : {}),
+      };
+      const res = batchEditingId
+        ? await apiRequest<{ success: boolean; message: string }>(
+            `/ocs/batches/${batchEditingId}`,
+            { method: "PUT", body: JSON.stringify(body) }
+          )
+        : await apiRequest<{ success: boolean; message: string }>("/ocs/batches", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+      setBatchEditingId(null);
+      setBatchFormName("");
+      setBatchFormCode("");
+      setBatchFeedback({ type: "ok", text: res.message });
+      await Promise.all([loadManagedBatches(), refreshBootstrap(), loadMatrix()]);
+    } catch (err) {
+      setBatchFeedback({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to save batch.",
+      });
+    } finally {
+      setBatchSaving(false);
+    }
+  }
+
+  async function handleDeleteManagedBatch(b: Batch) {
+    setBatchFeedback(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>(
+        `/ocs/batches/${b.id}`,
+        { method: "DELETE" }
+      );
+      setBatchFeedback({ type: "ok", text: res.message });
+      await Promise.all([loadManagedBatches(), refreshBootstrap(), loadMatrix()]);
+    } catch (err) {
+      setBatchFeedback({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to remove batch.",
+      });
     }
   }
 
@@ -1179,7 +1366,7 @@ export default function OcsMatrixPage() {
                 </label>
               )}
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {viewMode === "pdf" && (
                   <button
                     type="button"
@@ -1190,6 +1377,15 @@ export default function OcsMatrixPage() {
                     Print Sheet
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={openBatchDrawer}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/60 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                  Batches ({meta?.batches.length || 0})
+                </button>
 
                 <button
                   type="button"
@@ -2177,9 +2373,10 @@ export default function OcsMatrixPage() {
                 <select
                   value={formFacultyId}
                   onChange={(e) => {
-                    setFormFacultyId(e.target.value);
-                    const f = meta?.faculty.find((item) => String(item.id) === e.target.value);
-                    if (f?.subject && !formSubject) setFormSubject(f.subject);
+                    const nextFacId = e.target.value;
+                    setFormFacultyId(nextFacId);
+                    const f = meta?.faculty.find((item) => String(item.id) === nextFacId);
+                    setFormSubject(f?.subject ? f.subject : "");
                   }}
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
@@ -2208,7 +2405,10 @@ export default function OcsMatrixPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Subject
+                    Subject{" "}
+                    <span className="text-[10px] font-normal text-[#4B71BF]">
+                      (Auto-synced on teacher change)
+                    </span>
                   </label>
                   <input
                     type="text"
@@ -2220,15 +2420,82 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#010440] mb-1">
-                  Batch Display
-                </label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-[#010440]">
+                    Batch ({activeDrawerDivision.name})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickBatchOpen((v) => !v);
+                      setQuickBatchLabel(formShortLabel || (activeDrawerDivision.stream === "JEE" ? "XI-JEE (EM)" : "XI-NEET (EM)"));
+                    }}
+                    className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
+                  >
+                    {quickBatchOpen ? "Cancel New Batch" : "+ Create Batch Here"}
+                  </button>
+                </div>
+
+                {quickBatchOpen ? (
+                  <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 text-xs">
+                    <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                      Add New Batch under: {activeDrawerDivision.name}
+                    </div>
+                    <input
+                      type="text"
+                      value={quickBatchName}
+                      onChange={(e) => setQuickBatchName(e.target.value)}
+                      placeholder="Batch Name (e.g. N-Exponents Alpha (HM))"
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={quickBatchLabel}
+                        onChange={(e) => setQuickBatchLabel(e.target.value)}
+                        placeholder="Class Label (e.g. XIII-NEET HM)"
+                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={quickBatchSaving || !quickBatchName.trim() || !quickBatchLabel.trim()}
+                        onClick={handleQuickCreateBatch}
+                        className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                      >
+                        {quickBatchSaving ? "Saving..." : "Save Batch"}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <select
+                    value={formBatchId}
+                    onChange={(e) => {
+                      const nextId = Number(e.target.value);
+                      setFormBatchId(nextId);
+                      const picked = divisionBatches.find((b) => b.id === nextId);
+                      if (picked) {
+                        setFormBatch(picked.name);
+                        setFormShortLabel(picked.short_class_label);
+                      }
+                    }}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium"
+                  >
+                    <option value={0}>-- Custom / Text Batch Display Below --</option>
+                    {divisionBatches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.short_class_label})
+                        {b.ocs_division_code ? ` [${b.ocs_division_code}]` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
                 <input
                   type="text"
                   value={formBatch}
                   onChange={(e) => setFormBatch(e.target.value)}
-                  placeholder="N-Igniters Phase-I Alpha"
+                  placeholder="Batch Display Label (auto-filled from selected batch)"
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
                 />
               </div>
@@ -2640,6 +2907,247 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Right Slide-Over Batch Creation & Division Placement Manager Drawer */}
+      {batchDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
+          onClick={() => setBatchDrawerOpen(false)}
+        >
+          <div
+            className="bg-white h-full max-w-2xl w-full border-l border-slate-200 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 bg-[#010440] text-white flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold">
+                  Manage Batches &amp; Division Placement
+                </h3>
+                <p className="text-[11px] text-[#CCD3D9]/85 mt-0.5">
+                  Create batches, choose exact Campus &amp; OCS Division placement, and assign class labels
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchDrawerOpen(false)}
+                className="p-1.5 rounded-[4px] border border-white/30 hover:border-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto ocs-scroll p-4 sm:p-5 space-y-4">
+              <form
+                onSubmit={handleSaveManagedBatch}
+                className="p-3.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-[#010440] uppercase text-[11px] tracking-wider">
+                    {batchEditingId ? `Edit Batch #${batchEditingId}` : "Create New Batch"}
+                  </h4>
+                  {batchEditingId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBatchEditingId(null);
+                        setBatchFormName("");
+                        setBatchFormCode("");
+                      }}
+                      className="text-[11px] text-[#3B4FBF] font-semibold hover:underline"
+                    >
+                      Switch to Create New
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#010440] block">Campus *</span>
+                    <select
+                      value={batchFormCampusId}
+                      onChange={(e) => {
+                        const cId = Number(e.target.value);
+                        setBatchFormCampusId(cId);
+                        const firstDiv = meta?.ocs_divisions.find((d) => d.campus_id === cId);
+                        setBatchFormDivisionId(firstDiv?.id || 0);
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+                    >
+                      {(meta?.campuses || []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} — {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#010440] block">
+                      Where to Add (OCS Division / Wing) *
+                    </span>
+                    <select
+                      required
+                      value={batchFormDivisionId}
+                      onChange={(e) => setBatchFormDivisionId(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+                    >
+                      <option value={0}>-- Select Division --</option>
+                      {(meta?.ocs_divisions || [])
+                        .filter((d) => !batchFormCampusId || d.campus_id === batchFormCampusId)
+                        .map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.stream})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#010440] block">Batch Name *</span>
+                    <input
+                      type="text"
+                      required
+                      value={batchFormName}
+                      onChange={(e) => setBatchFormName(e.target.value)}
+                      placeholder="N-Exponents Alpha (HM)"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#010440] block">
+                      Class / Level Label *
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={batchFormClassLabel}
+                      onChange={(e) => setBatchFormClassLabel(e.target.value)}
+                      placeholder="XIII-NEET HM / XI-JEE (EM)"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={batchFormCode}
+                    onChange={(e) => setBatchFormCode(e.target.value)}
+                    placeholder="Optional Batch Code (auto-generated if blank)"
+                    className="flex-1 min-w-[200px] px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={batchSaving || !batchFormDivisionId}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {batchSaving
+                      ? "Saving..."
+                      : batchEditingId
+                      ? "Update Batch"
+                      : "Create Batch"}
+                  </button>
+                </div>
+              </form>
+
+              {batchFeedback && (
+                <div
+                  className={`px-3 py-2 rounded-[4px] border text-xs font-semibold ${
+                    batchFeedback.type === "ok"
+                      ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                      : "bg-rose-50 border-rose-200 text-rose-900"
+                  }`}
+                >
+                  {batchFeedback.text}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
+                  <input
+                    type="text"
+                    value={batchSearch}
+                    onChange={(e) => setBatchSearch(e.target.value)}
+                    placeholder="Filter managed batches by name, division, campus, or class..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white focus:border-[#3B4FBF] focus:outline-none"
+                  />
+                </div>
+
+                {batchesLoading ? (
+                  <LoadingState label="Loading batches directory..." compact />
+                ) : (
+                  <div className="border border-slate-200 rounded-[4px] overflow-x-auto ocs-scroll">
+                    <table className="w-full text-left text-xs tabular-nums">
+                      <thead className="bg-[#010440] text-white text-[10px] uppercase">
+                        <tr>
+                          <th className="px-3 py-2">Batch Name</th>
+                          <th className="px-3 py-2">Class Label</th>
+                          <th className="px-3 py-2">Placement (Division)</th>
+                          <th className="px-3 py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70">
+                        {managedBatches
+                          .filter((b) => {
+                            const q = batchSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return [
+                              b.name,
+                              b.code,
+                              b.short_class_label,
+                              b.campus_code,
+                              b.ocs_division_name,
+                            ]
+                              .filter(Boolean)
+                              .join(" ")
+                              .toLowerCase()
+                              .includes(q);
+                          })
+                          .map((b) => (
+                            <tr key={b.id} className="hover:bg-[#F6F8FA]">
+                              <td className="px-3 py-2">
+                                <div className="font-semibold text-[#010440]">{b.name}</div>
+                                <div className="text-[10px] font-mono text-slate-400">
+                                  {b.code} · {b.slots_count ?? 0} slot(s)
+                                  {b.is_active === false ? " · ARCHIVED" : ""}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#495113]">
+                                {b.short_class_label}
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-slate-600">
+                                {b.campus_code || "—"} · {b.ocs_division_name || b.ocs_division_code || "—"}
+                              </td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap space-x-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditManagedBatch(b)}
+                                  className="px-2 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] text-[11px] font-semibold text-[#010440] bg-white"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteManagedBatch(b)}
+                                  className="px-2 py-1 rounded-[4px] border border-rose-200 hover:border-rose-400 text-[11px] font-semibold text-rose-700 bg-white"
+                                >
+                                  {(b.slots_count ?? 0) > 0 ? "Archive" : "Delete"}
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
