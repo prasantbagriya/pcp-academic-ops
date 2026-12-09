@@ -844,6 +844,20 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             [$this->b4->id, $pircBld->id, $b5->id],
             $expandRes->json('data.user.assigned_building_ids')
         );
+
+        // Master PDF is strictly restricted to institutional All-Faculty roles; Floor & Building Incharges receive 403
+        Sanctum::actingAs($this->floorUser, [UserRole::FLOOR_INCHARGE->value]);
+        $this->get('/api/v1/reports/master-pdf?date_from=2026-12-08&date_to=2026-12-08')
+            ->assertStatus(403);
+
+        Sanctum::actingAs($biUser, [UserRole::BUILDING_INCHARGE->value]);
+        $this->get('/api/v1/reports/master-pdf?date_from=2026-12-08&date_to=2026-12-08')
+            ->assertStatus(403);
+
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+        $masterPdfRes = $this->get('/api/v1/reports/master-pdf?date_from=2026-12-08&date_to=2026-12-08')
+            ->assertOk();
+        $this->assertStringStartsWith('%PDF-', (string) $masterPdfRes->getContent());
     }
 
     public function test_unauthenticated_api_request_without_json_accept_returns_401(): void

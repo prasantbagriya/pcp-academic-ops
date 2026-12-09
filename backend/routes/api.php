@@ -54,7 +54,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/reports/export-csv', [ReportController::class, 'exportCsv'])
             ->middleware('perm:reports_self,reports_all_faculty,floor_manager,building_incharge');
         Route::get('/reports/master-pdf', [ReportController::class, 'masterPdf'])
-            ->middleware('perm:reports_all_faculty,floor_manager,building_incharge');
+            ->middleware('perm:reports_all_faculty');
         Route::get('/reports/floor-building', [ReportController::class, 'floorBuildingOversight'])
             ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
 

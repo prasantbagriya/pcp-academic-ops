@@ -342,7 +342,13 @@ export function ReportsWorkspace({
   );
   const isPureBuildingOversight =
     userHasPermission(user, "building_incharge") && !canAllFaculty && !user.faculty;
-  const canMasterPdf = userHasPermission(user, "reports_all_faculty", "floor_manager");
+  const isPureFloorOversight =
+    userHasPermission(user, "floor_manager") &&
+    !canAllFaculty &&
+    !user.faculty &&
+    !userHasPermission(user, "building_incharge");
+  const isPureOversightMode = isPureBuildingOversight || isPureFloorOversight;
+  const canMasterPdf = userHasPermission(user, "reports_all_faculty");
   const canExportExcel = userHasPermission(user, "audit_alerts");
   const canSwitchScope = canAllFaculty && !forcedFacultyId;
 
@@ -362,7 +368,7 @@ export function ReportsWorkspace({
   const [error, setError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ReportSubTab>(
-    isPureBuildingOversight ? "floor_building" : "visuals"
+    isPureOversightMode ? "floor_building" : "visuals"
   );
   const [floorOversight, setFloorOversight] = useState<FloorBuildingOversightPayload | null>(null);
   const [floorOversightLoading, setFloorOversightLoading] = useState(false);
@@ -380,6 +386,10 @@ export function ReportsWorkspace({
     : "";
 
   const loadReport = useCallback(async () => {
+    if (isPureOversightMode) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -410,7 +420,7 @@ export function ReportsWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [canAllFaculty, forcedFacultyId, scope, effectiveFacultyId, campusId, dateFrom, dateTo, selectedFacultyId]);
+  }, [isPureOversightMode, canAllFaculty, forcedFacultyId, scope, effectiveFacultyId, campusId, dateFrom, dateTo, selectedFacultyId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -436,6 +446,8 @@ export function ReportsWorkspace({
         data: FloorBuildingOversightPayload;
       }>(`/reports/floor-building?${qs.toString()}`);
       setFloorOversight(res.data);
+      if (res.data.week_start) setDateFrom((prev) => prev || res.data.week_start);
+      if (res.data.week_end) setDateTo((prev) => prev || res.data.week_end);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load floor & building report.");
     } finally {
@@ -445,7 +457,7 @@ export function ReportsWorkspace({
 
   useEffect(() => {
     if (!canFloorBuilding) return;
-    if (activeTab !== "floor_building" && !isPureBuildingOversight) return;
+    if (activeTab !== "floor_building" && !isPureOversightMode) return;
     let cancelled = false;
     Promise.resolve().then(() => {
       if (!cancelled) void loadFloorOversight();
@@ -453,11 +465,11 @@ export function ReportsWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [canFloorBuilding, activeTab, isPureBuildingOversight, loadFloorOversight]);
+  }, [canFloorBuilding, activeTab, isPureOversightMode, loadFloorOversight]);
 
   function applyPreset(preset: PeriodPreset) {
     setPeriodPreset(preset);
-    const anchorStr = dateTo || data?.date_to || "2026-12-08";
+    const anchorStr = dateTo || floorOversight?.week_end || data?.date_to || "2026-12-08";
     const anchor = new Date(`${anchorStr}T00:00:00Z`);
     if (Number.isNaN(anchor.getTime())) return;
 
@@ -602,6 +614,9 @@ export function ReportsWorkspace({
   }
 
   const tabOptions = useMemo(() => {
+    if (isPureFloorOversight) {
+      return [{ id: "floor_building" as ReportSubTab, label: "My Floor Submission & Error Report" }];
+    }
     if (isPureBuildingOversight) {
       return [{ id: "floor_building" as ReportSubTab, label: "Building & Floor Oversight" }];
     }
@@ -631,6 +646,7 @@ export function ReportsWorkspace({
     }
     return items;
   }, [
+    isPureFloorOversight,
     isPureBuildingOversight,
     canFloorBuilding,
     canAllFaculty,
@@ -675,10 +691,20 @@ export function ReportsWorkspace({
     }));
   }, [data, periodPreset]);
 
+  const showTopActionRow =
+    canSwitchScope ||
+    Boolean(data?.selected_faculty) ||
+    (!canAllFaculty && !isPureOversightMode) ||
+    canMasterPdf ||
+    canExportExcel;
+  const showAdminSelectors =
+    (canSwitchScope && scope === "INDIVIDUAL") || (canAllFaculty && !forcedFacultyId);
+
   return (
     <div className="space-y-4">
       {/* Controls & Granularity Toolbar */}
-      <div className="card-clean rounded-md p-3.5 bg-white space-y-3">
+      <div className="card-clean rounded-md p-3.5 bg-white space-y-2.5">
+        {showTopActionRow && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           {canSwitchScope && (
             <div className="flex flex-wrap items-center justify-start gap-1.5">
@@ -710,7 +736,7 @@ export function ReportsWorkspace({
           )}
 
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 w-full lg:w-auto">
-            {(data?.selected_faculty || !canAllFaculty) && (
+            {(data?.selected_faculty || (!canAllFaculty && !isPureOversightMode)) && (
               <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#010440] text-white text-xs font-semibold truncate min-w-0">
                   {data?.selected_faculty
@@ -773,119 +799,122 @@ export function ReportsWorkspace({
             )}
           </div>
         </div>
+        )}
 
-        {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom — STRICT 1 LINE ON MOBILE */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 pt-2 border-t border-slate-200/60">
-          <span className="text-[10px] font-bold uppercase text-[#4B71BF] shrink-0">
-            Report Period:
-          </span>
-          <div className="grid grid-cols-4 gap-1 w-full sm:w-auto sm:flex sm:flex-wrap sm:gap-1.5">
-            {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => applyPreset(p)}
-                className={`px-1 sm:px-3 py-1.5 rounded-[4px] text-[11px] sm:text-xs font-semibold capitalize border text-center whitespace-nowrap btn-tactile ${
-                  periodPreset === p
-                    ? "bg-[#010440] text-white border-[#010440]"
-                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
+        {/* Admin Selectors (shown cleanly above the 1-line Period + Date Range bar when applicable) */}
+        {showAdminSelectors && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs pt-2 border-t border-slate-200/60">
+            {canSwitchScope && scope === "INDIVIDUAL" && (
+              <label className="space-y-1 sm:col-span-1 lg:col-span-2">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                  Select Teacher
+                </span>
+                <select
+                  value={selectedFacultyId}
+                  onChange={(e) => setSelectedFacultyId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                >
+                  {(data?.faculty_options || []).map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {canAllFaculty && !forcedFacultyId && (
+              <label className="space-y-1 sm:col-span-1 lg:col-span-2">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                  Campus Filter
+                </span>
+                <select
+                  value={campusId}
+                  onChange={(e) => setCampusId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+                >
+                  <option value="">All Campuses</option>
+                  {(data?.campuses || []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.code} — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
-        </div>
+        )}
 
-        {/* Selectors & Parallel Date Range Row */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 text-xs items-end">
-          {canSwitchScope && scope === "INDIVIDUAL" && (
-            <label className="space-y-1 lg:col-span-3">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                Select Teacher
-              </span>
-              <select
-                value={selectedFacultyId}
-                onChange={(e) => setSelectedFacultyId(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
-              >
-                {(data?.faculty_options || []).map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          {canAllFaculty && !forcedFacultyId && (
-            <label className="space-y-1 lg:col-span-3">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                Campus Filter
-              </span>
-              <select
-                value={campusId}
-                onChange={(e) => setCampusId(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
-              >
-                <option value="">All Campuses</option>
-                {(data?.campuses || []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} — {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          <div
-            className={`grid grid-cols-2 gap-2 ${
-              canSwitchScope && scope === "INDIVIDUAL"
-                ? "lg:col-span-4"
-                : canAllFaculty && !forcedFacultyId
-                ? "lg:col-span-6"
-                : "lg:col-span-9"
-            }`}
-          >
-            <label className="space-y-1 min-w-0">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
-                <CalendarRange className="w-3 h-3 shrink-0" /> From Date
-              </span>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => {
-                  setPeriodPreset("custom");
-                  setDateFrom(e.target.value);
-                }}
-                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
-              />
-            </label>
-
-            <label className="space-y-1 min-w-0">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
-                <CalendarRange className="w-3 h-3 shrink-0" /> To Date
-              </span>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => {
-                  setPeriodPreset("custom");
-                  setDateTo(e.target.value);
-                }}
-                className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
-              />
-            </label>
+        {/* Single-Line Desktop Control Bar: Report Period + From Date + To Date + Generate Report */}
+        <div
+          className={`flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 text-xs ${
+            showTopActionRow || showAdminSelectors ? "pt-2.5 border-t border-slate-200/60" : ""
+          }`}
+        >
+          {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom — STRICT 1 LINE ON MOBILE */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 shrink-0">
+            <span className="text-[10px] font-bold uppercase text-[#4B71BF] shrink-0 whitespace-nowrap">
+              <span className="hidden xl:inline sm:inline lg:hidden">Report </span>Period:
+            </span>
+            <div className="grid grid-cols-4 gap-1 w-full sm:w-auto sm:flex sm:items-center sm:gap-1">
+              {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => applyPreset(p)}
+                  className={`px-1 sm:px-2.5 lg:px-2 xl:px-2.5 py-1.5 rounded-[4px] text-[11px] sm:text-xs font-semibold capitalize border text-center whitespace-nowrap btn-tactile ${
+                    periodPreset === p
+                      ? "bg-[#010440] text-white border-[#010440]"
+                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className={canSwitchScope && scope === "INDIVIDUAL" ? "lg:col-span-2" : "lg:col-span-3"}>
+          {/* Dates + Generate Report Inline on Desktop (1 line), 2-Col + Button on Mobile */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 lg:gap-1.5 xl:gap-2 min-w-0 lg:shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 lg:gap-1.5 xl:gap-2 min-w-0">
+              <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <CalendarRange className="w-3 h-3 sm:hidden xl:inline shrink-0" /> From Date
+                </span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => {
+                    setPeriodPreset("custom");
+                    setDateFrom(e.target.value);
+                  }}
+                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs"
+                />
+              </label>
+
+              <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <CalendarRange className="w-3 h-3 sm:hidden xl:inline shrink-0" /> To Date
+                </span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => {
+                    setPeriodPreset("custom");
+                    setDateTo(e.target.value);
+                  }}
+                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs"
+                />
+              </label>
+            </div>
+
             <button
               type="button"
               onClick={() => {
-                void loadReport();
+                if (!isPureOversightMode) void loadReport();
                 if (canFloorBuilding) void loadFloorOversight();
               }}
-              className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
+              className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 px-3 lg:px-2.5 xl:px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
             >
               <Filter className="w-3.5 h-3.5" />
               Generate Report
@@ -900,13 +929,13 @@ export function ReportsWorkspace({
         </div>
       )}
 
-      {loading && !data && !isPureBuildingOversight ? (
+      {loading && !data && !isPureOversightMode ? (
         <LoadingState label="Building visual & tabular reports..." compact />
       ) : (
-        ((data && k) || isPureBuildingOversight) && (
+        ((data && k) || isPureOversightMode) && (
           <>
             {/* Headline KPI Grid */}
-            {!isPureBuildingOversight && k && (
+            {!isPureOversightMode && k && (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 tabular-nums">
               <div className="card-clean rounded-md p-3 bg-white">
                 <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Scope</div>
@@ -971,7 +1000,14 @@ export function ReportsWorkspace({
               <div className="p-3.5 sm:p-4 space-y-4">
                 {currentTab === "floor_building" ? (
                   floorOversightLoading && !floorOversight ? (
-                    <LoadingState label="Computing Building & Floor Oversight Report..." compact />
+                    <LoadingState
+                      label={
+                        isPureFloorOversight
+                          ? "Computing My Floor Submission & Error Report..."
+                          : "Computing Building & Floor Oversight Report..."
+                      }
+                      compact
+                    />
                   ) : floorOversight ? (
                     <FloorBuildingOversightView
                       report={floorOversight}
@@ -982,7 +1018,9 @@ export function ReportsWorkspace({
                     />
                   ) : (
                     <div className="p-6 text-center text-xs text-slate-500">
-                      Select a period or click Generate Report to inspect Building &amp; Floor oversight data.
+                      {isPureFloorOversight
+                        ? "Select a period or click Generate Report to view your floor submission and error breakdown."
+                        : "Select a period or click Generate Report to inspect Building & Floor oversight data."}
                     </div>
                   )
                 ) : !data || !k ? null : currentTab === "visuals" ? (

@@ -31,14 +31,14 @@ export function FloorBuildingOversightView({
           <div>
             <strong>
               {isAnonymousSelf
-                ? "Anonymous Compliance Report:"
+                ? "My Floor Submission & Error Report:"
                 : report.viewer_mode === "BUILDING_INCHARGE_OVERSIGHT"
-                ? "Building Incharge Oversight:"
+                ? "Building Incharge Floor Oversight:"
                 : "Admin Building & Floor Oversight:"}
             </strong>{" "}
             {isAnonymousSelf
-              ? "Shows your weekly missed submissions, incomplete class exits, and teacher objection totals (including timing disputes) — teacher names and peer details remain strictly hidden."
-              : "Compare Floor Incharges, building compliance, missed exits, and objection totals across buildings (teacher identities stay redacted for objective floor QA)."}
+              ? "Tracks slots submitted by you — completed logs, missed submissions, out-time pending entries, submitted mistakes (wrong time, status, or room), and total resolutions received. Teacher names and other floors stay hidden."
+              : "Compare Floor Incharges, building submission compliance, missed out-times, and resolution error counts across buildings (teacher identities stay redacted)."}
           </div>
         </div>
 
@@ -129,7 +129,9 @@ export function FloorBuildingOversightView({
         </div>
 
         <div className="card-clean rounded-[4px] p-3 bg-white">
-          <div className="text-[10px] font-bold uppercase text-emerald-700">Completed Exits</div>
+          <div className="text-[10px] font-bold uppercase text-emerald-700">
+            {isAnonymousSelf ? "Logs Completed" : "Completed Exits"}
+          </div>
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.completed_submissions_count}
           </div>
@@ -143,62 +145,66 @@ export function FloorBuildingOversightView({
           <div className="text-xl font-bold text-rose-700 mt-1 tabular-nums">
             {report.kpis.not_submitted_count}
           </div>
-          <div className="text-[10px] text-slate-500">Zero log recorded</div>
+          <div className="text-[10px] text-slate-500">Missed · zero log</div>
         </div>
 
         <div className="card-clean rounded-[4px] p-3 bg-white">
-          <div className="text-[10px] font-bold uppercase text-amber-700">Exit Missing</div>
+          <div className="text-[10px] font-bold uppercase text-amber-700">Out-Time Pending</div>
           <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">
             {report.kpis.missing_exit_count}
           </div>
-          <div className="text-[10px] text-slate-500">Out-Time not filed</div>
+          <div className="text-[10px] text-slate-500">Class exit not submitted</div>
         </div>
 
         <div className="card-clean rounded-[4px] p-3 bg-white">
-          <div className="text-[10px] font-bold uppercase text-rose-700">Late Before Next</div>
+          <div className="text-[10px] font-bold uppercase text-rose-700">Submitted Late</div>
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.missed_before_next_class_count}
           </div>
-          <div className="text-[10px] text-slate-500">Overdue past next start</div>
+          <div className="text-[10px] text-slate-500">Past next class start</div>
         </div>
 
         <div className="card-clean rounded-[4px] p-3 bg-white">
-          <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Teacher Objections</div>
+          <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Resolutions Received</div>
           <div className="text-xl font-bold text-[#010440] mt-1 tabular-nums">
             {report.kpis.resolutions_raised_count}
           </div>
           <div className="text-[10px] text-[#3B4FBF] font-bold">
-            Timing: {report.kpis.timing_objections_count} · Approved: {report.kpis.approved_corrections_count}
+            Wrong Time: {report.kpis.timing_objections_count} · Errors: {report.kpis.approved_corrections_count}
           </div>
         </div>
       </div>
 
-      {/* Objection Breakdown & Accuracy */}
+      {/* Submitted Error Breakdown & Accuracy */}
       <div className="card-clean rounded-[4px] p-3.5 bg-white grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <div className="space-y-2">
-          <div className="font-bold text-[#010440]">Teacher Objection Categories (Anonymous Counts)</div>
+          <div className="font-bold text-[#010440]">
+            {isAnonymousSelf
+              ? "Submitted Data Error Breakdown"
+              : "Submitted Error Categories (Redacted)"}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-              <span className="font-medium text-slate-700">Timing Errors</span>
+              <span className="font-medium text-slate-700">Wrong Time Logged</span>
               <strong className="text-[#3B4FBF] tabular-nums">{report.kpis.timing_objections_count}</strong>
             </div>
             <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-              <span className="font-medium text-slate-700">Status Errors</span>
+              <span className="font-medium text-slate-700">Wrong Status Logged</span>
               <strong className="text-[#010440] tabular-nums">{report.kpis.status_objections_count}</strong>
             </div>
             <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-              <span className="font-medium text-slate-700">Schedule Errors</span>
+              <span className="font-medium text-slate-700">Slot / Room Errors</span>
               <strong className="text-[#010440] tabular-nums">{report.kpis.schedule_objections_count}</strong>
             </div>
             <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center justify-between">
-              <span className="font-medium text-slate-700">Credit Disputes</span>
+              <span className="font-medium text-slate-700">Duration Errors</span>
               <strong className="text-[#010440] tabular-nums">{report.kpis.credit_disputes_count}</strong>
             </div>
           </div>
         </div>
 
         <div className="space-y-2">
-          <div className="font-bold text-[#010440]">Accountability &amp; Verification Status</div>
+          <div className="font-bold text-[#010440]">Submission Accuracy &amp; Review Status</div>
           <div className="grid grid-cols-3 gap-2">
             <div className="p-2.5 rounded-[4px] bg-emerald-50 border border-emerald-200 text-center">
               <div className="text-[10px] font-bold text-emerald-800 uppercase">Accuracy</div>
@@ -207,13 +213,13 @@ export function FloorBuildingOversightView({
               </div>
             </div>
             <div className="p-2.5 rounded-[4px] bg-amber-50 border border-amber-200 text-center">
-              <div className="text-[10px] font-bold text-amber-800 uppercase">Pending AH</div>
+              <div className="text-[10px] font-bold text-amber-800 uppercase">Under Review</div>
               <div className="text-base font-bold text-amber-900 tabular-nums mt-0.5">
                 {report.kpis.pending_objections_count}
               </div>
             </div>
             <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-center">
-              <div className="text-[10px] font-bold text-rose-800 uppercase">Approved Corr.</div>
+              <div className="text-[10px] font-bold text-rose-800 uppercase">Confirmed Errors</div>
               <div className="text-base font-bold text-rose-900 tabular-nums mt-0.5">
                 {report.kpis.approved_corrections_count}
               </div>
@@ -239,8 +245,8 @@ export function FloorBuildingOversightView({
                   <th className="px-3 py-2 text-center">Assigned Slots</th>
                   <th className="px-3 py-2 text-center">Completed</th>
                   <th className="px-3 py-2 text-center">Not Submitted</th>
-                  <th className="px-3 py-2 text-center">Exit Missing</th>
-                  <th className="px-3 py-2 text-center">Objections (Timing)</th>
+                  <th className="px-3 py-2 text-center">Out-Time Pending</th>
+                  <th className="px-3 py-2 text-center">Resolutions (Time)</th>
                   <th className="px-3 py-2 text-right">Compliance</th>
                 </tr>
               </thead>
@@ -309,8 +315,8 @@ export function FloorBuildingOversightView({
                   <th className="px-3 py-2 text-center">Assigned Slots</th>
                   <th className="px-3 py-2 text-center">Completed</th>
                   <th className="px-3 py-2 text-center">Not Submitted</th>
-                  <th className="px-3 py-2 text-center">Exit Missing</th>
-                  <th className="px-3 py-2 text-center">Objections</th>
+                  <th className="px-3 py-2 text-center">Out-Time Pending</th>
+                  <th className="px-3 py-2 text-center">Resolutions</th>
                   <th className="px-3 py-2 text-right">Compliance</th>
                 </tr>
               </thead>
@@ -378,9 +384,9 @@ export function FloorBuildingOversightView({
                   <th className="px-3 py-2 text-center">Assigned</th>
                   <th className="px-3 py-2 text-center">Completed</th>
                   <th className="px-3 py-2 text-center">Not Submitted</th>
-                  <th className="px-3 py-2 text-center">Exit Missing</th>
-                  <th className="px-3 py-2 text-center">Late Next Class</th>
-                  <th className="px-3 py-2 text-center">Objections (Timing)</th>
+                  <th className="px-3 py-2 text-center">Out-Time Pending</th>
+                  <th className="px-3 py-2 text-center">Submitted Late</th>
+                  <th className="px-3 py-2 text-center">Resolutions (Time)</th>
                   <th className="px-3 py-2 text-right">Compliance</th>
                 </tr>
               </thead>
@@ -440,7 +446,9 @@ export function FloorBuildingOversightView({
       {/* Day-Wise Breakdown Table */}
       <div className="card-clean rounded-[4px] overflow-hidden bg-white">
         <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
-          Day-Wise Log &amp; Objection Counts ({report.week_label})
+          {isAnonymousSelf
+            ? `Day-Wise Floor Submission & Error Summary (${report.week_label})`
+            : `Day-Wise Floor Log & Error Counts (${report.week_label})`}
         </div>
         <div className="overflow-x-auto ocs-scroll">
           <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
@@ -450,10 +458,10 @@ export function FloorBuildingOversightView({
                 <th className="px-3 py-2 text-center">Assigned</th>
                 <th className="px-3 py-2 text-center">Submitted</th>
                 <th className="px-3 py-2 text-center">Not Submitted</th>
-                <th className="px-3 py-2 text-center">Exit Missing</th>
-                <th className="px-3 py-2 text-center">Missed Next</th>
+                <th className="px-3 py-2 text-center">Out-Time Pending</th>
+                <th className="px-3 py-2 text-center">Submitted Late</th>
                 <th className="px-3 py-2 text-center">Resolutions</th>
-                <th className="px-3 py-2 text-center">Timing Obj.</th>
+                <th className="px-3 py-2 text-center">Wrong Time</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -484,7 +492,7 @@ export function FloorBuildingOversightView({
       {showLedger && !isAnonymousSelf && report.floor_logs_ledger.length > 0 && (
         <div className="card-clean rounded-[4px] overflow-hidden bg-white">
           <div className="px-4 py-2.5 border-b border-slate-200 bg-[#F6F8FA] text-xs font-bold text-[#010440]">
-            Floor Submissions &amp; Class Exit Ledger (Latest {report.floor_logs_ledger.length} entries)
+            Floor Submissions &amp; Out-Time Ledger (Latest {report.floor_logs_ledger.length} entries)
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
@@ -495,7 +503,7 @@ export function FloorBuildingOversightView({
                   <th className="px-3 py-2">Batch / Activity</th>
                   <th className="px-3 py-2">Floor Incharge</th>
                   <th className="px-3 py-2">Entry / Exit Log</th>
-                  <th className="px-3 py-2 text-right">Objections</th>
+                  <th className="px-3 py-2 text-right">Errors (Time)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">

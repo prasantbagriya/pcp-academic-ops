@@ -134,7 +134,7 @@ final class ReportController extends Controller
     public function masterPdf(Request $request): Response
     {
         $user = $request->user();
-        if (! $user->hasPermission('reports_all_faculty', 'floor_manager')) {
+        if (! $user->hasPermission('reports_all_faculty')) {
             abort(403, 'Only permitted managers or Academic Head can generate consolidated master PDF.');
         }
 
