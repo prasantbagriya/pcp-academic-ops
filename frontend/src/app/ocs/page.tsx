@@ -11,7 +11,6 @@ import {
   Download,
   ExternalLink,
   FileText,
-  HelpCircle,
   Layers,
   LayoutGrid,
   Plus,
@@ -1901,10 +1900,10 @@ export default function OcsMatrixPage() {
                         <button
                           type="button"
                           onClick={() => setTableInfoOpen(true)}
-                          className="p-0.5 rounded bg-white/15 hover:bg-white/25 !text-white border-0"
+                          className="w-[18px] h-[18px] rounded-full bg-transparent border border-white/30 hover:border-white/60 text-[10px] font-bold leading-none !text-[#CCD3D9] hover:!text-white inline-flex items-center justify-center"
                           title="Inspect schedule overview & legend"
                         >
-                          <HelpCircle className="w-3.5 h-3.5" />
+                          ?
                         </button>
                       </div>
                     </th>
@@ -1929,10 +1928,10 @@ export default function OcsMatrixPage() {
                                   e.stopPropagation();
                                   setInspectingCol(col);
                                 }}
-                                className="p-0.5 rounded bg-white/15 hover:bg-white/25 !text-white border-0"
+                                className="w-4 h-4 rounded-full bg-transparent border border-white/30 hover:border-white/60 text-[10px] font-bold leading-none !text-[#CCD3D9] hover:!text-white inline-flex items-center justify-center"
                                 title={`Inspect ${col.room_no} details`}
                               >
-                                <HelpCircle className="w-3 h-3" />
+                                ?
                               </button>
                               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#3B4FBF]/45 text-white tabular-nums">
                                 {count}
