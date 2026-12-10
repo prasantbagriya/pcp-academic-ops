@@ -12,6 +12,7 @@ use App\Enums\UserRole;
 use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
+use App\Models\FacultyCampusAssignment;
 use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
 use App\Models\OcsDivision;
@@ -691,6 +692,22 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         $rkrAdmin->save();
         $originalPasswordHash = $rkrAdmin->password;
 
+        // Pre-seed stale extra campus assignment on MM (e.g. from older workbook) to ensure FLR ALL CAMPUS aligns wings cleanly
+        $otherCampus = Campus::query()->firstOrCreate(['code' => 'OTHER'], ['name' => 'Other Programs', 'sort_order' => 5]);
+        $preExistingMm = Faculty::query()->create([
+            'faculty_code' => 'MM',
+            'emp_code' => '2679',
+            'name' => 'Mr. Mukesh Meel',
+            'home_campus_id' => $this->pb->id,
+            'visibility_mode' => 'WING_SCOPED',
+        ]);
+        FacultyCampusAssignment::query()->create([
+            'faculty_id' => $preExistingMm->id,
+            'campus_id' => $otherCampus->id,
+            'division' => 'ALL',
+            'is_primary' => false,
+        ]);
+
         $path = $this->createSyntheticXlsx([
             [
                 'name' => 'OLD_HIDDEN',
@@ -759,6 +776,7 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
             $this->assertNotNull($mm);
             $this->assertSame('Chemistry (Organic)', $mm->subject);
             $this->assertSame($this->pb->id, $mm->home_campus_id);
+            $this->assertSame([$this->pb->id], $mm->visibleCampusIds());
 
             $mgc = Faculty::query()->where('faculty_code', 'MGC')->first();
             $this->assertNotNull($mgc);

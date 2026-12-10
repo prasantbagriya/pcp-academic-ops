@@ -11,11 +11,11 @@ final class ImportWingRostersCommand extends Command
 {
     protected $signature = 'pcp:import-wing-rosters
         {--flr= : Path to FLR ALL CAMPUS.xlsx}
-        {--brainy= : Optional path to FLR Brainy teache data.xlsx for multi-wing tags}
         {--incharge= : Optional path to PTI Floor & Building Incharge .xlsx}
         {--campus=PB : Campus code for --incharge import (default: PB)}
         {--building=PB_MAIN : Building code for --incharge import (default: PB_MAIN)}
         {--include-hidden : Also parse hidden sheets in the FLR workbook}
+        {--keep-extra-wings : Preserve previously assigned extra wings not present in FLR ALL CAMPUS.xlsx}
         {--password= : Initial password for newly created accounts only (existing users keep their password)}';
 
     protected $description = 'Additively import Wing FLR faculty rosters and Floor/Building Incharges without deleting or truncating any existing records.';
@@ -23,7 +23,6 @@ final class ImportWingRostersCommand extends Command
     public function handle(WingRosterExcelImportService $importer): int
     {
         $flrPath = trim((string) ($this->option('flr') ?? ''));
-        $brainyPath = trim((string) ($this->option('brainy') ?? ''));
         $inchargePath = trim((string) ($this->option('incharge') ?? ''));
         $password = trim((string) ($this->option('password') ?? '')) ?: null;
 
@@ -47,9 +46,9 @@ final class ImportWingRostersCommand extends Command
         if ($flrPath !== '') {
             $res = $importer->importAllCampusFlrWorkbook(
                 $flrPath,
-                $brainyPath !== '' ? $brainyPath : null,
                 (bool) $this->option('include-hidden'),
                 $password,
+                ! (bool) $this->option('keep-extra-wings'),
             );
 
             $this->info('Imported FLR sheets ['.implode(', ', $res['sheets_parsed'])."] => {$res['unique_teachers']} unique teachers ({$res['rows_parsed']} sheet rows): faculty created={$res['faculty_created']}, updated={$res['faculty_updated']}; users created={$res['users_created']}, updated={$res['users_updated']}; wing assignments={$res['assignments_upserted']}.");

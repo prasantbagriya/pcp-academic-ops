@@ -206,7 +206,8 @@ final class WingRosterExcelImportService
     }
 
     /**
-     * Additive import of wing-grouped faculty sheets from "FLR ALL CAMPUS.xlsx" (and optional "FLR Brainy" campus tags).
+     * Additive import of wing-grouped faculty sheets from "FLR ALL CAMPUS.xlsx".
+     * Aligns each imported teacher's wing assignments strictly to the FLR workbook without deleting users, faculty, buildings, or schedules.
      *
      * @return array{
      *     sheets_parsed: list<string>,
@@ -223,9 +224,9 @@ final class WingRosterExcelImportService
      */
     public function importAllCampusFlrWorkbook(
         string $flrWorkbookPath,
-        ?string $brainyWorkbookPath = null,
         bool $includeHiddenSheets = false,
         ?string $defaultPassword = null,
+        bool $syncExactWings = true,
     ): array {
         $campusesByCode = [];
         foreach (array_keys(self::DEFAULT_CAMPUSES) as $code) {
@@ -328,10 +329,6 @@ final class WingRosterExcelImportService
             }
         }
 
-        if ($brainyWorkbookPath !== null && is_file($brainyWorkbookPath)) {
-            $this->mergeBrainyExtraWingTags($brainyWorkbookPath, $consolidated);
-        }
-
         $passwordHash = $this->makePasswordHash($defaultPassword);
         $facultyCreated = 0;
         $facultyUpdated = 0;
@@ -345,6 +342,7 @@ final class WingRosterExcelImportService
             $consolidated,
             $campusesByCode,
             $passwordHash,
+            $syncExactWings,
             &$facultyCreated,
             &$facultyUpdated,
             &$usersCreated,
@@ -436,6 +434,7 @@ final class WingRosterExcelImportService
                     $facultyUpdated++;
                 }
 
+                $assignedCampusIds = [];
                 foreach ($person['wings'] as $wingCode => $wingMeta) {
                     $wingCampus = $campusesByCode[$wingCode] ?? null;
                     if ($wingCampus === null) {
@@ -449,8 +448,16 @@ final class WingRosterExcelImportService
                         $isPrimary,
                         $wingMeta['source_status'],
                     );
+                    $assignedCampusIds[] = $wingCampus->id;
                     $assignmentsUpserted++;
                     $byWing[$wingCode] = ($byWing[$wingCode] ?? 0) + 1;
+                }
+
+                if ($syncExactWings && $assignedCampusIds !== []) {
+                    FacultyCampusAssignment::query()
+                        ->where('faculty_id', $faculty->id)
+                        ->whereNotIn('campus_id', $assignedCampusIds)
+                        ->delete();
                 }
             }
         });
@@ -612,62 +619,6 @@ final class WingRosterExcelImportService
         }
 
         return $base.'.'.Str::lower(Str::random(5)).'@pcp.edu';
-    }
-
-    private function mergeBrainyExtraWingTags(string $brainyWorkbookPath, array &$consolidated): void
-    {
-        $sheets = $this->readWorkbookSheets($brainyWorkbookPath, false);
-        foreach ($sheets as $rows) {
-            $colMap = [];
-            foreach ($rows as $cells) {
-                if ($this->isHeaderRow($cells)) {
-                    $colMap = [];
-                    foreach ($cells as $col => $val) {
-                        $colMap[$col] = strtolower($this->cleanText($val));
-                    }
-
-                    continue;
-                }
-                if ($colMap === []) {
-                    continue;
-                }
-                $code = strtoupper($this->cleanText($this->extractByHeader($cells, $colMap, ['faculty code'])));
-                $empCode = $this->cleanEmpCode($this->extractByHeader($cells, $colMap, ['employee code']));
-                $campusTag = strtoupper($this->cleanText($this->extractByHeader($cells, $colMap, ['campus'])));
-                if ($code === '' || $campusTag === '') {
-                    continue;
-                }
-
-                $targetKey = null;
-                if ($empCode !== null && isset($consolidated['emp:'.strtoupper($empCode)])) {
-                    $targetKey = 'emp:'.strtoupper($empCode);
-                } else {
-                    foreach ($consolidated as $key => $item) {
-                        if ($item['faculty_code'] === $code && $item['primary_campus'] === 'PB') {
-                            $targetKey = $key;
-                            break;
-                        }
-                    }
-                }
-
-                if ($targetKey === null) {
-                    continue;
-                }
-
-                if (str_contains($campusTag, 'FL')) {
-                    $consolidated[$targetKey]['wings']['OTHER'] ??= [
-                        'division' => 'ALL',
-                        'source_status' => 'PRESENT',
-                    ];
-                }
-                if (str_contains($campusTag, 'PRE-FDN') || str_contains($campusTag, 'JRS')) {
-                    $consolidated[$targetKey]['wings']['JPR'] ??= [
-                        'division' => 'ALL',
-                        'source_status' => 'PRESENT',
-                    ];
-                }
-            }
-        }
     }
 
     /**
