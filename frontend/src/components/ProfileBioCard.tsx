@@ -24,7 +24,6 @@ import {
   type HeroActionItem,
 } from "@/components/RoleAppHomeHero";
 import { apiRequest, updateStoredUser } from "@/lib/api";
-import { getIstGreeting } from "@/lib/dateIst";
 import { compressAvatarUnder20Kb } from "@/lib/imageCompress";
 import type { FullProfile } from "@/lib/types";
 
@@ -59,8 +58,8 @@ function BioItem({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200/75 min-w-0">
-      <div className="text-[10px] uppercase tracking-wider font-bold text-[#4B71BF] flex items-center gap-1">
+    <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/75 min-w-0">
+      <div className="text-xs font-medium text-slate-500 flex items-center gap-1">
         {icon}
         <span>{label}</span>
       </div>
@@ -265,7 +264,7 @@ export function ProfileBioCard({
       <RoleAppHomeHero
         monogram={getInitialsMonogram(profile.name, heroRoleCode)}
         avatarUrl={profile.avatar_url}
-        eyebrow={`${getIstGreeting()} · ${profile.role_label}`}
+        eyebrow={`${profile.role_label} · Bio-Data & Assignments`}
         title={profile.name}
         subtitle={`${profile.designation || profile.role_label} · ${
           profile.department || profile.subject || "PCP Institute"
@@ -639,10 +638,10 @@ export function ProfileBioCard({
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Academic & Institutional Bio */}
-          <div className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-              <Briefcase className="w-3.5 h-3.5 text-[#3B4FBF]" />
-              Institutional & Academic Bio-Data
+          <div className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
+            <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+              <Briefcase className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+              Institutional &amp; Academic Bio-Data
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -700,15 +699,15 @@ export function ProfileBioCard({
 
             {profile.assigned_campuses.length > 0 && (
               <div className="pt-2 border-t border-slate-200/60">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF] mb-2 flex items-center gap-1">
-                  <Building2 className="w-3 h-3" />
-                  Assigned Campuses & Divisions
+                <div className="text-xs font-medium text-slate-500 mb-2 flex items-center gap-1">
+                  <Building2 className="w-3 h-3" strokeWidth={1.6} />
+                  Assigned Campuses &amp; Divisions
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {profile.assigned_campuses.map((c, idx) => (
                     <span
                       key={`${c.campus_id}-${c.division}-${idx}`}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold ${
                         c.is_primary
                           ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                           : "bg-[#F6F8FA] text-[#010440] border-slate-200"
@@ -734,10 +733,10 @@ export function ProfileBioCard({
           </div>
 
           {/* Personal & Contact Bio-Data */}
-          <div className="card-clean rounded-xl p-4 sm:p-5 bg-white space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-[#3B4FBF]" />
-              Contact & Personal Bio-Data
+          <div className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
+            <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+              Contact &amp; Personal Bio-Data
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -776,8 +775,8 @@ export function ProfileBioCard({
               </div>
             )}
 
-            <div className="p-3 rounded-lg bg-[#F6F8FA] border border-slate-200/75">
-              <div className="text-[10px] uppercase tracking-wider font-bold text-[#4B71BF]">
+            <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/75">
+              <div className="text-xs font-medium text-slate-500">
                 Bio / Summary Notes
               </div>
               <p className="text-xs text-[#010440] mt-1 whitespace-pre-line">

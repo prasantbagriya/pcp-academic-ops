@@ -32,7 +32,7 @@ import {
   downloadReportCsv,
   downloadTeacherReportPdf,
 } from "@/lib/api";
-import { clampMaxDateYmd, getIstGreeting, getTodayIstYmd } from "@/lib/dateIst";
+import { clampMaxDateYmd, getTodayIstYmd } from "@/lib/dateIst";
 import {
   formatDurationHours,
   formatDurationMinutes,
@@ -76,9 +76,9 @@ function DonutMetric({
   const dash = (clamped / 100) * circ;
 
   return (
-    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex items-center gap-3">
-      <svg width="68" height="68" viewBox="0 0 68 68" className="shrink-0">
-        <circle cx="34" cy="34" r={r} fill="none" stroke="#CCD3D9" strokeWidth="7" />
+    <div className="py-2.5 first:pt-1 last:pb-1 flex items-center gap-3">
+      <svg width="64" height="64" viewBox="0 0 68 68" className="shrink-0">
+        <circle cx="34" cy="34" r={r} fill="none" stroke="#E2E8F0" strokeWidth="7" />
         <circle
           cx="34"
           cy="34"
@@ -90,19 +90,28 @@ function DonutMetric({
           strokeLinecap="butt"
           transform="rotate(-90 34 34)"
         />
-        <text x="34" y="38" textAnchor="middle" fontSize="12" fontWeight="700" fill="#010440">
+        <text x="34" y="38" textAnchor="middle" fontSize="12" fontWeight="600" fill="#010440">
           {Math.round(clamped)}%
         </text>
       </svg>
       <div className="min-w-0">
-        <div className="text-[10px] font-bold uppercase text-[#4B71BF] truncate">{label}</div>
+        <div className="text-xs font-medium text-slate-500 truncate">{label}</div>
         <div className="text-xs font-semibold text-[#010440] mt-0.5 cell-2line">{sub}</div>
       </div>
     </div>
   );
 }
 
-const PIE_PALETTE = ["#99A637", "#3B4FBF", "#010440", "#4B71BF", "#CCD3D9"];
+const PIE_PALETTE = [
+  "#99A637",
+  "#3B4FBF",
+  "#010440",
+  "#64748B",
+  "#94A3B8",
+  "#4B71BF",
+  "#7B882B",
+  "#334155",
+];
 
 function MultiSegmentDonut({
   title,
@@ -117,11 +126,15 @@ function MultiSegmentDonut({
 }) {
   const r = 46;
   const circ = 2 * Math.PI * r;
+  const coloredSegments = segments.map((s, idx) => ({
+    ...s,
+    color: PIE_PALETTE[idx % PIE_PALETTE.length],
+  }));
   const total = Math.max(
     1,
-    segments.reduce((acc, s) => acc + s.value, 0)
+    coloredSegments.reduce((acc, s) => acc + s.value, 0)
   );
-  const nonZero = segments.filter((s) => s.value > 0);
+  const nonZero = coloredSegments.filter((s) => s.value > 0);
 
   const arcs = nonZero.reduce<
     Array<{
@@ -138,7 +151,6 @@ function MultiSegmentDonut({
     const segLen = (seg.value / total) * circ;
     acc.push({
       ...seg,
-      color: PIE_PALETTE[idx % PIE_PALETTE.length],
       dashArray: `${segLen} ${Math.max(0, circ - segLen)}`,
       offset: -prevOffset,
       cumulativeAfter: prevOffset + segLen,
@@ -147,9 +159,9 @@ function MultiSegmentDonut({
   }, []);
 
   return (
-    <div className="card-clean rounded-md p-4 bg-white space-y-3">
-      <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-        <PieChart className="w-3.5 h-3.5 text-[#3B4FBF]" />
+    <div className="card-clean rounded-lg p-4 bg-white space-y-3">
+      <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+        <PieChart className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
         {title}
       </h3>
       <div className="flex flex-col items-center gap-3.5">
@@ -169,34 +181,29 @@ function MultiSegmentDonut({
               transform="rotate(-90 62 62)"
             />
           ))}
-          <text x="62" y="58" textAnchor="middle" fontSize="14" fontWeight="700" fill="#010440">
+          <text x="62" y="58" textAnchor="middle" fontSize="14" fontWeight="600" fill="#010440">
             {centerValue}
           </text>
-          <text x="62" y="73" textAnchor="middle" fontSize="9" fontWeight="600" fill="#4B71BF">
+          <text x="62" y="73" textAnchor="middle" fontSize="10" fontWeight="500" fill="#64748b">
             {centerLabel}
           </text>
         </svg>
 
-        <div className="w-full min-w-0 space-y-1.5 text-[11px] sm:text-xs tabular-nums pt-2 border-t border-slate-200/50">
-          {segments.map((s, idx) => {
-            const colorIdx = nonZero.findIndex((n) => n.label === s.label);
-            const dotColor =
-              colorIdx >= 0 ? PIE_PALETTE[colorIdx % PIE_PALETTE.length] : PIE_PALETTE[idx % PIE_PALETTE.length];
-            return (
-              <div key={s.label} className="flex items-center justify-between gap-2 min-w-0">
-                <span className="inline-flex items-center gap-1.5 font-medium text-[#010440] min-w-0 truncate">
-                  <span
-                    className="w-2.5 h-2.5 inline-block shrink-0"
-                    style={{ backgroundColor: dotColor }}
-                  />
-                  <span className="truncate">{s.label}</span>
-                </span>
-                <span className="font-mono font-semibold text-slate-600 shrink-0">
-                  {s.value} ({s.pct}%)
-                </span>
-              </div>
-            );
-          })}
+        <div className="w-full min-w-0 space-y-1.5 text-[11px] sm:text-xs tabular-nums pt-2 border-t border-slate-200/60">
+          {coloredSegments.map((s) => (
+            <div key={s.label} className="flex items-center justify-between gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#010440] min-w-0 truncate">
+                <span
+                  className="w-2 h-2 rounded-full inline-block shrink-0"
+                  style={{ backgroundColor: s.color }}
+                />
+                <span className="truncate">{s.label}</span>
+              </span>
+              <span className="font-mono font-medium text-slate-600 shrink-0">
+                {s.value} ({s.pct}%)
+              </span>
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -238,17 +245,17 @@ function SvgHoursLineChart({
   const credPath = coords.map((c) => `${c.x.toFixed(1)},${c.yCred.toFixed(1)}`).join(" ");
 
   return (
-    <div className="card-clean rounded-md p-4 bg-white space-y-2.5">
+    <div className="card-clean rounded-lg p-4 bg-white space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-          <TrendingUp className="w-3.5 h-3.5 text-[#3B4FBF]" />
+        <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+          <TrendingUp className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
           {title}
         </h3>
-        <div className="flex items-center gap-3 text-[11px] font-semibold">
-          <span className="inline-flex items-center gap-1 text-[#010440]">
+        <div className="flex items-center gap-3 text-[11px] font-medium">
+          <span className="inline-flex items-center gap-1.5 text-[#010440]">
             <span className="w-3 h-0.5 bg-[#010440] inline-block" /> Scheduled Hours
           </span>
-          <span className="inline-flex items-center gap-1 text-[#3B4FBF]">
+          <span className="inline-flex items-center gap-1.5 text-[#010440]">
             <span className="w-3 h-0.5 bg-[#99A637] inline-block" /> Credited Hours
           </span>
         </div>
@@ -746,9 +753,9 @@ export function ReportsWorkspace({
       {isPureOversightMode && (
         <RoleAppHomeHero
           monogram={getInitialsMonogram(user.name, isPureBuildingOversight ? "BH" : "FLR")}
-          eyebrow={`${getIstGreeting()} · ${
+          eyebrow={
             isPureBuildingOversight ? "Building Incharge Home" : "Floor Incharge Accountability"
-          }`}
+          }
           title={user.name}
           subtitle={`${
             isPureBuildingOversight
@@ -757,7 +764,7 @@ export function ReportsWorkspace({
           } · ${floorOversight?.week_label || todayIst}`}
           badges={[
             ...(user.campus?.code ? [{ label: user.campus.code, accent: "olive" as const }] : []),
-            { label: isPureBuildingOversight ? "BUILDING HEAD" : "FLOOR MGR", accent: "cobalt" },
+            { label: isPureBuildingOversight ? "Building Head" : "Floor Mgr", accent: "cobalt" },
           ]}
           stats={
             floorOversight
@@ -916,13 +923,13 @@ export function ReportsWorkspace({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs pt-2 border-t border-slate-200/60">
             {canSwitchScope && scope === "INDIVIDUAL" && (
               <label className="space-y-1 sm:col-span-1 lg:col-span-2">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                <span className="text-xs font-medium text-slate-600 block">
                   Select Teacher
                 </span>
                 <select
                   value={selectedFacultyId}
                   onChange={(e) => setSelectedFacultyId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white text-[#010440] font-semibold"
                 >
                   {(data?.faculty_options || []).map((f) => (
                     <option key={f.id} value={f.id}>
@@ -935,11 +942,11 @@ export function ReportsWorkspace({
 
             {canAllFaculty && !forcedFacultyId && (
               <label className="space-y-1 sm:col-span-1 lg:col-span-2">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                <span className="text-xs font-medium text-slate-600 block">
                   {lockedWingCampusId ? "Assigned Wing Scope" : "Campus Filter"}
                 </span>
                 {lockedWingCampusId ? (
-                  <div className="w-full px-2.5 py-1.5 text-xs border border-[#3B4FBF]/30 rounded-[4px] bg-[#3B4FBF]/5 text-[#010440] font-semibold">
+                  <div className="w-full px-2.5 py-1.5 text-xs border border-[#3B4FBF]/30 rounded-md bg-[#F6F8FA] text-[#010440] font-semibold">
                     {data?.campuses?.[0]
                       ? `${data.campuses[0].code} — ${data.campuses[0].name} (Wing Locked)`
                       : user.campus
@@ -950,7 +957,7 @@ export function ReportsWorkspace({
                   <select
                     value={campusId}
                     onChange={(e) => setCampusId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white text-[#010440] font-medium"
                   >
                     <option value="">All Campuses</option>
                     {(data?.campuses || []).map((c) => (
@@ -973,16 +980,16 @@ export function ReportsWorkspace({
         >
           {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom — STRICT 1 LINE ON MOBILE */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 shrink-0">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] shrink-0 whitespace-nowrap">
+            <span className="text-xs font-medium text-slate-600 shrink-0 whitespace-nowrap">
               <span className="hidden xl:inline sm:inline lg:hidden">Report </span>Period:
             </span>
-            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:inline-flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
+            <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:inline-flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
               {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => applyPreset(p)}
-                  className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold capitalize border text-center whitespace-nowrap shrink-0 btn-tactile ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize border text-center whitespace-nowrap shrink-0 btn-tactile ${
                     periodPreset === p
                       ? "bg-[#010440] text-white border-[#010440]"
                       : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
@@ -998,7 +1005,7 @@ export function ReportsWorkspace({
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 lg:gap-1.5 xl:gap-2 min-w-0 lg:shrink-0">
             <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 lg:gap-1.5 xl:gap-2 min-w-0">
               <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1 whitespace-nowrap shrink-0">
+                <span className="text-xs font-medium text-slate-600 flex items-center gap-1 whitespace-nowrap shrink-0">
                   <CalendarRange className="w-3 h-3 sm:hidden xl:inline shrink-0" /> From Date
                 </span>
                 <input
@@ -1009,12 +1016,12 @@ export function ReportsWorkspace({
                     setPeriodPreset("custom");
                     setDateFrom(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
                   }}
-                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs"
+                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white tabular-nums text-xs"
                 />
               </label>
 
               <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1 whitespace-nowrap shrink-0">
+                <span className="text-xs font-medium text-slate-600 flex items-center gap-1 whitespace-nowrap shrink-0">
                   <CalendarRange className="w-3 h-3 sm:hidden xl:inline shrink-0" /> To Date
                 </span>
                 <input
@@ -1025,7 +1032,7 @@ export function ReportsWorkspace({
                     setPeriodPreset("custom");
                     setDateTo(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
                   }}
-                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs"
+                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white tabular-nums text-xs"
                 />
               </label>
             </div>
@@ -1036,7 +1043,7 @@ export function ReportsWorkspace({
                 if (!isPureOversightMode) void loadReport();
                 if (canFloorBuilding) void loadFloorOversight();
               }}
-              className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 px-3 lg:px-2.5 xl:px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
+              className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 px-3 lg:px-2.5 xl:px-3 py-1.5 rounded-md bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
             >
               <Filter className="w-3.5 h-3.5" />
               Generate Report
@@ -1046,61 +1053,65 @@ export function ReportsWorkspace({
       </div>
 
       {error && (
-        <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+        <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
           {error}
         </div>
       )}
 
       {loading && !data && !isPureOversightMode ? (
-        <LoadingState label="Building visual & tabular reports..." compact />
+        <LoadingState label="Building visual and tabular reports" compact />
       ) : (
         ((data && k) || isPureOversightMode) && (
           <>
             {/* Headline KPI Grid */}
             {!isPureOversightMode && k && (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 tabular-nums">
-              <div className="card-clean rounded-md p-3 bg-white">
-                <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Scope</div>
-                <div className="text-lg font-bold text-[#010440] mt-0.5">
+              <div className="card-clean rounded-lg p-3 bg-white">
+                <div className="text-xs font-medium text-slate-500">Scope</div>
+                <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.faculty_count} Faculty
                 </div>
                 <div className="text-[11px] text-slate-500">{k.total_tasks} total slots</div>
               </div>
-              <div className="card-clean rounded-md p-3 bg-white">
-                <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Scheduled</div>
-                <div className="text-lg font-bold text-[#010440] mt-0.5">
+              <div className="card-clean rounded-lg p-3 bg-white">
+                <div className="text-xs font-medium text-slate-500">Scheduled</div>
+                <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {formatDurationMinutes(k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60))}
                 </div>
                 <div className="text-[11px] text-slate-500">{k.offline_classes} classes</div>
               </div>
-              <div className="card-clean rounded-md p-3 bg-white">
-                <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Credited</div>
-                <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">
+              <div className="card-clean rounded-lg p-3 bg-white">
+                <div className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Credited
+                </div>
+                <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {formatDurationMinutes(k.credited_minutes ?? Math.round(k.credited_hours * 60))}
                 </div>
                 <div className="text-[11px] text-slate-500">
                   {k.duty_attainment_pct}% · {k.late_arrivals_count || 0} late
                 </div>
               </div>
-              <div className="card-clean rounded-md p-3 bg-[#99A637]/10 border-[#99A637]">
-                <div className="text-[10px] font-bold uppercase text-[#010440]">Classes Held</div>
-                <div className="text-lg font-bold text-[#010440] mt-0.5">
+              <div className="card-clean rounded-lg p-3 bg-white">
+                <div className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Classes Held
+                </div>
+                <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.held_tasks} / {k.total_tasks}
                 </div>
-                <div className="text-[11px] text-[#495113] font-semibold">
+                <div className="text-[11px] text-slate-600 font-medium">
                   {k.held_rate_pct}% verified
                 </div>
               </div>
-              <div className="card-clean rounded-md p-3 bg-white">
-                <div className="text-[10px] font-bold uppercase text-[#4B71BF]">EOD Logs</div>
-                <div className="text-lg font-bold text-[#010440] mt-0.5">
+              <div className="card-clean rounded-lg p-3 bg-white">
+                <div className="text-xs font-medium text-slate-500">EOD Logs</div>
+                <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.eod_submitted_count} / {k.offline_classes}
                 </div>
                 <div className="text-[11px] text-slate-500">{k.eod_coverage_pct}% logged</div>
               </div>
-              <div className="card-clean rounded-md p-3 bg-white">
-                <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Governance</div>
-                <div className="text-lg font-bold text-[#010440] mt-0.5">
+              <div className="card-clean rounded-lg p-3 bg-white">
+                <div className="text-xs font-medium text-slate-500">Governance</div>
+                <div className="text-lg font-semibold text-[#010440] mt-0.5">
                   {k.notices_total}N · {k.resolutions_total}R
                 </div>
                 <div className="text-[11px] text-slate-500">
@@ -1111,7 +1122,7 @@ export function ReportsWorkspace({
             )}
 
             {/* Organized Sub-Tabs: Visual Charts vs Tabular Views */}
-            <div className="card-clean rounded-md overflow-hidden bg-white">
+            <div className="card-clean rounded-lg overflow-hidden bg-white">
               <ResponsiveTabs
                 variant="underline"
                 activeId={currentTab}
@@ -1125,8 +1136,8 @@ export function ReportsWorkspace({
                     <LoadingState
                       label={
                         isPureFloorOversight
-                          ? "Computing My Floor Submission & Error Report..."
-                          : "Computing Building & Floor Oversight Report..."
+                          ? "Computing Floor Submission and Error Report"
+                          : "Computing Building and Floor Oversight Report"
                       }
                       compact
                     />
@@ -1159,37 +1170,39 @@ export function ReportsWorkspace({
                   <div className="space-y-4">
                     {/* Row 1: Compliance Ring Gauges + Two Multi-Segment Circle Pie Charts */}
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                      <div className="card-clean rounded-md p-4 bg-white space-y-2.5">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#99A637]" />
-                          Rate Gauges (Circles)
+                      <div className="card-clean rounded-lg p-4 bg-white space-y-2">
+                        <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                          Rate Gauges
                         </h3>
-                        <DonutMetric
-                          pct={k.held_rate_pct}
-                          label="Attendance Held Rate"
-                          sub={`${k.held_tasks} held / ${k.total_tasks} slots`}
-                          color="#99A637"
-                        />
-                        <DonutMetric
-                          pct={k.duty_attainment_pct}
-                          label="Credit Attainment"
-                          sub={`${formatDurationMinutes(
-                            k.credited_minutes ?? Math.round(k.credited_hours * 60)
-                          )} cred / ${formatDurationMinutes(
-                            k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60)
-                          )} sched`}
-                          color="#3B4FBF"
-                        />
-                        <DonutMetric
-                          pct={k.eod_coverage_pct}
-                          label="EOD Syllabus Coverage"
-                          sub={`${k.eod_submitted_count} logged / ${k.offline_classes} classes`}
-                          color="#010440"
-                        />
+                        <div className="divide-y divide-slate-200/70">
+                          <DonutMetric
+                            pct={k.held_rate_pct}
+                            label="Attendance Held Rate"
+                            sub={`${k.held_tasks} held / ${k.total_tasks} slots`}
+                            color="#99A637"
+                          />
+                          <DonutMetric
+                            pct={k.duty_attainment_pct}
+                            label="Credit Attainment"
+                            sub={`${formatDurationMinutes(
+                              k.credited_minutes ?? Math.round(k.credited_hours * 60)
+                            )} cred / ${formatDurationMinutes(
+                              k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60)
+                            )} sched`}
+                            color="#3B4FBF"
+                          />
+                          <DonutMetric
+                            pct={k.eod_coverage_pct}
+                            label="EOD Syllabus Coverage"
+                            sub={`${k.eod_submitted_count} logged / ${k.offline_classes} classes`}
+                            color="#010440"
+                          />
+                        </div>
                       </div>
 
                       <MultiSegmentDonut
-                        title="Attendance Status Circle Chart"
+                        title="Attendance Status"
                         centerValue={String(k.total_tasks)}
                         centerLabel="Total Slots"
                         segments={data.visual_series.status_breakdown.map((s) => ({
@@ -1200,7 +1213,7 @@ export function ReportsWorkspace({
                       />
 
                       <MultiSegmentDonut
-                        title="Work-Type Split Circle Chart"
+                        title="Work-Type Split"
                         centerValue={formatDurationMinutes(
                           k.scheduled_minutes ?? Math.round(k.scheduled_hours * 60)
                         )}
@@ -1215,16 +1228,16 @@ export function ReportsWorkspace({
 
                     {/* Row 2: Multi-Series SVG Trend Line Chart */}
                     <SvgHoursLineChart
-                      title={`Duty Duration Trend Line Chart (${periodPreset.toUpperCase()})`}
+                      title={`Duty Duration Trend (${periodPreset.charAt(0).toUpperCase() + periodPreset.slice(1)})`}
                       points={linePoints}
                     />
 
                     {/* Row 3: Bar Charts (Work-Type Bars + Campus Comparison Bars + Subject Load & Punctuality) */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      <div className="card-clean rounded-md p-4 bg-white space-y-3">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-                          <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                          Work-Type Load Bars
+                      <div className="card-clean rounded-lg p-4 bg-white space-y-3">
+                        <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+                          <BarChart3 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                          Work-Type Load
                         </h3>
                         <div className="space-y-2.5 tabular-nums">
                           {data.visual_series.task_type_breakdown.map((item) => (
@@ -1233,11 +1246,11 @@ export function ReportsWorkspace({
                                 <span className="font-semibold text-[#010440] cell-2line min-w-0">
                                   {item.label}
                                 </span>
-                                <span className="font-mono text-[#3B4FBF] font-bold shrink-0">
+                                <span className="font-mono text-[#3B4FBF] font-semibold shrink-0">
                                   {formatDurationMinutes(item.minutes)} ({item.pct}%)
                                 </span>
                               </div>
-                              <div className="h-2.5 bg-[#F6F8FA] border border-slate-200">
+                              <div className="h-2 rounded-full overflow-hidden bg-[#F6F8FA] border border-slate-200">
                                 <div
                                   className="h-full bg-[#3B4FBF]"
                                   style={{ width: `${Math.max(3, item.pct)}%` }}
@@ -1248,16 +1261,16 @@ export function ReportsWorkspace({
                         </div>
                       </div>
 
-                      <div className="card-clean rounded-md p-4 bg-white space-y-3">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                          Campus Duty Comparison Bars
+                      <div className="card-clean rounded-lg p-4 bg-white space-y-3">
+                        <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+                          <Building2 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                          Campus Duty Comparison
                         </h3>
                         <div className="space-y-2.5 tabular-nums">
                           {data.visual_series.campus_comparison.map((c) => (
                             <div key={c.campus_code} className="space-y-1">
                               <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="font-bold text-[#010440] cell-2line min-w-0">
+                                <span className="font-semibold text-[#010440] cell-2line min-w-0">
                                   {c.campus_code} ({c.faculty_count} fac · {c.tasks_count} slots)
                                 </span>
                                 <span className="font-mono text-[#3B4FBF] font-semibold shrink-0">
@@ -1265,7 +1278,7 @@ export function ReportsWorkspace({
                                   {formatDurationHours(c.credit_hours)} cred
                                 </span>
                               </div>
-                              <div className="h-2.5 bg-[#F6F8FA] border border-slate-200">
+                              <div className="h-2 rounded-full overflow-hidden bg-[#F6F8FA] border border-slate-200">
                                 <div
                                   className="h-full bg-[#010440]"
                                   style={{
@@ -1282,16 +1295,17 @@ export function ReportsWorkspace({
                             {data.visual_series.compliance_buckets.map((b) => (
                               <div
                                 key={b.key}
-                                className={`p-2 rounded-[4px] border ${
-                                  b.key === "COMPLIANT"
-                                    ? "bg-[#99A637]/15 border-[#99A637]/50"
-                                    : "bg-rose-50 border-rose-200"
-                                }`}
+                                className="p-2 rounded-md border border-slate-200 bg-[#F6F8FA]"
                               >
-                                <div className="text-[10px] font-semibold text-slate-600 cell-2line">
-                                  {b.bucket}
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                      b.key === "COMPLIANT" ? "bg-[#99A637]" : "bg-rose-600"
+                                    }`}
+                                  />
+                                  <span className="cell-2line">{b.bucket}</span>
                                 </div>
-                                <div className="text-sm font-bold text-[#010440]">{b.count}</div>
+                                <div className="text-sm font-semibold text-[#010440] mt-0.5">{b.count}</div>
                               </div>
                             ))}
                           </div>
@@ -1302,10 +1316,10 @@ export function ReportsWorkspace({
                     {/* Row 4: Subject-Wise Load Bars + Punctuality & Proxy Quick Summary */}
                     {(data.visual_series.subject_breakdown?.length || 0) > 0 && (
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div className="card-clean rounded-md p-4 bg-white space-y-3">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-                            <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                            Subject-Wise Delivery Load
+                        <div className="card-clean rounded-lg p-4 bg-white space-y-3">
+                          <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+                            <BarChart3 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                            Subject Delivery Load
                           </h3>
                           <div className="space-y-2 tabular-nums">
                             {(data.visual_series.subject_breakdown || []).slice(0, 7).map((sub) => (
@@ -1314,11 +1328,11 @@ export function ReportsWorkspace({
                                   <span className="font-semibold text-[#010440] truncate">
                                     {sub.subject} ({sub.held_count}/{sub.tasks_count} held)
                                   </span>
-                                  <span className="font-mono text-[#3B4FBF] font-bold shrink-0">
+                                  <span className="font-mono text-[#3B4FBF] font-semibold shrink-0">
                                     {formatDurationMinutes(sub.scheduled_minutes)} ({sub.share_pct}%)
                                   </span>
                                 </div>
-                                <div className="h-2 bg-[#F6F8FA] border border-slate-200">
+                                <div className="h-2 rounded-full overflow-hidden bg-[#F6F8FA] border border-slate-200">
                                   <div
                                     className="h-full bg-[#99A637]"
                                     style={{ width: `${Math.max(3, sub.share_pct)}%` }}
@@ -1329,32 +1343,38 @@ export function ReportsWorkspace({
                           </div>
                         </div>
 
-                        <div className="card-clean rounded-md p-4 bg-white space-y-3">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-[#010440] flex items-center gap-1.5">
-                            <TrendingUp className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                            Punctuality &amp; Proxy Snapshot (Under 1h in Minutes)
+                        <div className="card-clean rounded-lg p-4 bg-white space-y-3">
+                          <h3 className="text-[13px] font-semibold text-[#010440] flex items-center gap-1.5">
+                            <TrendingUp className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
+                            Punctuality &amp; Proxy (Under 1h in Minutes)
                           </h3>
                           <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-                            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
-                              <div className="text-[10px] font-bold uppercase text-rose-700">Late Arrivals</div>
-                              <div className="text-lg font-bold text-[#010440] mt-0.5">
+                            <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
+                              <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-600" /> Late Arrivals
+                              </div>
+                              <div className="text-lg font-semibold text-[#010440] mt-0.5">
                                 {k.late_arrivals_count ?? 0}
                               </div>
-                              <div className="text-[10px] text-slate-500">Logged slots</div>
+                              <div className="text-[11px] text-slate-500">Logged slots</div>
                             </div>
-                            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
-                              <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Avg Late Delta</div>
-                              <div className="text-lg font-bold text-[#3B4FBF] mt-0.5">
+                            <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
+                              <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Avg Late
+                              </div>
+                              <div className="text-lg font-semibold text-[#010440] mt-0.5">
                                 {formatDurationMinutes(k.avg_late_minutes ?? 0)}
                               </div>
-                              <div className="text-[10px] text-slate-500">Minutes under 1h</div>
+                              <div className="text-[11px] text-slate-500">Minutes under 1h</div>
                             </div>
-                            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
-                              <div className="text-[10px] font-bold uppercase text-[#495113]">Proxy / Sub</div>
-                              <div className="text-lg font-bold text-[#010440] mt-0.5">
+                            <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200">
+                              <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Proxy / Sub
+                              </div>
+                              <div className="text-lg font-semibold text-[#010440] mt-0.5">
                                 {k.substitute_classes_count ?? 0}
                               </div>
-                              <div className="text-[10px] text-slate-500">Substitute classes</div>
+                              <div className="text-[11px] text-slate-500">Substitute classes</div>
                             </div>
                           </div>
                         </div>
@@ -1366,13 +1386,13 @@ export function ReportsWorkspace({
                     {/* Search + Export Row for Tabular Modes */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="relative flex-1">
-                        <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" strokeWidth={1.6} />
                         <input
                           type="text"
                           value={tableSearch}
                           onChange={(e) => setTableSearch(e.target.value)}
-                          placeholder="Search rows in this table..."
-                          className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:outline-none"
+                          placeholder="Search rows in this table"
+                          className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none"
                         />
                       </div>
 
@@ -1409,7 +1429,7 @@ export function ReportsWorkspace({
                     {currentTab === "all_faculty" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
                               <th className="px-3 py-2 whitespace-nowrap">EMP</th>
@@ -1480,7 +1500,7 @@ export function ReportsWorkspace({
                     {currentTab === "daily" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -1552,7 +1572,7 @@ export function ReportsWorkspace({
                     {currentTab === "weekly" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Week Cycle (Mon–Sun)</th>
                               <th className="px-3 py-2 whitespace-nowrap">Days</th>
@@ -1593,7 +1613,7 @@ export function ReportsWorkspace({
                     {currentTab === "monthly" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Month</th>
                               <th className="px-3 py-2 whitespace-nowrap">Active Days</th>
@@ -1636,7 +1656,7 @@ export function ReportsWorkspace({
                     {currentTab === "subject_summary" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Subject</th>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -1677,7 +1697,7 @@ export function ReportsWorkspace({
                     {currentTab === "batch_summary" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Batch / Division</th>
                               <th className="px-3 py-2 whitespace-nowrap">Campuses</th>
@@ -1720,7 +1740,7 @@ export function ReportsWorkspace({
                     {currentTab === "room_utilization" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Room</th>
                               <th className="px-3 py-2 whitespace-nowrap">Building · Floor</th>
@@ -1768,7 +1788,7 @@ export function ReportsWorkspace({
                     {currentTab === "punctuality_proxy" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[1020px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -1840,7 +1860,7 @@ export function ReportsWorkspace({
                     {currentTab === "eod" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[1140px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -1918,7 +1938,7 @@ export function ReportsWorkspace({
                     {currentTab === "governance" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                         <table className="w-full min-w-[1020px] text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
                               <th className="px-3 py-2 whitespace-nowrap">Type</th>

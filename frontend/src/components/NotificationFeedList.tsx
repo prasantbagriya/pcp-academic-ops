@@ -67,9 +67,9 @@ export function NotificationFeedList({
             </div>
 
             {changes.length > 0 && (
-              <div className="rounded-lg bg-[#F6F8FA] border border-slate-200/70 p-2.5 space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
-                  What Changed
+              <div className="rounded-md bg-[#F6F8FA] border border-slate-200/70 p-2.5 space-y-1">
+                <div className="text-xs font-medium text-slate-600">
+                  Changes recorded
                 </div>
                 {changes.map((c, idx) => (
                   <div

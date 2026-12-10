@@ -286,21 +286,27 @@ export function FloorBuildingOversightView({
         <div className="space-y-2">
           <div className="font-bold text-[#010440]">Submission Accuracy &amp; Review Status</div>
           <div className="grid grid-cols-3 gap-2">
-            <div className="p-2.5 rounded-[4px] bg-emerald-50 border border-emerald-200 text-center">
-              <div className="text-[10px] font-bold text-emerald-800 uppercase">Accuracy</div>
-              <div className="text-base font-bold text-emerald-900 tabular-nums mt-0.5">
+            <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-center">
+              <div className="text-xs font-medium text-slate-600 inline-flex items-center justify-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Accuracy
+              </div>
+              <div className="text-base font-semibold text-[#010440] tabular-nums mt-0.5">
                 {report.kpis.accuracy_rate_pct}%
               </div>
             </div>
-            <div className="p-2.5 rounded-[4px] bg-amber-50 border border-amber-200 text-center">
-              <div className="text-[10px] font-bold text-amber-800 uppercase">Under Review</div>
-              <div className="text-base font-bold text-amber-900 tabular-nums mt-0.5">
+            <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-center">
+              <div className="text-xs font-medium text-slate-600 inline-flex items-center justify-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Under Review
+              </div>
+              <div className="text-base font-semibold text-[#010440] tabular-nums mt-0.5">
                 {report.kpis.pending_objections_count}
               </div>
             </div>
-            <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-center">
-              <div className="text-[10px] font-bold text-rose-800 uppercase">Confirmed Errors</div>
-              <div className="text-base font-bold text-rose-900 tabular-nums mt-0.5">
+            <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200 text-center">
+              <div className="text-xs font-medium text-slate-600 inline-flex items-center justify-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-600" /> Errors
+              </div>
+              <div className="text-base font-semibold text-[#010440] tabular-nums mt-0.5">
                 {report.kpis.approved_corrections_count}
               </div>
             </div>
@@ -317,7 +323,7 @@ export function FloorBuildingOversightView({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Building Incharge</th>
                   <th className="px-3 py-2 whitespace-nowrap">Assigned Buildings</th>
@@ -388,7 +394,7 @@ export function FloorBuildingOversightView({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Building / Block</th>
                   <th className="px-3 py-2 text-center whitespace-nowrap">Floor Incharges</th>
@@ -458,7 +464,7 @@ export function FloorBuildingOversightView({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[760px] text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2">Floor Incharge</th>
                   <th className="px-3 py-2 text-center">Assigned</th>
@@ -572,7 +578,7 @@ export function FloorBuildingOversightView({
         </div>
         <div className="overflow-x-auto ocs-scroll">
           <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
-            <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+            <thead className="bg-[#010440] text-white text-[11px] font-medium">
               <tr>
                 <th className="px-3 py-2">Day &amp; Date</th>
                 <th className="px-3 py-2 text-center">Assigned</th>
@@ -616,7 +622,7 @@ export function FloorBuildingOversightView({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
                   <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
@@ -700,7 +706,7 @@ export function FloorBuildingOversightView({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
                   <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
@@ -762,7 +768,7 @@ export function FloorBuildingOversightView({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
                   <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
@@ -850,7 +856,7 @@ export function FloorBuildingOversightView({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[740px] text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+              <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Date &amp; Category</th>
                   <th className="px-3 py-2 whitespace-nowrap">Recipient / Issuer</th>

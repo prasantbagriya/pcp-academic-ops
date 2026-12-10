@@ -316,7 +316,7 @@ export default function SettingsPage() {
           {/* Floor Manager Submission Window Governance (Rule 2) */}
           <div className="card-clean rounded-[4px] bg-white overflow-hidden">
             <div className="px-4 py-2.5 bg-[#010440] text-white flex items-center justify-between gap-2">
-              <div className="text-xs font-bold tracking-wide">
+              <div className="text-xs font-semibold">
                 Floor / House Manager Entry &amp; Exit Submission Window
               </div>
               <span className="text-[10px] font-mono text-[#99A637]">

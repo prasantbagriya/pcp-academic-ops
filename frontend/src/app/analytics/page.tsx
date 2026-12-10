@@ -328,36 +328,42 @@ export default function AnalyticsPage() {
       </div>
 
       {analytics?.wing_break_analysis?.summary && (
-        <div className="mb-4 card-clean rounded-xl p-3.5 bg-white grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
-          <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
-            <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Live Class Time</div>
-            <div className="text-base font-bold text-[#010440] mt-0.5">
+        <div className="mb-4 card-clean rounded-lg p-3.5 bg-white grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
+            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#4B71BF]" /> Live Class Time
+            </div>
+            <div className="text-base font-semibold text-[#010440] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_class_minutes)}
             </div>
-            <div className="text-[10px] text-slate-500">Shown on Teacher Portal</div>
+            <div className="text-[11px] text-slate-500">Shown on Teacher Portal</div>
           </div>
-          <div className="p-2.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]">
-            <div className="text-[10px] font-bold uppercase text-[#010440]">
-              Mid-Break Working (≤{analytics.wing_break_analysis.policy?.mid_break_max_minutes ?? 40}m)
+          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
+            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#99A637]" /> Mid-Break Working (≤{analytics.wing_break_analysis.policy?.mid_break_max_minutes ?? 40}m)
             </div>
-            <div className="text-base font-bold text-[#010440] mt-0.5">
+            <div className="text-base font-semibold text-[#010440] mt-0.5">
               +{formatDurationMinutes(analytics.wing_break_analysis.summary.total_mid_break_working_minutes)}
             </div>
-            <div className="text-[10px] text-[#495113]">Admin between-lecture credit</div>
+            <div className="text-[11px] text-slate-500">Admin between-lecture credit</div>
           </div>
-          <div className="p-2.5 rounded-[4px] bg-amber-50 border border-amber-200">
-            <div className="text-[10px] font-bold uppercase text-amber-800">Pre-Lunch Free (0m)</div>
-            <div className="text-base font-bold text-amber-900 mt-0.5">
+          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
+            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Pre-Lunch Free (0m)
+            </div>
+            <div className="text-base font-semibold text-[#010440] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_pre_lunch_excluded_minutes)}
             </div>
-            <div className="text-[10px] text-amber-800">Excluded before lunch</div>
+            <div className="text-[11px] text-slate-500">Excluded before lunch</div>
           </div>
-          <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
-            <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Admin Working Total</div>
-            <div className="text-base font-bold text-[#3B4FBF] mt-0.5">
+          <div className="p-2.5 rounded-md bg-[#F6F8FA] border border-slate-200">
+            <div className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#3B4FBF]" /> Admin Working Total
+            </div>
+            <div className="text-base font-semibold text-[#3B4FBF] mt-0.5">
               {formatDurationMinutes(analytics.wing_break_analysis.summary.total_admin_working_minutes)}
             </div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-[11px] text-slate-500">
               {analytics.wing_break_analysis.summary.multi_wing_faculty_count} multi-wing staff
             </div>
           </div>
@@ -365,9 +371,9 @@ export default function AnalyticsPage() {
       )}
 
       {analytics && (
-        <div className="card-clean rounded-xl p-4 mb-5">
+        <div className="card-clean rounded-lg p-4 mb-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-bold text-[#010440]">
+            <h2 className="text-sm font-semibold text-[#010440]">
               Campus Execution Attribution Breakdown ({date})
             </h2>
             <span className="text-[11px] text-slate-500">
@@ -376,7 +382,7 @@ export default function AnalyticsPage() {
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
-              <thead className="bg-[#F6F8FA] text-slate-500 uppercase tracking-wider text-[10px]">
+              <thead className="bg-[#F6F8FA] text-slate-600 font-medium text-[11px]">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Campus</th>
                   <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -435,7 +441,7 @@ export default function AnalyticsPage() {
         </div>
       )}
 
-      <div className="card-clean rounded-xl overflow-hidden">
+      <div className="card-clean rounded-lg overflow-hidden">
         <ResponsiveTabs
           variant="underline"
           activeId={tab}
@@ -455,12 +461,12 @@ export default function AnalyticsPage() {
         />
 
         <div className="p-4">
-          {busy && !analytics && <LoadingState label="Loading analytics data..." compact />}
+          {busy && !analytics && <LoadingState label="Loading analytics data" compact />}
 
           {tab === "clashes" && analytics && (
             <div className="overflow-x-auto ocs-scroll">
               <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
-                <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
+                <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
                     <th className="px-3 py-2 whitespace-nowrap">EMP</th>
@@ -525,7 +531,7 @@ export default function AnalyticsPage() {
           {tab === "lowduty" && analytics && (
             <div className="overflow-x-auto ocs-scroll">
               <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
-                <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
+                <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Category</th>
                     <th className="px-3 py-2 whitespace-nowrap">Code / EMP</th>

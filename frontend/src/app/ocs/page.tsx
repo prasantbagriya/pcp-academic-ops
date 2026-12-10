@@ -1277,7 +1277,7 @@ export default function OcsMatrixPage() {
                     <span className="px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono text-[11px] font-bold">
                       PCP OCS
                     </span>
-                    <h2 className="text-sm sm:text-base font-extrabold tracking-tight">
+                    <h2 className="text-sm sm:text-base font-semibold">
                       Offline Class Schedule (OCS)
                     </h2>
                   </div>
@@ -1376,7 +1376,7 @@ export default function OcsMatrixPage() {
                         ({ key, label, shift }) =>
                           shift && (
                             <div key={key} className="space-y-1.5">
-                              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#3B4FBF]">
+                              <div className="flex items-center justify-between text-xs font-semibold text-[#3B4FBF]">
                                 <span>
                                   {divBlock.division_name} — {label} ({shift.slots_count} slots)
                                 </span>
@@ -1880,7 +1880,7 @@ export default function OcsMatrixPage() {
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] uppercase tracking-wider text-[#CCD3D9]/85 font-semibold truncate">
+                            <span className="text-[10px] text-[#CCD3D9]/90 font-medium truncate">
                               {col.building_code}
                               {col.floor_label ? ` · ${col.floor_label}` : ""}
                             </span>
@@ -2306,7 +2306,7 @@ export default function OcsMatrixPage() {
                     <div key={`fc-${idx}`}>
                       • Faculty overlap ({c.overlap_minutes}m) at{" "}
                       <strong>{c.campus_code}</strong> ({c.task_type}, {c.start_time}-{c.end_time}
-                      ){c.cross_campus ? " [CROSS-CAMPUS!]" : ""}
+                      ){c.cross_campus ? " [Cross-Campus]" : ""}
                     </div>
                   ))}
                   {(clashPreview.room_clashes || []).map((c, idx) => (
@@ -2444,7 +2444,7 @@ export default function OcsMatrixPage() {
                       ) : (
                         <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       )}
-                      {copiedDrawer ? "Copied!" : "Copy to Clipboard"}
+                      {copiedDrawer ? "Copied" : "Copy to Clipboard"}
                     </button>
                     <button
                       type="button"

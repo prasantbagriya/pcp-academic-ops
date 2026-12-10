@@ -35,7 +35,6 @@ import {
   clampMaxDateYmd,
   formatShortIstDate,
   getCurrentIstHhmm,
-  getIstGreeting,
   getTodayIstYmd,
   shiftDateYmd,
 } from "@/lib/dateIst";
@@ -573,15 +572,15 @@ export default function TeacherPortalPage() {
         <RoleAppHomeHero
           monogram={getInitialsMonogram(activeFacultyName, activeFacultyCode)}
           avatarUrl={schedule?.is_teacher_owner || !canPreviewFaculty ? user.avatar_url : undefined}
-          eyebrow={`${getIstGreeting("Good Evening")} · ${
-            canPreviewFaculty && !schedule?.is_teacher_owner ? "Faculty Preview" : "Teacher Home"
-          }`}
+          eyebrow={
+            canPreviewFaculty && !schedule?.is_teacher_owner ? "Faculty Schedule Preview" : "Teacher Schedule Home"
+          }
           title={activeFacultyName}
           subtitle={`${activeSubject}${activeEmpCode ? ` · EMP ${activeEmpCode}` : ""} · ${formatShortIstDate(date)}`}
           badges={[
             { label: activeCampusCode, accent: "olive" },
             ...(activeFacultyCode ? [{ label: activeFacultyCode, accent: "cobalt" as const }] : []),
-            { label: isViewingToday ? "TODAY" : date < todayIst ? "PAST HISTORY" : "LOCKED", accent: "dark" },
+            { label: isViewingToday ? "Today" : date < todayIst ? "Past History" : "Locked", accent: "dark" },
           ]}
           rightSlot={
             <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -589,18 +588,18 @@ export default function TeacherPortalPage() {
                 href="/profile"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/profile", router, e)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-medium whitespace-nowrap btn-tactile"
               >
-                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" />
+                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" strokeWidth={1.6} />
                 <span>My Profile</span>
               </Link>
               {canEditEod && reportableTasks.length > 0 && tab !== "eod" && (
                 <button
                   type="button"
                   onClick={() => setTab("eod")}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
                 >
-                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <ClipboardCheck className="w-3.5 h-3.5" strokeWidth={1.6} />
                   <span>Submit EOD</span>
                 </button>
               )}
@@ -826,8 +825,8 @@ export default function TeacherPortalPage() {
                           </div>
                           <div className="flex items-center gap-1">
                             {isLiveSlot && (
-                              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#99A637] text-[#010440] text-[10px] font-bold">
-                                LIVE
+                              <span className="px-1.5 py-0.5 rounded bg-[#99A637] text-[#010440] text-[10px] font-semibold">
+                                Live
                               </span>
                             )}
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
@@ -946,7 +945,7 @@ export default function TeacherPortalPage() {
                   </div>
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
-                    <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                    <thead className="bg-[#010440] text-white text-[11px] font-medium">
                       <tr>
                         <th className="px-3 py-2 whitespace-nowrap">Time</th>
                         <th className="px-3 py-2 whitespace-nowrap">Location</th>
@@ -1037,7 +1036,7 @@ export default function TeacherPortalPage() {
                               ) : t.eod_teaching_log ? (
                                 <div className="cell-2line max-w-[200px]">
                                   <span
-                                    className={`inline-block px-1.5 py-0.2 rounded-[3px] border text-[10px] font-bold mr-1 ${
+                                    className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-semibold mr-1 ${
                                       getEodMeta(t.eod_teaching_log.eod_status).badgeClass
                                     }`}
                                   >
@@ -1059,7 +1058,7 @@ export default function TeacherPortalPage() {
                               {latestObj ? (
                                 <div className="cell-2line max-w-[180px]">
                                   <span
-                                    className={`inline-block px-1.5 py-0.2 rounded-[3px] border text-[10px] font-bold mr-1 ${
+                                    className={`inline-block px-1.5 py-0.2 rounded border text-[10px] font-semibold mr-1 ${
                                       latestObj.status === "CCTV_VERIFIED_APPROVED"
                                         ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                         : latestObj.status === "CCTV_VERIFIED_REJECTED"
@@ -1068,10 +1067,10 @@ export default function TeacherPortalPage() {
                                     }`}
                                   >
                                     {latestObj.status === "PENDING_AH"
-                                      ? "PENDING"
+                                      ? "Pending"
                                       : latestObj.status === "CCTV_VERIFIED_APPROVED"
-                                      ? "APPROVED"
-                                      : "REJECTED"}
+                                      ? "Approved"
+                                      : "Rejected"}
                                   </span>
                                   {latestObj.reason_text}
                                 </div>
@@ -1137,7 +1136,7 @@ export default function TeacherPortalPage() {
             <div className="card-clean rounded-xl overflow-hidden bg-white">
               <div className="bg-[#010440] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold tracking-wide uppercase">
+                  <h3 className="text-sm font-semibold">
                     Time Table cum DPR (Daily Progress Report)
                   </h3>
                   <p className="text-[11px] text-slate-300">
@@ -1255,7 +1254,7 @@ export default function TeacherPortalPage() {
                 <div className="hidden md:block card-clean rounded-xl overflow-hidden">
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[1160px] text-xs text-left tabular-nums border-collapse">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Time</th>
                           <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Task</th>
@@ -1469,7 +1468,7 @@ export default function TeacherPortalPage() {
 
                         {/* Blank/Fillable Status @ EOD */}
                         <div>
-                          <div className="text-[10px] uppercase tracking-wider font-bold text-[#3B4FBF] mb-1.5">
+                          <div className="text-xs font-semibold text-[#3B4FBF] mb-1.5">
                             Status @ EOD (Fill)
                           </div>
                           <div className="flex flex-nowrap overflow-x-auto ocs-scroll gap-1.5 pb-0.5">
@@ -1714,7 +1713,7 @@ export default function TeacherPortalPage() {
               </div>
               <div className="overflow-x-auto ocs-scroll">
                 <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
-                  <thead className="bg-[#F6F8FA] text-slate-500 text-[10px] uppercase tracking-wider">
+                  <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
                     <tr>
                       <th className="px-3.5 py-2.5 whitespace-nowrap">Date</th>
                       <th className="px-3.5 py-2.5 whitespace-nowrap">Week Cycle</th>

@@ -330,19 +330,19 @@ export default function LoginPage() {
     <div className="min-h-screen bg-[var(--surface-canvas)] flex flex-col justify-center p-3 sm:p-6 lg:p-8">
       <div id="firebase-recaptcha-box" />
 
-      <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl md:rounded-2xl border border-slate-200 overflow-hidden">
+      <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl border border-slate-200 overflow-hidden">
         {/* Compact Mobile Top Header Strip (keeps form immediately above fold on 375x812) */}
         <div className="md:hidden bg-[#010440] text-white px-4 py-3.5 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#99A637] uppercase tracking-wider">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#99A637]">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
               PCP Academic Ops
             </div>
-            <h1 className="text-sm font-bold text-white truncate mt-0.5">
+            <h1 className="text-sm font-semibold text-white truncate mt-0.5">
               Prince Eduhub Portal
             </h1>
           </div>
-          <span className="px-2 py-0.5 rounded bg-[#3B4FBF]/40 border border-white/15 text-[10px] font-mono text-[#CCD3D9] shrink-0">
+          <span className="px-2 py-0.5 rounded bg-[#3B4FBF]/40 border border-white/15 text-[11px] font-mono text-[#CCD3D9] shrink-0">
             Sikar
           </span>
         </div>
@@ -350,11 +350,11 @@ export default function LoginPage() {
         {/* Clean Desktop Left Brand Panel */}
         <div className="hidden md:flex md:col-span-5 bg-[#010440] text-white p-8 flex-col justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-[4px] bg-[#3B4FBF]/30 border border-[#4B71BF]/40 text-[#CCD3D9] font-mono text-[11px] font-bold tracking-wide">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#99A637]" />
-              PCP ACADEMIC OPS
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-[#3B4FBF]/30 border border-[#4B71BF]/40 text-[#CCD3D9] text-xs font-medium">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#99A637]" strokeWidth={1.6} />
+              PCP Academic Ops
             </div>
-            <h1 className="text-2xl font-bold mt-6 leading-snug heading-balance">
+            <h1 className="text-2xl font-semibold mt-6 leading-snug heading-balance">
               Academic Schedule &amp; Operations Portal
             </h1>
             <p className="text-xs text-[#CCD3D9]/85 mt-3 leading-relaxed">
@@ -363,23 +363,23 @@ export default function LoginPage() {
             </p>
             <div className="mt-8 space-y-3 text-xs text-[#CCD3D9]">
               <div className="flex items-center gap-2.5">
-                <CalendarRange className="w-4 h-4 text-[#99A637] shrink-0" />
+                <CalendarRange className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
                 <span>7 OCS Timetable Matrix &amp; Clash Shield</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-[#4B71BF] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#4B71BF] shrink-0" strokeWidth={1.6} />
                 <span>Live Floor Queue &amp; Duty Credit Accounting</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <ClipboardCheck className="w-4 h-4 text-[#99A637] shrink-0" />
+                <ClipboardCheck className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
                 <span>Evening Time Table cum DPR &amp; PDF Reports</span>
               </div>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-white/10 text-[11px] text-[#CCD3D9]/75 flex items-center justify-between">
+          <div className="pt-6 border-t border-white/10 text-xs text-[#CCD3D9]/75 flex items-center justify-between">
             <span>Prince Eduhub · Sikar</span>
-            <span className="font-mono text-[#99A637]">Operations v2</span>
+            <span className="font-mono text-[#99A637]">Academic Desk</span>
           </div>
         </div>
 
@@ -414,7 +414,7 @@ export default function LoginPage() {
                     onChange={(e) => setIdentifier(e.target.value)}
                     required
                     placeholder="rkr@pcp.edu, RSZ, or 98XXXXXXXX"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                   />
                 </div>
 
@@ -440,7 +440,7 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
-                      className="w-full px-3 py-2 pr-10 text-sm border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3 py-2 pr-10 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                     <button
                       type="button"
@@ -462,18 +462,18 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-sm font-semibold rounded-lg btn-tactile disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                 >
-                  <LogIn className="w-4 h-4" />
-                  {submitting ? "Signing in..." : "Sign In"}
+                  <LogIn className="w-4 h-4" strokeWidth={1.6} />
+                  {submitting ? "Signing in" : "Sign In"}
                 </button>
               </form>
 
               {ENABLE_DEMO_LOGIN && (
                 <div className="mt-5 pt-4 border-t border-slate-200/70">
                   <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Quick Demo Access
+                    <span className="text-xs font-medium text-slate-500">
+                      Quick demo access
                     </span>
                     <span className="text-[11px] font-mono text-slate-400">Local Dev Only</span>
                   </div>
@@ -539,13 +539,13 @@ export default function LoginPage() {
                     setNewPassword("");
                     setConfirmPassword("");
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border btn-tactile ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-md text-xs font-semibold border btn-tactile ${
                     resetMethod === "email"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                       : "bg-white text-[#010440] border-slate-200 hover:bg-[#F6F8FA]"
                   }`}
                 >
-                  <Mail className="w-3.5 h-3.5" />
+                  <Mail className="w-3.5 h-3.5" strokeWidth={1.6} />
                   Via Email (Brevo OTP)
                 </button>
                 <button
@@ -556,19 +556,19 @@ export default function LoginPage() {
                     setNewPassword("");
                     setConfirmPassword("");
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border btn-tactile ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-md text-xs font-semibold border btn-tactile ${
                     resetMethod === "phone"
                       ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                       : "bg-white text-[#010440] border-slate-200 hover:bg-[#F6F8FA]"
                   }`}
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone className="w-3.5 h-3.5" strokeWidth={1.6} />
                   Via Mobile (Firebase)
                 </button>
               </div>
 
               {resetError && (
-                <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                <div className="mt-4 p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
                   {resetError}
                 </div>
               )}
@@ -586,21 +586,21 @@ export default function LoginPage() {
                         value={emailInput}
                         onChange={(e) => setEmailInput(e.target.value)}
                         placeholder="rkr@pcp.edu or RSZ"
-                        className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={resetBusy}
-                      className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-xl btn-tactile disabled:opacity-60"
+                      className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                     >
-                      {resetBusy ? "Sending Email OTP..." : "Send 6-Digit Email OTP"}
+                      {resetBusy ? "Sending Email OTP" : "Send 6-Digit Email OTP"}
                     </button>
                   </form>
                 ) : (
                   <form onSubmit={handleVerifyEmailReset} className="mt-4 space-y-3.5">
                     {emailInfo && (
-                      <div className="p-3 rounded-xl bg-[#99A637]/15 border border-[#99A637] text-xs font-medium text-[#010440]">
+                      <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
                         {emailInfo}
                       </div>
                     )}
@@ -615,7 +615,7 @@ export default function LoginPage() {
                         value={emailOtp}
                         onChange={(e) => setEmailOtp(e.target.value)}
                         placeholder="6-digit OTP"
-                        className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <div>
@@ -628,7 +628,7 @@ export default function LoginPage() {
                         minLength={8}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <div>
@@ -641,7 +641,7 @@ export default function LoginPage() {
                         minLength={8}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
                     <div className="flex gap-2">
@@ -651,16 +651,16 @@ export default function LoginPage() {
                           setEmailStep("request");
                           setResetError(null);
                         }}
-                        className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                        className="px-4 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
                       >
                         Change Email
                       </button>
                       <button
                         type="submit"
                         disabled={resetBusy}
-                        className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-xl btn-tactile disabled:opacity-60"
+                        className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                       >
-                        {resetBusy ? "Resetting..." : "Verify & Update Password"}
+                        {resetBusy ? "Resetting" : "Verify & Update Password"}
                       </button>
                     </div>
                   </form>
@@ -677,21 +677,21 @@ export default function LoginPage() {
                       value={phoneInput}
                       onChange={(e) => setPhoneInput(e.target.value)}
                       placeholder="10-digit mobile (e.g. 9829012345)"
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={resetBusy}
-                    className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-xl btn-tactile disabled:opacity-60"
+                    className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                   >
-                    {resetBusy ? "Verifying Mobile..." : "Send Firebase SMS OTP"}
+                    {resetBusy ? "Verifying Mobile" : "Send Firebase SMS OTP"}
                   </button>
                 </form>
               ) : (
                 <form onSubmit={handleVerifyFirebasePhoneReset} className="mt-4 space-y-3.5">
                   {phoneInfo && (
-                    <div className="p-3 rounded-xl bg-[#99A637]/15 border border-[#99A637] text-xs font-medium text-[#010440]">
+                    <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
                       {phoneInfo}
                     </div>
                   )}
@@ -706,7 +706,7 @@ export default function LoginPage() {
                       value={phoneOtp}
                       onChange={(e) => setPhoneOtp(e.target.value)}
                       placeholder="6-digit SMS code"
-                      className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <div>
@@ -719,7 +719,7 @@ export default function LoginPage() {
                       minLength={8}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <div>
@@ -732,7 +732,7 @@ export default function LoginPage() {
                       minLength={8}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <div className="flex gap-2">
@@ -744,16 +744,16 @@ export default function LoginPage() {
                         setPhoneStep("lookup");
                         setResetError(null);
                       }}
-                      className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                      className="px-4 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
                     >
                       Change Mobile
                     </button>
                     <button
                       type="submit"
                       disabled={resetBusy}
-                      className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-xl btn-tactile disabled:opacity-60"
+                      className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                     >
-                      {resetBusy ? "Verifying..." : "Verify Phone & Reset Password"}
+                      {resetBusy ? "Verifying" : "Verify Phone & Reset Password"}
                     </button>
                   </div>
                 </form>

@@ -474,7 +474,7 @@ export default function UsersAccessControlPage() {
           ) : (
             <div className="overflow-x-auto ocs-scroll">
               <table className="w-full min-w-[1060px] text-xs text-left tabular-nums">
-                <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                <thead className="bg-[#010440] text-white text-[11px] font-medium">
                   <tr>
                     <th className="px-3 py-2.5 whitespace-nowrap">Name &amp; Code</th>
                     <th className="px-3 py-2.5 whitespace-nowrap">Email / Mobile</th>
@@ -492,7 +492,7 @@ export default function UsersAccessControlPage() {
                         <div className="max-w-[260px]">
                           <div className="font-bold text-[#010440] flex items-center gap-1.5 truncate">
                             {u.faculty?.faculty_code && (
-                              <span className="font-mono px-1.5 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white text-[10px] shrink-0">
+                              <span className="font-mono px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white text-[10px] shrink-0">
                                 {u.faculty.faculty_code}
                               </span>
                             )}
@@ -656,7 +656,7 @@ export default function UsersAccessControlPage() {
           )}
 
           <div className="card-clean rounded-md p-4 bg-white space-y-3 text-xs">
-            <h3 className="font-bold text-[#010440] uppercase tracking-wider text-[11px]">
+            <h3 className="font-semibold text-[#010440] text-[13px]">
               Account &amp; Role Assignment
             </h3>
 
@@ -930,8 +930,8 @@ export default function UsersAccessControlPage() {
           <div className="card-clean rounded-md p-4 bg-white space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/60">
               <div>
-                <h3 className="font-bold text-[#010440] uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                  <Shield className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                <h3 className="font-semibold text-[#010440] text-[13px] flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
                   Module &amp; Feature View Permissions
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
@@ -960,7 +960,7 @@ export default function UsersAccessControlPage() {
               <div className="space-y-3">
                 {categories.map((cat) => (
                   <div key={cat} className="space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
+                    <div className="text-xs font-medium text-slate-500">
                       {cat}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

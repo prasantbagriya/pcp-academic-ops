@@ -29,7 +29,6 @@ import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/li
 import {
   clampMaxDateYmd,
   formatShortIstDate,
-  getIstGreeting,
   getTodayIstYmd,
   shiftDateYmd,
 } from "@/lib/dateIst";
@@ -729,15 +728,15 @@ export default function FloorQueuePage() {
         <RoleAppHomeHero
           monogram={getInitialsMonogram(user.name, isBuildingRole ? "BH" : "FLR")}
           avatarUrl={user.avatar_url}
-          eyebrow={`${getIstGreeting()} · ${
+          eyebrow={
             isBuildingRole ? "Building Incharge Live Desk" : isSuperHead ? "Admin Floor Monitor" : "Floor Incharge Home"
-          }`}
+          }
           title={user.name}
           subtitle={`${floorScopeLabel} · ${formatShortIstDate(activeDateStr)}`}
           badges={[
             ...(user.campus?.code ? [{ label: user.campus.code, accent: "olive" as const }] : []),
             ...(liveTimeIst ? [{ label: `IST ${liveTimeIst}`, accent: "cobalt" as const }] : []),
-            { label: isViewingToday ? "TODAY LIVE" : "PAST LOGS", accent: "dark" },
+            { label: isViewingToday ? "Today Live" : "Past Logs", accent: "dark" },
           ]}
           rightSlot={
             <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -745,9 +744,9 @@ export default function FloorQueuePage() {
                 <button
                   type="button"
                   onClick={() => openLogger(overdueExitTasks[0])}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut className="w-3.5 h-3.5" strokeWidth={1.6} />
                   <span>Submit Exit ({overdueExitTasks[0].room_no || overdueExitTasks[0].start_time})</span>
                 </button>
               )}
@@ -755,9 +754,9 @@ export default function FloorQueuePage() {
                 href="/profile"
                 prefetch={!IS_STATIC_EXPORT}
                 onClick={(e) => navigateClientHref("/profile", router, e)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-medium whitespace-nowrap btn-tactile"
               >
-                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" />
+                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" strokeWidth={1.6} />
                 <span>My Profile</span>
               </Link>
             </div>
@@ -1257,7 +1256,7 @@ export default function FloorQueuePage() {
               <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
                 <div className="overflow-x-auto ocs-scroll">
                   <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
-                    <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                    <thead className="bg-[#010440] text-white text-[11px] font-medium">
                       <tr>
                         <th className="px-3 py-2.5 whitespace-nowrap">Slot</th>
                         <th className="px-3 py-2.5 whitespace-nowrap">Faculty</th>

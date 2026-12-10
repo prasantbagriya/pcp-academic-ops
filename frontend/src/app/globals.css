@@ -50,6 +50,14 @@ body {
   scrollbar-color: #cbd5e1 transparent;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 html::-webkit-scrollbar,
 body::-webkit-scrollbar,
 .ocs-scroll::-webkit-scrollbar {
@@ -110,7 +118,7 @@ body::-webkit-scrollbar-track,
   border: 0.5px solid rgba(203, 213, 225, 0.85);
   transition-property: border-color, background-color;
   transition-duration: 150ms;
-  transition-timing-function: ease-out;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 .card-interactive:hover {
   border-color: rgba(59, 79, 191, 0.45);
@@ -119,7 +127,7 @@ body::-webkit-scrollbar-track,
 .btn-tactile {
   transition-property: background-color, border-color, color;
   transition-duration: 150ms;
-  transition-timing-function: ease-out;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .btn-tactile:not(.border-0):not(.border-transparent) {

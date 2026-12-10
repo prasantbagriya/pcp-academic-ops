@@ -1157,7 +1157,7 @@ export default function SetupMasterPage() {
                 {t.icon}
                 <span>{t.label}</span>
                 <span
-                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] tabular-nums ${
+                  className={`font-mono text-[10px] px-1.5 py-0.5 rounded tabular-nums ${
                     activeTab === t.id
                       ? "bg-white/20 !text-white"
                       : "bg-white border border-slate-200 text-[#4B71BF]"
@@ -1238,7 +1238,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[880px] text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
                           <th className="px-3 py-2.5 text-center whitespace-nowrap">Divisions</th>
@@ -1366,7 +1366,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[920px] text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Division Name &amp; Code</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Campus / Wing</th>
@@ -1498,7 +1498,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[860px] text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Campus</th>
@@ -1655,7 +1655,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[920px] text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Room No.</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Building &amp; Campus</th>
@@ -1814,7 +1814,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[960px] text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[10px] uppercase tracking-wider">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Batch &amp; Code</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Campus / OCS Division</th>
