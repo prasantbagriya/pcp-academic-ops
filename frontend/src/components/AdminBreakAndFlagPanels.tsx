@@ -44,6 +44,21 @@ export function AdminWingBreakReportPanel({
               {analysis.policy?.mid_break_max_minutes ?? 40}m
             </span>{" "}
             count as Working Hours here (Teacher Portal stays strictly live class time).
+            {analysis.wing_policies && analysis.wing_policies.some((w) => w.is_wing_override) && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                {analysis.wing_policies
+                  .filter((w) => w.is_wing_override)
+                  .map((w) => (
+                    <span
+                      key={w.campus_id}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-white border border-indigo-200 text-[10px] font-semibold text-[#010440] tabular-nums"
+                    >
+                      <span className="font-bold text-[#3B4FBF]">{w.code}</span>
+                      Lunch {w.lunch_window} · Break ≤{w.mid_break_max_minutes}m
+                    </span>
+                  ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

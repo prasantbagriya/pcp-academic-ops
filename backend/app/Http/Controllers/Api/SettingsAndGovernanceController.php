@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
+use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OperationalPolicy;
@@ -16,6 +17,7 @@ use App\Services\ResolutionWindowService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 final class SettingsAndGovernanceController extends Controller
 {
@@ -31,7 +33,7 @@ final class SettingsAndGovernanceController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $policy,
+            'data' => $this->serializePolicyResponse($policy),
         ]);
     }
 
@@ -47,42 +49,87 @@ final class SettingsAndGovernanceController extends Controller
             'weekly_late_total_minutes_threshold' => ['required', 'integer', 'min:1', 'max:300'],
             'weekly_flag_require_both' => ['sometimes', 'boolean'],
             'floor_submission_window_minutes' => ['sometimes', 'integer', 'min:5', 'max:120'],
+            'wing_policies' => ['sometimes', 'array'],
+            'wing_policies.*.campus_id' => ['required_with:wing_policies', 'integer', 'exists:campuses,id'],
+            'wing_policies.*.lunch_window_start' => ['nullable', 'date_format:H:i'],
+            'wing_policies.*.lunch_window_end' => ['nullable', 'date_format:H:i'],
+            'wing_policies.*.mid_break_max_minutes' => ['nullable', 'integer', 'min:0', 'max:180'],
+            'wing_policies.*.lunch_break_late_alert_minutes' => ['nullable', 'integer', 'min:1', 'max:60'],
         ]);
+
+        $wingInputs = $data['wing_policies'] ?? [];
+        foreach ($wingInputs as $wp) {
+            $ws = $wp['lunch_window_start'] ?? null;
+            $we = $wp['lunch_window_end'] ?? null;
+            if (($ws !== null && $we === null) || ($ws === null && $we !== null)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Provide both Lunch Start and Lunch End (or clear both to inherit Global Policy) for every wing.',
+                ], 422);
+            }
+            if ($ws !== null && $we !== null && $we <= $ws) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Wing Lunch End must be later than Wing Lunch Start.',
+                ], 422);
+            }
+        }
 
         $policy = OperationalPolicy::current();
         $oldValues = $policy->toArray();
 
-        $policy->forceFill([
-            'lunch_window_start' => $data['lunch_window_start'],
-            'lunch_window_end' => $data['lunch_window_end'],
-            'mid_break_max_minutes' => (int) $data['mid_break_max_minutes'],
-            'lunch_break_late_alert_minutes' => (int) $data['lunch_break_late_alert_minutes'],
-            'single_class_late_flag_minutes' => (int) $data['single_class_late_flag_minutes'],
-            'weekly_late_days_threshold' => (int) $data['weekly_late_days_threshold'],
-            'weekly_late_total_minutes_threshold' => (int) $data['weekly_late_total_minutes_threshold'],
-            'weekly_flag_require_both' => array_key_exists('weekly_flag_require_both', $data)
-                ? filter_var($data['weekly_flag_require_both'], FILTER_VALIDATE_BOOLEAN)
-                : $policy->weekly_flag_require_both,
-            'floor_submission_window_minutes' => array_key_exists('floor_submission_window_minutes', $data)
-                ? (int) $data['floor_submission_window_minutes']
-                : ($policy->floor_submission_window_minutes ?? 30),
-            'updated_by_user_id' => $request->user()->id,
-        ])->save();
+        DB::transaction(function () use ($request, $policy, $data, $oldValues, $wingInputs): void {
+            $policy->forceFill([
+                'lunch_window_start' => $data['lunch_window_start'],
+                'lunch_window_end' => $data['lunch_window_end'],
+                'mid_break_max_minutes' => (int) $data['mid_break_max_minutes'],
+                'lunch_break_late_alert_minutes' => (int) $data['lunch_break_late_alert_minutes'],
+                'single_class_late_flag_minutes' => (int) $data['single_class_late_flag_minutes'],
+                'weekly_late_days_threshold' => (int) $data['weekly_late_days_threshold'],
+                'weekly_late_total_minutes_threshold' => (int) $data['weekly_late_total_minutes_threshold'],
+                'weekly_flag_require_both' => array_key_exists('weekly_flag_require_both', $data)
+                    ? filter_var($data['weekly_flag_require_both'], FILTER_VALIDATE_BOOLEAN)
+                    : $policy->weekly_flag_require_both,
+                'floor_submission_window_minutes' => array_key_exists('floor_submission_window_minutes', $data)
+                    ? (int) $data['floor_submission_window_minutes']
+                    : ($policy->floor_submission_window_minutes ?? 30),
+                'updated_by_user_id' => $request->user()->id,
+            ])->save();
 
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'OperationalPolicy',
-            'entity_id' => $policy->id,
-            'action' => 'UPDATE_OPERATIONAL_POLICY',
-            'old_values' => $oldValues,
-            'new_values' => $policy->fresh()->toArray(),
-            'reason' => 'Super Admin updated operational thresholds',
-        ]);
+            foreach ($wingInputs as $wp) {
+                $campus = Campus::query()->find((int) $wp['campus_id']);
+                if ($campus === null) {
+                    continue;
+                }
+                $campus->update([
+                    'lunch_window_start' => $wp['lunch_window_start'] ?: null,
+                    'lunch_window_end' => $wp['lunch_window_end'] ?: null,
+                    'mid_break_max_minutes' => array_key_exists('mid_break_max_minutes', $wp) && $wp['mid_break_max_minutes'] !== null
+                        ? (int) $wp['mid_break_max_minutes']
+                        : null,
+                    'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp) && $wp['lunch_break_late_alert_minutes'] !== null
+                        ? (int) $wp['lunch_break_late_alert_minutes']
+                        : null,
+                ]);
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'OperationalPolicy',
+                'entity_id' => $policy->id,
+                'action' => 'UPDATE_OPERATIONAL_POLICY',
+                'old_values' => $oldValues,
+                'new_values' => array_merge($policy->fresh()->toArray(), [
+                    'wing_policies' => $wingInputs,
+                ]),
+                'reason' => 'Super Admin updated operational & per-wing lunch/break thresholds',
+            ]);
+        });
 
         return response()->json([
             'success' => true,
-            'message' => 'Policy & threshold settings saved cleanly.',
-            'data' => $policy->fresh('updatedBy:id,name'),
+            'message' => 'Policy & per-wing lunch/threshold settings saved cleanly.',
+            'data' => $this->serializePolicyResponse($policy->fresh('updatedBy:id,name')),
         ]);
     }
 
@@ -110,7 +157,7 @@ final class SettingsAndGovernanceController extends Controller
         $campusId = $wingCampusId ?? $requestedCampusId;
 
         $tasks = FacultyDprTask::query()
-            ->with(['faculty.homeCampus', 'campus', 'monitoringLog'])
+            ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'monitoringLog'])
             ->whereDate('schedule_date', '>=', $dateFrom)
             ->whereDate('schedule_date', '<=', $dateTo)
             ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
@@ -218,6 +265,46 @@ final class SettingsAndGovernanceController extends Controller
             'success' => true,
             'message' => "Flag updated to {$flag->status}.",
             'data' => $flag->fresh(['faculty.homeCampus', 'flaggedBy:id,name', 'resolvedBy:id,name']),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializePolicyResponse(OperationalPolicy $policy): array
+    {
+        $wingPolicies = Campus::query()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(function (Campus $c) use ($policy): array {
+                $eff = $c->effectiveBreakPolicy($policy);
+
+                return [
+                    'campus_id' => $c->id,
+                    'code' => $c->code,
+                    'name' => $c->name,
+                    'lunch_window_start' => $c->lunch_window_start,
+                    'lunch_window_end' => $c->lunch_window_end,
+                    'mid_break_max_minutes' => $c->mid_break_max_minutes,
+                    'lunch_break_late_alert_minutes' => $c->lunch_break_late_alert_minutes,
+                    'effective_lunch_window_start' => $eff['lunch_window_start'],
+                    'effective_lunch_window_end' => $eff['lunch_window_end'],
+                    'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                    'effective_lunch_break_late_alert_minutes' => $eff['lunch_break_late_alert_minutes'],
+                    'is_wing_override' => $eff['is_wing_override'],
+                ];
+            })
+            ->values()
+            ->all();
+
+        return array_merge($policy->toArray(), [
+            'updated_by' => $policy->updatedBy ? [
+                'id' => $policy->updatedBy->id,
+                'name' => $policy->updatedBy->name,
+            ] : null,
+            'wing_policies' => $wingPolicies,
         ]);
     }
 }

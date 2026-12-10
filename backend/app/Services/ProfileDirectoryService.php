@@ -94,6 +94,23 @@ final class ProfileDirectoryService
                 ->orderBy('faculty_code')
                 ->get();
 
+        $viewerWingCampusId = $viewer->wingRestrictedCampusId();
+        if ($viewerWingCampusId !== null) {
+            $users = $users
+                ->filter(function (User $u) use ($viewerWingCampusId): bool {
+                    if ($u->faculty !== null) {
+                        return $u->faculty->isVisibleInCampus($viewerWingCampusId);
+                    }
+
+                    return true;
+                })
+                ->values();
+
+            $standaloneFaculty = $standaloneFaculty
+                ->filter(fn (Faculty $f): bool => $f->isVisibleInCampus($viewerWingCampusId))
+                ->values();
+        }
+
         $allProfiles = collect();
 
         foreach ($users as $u) {
@@ -235,6 +252,8 @@ final class ProfileDirectoryService
             ])->values()->all(),
             'assigned_building_ids' => $user->assignedBuildingIds(),
             'assigned_floor' => $user->assigned_floor,
+            'visibility_mode' => $faculty ? strtoupper((string) ($faculty->visibility_mode ?: 'GLOBAL')) : 'GLOBAL',
+            'visible_campus_ids' => $faculty ? $faculty->visibleCampusIds() : ($user->campus_id ? [$user->campus_id] : []),
             'assigned_campuses' => $assignedCampuses,
             'default_shift_start' => $faculty?->default_shift_start ? substr((string) $faculty->default_shift_start, 0, 5) : null,
             'default_shift_end' => $faculty?->default_shift_end ? substr((string) $faculty->default_shift_end, 0, 5) : null,
@@ -304,6 +323,8 @@ final class ProfileDirectoryService
                 'code' => $homeCampus->code,
                 'name' => $homeCampus->name,
             ] : null,
+            'visibility_mode' => strtoupper((string) ($faculty->visibility_mode ?: 'GLOBAL')),
+            'visible_campus_ids' => $faculty->visibleCampusIds(),
             'assigned_campuses' => $this->serializeAssignedCampuses($faculty, $homeCampus),
             'default_shift_start' => $faculty->default_shift_start ? substr((string) $faculty->default_shift_start, 0, 5) : null,
             'default_shift_end' => $faculty->default_shift_end ? substr((string) $faculty->default_shift_end, 0, 5) : null,

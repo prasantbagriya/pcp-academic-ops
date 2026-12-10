@@ -359,12 +359,9 @@ final class OcsMatrixController extends Controller
         }
 
         if (! empty($data['faculty_id'])) {
-            $assignedFac = Faculty::query()->with('user:id,is_active')->find((int) $data['faculty_id']);
-            if ($assignedFac?->user !== null && ! $assignedFac->user->is_active) {
-                return response()->json([
-                    'success' => false,
-                    'message' => "Faculty member {$assignedFac->faculty_code} ({$assignedFac->name}) is deactivated and cannot be assigned new slots. Reactivate them in Users & Access first.",
-                ], 422);
+            $execCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
+            if ($facultyErr = $this->validateFacultyAssignmentEligibility((int) $data['faculty_id'], (int) $data['campus_id'], $execCampusId)) {
+                return $facultyErr;
             }
         }
 
@@ -503,13 +500,10 @@ final class OcsMatrixController extends Controller
         }
 
         $incomingFacId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
-        if ($incomingFacId !== null && $incomingFacId !== $ocsSlot->faculty_id) {
-            $assignedFac = Faculty::query()->with('user:id,is_active')->find($incomingFacId);
-            if ($assignedFac?->user !== null && ! $assignedFac->user->is_active) {
-                return response()->json([
-                    'success' => false,
-                    'message' => "Faculty member {$assignedFac->faculty_code} ({$assignedFac->name}) is deactivated and cannot be assigned new slots. Reactivate them in Users & Access first.",
-                ], 422);
+        if ($incomingFacId !== null) {
+            $execCampusId = (int) ($data['execution_campus_id'] ?? $data['campus_id']);
+            if ($facultyErr = $this->validateFacultyAssignmentEligibility($incomingFacId, (int) $data['campus_id'], $execCampusId)) {
+                return $facultyErr;
             }
         }
 
@@ -1301,5 +1295,32 @@ final class OcsMatrixController extends Controller
                 'end_time' => substr((string) $t->end_time, 0, 5),
             ];
         })->values()->all();
+    }
+
+    private function validateFacultyAssignmentEligibility(int $facultyId, int $campusId, int $execCampusId): ?JsonResponse
+    {
+        $assignedFac = Faculty::query()
+            ->with(['user:id,is_active', 'campusAssignments'])
+            ->find($facultyId);
+
+        if ($assignedFac === null) {
+            return null;
+        }
+
+        if ($assignedFac->user !== null && ! $assignedFac->user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => "Faculty member {$assignedFac->faculty_code} ({$assignedFac->name}) is deactivated and cannot be assigned new slots. Reactivate them in Users & Access first.",
+            ], 422);
+        }
+
+        if (! $assignedFac->isVisibleInCampus($campusId) || ($execCampusId !== $campusId && ! $assignedFac->isVisibleInCampus($execCampusId))) {
+            return response()->json([
+                'success' => false,
+                'message' => "Faculty member {$assignedFac->faculty_code} ({$assignedFac->name}) is wing-scoped and not enabled for this campus. Set Wing Visibility to Global or enable this wing first.",
+            ], 422);
+        }
+
+        return null;
     }
 }

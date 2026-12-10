@@ -30,6 +30,11 @@ export interface Campus {
   code: string;
   name: string;
   short_name: string;
+  effective_lunch_window_start?: string;
+  effective_lunch_window_end?: string;
+  effective_mid_break_max_minutes?: number;
+  effective_lunch_break_late_alert_minutes?: number;
+  is_wing_override?: boolean;
 }
 
 export interface Building {
@@ -38,6 +43,21 @@ export interface Building {
   code: string;
   name: string;
   stream: string;
+  total_floors?: number | null;
+  floor_labels?: string[] | null;
+  floor_options?: string[];
+}
+
+export interface RoomTypeItem {
+  id: number;
+  code: string;
+  name: string;
+  description?: string | null;
+  is_exclusive: boolean;
+  is_system: boolean;
+  is_active: boolean;
+  sort_order: number;
+  rooms_count?: number;
 }
 
 export interface Room {
@@ -92,6 +112,8 @@ export interface FacultySummary {
   include_in_low_duty_audit: boolean;
   is_hod_excluded: boolean;
   is_active?: boolean;
+  visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
+  visible_campus_ids?: number[];
   campuses?: Array<{
     campus_id: number;
     campus_code: string | null;
@@ -188,6 +210,7 @@ export interface BootstrapData {
   ocs_divisions: OcsDivision[];
   batches: Batch[];
   faculty: FacultySummary[];
+  room_types?: RoomTypeItem[];
   available_dates: string[];
 }
 
@@ -557,6 +580,8 @@ export interface ManagedUserItem {
     emp_code: string | null;
     name: string;
     subject: string | null;
+    visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
+    visible_campus_ids?: number[];
   } | null;
   created_at: string | null;
 }
@@ -814,6 +839,21 @@ export interface ReportsOverviewData {
   }>;
 }
 
+export interface WingPolicyOverride {
+  campus_id: number;
+  code: string;
+  name: string;
+  lunch_window_start: string | null;
+  lunch_window_end: string | null;
+  mid_break_max_minutes: number | null;
+  lunch_break_late_alert_minutes: number | null;
+  effective_lunch_window_start: string;
+  effective_lunch_window_end: string;
+  effective_mid_break_max_minutes: number;
+  effective_lunch_break_late_alert_minutes: number;
+  is_wing_override: boolean;
+}
+
 export interface OperationalPolicySettings {
   id: number;
   lunch_window_start: string;
@@ -827,6 +867,7 @@ export interface OperationalPolicySettings {
   floor_submission_window_minutes: number;
   updated_at?: string | null;
   updated_by?: { id: number; name: string } | null;
+  wing_policies?: WingPolicyOverride[];
 }
 
 export interface WingBreakGapSample {
@@ -863,6 +904,14 @@ export interface WingBreakAnalysisPayload {
     lunch_window: string;
     mid_break_max_minutes: number;
   } | null;
+  wing_policies?: Array<{
+    campus_id: number;
+    code: string;
+    name: string;
+    lunch_window: string;
+    mid_break_max_minutes: number;
+    is_wing_override: boolean;
+  }>;
   summary: {
     faculty_count: number;
     multi_wing_faculty_count: number;
@@ -930,6 +979,10 @@ export interface BuildingManagedItem {
   code: string;
   name: string;
   stream: "NEET" | "JEE" | "MIXED" | "ALL" | string;
+  total_floors?: number | null;
+  floor_labels?: string[] | null;
+  floor_options?: string[];
+  floor_room_counts?: Record<string, number>;
   is_active?: boolean;
   sort_order: number;
   rooms_count?: number;
@@ -962,6 +1015,15 @@ export interface CampusManagedItem {
   buildings_count?: number;
   rooms_count?: number;
   batches_count?: number;
+  lunch_window_start?: string | null;
+  lunch_window_end?: string | null;
+  mid_break_max_minutes?: number | null;
+  lunch_break_late_alert_minutes?: number | null;
+  effective_lunch_window_start?: string;
+  effective_lunch_window_end?: string;
+  effective_mid_break_max_minutes?: number;
+  effective_lunch_break_late_alert_minutes?: number;
+  is_wing_override?: boolean;
 }
 
 export interface FloorInchargeWarningItem {

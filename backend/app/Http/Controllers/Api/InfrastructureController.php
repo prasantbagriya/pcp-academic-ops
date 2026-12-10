@@ -14,11 +14,13 @@ use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\RoomType;
 use App\Models\User;
 use App\Support\ListPagination;
 use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -55,6 +57,10 @@ final class InfrastructureController extends Controller
                 'short_name' => $c->short_name,
                 'is_active' => (bool) $c->is_active,
                 'sort_order' => (int) $c->sort_order,
+                'lunch_window_start' => $c->lunch_window_start,
+                'lunch_window_end' => $c->lunch_window_end,
+                'mid_break_max_minutes' => $c->mid_break_max_minutes,
+                'lunch_break_late_alert_minutes' => $c->lunch_break_late_alert_minutes,
                 'divisions_count' => (int) ($divisionCounts[$c->id] ?? 0),
                 'buildings_count' => (int) ($buildingCounts[$c->id] ?? 0),
                 'rooms_count' => (int) ($roomCounts[$c->id] ?? 0),
@@ -376,10 +382,9 @@ final class InfrastructureController extends Controller
         $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
         $search = strtolower(trim((string) $request->query('search', '')));
 
-        $roomCounts = Room::query()
-            ->selectRaw('building_id, COUNT(*) as cnt')
-            ->groupBy('building_id')
-            ->pluck('cnt', 'building_id');
+        $buildingStats = $this->buildingFloorRoomStats();
+        $roomCounts = $buildingStats['room_counts'];
+        $floorRoomCountsByBld = $buildingStats['floor_counts'];
 
         $buildings = Building::query()
             ->with('campus:id,code,name')
@@ -399,18 +404,32 @@ final class InfrastructureController extends Controller
                     $search,
                 );
             })
-            ->map(fn (Building $b): array => [
-                'id' => $b->id,
-                'campus_id' => $b->campus_id,
-                'campus_code' => $b->campus?->code,
-                'campus_name' => $b->campus?->name,
-                'code' => $b->code,
-                'name' => $b->name,
-                'stream' => $b->stream,
-                'is_active' => (bool) ($b->is_active ?? true),
-                'sort_order' => $b->sort_order,
-                'rooms_count' => (int) ($roomCounts[$b->id] ?? 0),
-            ])
+            ->map(function (Building $b) use ($roomCounts, $floorRoomCountsByBld): array {
+                $floorCounts = $floorRoomCountsByBld[$b->id] ?? [];
+                $floorOpts = $b->resolvedFloorOptions();
+                foreach (array_keys($floorCounts) as $existingFloor) {
+                    if (! in_array($existingFloor, $floorOpts, true)) {
+                        $floorOpts[] = $existingFloor;
+                    }
+                }
+
+                return [
+                    'id' => $b->id,
+                    'campus_id' => $b->campus_id,
+                    'campus_code' => $b->campus?->code,
+                    'campus_name' => $b->campus?->name,
+                    'code' => $b->code,
+                    'name' => $b->name,
+                    'stream' => $b->stream,
+                    'total_floors' => $b->total_floors,
+                    'floor_labels' => $b->floor_labels,
+                    'floor_options' => $floorOpts,
+                    'floor_room_counts' => $floorCounts,
+                    'is_active' => (bool) ($b->is_active ?? true),
+                    'sort_order' => $b->sort_order,
+                    'rooms_count' => (int) ($roomCounts[$b->id] ?? 0),
+                ];
+            })
             ->values()
             ->all();
 
@@ -437,16 +456,25 @@ final class InfrastructureController extends Controller
             ],
             'name' => ['required', 'string', 'max:120'],
             'stream' => ['required', Rule::in(['NEET', 'JEE', 'MIXED', 'ALL'])],
+            'total_floors' => ['nullable', 'integer', 'min:0', 'max:30'],
+            'include_ground' => ['sometimes', 'boolean'],
+            'include_basement' => ['sometimes', 'boolean'],
+            'floor_labels' => ['nullable', 'array'],
+            'floor_labels.*' => ['string', 'max:32'],
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
-        $building = DB::transaction(function () use ($request, $validated): Building {
+        $floorData = $this->resolveBuildingFloorPayload($validated);
+
+        $building = DB::transaction(function () use ($request, $validated, $floorData): Building {
             $b = Building::query()->create([
                 'campus_id' => (int) $validated['campus_id'],
                 'code' => strtoupper(trim($validated['code'])),
                 'name' => trim($validated['name']),
                 'stream' => strtoupper(trim($validated['stream'])),
+                'total_floors' => $floorData['total_floors'],
+                'floor_labels' => $floorData['floor_labels'],
                 'is_active' => (bool) ($validated['is_active'] ?? true),
                 'sort_order' => (int) ($validated['sort_order'] ?? 50),
             ]);
@@ -463,10 +491,16 @@ final class InfrastructureController extends Controller
             return $b;
         });
 
+        $building->load('campus:id,code,name');
+
         return response()->json([
             'success' => true,
             'message' => "Building '{$building->code} — {$building->name}' created cleanly.",
-            'data' => ['building' => $building->load('campus:id,code,name')],
+            'data' => [
+                'building' => array_merge($building->toArray(), [
+                    'floor_options' => $building->resolvedFloorOptions(),
+                ]),
+            ],
         ], 201);
     }
 
@@ -485,17 +519,25 @@ final class InfrastructureController extends Controller
             ],
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'stream' => ['sometimes', 'required', Rule::in(['NEET', 'JEE', 'MIXED', 'ALL'])],
+            'total_floors' => ['nullable', 'integer', 'min:0', 'max:30'],
+            'include_ground' => ['sometimes', 'boolean'],
+            'include_basement' => ['sometimes', 'boolean'],
+            'floor_labels' => ['nullable', 'array'],
+            'floor_labels.*' => ['string', 'max:32'],
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
         $oldValues = $building->toArray();
+        $floorData = $this->resolveBuildingFloorPayload($validated, $building);
 
         $building->update([
             'campus_id' => $nextCampusId,
             'code' => isset($validated['code']) ? strtoupper(trim($validated['code'])) : $building->code,
             'name' => isset($validated['name']) ? trim($validated['name']) : $building->name,
             'stream' => isset($validated['stream']) ? strtoupper(trim($validated['stream'])) : $building->stream,
+            'total_floors' => $floorData['total_floors'],
+            'floor_labels' => $floorData['floor_labels'],
             'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : ($building->is_active ?? true),
             'sort_order' => array_key_exists('sort_order', $validated) ? (int) ($validated['sort_order'] ?? 0) : $building->sort_order,
         ]);
@@ -510,10 +552,16 @@ final class InfrastructureController extends Controller
             'created_at' => now(),
         ]);
 
+        $fresh = $building->fresh('campus:id,code,name');
+
         return response()->json([
             'success' => true,
             'message' => "Building '{$building->code}' updated.",
-            'data' => ['building' => $building->fresh('campus:id,code,name')],
+            'data' => [
+                'building' => array_merge($fresh->toArray(), [
+                    'floor_options' => $fresh->resolvedFloorOptions(),
+                ]),
+            ],
         ]);
     }
 
@@ -570,18 +618,46 @@ final class InfrastructureController extends Controller
             ->groupBy('room_id')
             ->pluck('cnt', 'room_id');
 
-        $rooms = Room::query()
-            ->with(['campus:id,code,name', 'building:id,code,name,campus_id'])
+        $baseRooms = Room::query()
+            ->with(['campus:id,code,name', 'building:id,code,name,campus_id,total_floors,floor_labels'])
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->when($buildingId !== null && $buildingId > 0, fn ($q) => $q->where('building_id', $buildingId))
-            ->when($floorLabel !== '' && strtoupper($floorLabel) !== 'ALL', fn ($q) => $q->where('floor_label', $floorLabel))
             ->orderByDesc('is_active')
             ->orderBy('campus_id')
             ->orderBy('building_id')
             ->orderBy('floor_number')
             ->orderBy('room_no')
-            ->get()
-            ->filter(function (Room $r) use ($search): bool {
+            ->get();
+
+        $floorRoomCounts = [];
+        foreach ($baseRooms as $rm) {
+            $fi = $rm->floor_label !== null
+                ? ['floor_number' => (int) ($rm->floor_number ?? 99), 'floor_label' => $rm->floor_label]
+                : RoomFloorResolver::resolve($rm->building?->code, $rm->room_no);
+            $flKey = $fi['floor_label'];
+            $floorRoomCounts[$flKey] = ($floorRoomCounts[$flKey] ?? 0) + 1;
+        }
+
+        $selectedBuilding = $buildingId !== null && $buildingId > 0
+            ? Building::query()->find($buildingId)
+            : null;
+        $floorOptions = $selectedBuilding !== null
+            ? $selectedBuilding->resolvedFloorOptions()
+            : RoomFloorResolver::standardFloorOptions();
+        foreach (array_keys($floorRoomCounts) as $presentFloor) {
+            if (! in_array($presentFloor, $floorOptions, true)) {
+                $floorOptions[] = $presentFloor;
+            }
+        }
+
+        $rooms = $baseRooms
+            ->filter(function (Room $r) use ($floorLabel, $search): bool {
+                if ($floorLabel !== '' && strtoupper($floorLabel) !== 'ALL') {
+                    $actualFloor = $r->floor_label ?: RoomFloorResolver::resolve($r->building?->code, $r->room_no)['floor_label'];
+                    if (strcasecmp($actualFloor, $floorLabel) !== 0) {
+                        return false;
+                    }
+                }
                 if ($search === '') {
                     return true;
                 }
@@ -616,12 +692,15 @@ final class InfrastructureController extends Controller
             ->all();
 
         $paginated = ListPagination::slice($rooms, $request, 20);
+        RoomType::ensureDefaults();
 
         return response()->json([
             'success' => true,
             'data' => [
                 'rooms' => $paginated['items'],
-                'floor_options' => RoomFloorResolver::standardFloorOptions(),
+                'floor_options' => $floorOptions,
+                'floor_room_counts' => $floorRoomCounts,
+                'room_types' => RoomType::query()->where('is_active', true)->orderBy('sort_order')->orderBy('name')->get(),
                 'meta' => $paginated['meta'],
             ],
         ]);
@@ -629,11 +708,20 @@ final class InfrastructureController extends Controller
 
     public function storeRoom(Request $request): JsonResponse
     {
+        $allowedTypes = RoomType::activeCodes();
+        if ($request->filled('room_type')) {
+            $normType = strtoupper(trim((string) $request->input('room_type')));
+            if ($normType === 'SMDP' && ! in_array('SMDP', $allowedTypes, true) && in_array('SMTP', $allowedTypes, true)) {
+                $normType = 'SMTP';
+            }
+            $request->merge(['room_type' => $normType]);
+        }
+
         $validated = $request->validate([
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'building_id' => ['required', 'integer', 'exists:buildings,id'],
             'room_no' => ['required', 'string', 'max:48'],
-            'room_type' => ['required', Rule::in(['CLASSROOM', 'STUDIO', 'DOUBT_HALL', 'SMDP', 'COMMON'])],
+            'room_type' => ['required', Rule::in($allowedTypes)],
             'floor_label' => ['nullable', 'string', 'max:32'],
             'capacity' => ['nullable', 'integer', 'min:1', 'max:2000'],
             'is_active' => ['sometimes', 'boolean'],
@@ -701,10 +789,19 @@ final class InfrastructureController extends Controller
 
     public function updateRoom(Request $request, Room $room): JsonResponse
     {
+        $allowedTypes = array_values(array_unique(array_merge(RoomType::activeCodes(), [$room->room_type])));
+        if ($request->filled('room_type')) {
+            $normType = strtoupper(trim((string) $request->input('room_type')));
+            if ($normType === 'SMDP' && ! in_array('SMDP', $allowedTypes, true) && in_array('SMTP', $allowedTypes, true)) {
+                $normType = 'SMTP';
+            }
+            $request->merge(['room_type' => $normType]);
+        }
+
         $validated = $request->validate([
             'building_id' => ['sometimes', 'required', 'integer', 'exists:buildings,id'],
             'room_no' => ['sometimes', 'required', 'string', 'max:48'],
-            'room_type' => ['sometimes', 'required', Rule::in(['CLASSROOM', 'STUDIO', 'DOUBT_HALL', 'SMDP', 'COMMON'])],
+            'room_type' => ['sometimes', 'required', Rule::in($allowedTypes)],
             'floor_label' => ['nullable', 'string', 'max:32'],
             'capacity' => ['nullable', 'integer', 'min:1', 'max:2000'],
             'is_active' => ['sometimes', 'boolean'],
@@ -848,6 +945,8 @@ final class InfrastructureController extends Controller
             ->values()
             ->all();
 
+        $buildingStats = $this->buildingFloorRoomStats();
+
         $buildings = Building::query()
             ->with('campus:id,code,name')
             ->orderByDesc('is_active')
@@ -855,18 +954,46 @@ final class InfrastructureController extends Controller
             ->orderBy('sort_order')
             ->orderBy('code')
             ->get()
-            ->map(fn (Building $b): array => [
-                'id' => $b->id,
-                'campus_id' => $b->campus_id,
-                'campus_code' => $b->campus?->code,
-                'campus_name' => $b->campus?->name,
-                'code' => $b->code,
-                'name' => $b->name,
-                'stream' => $b->stream,
-                'is_active' => (bool) ($b->is_active ?? true),
-                'sort_order' => (int) $b->sort_order,
-                'rooms_count' => 0,
-            ])
+            ->map(function (Building $b) use ($buildingStats): array {
+                $floorCounts = $buildingStats['floor_counts'][$b->id] ?? [];
+                $floorOpts = $b->resolvedFloorOptions();
+                foreach (array_keys($floorCounts) as $existingFloor) {
+                    if (! in_array($existingFloor, $floorOpts, true)) {
+                        $floorOpts[] = $existingFloor;
+                    }
+                }
+
+                return [
+                    'id' => $b->id,
+                    'campus_id' => $b->campus_id,
+                    'campus_code' => $b->campus?->code,
+                    'campus_name' => $b->campus?->name,
+                    'code' => $b->code,
+                    'name' => $b->name,
+                    'stream' => $b->stream,
+                    'total_floors' => $b->total_floors,
+                    'floor_labels' => $b->floor_labels,
+                    'floor_options' => $floorOpts,
+                    'floor_room_counts' => $floorCounts,
+                    'is_active' => (bool) ($b->is_active ?? true),
+                    'sort_order' => (int) $b->sort_order,
+                    'rooms_count' => (int) ($buildingStats['room_counts'][$b->id] ?? 0),
+                ];
+            })
+            ->values()
+            ->all();
+
+        RoomType::ensureDefaults();
+        $roomTypeCounts = Room::query()
+            ->selectRaw('room_type, COUNT(*) as cnt')
+            ->groupBy('room_type')
+            ->pluck('cnt', 'room_type');
+        $roomTypes = RoomType::query()
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (RoomType $rt): array => $this->serializeRoomType($rt, (int) ($roomTypeCounts[$rt->code] ?? 0)))
             ->values()
             ->all();
 
@@ -876,6 +1003,7 @@ final class InfrastructureController extends Controller
                 'campuses' => $campuses,
                 'divisions' => $divisions,
                 'buildings' => $buildings,
+                'room_types' => $roomTypes,
                 'floor_options' => RoomFloorResolver::standardFloorOptions(),
                 'counts' => [
                     'campuses' => count($campuses),
@@ -883,8 +1011,317 @@ final class InfrastructureController extends Controller
                     'buildings' => count($buildings),
                     'rooms' => Room::query()->count(),
                     'batches' => Batch::query()->count(),
+                    'room_types' => count($roomTypes),
                 ],
             ],
         ]);
+    }
+
+    public function roomTypesIndex(Request $request): JsonResponse
+    {
+        RoomType::ensureDefaults();
+        $search = strtolower(trim((string) $request->query('search', '')));
+        $roomTypeCounts = Room::query()
+            ->selectRaw('room_type, COUNT(*) as cnt')
+            ->groupBy('room_type')
+            ->pluck('cnt', 'room_type');
+
+        $roomTypes = RoomType::query()
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->filter(function (RoomType $rt) use ($search): bool {
+                if ($search === '') {
+                    return true;
+                }
+
+                return str_contains(
+                    strtolower("{$rt->code} {$rt->name} {$rt->description}"),
+                    $search,
+                );
+            })
+            ->map(fn (RoomType $rt): array => $this->serializeRoomType($rt, (int) ($roomTypeCounts[$rt->code] ?? 0)))
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'room_types' => $roomTypes,
+            ],
+        ]);
+    }
+
+    public function storeRoomType(Request $request): JsonResponse
+    {
+        RoomType::ensureDefaults();
+
+        $rawCode = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $request->input('code', '')))) ?: '';
+        $request->merge(['code' => trim($rawCode, '_')]);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:32', Rule::unique('room_types', 'code')],
+            'name' => ['required', 'string', 'max:80'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'is_exclusive' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $roomType = DB::transaction(function () use ($request, $validated): RoomType {
+            $rt = RoomType::query()->create([
+                'code' => $validated['code'],
+                'name' => trim($validated['name']),
+                'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
+                'is_exclusive' => (bool) ($validated['is_exclusive'] ?? false),
+                'is_system' => false,
+                'is_active' => (bool) ($validated['is_active'] ?? true),
+                'sort_order' => (int) ($validated['sort_order'] ?? 50),
+            ]);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'RoomType',
+                'entity_id' => $rt->id,
+                'action' => 'CREATE_ROOM_TYPE',
+                'new_values' => $rt->toArray(),
+                'created_at' => now(),
+            ]);
+
+            return $rt;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Room type '{$roomType->name}' ({$roomType->code}) created cleanly.",
+            'data' => [
+                'room_type' => $this->serializeRoomType($roomType, 0),
+            ],
+        ], 201);
+    }
+
+    public function updateRoomType(Request $request, RoomType $roomType): JsonResponse
+    {
+        RoomType::ensureDefaults();
+
+        if ($request->filled('code')) {
+            $rawCode = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $request->input('code')))) ?: '';
+            $request->merge(['code' => trim($rawCode, '_')]);
+        }
+
+        $validated = $request->validate([
+            'code' => ['sometimes', 'required', 'string', 'max:32', Rule::unique('room_types', 'code')->ignore($roomType->id)],
+            'name' => ['sometimes', 'required', 'string', 'max:80'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'is_exclusive' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $oldValues = $roomType->toArray();
+        $oldCode = strtoupper((string) $roomType->code);
+        $nextCode = isset($validated['code']) && ! $roomType->is_system
+            ? $validated['code']
+            : $oldCode;
+
+        DB::transaction(function () use ($request, $roomType, $validated, $oldValues, $oldCode, $nextCode): void {
+            $roomType->update([
+                'code' => $nextCode,
+                'name' => isset($validated['name']) ? trim($validated['name']) : $roomType->name,
+                'description' => array_key_exists('description', $validated)
+                    ? (isset($validated['description']) ? trim((string) $validated['description']) : null)
+                    : $roomType->description,
+                'is_exclusive' => array_key_exists('is_exclusive', $validated)
+                    ? (bool) $validated['is_exclusive']
+                    : (bool) $roomType->is_exclusive,
+                'is_active' => array_key_exists('is_active', $validated)
+                    ? (bool) $validated['is_active']
+                    : (bool) $roomType->is_active,
+                'sort_order' => array_key_exists('sort_order', $validated)
+                    ? (int) ($validated['sort_order'] ?? 0)
+                    : (int) $roomType->sort_order,
+            ]);
+
+            if ($nextCode !== $oldCode) {
+                Room::query()->where('room_type', $oldCode)->update(['room_type' => $nextCode]);
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'RoomType',
+                'entity_id' => $roomType->id,
+                'action' => 'UPDATE_ROOM_TYPE',
+                'old_values' => $oldValues,
+                'new_values' => $roomType->fresh()->toArray(),
+                'created_at' => now(),
+            ]);
+        });
+
+        $fresh = $roomType->fresh();
+        $roomsCount = Room::query()->where('room_type', $fresh->code)->count();
+
+        return response()->json([
+            'success' => true,
+            'message' => "Room type '{$fresh->name}' updated cleanly.",
+            'data' => [
+                'room_type' => $this->serializeRoomType($fresh, $roomsCount),
+            ],
+        ]);
+    }
+
+    public function destroyRoomType(Request $request, RoomType $roomType): JsonResponse
+    {
+        if ($roomType->is_system) {
+            return response()->json([
+                'success' => false,
+                'message' => "Core room type '{$roomType->name}' cannot be deleted. You can rename or change its exclusivity instead.",
+            ], 422);
+        }
+
+        $roomsCount = Room::query()->where('room_type', $roomType->code)->count();
+        $oldValues = $roomType->toArray();
+
+        if ($roomsCount > 0) {
+            $roomType->update(['is_active' => false]);
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'RoomType',
+                'entity_id' => $roomType->id,
+                'action' => 'ARCHIVE_ROOM_TYPE',
+                'old_values' => $oldValues,
+                'new_values' => $roomType->fresh()->toArray(),
+                'created_at' => now(),
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'archived' => true,
+                'message' => "Room type '{$roomType->name}' is linked to {$roomsCount} room(s) — archived cleanly.",
+            ]);
+        }
+
+        $name = $roomType->name;
+        $id = $roomType->id;
+        $roomType->delete();
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'RoomType',
+            'entity_id' => $id,
+            'action' => 'DELETE_ROOM_TYPE',
+            'old_values' => $oldValues,
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'archived' => false,
+            'message' => "Room type '{$name}' removed cleanly.",
+        ]);
+    }
+
+    /**
+     * @return array{room_counts: Collection<int, int>, floor_counts: array<int, array<string, int>>}
+     */
+    private function buildingFloorRoomStats(): array
+    {
+        $roomCounts = Room::query()
+            ->selectRaw('building_id, COUNT(*) as cnt')
+            ->groupBy('building_id')
+            ->pluck('cnt', 'building_id');
+
+        $floorCounts = [];
+        foreach (Room::query()->get(['building_id', 'floor_label', 'room_no']) as $rm) {
+            $fl = $rm->floor_label ?: RoomFloorResolver::resolve(null, $rm->room_no)['floor_label'];
+            $floorCounts[$rm->building_id][$fl] = ($floorCounts[$rm->building_id][$fl] ?? 0) + 1;
+        }
+
+        return [
+            'room_counts' => $roomCounts,
+            'floor_counts' => $floorCounts,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array{total_floors: ?int, floor_labels: ?list<string>}
+     */
+    private function resolveBuildingFloorPayload(array $validated, ?Building $existing = null): array
+    {
+        if (array_key_exists('floor_labels', $validated)) {
+            $rawLabels = is_array($validated['floor_labels']) ? $validated['floor_labels'] : [];
+            $cleanLabels = [];
+            foreach ($rawLabels as $item) {
+                $trimmed = trim((string) $item);
+                if ($trimmed === '') {
+                    continue;
+                }
+                $canonical = RoomFloorResolver::canonicalFloorLabel($trimmed) ?: $trimmed;
+                if (! in_array($canonical, $cleanLabels, true)) {
+                    $cleanLabels[] = $canonical;
+                }
+            }
+
+            if ($cleanLabels !== []) {
+                $positiveCount = count(array_filter(
+                    $cleanLabels,
+                    static fn (string $label): bool => ! in_array(strtolower($label), ['ground floor', 'basement'], true),
+                ));
+
+                return [
+                    'total_floors' => array_key_exists('total_floors', $validated) && $validated['total_floors'] !== null
+                        ? (int) $validated['total_floors']
+                        : ($existing?->total_floors ?? $positiveCount),
+                    'floor_labels' => $cleanLabels,
+                ];
+            }
+        }
+
+        if (array_key_exists('total_floors', $validated)) {
+            if ($validated['total_floors'] === null) {
+                return [
+                    'total_floors' => null,
+                    'floor_labels' => null,
+                ];
+            }
+
+            $total = max(0, (int) $validated['total_floors']);
+            $existingLabels = is_array($existing?->floor_labels) ? $existing->floor_labels : [];
+            $includeGround = array_key_exists('include_ground', $validated)
+                ? (bool) $validated['include_ground']
+                : ($existingLabels === [] || in_array('Ground Floor', $existingLabels, true));
+            $includeBasement = array_key_exists('include_basement', $validated)
+                ? (bool) $validated['include_basement']
+                : in_array('Basement', $existingLabels, true);
+
+            return [
+                'total_floors' => $total,
+                'floor_labels' => RoomFloorResolver::buildFloorLabels($total, $includeGround, $includeBasement),
+            ];
+        }
+
+        return [
+            'total_floors' => $existing?->total_floors,
+            'floor_labels' => $existing?->floor_labels,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeRoomType(RoomType $rt, int $roomsCount): array
+    {
+        return [
+            'id' => $rt->id,
+            'code' => $rt->code,
+            'name' => $rt->name,
+            'description' => $rt->description,
+            'is_exclusive' => (bool) $rt->is_exclusive,
+            'is_system' => (bool) $rt->is_system,
+            'is_active' => (bool) $rt->is_active,
+            'sort_order' => (int) $rt->sort_order,
+            'rooms_count' => $roomsCount,
+        ];
     }
 }

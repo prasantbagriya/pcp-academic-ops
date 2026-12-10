@@ -11,7 +11,9 @@ use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
+use App\Models\OperationalPolicy;
 use App\Models\Room;
+use App\Models\RoomType;
 use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,12 +42,25 @@ final class MetaController extends Controller
         $canViewTopology = $user->hasPermission('ocs_scheduler', 'floor_manager', 'faculty_dpr');
         $wingCampusId = $user->wingRestrictedCampusId();
 
+        $globalPolicy = OperationalPolicy::current();
         $campuses = Campus::query()
             ->where('is_active', true)
             ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
             ->orderBy('sort_order')
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->map(function (Campus $c) use ($globalPolicy): array {
+                $eff = $c->effectiveBreakPolicy($globalPolicy);
+
+                return array_merge($c->toArray(), [
+                    'effective_lunch_window_start' => $eff['lunch_window_start'],
+                    'effective_lunch_window_end' => $eff['lunch_window_end'],
+                    'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                    'effective_lunch_break_late_alert_minutes' => $eff['lunch_break_late_alert_minutes'],
+                    'is_wing_policy_override' => $eff['is_wing_override'],
+                ]);
+            })
+            ->values();
         $buildings = $canViewTopology
             ? Building::query()
                 ->with('campus')
@@ -53,6 +68,10 @@ final class MetaController extends Controller
                 ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
                 ->orderBy('sort_order')
                 ->get()
+                ->map(fn (Building $b): array => array_merge($b->toArray(), [
+                    'floor_options' => $b->resolvedFloorOptions(),
+                ]))
+                ->values()
             : [];
         $rooms = $canViewTopology
             ? Room::query()
@@ -70,7 +89,14 @@ final class MetaController extends Controller
                 ->orderBy('sort_order')
                 ->get()
             : [];
-        // Batches and Teachers remain centralized across all wings for cross-wing scheduling.
+        RoomType::ensureDefaults();
+        $roomTypes = RoomType::query()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'code', 'name', 'description', 'is_exclusive']);
+        // Batches and Teachers remain centralized across all wings for cross-wing scheduling,
+        // while teachers marked WING_SCOPED stay restricted to their allowed wings for wing viewers.
         $batches = $canViewTopology
             ? Batch::query()
                 ->with(['campus:id,code', 'ocsDivision:id,code,name'])
@@ -84,6 +110,7 @@ final class MetaController extends Controller
                 ->with(['user:id,is_active', 'homeCampus', 'campusAssignments.campus'])
                 ->orderBy('faculty_code')
                 ->get()
+                ->filter(fn (Faculty $f): bool => $f->isVisibleInCampus($wingCampusId))
                 ->map(fn (Faculty $f): array => [
                     'id' => $f->id,
                     'emp_code' => $f->emp_code,
@@ -92,6 +119,8 @@ final class MetaController extends Controller
                     'subject' => $f->subject,
                     'home_campus_id' => $f->home_campus_id,
                     'home_campus_code' => $f->homeCampus?->code,
+                    'visibility_mode' => $f->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
+                    'visible_campus_ids' => $f->isGlobalVisibility() ? [] : $f->visibleCampusIds(),
                     'designation' => $f->designation,
                     'min_daily_duty_minutes' => $f->min_daily_duty_minutes,
                     'monitoring_enabled' => $f->monitoring_enabled,
@@ -105,6 +134,7 @@ final class MetaController extends Controller
                         'is_primary' => $a->is_primary,
                     ])->values()->all(),
                 ])
+                ->values()
             : [];
 
         $todayIst = now('Asia/Kolkata')->toDateString();
@@ -129,6 +159,7 @@ final class MetaController extends Controller
                 'campuses' => $campuses,
                 'buildings' => $buildings,
                 'rooms' => $rooms,
+                'room_types' => $roomTypes,
                 'ocs_divisions' => $divisions,
                 'batches' => $batches,
                 'faculty' => $faculty,

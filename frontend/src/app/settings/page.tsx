@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Bell, CheckCircle2, Clock, Save, Settings } from "lucide-react";
+import { AlertTriangle, Bell, Building2, CheckCircle2, Clock, RotateCcw, Save, Settings } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { OperationalPolicySettings } from "@/lib/types";
+import type { OperationalPolicySettings, WingPolicyOverride } from "@/lib/types";
 
 export default function SettingsPage() {
   const { user, loading } = useAuthGuard({ permissions: ["user_access_management"] });
@@ -24,6 +24,7 @@ export default function SettingsPage() {
   const [weeklyLateMins, setWeeklyLateMins] = useState("8");
   const [weeklyRequireBoth, setWeeklyRequireBoth] = useState(false);
   const [floorWindowMinutes, setFloorWindowMinutes] = useState("30");
+  const [wingPolicies, setWingPolicies] = useState<WingPolicyOverride[]>([]);
 
   const loadSettings = useCallback(async () => {
     setBusy(true);
@@ -42,6 +43,7 @@ export default function SettingsPage() {
       setWeeklyLateMins(String(p.weekly_late_total_minutes_threshold));
       setWeeklyRequireBoth(Boolean(p.weekly_flag_require_both));
       setFloorWindowMinutes(String(p.floor_submission_window_minutes ?? 30));
+      setWingPolicies(p.wing_policies || []);
     } catch (err) {
       setBannerMsg({
         type: "err",
@@ -62,6 +64,32 @@ export default function SettingsPage() {
       cancelled = true;
     };
   }, [user, loadSettings]);
+
+  function updateWingPolicyField(campusId: number, patch: Partial<WingPolicyOverride>) {
+    setWingPolicies((prev) =>
+      prev.map((w) => {
+        if (w.campus_id !== campusId) return w;
+        const next = { ...w, ...patch };
+        next.is_wing_override = Boolean(
+          next.lunch_window_start ||
+            next.lunch_window_end ||
+            next.mid_break_max_minutes !== null ||
+            next.lunch_break_late_alert_minutes !== null
+        );
+        return next;
+      })
+    );
+  }
+
+  function resetWingPolicyToGlobal(campusId: number) {
+    updateWingPolicyField(campusId, {
+      lunch_window_start: null,
+      lunch_window_end: null,
+      mid_break_max_minutes: null,
+      lunch_break_late_alert_minutes: null,
+      is_wing_override: false,
+    });
+  }
 
   async function savePolicy(e: React.FormEvent) {
     e.preventDefault();
@@ -84,9 +112,24 @@ export default function SettingsPage() {
           weekly_late_total_minutes_threshold: Number(weeklyLateMins),
           weekly_flag_require_both: weeklyRequireBoth,
           floor_submission_window_minutes: Number(floorWindowMinutes),
+          wing_policies: wingPolicies.map((w) => ({
+            campus_id: w.campus_id,
+            lunch_window_start: w.lunch_window_start || null,
+            lunch_window_end: w.lunch_window_end || null,
+            mid_break_max_minutes:
+              w.mid_break_max_minutes !== null && w.mid_break_max_minutes !== undefined
+                ? Number(w.mid_break_max_minutes)
+                : null,
+            lunch_break_late_alert_minutes:
+              w.lunch_break_late_alert_minutes !== null &&
+              w.lunch_break_late_alert_minutes !== undefined
+                ? Number(w.lunch_break_late_alert_minutes)
+                : null,
+          })),
         }),
       });
       setPolicy(res.data);
+      setWingPolicies(res.data.wing_policies || []);
       setBannerMsg({
         type: "ok",
         text: res.message || "Policy & threshold settings saved cleanly.",
@@ -349,6 +392,129 @@ export default function SettingsPage() {
                   <br />• Building Incharge views all defaults in their report and can issue Warnings or override if needed.
                 </p>
               </div>
+            </div>
+          </div>
+
+          {/* Per-Wing Lunch Window & Break Rules */}
+          <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold inline-flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-[#99A637]" />
+                3. Per-Wing (Campus) Lunch Window &amp; Break Overrides
+              </div>
+              <span className="text-[10px] text-[#CCD3D9]">
+                Leave blank to inherit Global ({lunchStart}–{lunchEnd}, {midBreakMax}m)
+              </span>
+            </div>
+            <div className="divide-y divide-[#CCD3D9]/60">
+              {wingPolicies.map((w) => (
+                <div
+                  key={w.campus_id}
+                  className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end text-xs"
+                >
+                  <div className="lg:col-span-4 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#010440] border border-[#3B4FBF]/25">
+                        {w.code}
+                      </span>
+                      <span className="font-bold text-[#010440] truncate">{w.name}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-flex px-1.5 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                          w.is_wing_override
+                            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                            : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        {w.is_wing_override ? "Custom Wing Rule" : "Inherits Global"}
+                      </span>
+                      {w.is_wing_override && (
+                        <button
+                          type="button"
+                          onClick={() => resetWingPolicyToGlobal(w.campus_id)}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#3B4FBF] hover:underline bg-transparent border-0"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                          Reset to Global
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <label className="lg:col-span-2 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Lunch Start
+                    </span>
+                    <input
+                      type="time"
+                      value={w.lunch_window_start || ""}
+                      onChange={(e) =>
+                        updateWingPolicyField(w.campus_id, {
+                          lunch_window_start: e.target.value || null,
+                        })
+                      }
+                      className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                    />
+                  </label>
+
+                  <label className="lg:col-span-2 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Lunch End
+                    </span>
+                    <input
+                      type="time"
+                      value={w.lunch_window_end || ""}
+                      onChange={(e) =>
+                        updateWingPolicyField(w.campus_id, {
+                          lunch_window_end: e.target.value || null,
+                        })
+                      }
+                      className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums"
+                    />
+                  </label>
+
+                  <label className="lg:col-span-2 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Max Break (m)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={180}
+                      placeholder={midBreakMax}
+                      value={w.mid_break_max_minutes ?? ""}
+                      onChange={(e) =>
+                        updateWingPolicyField(w.campus_id, {
+                          mid_break_max_minutes:
+                            e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono"
+                    />
+                  </label>
+
+                  <label className="lg:col-span-2 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Lunch Alert (m)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      placeholder={lunchLateAlert}
+                      value={w.lunch_break_late_alert_minutes ?? ""}
+                      onChange={(e) =>
+                        updateWingPolicyField(w.campus_id, {
+                          lunch_break_late_alert_minutes:
+                            e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono"
+                    />
+                  </label>
+                </div>
+              ))}
             </div>
           </div>
 

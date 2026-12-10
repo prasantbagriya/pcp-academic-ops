@@ -18,6 +18,7 @@ use App\Models\ImportRun;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\RoomType;
 use App\Models\SchedulePublication;
 use App\Models\User;
 use App\Support\DateFilter;
@@ -137,6 +138,8 @@ final class LegacyDprExcelImporter
             );
             $this->buildingCache["{$cCode}:{$bCode}"] = $b;
         }
+
+        RoomType::ensureDefaults();
 
         $configuredPass = trim((string) config('services.importer.default_password', ''));
         $rawDefaultPassword = $configuredPass !== '' ? $configuredPass : Str::password(24);
@@ -1137,7 +1140,7 @@ final class LegacyDprExcelImporter
             str_contains($roomNo, 'STUDIO') => 'STUDIO',
             in_array($roomNo, ['COMMON', 'PCP PRIME', 'OLD PCP', 'PB-5F', '5TH FLOOR', 'AUX', 'EZH', 'WT'], true) => 'COMMON',
             $taskType === TaskType::DOUBT_CLEARING => 'DOUBT_HALL',
-            $taskType === TaskType::SMDP => 'SMDP',
+            $taskType === TaskType::SMDP => 'SMTP',
             default => 'CLASSROOM',
         };
 

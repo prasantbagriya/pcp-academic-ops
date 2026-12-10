@@ -407,16 +407,40 @@ export default function OcsMatrixPage() {
   }, [matrix]);
 
   const matrixFloors = useMemo(() => {
-    if (!matrix) return [];
     const seen = new Map<string, number>();
-    for (const c of matrix.columns) {
-      if (selectedBuildingCode !== "ALL" && c.building_code !== selectedBuildingCode) {
-        continue;
-      }
-      if (c.floor_label && !seen.has(c.floor_label)) {
-        seen.set(c.floor_label, c.floor_number ?? 99);
+    if (matrix) {
+      for (const c of matrix.columns) {
+        if (selectedBuildingCode !== "ALL" && c.building_code !== selectedBuildingCode) {
+          continue;
+        }
+        if (c.floor_label && !seen.has(c.floor_label)) {
+          seen.set(c.floor_label, c.floor_number ?? 99);
+        }
       }
     }
+
+    if (selectedBuildingCode !== "ALL" && meta?.buildings?.length) {
+      const targetCampusId =
+        selectedCampusFilter !== "ALL"
+          ? Number(selectedCampusFilter)
+          : division?.campus_id || null;
+      const bObj = meta.buildings.find(
+        (b) =>
+          b.code === selectedBuildingCode &&
+          (targetCampusId === null || b.campus_id === targetCampusId)
+      );
+      if (bObj?.floor_options?.length) {
+        bObj.floor_options.forEach((fl, idx) => {
+          if (!seen.has(fl)) {
+            const lower = fl.toLowerCase();
+            const inferredNum =
+              lower === "basement" ? -1 : lower === "ground floor" ? 0 : idx + 1;
+            seen.set(fl, inferredNum);
+          }
+        });
+      }
+    }
+
     return Array.from(seen.entries())
       .map(([floor_label, floor_number]) => ({ floor_label, floor_number }))
       .sort((a, b) =>
@@ -424,7 +448,40 @@ export default function OcsMatrixPage() {
           ? a.floor_number - b.floor_number
           : a.floor_label.localeCompare(b.floor_label)
       );
-  }, [matrix, selectedBuildingCode]);
+  }, [matrix, selectedBuildingCode, selectedCampusFilter, meta, division]);
+
+  const roomTypeNameByCode = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const rt of meta?.room_types || []) {
+      m.set(rt.code, rt.name);
+    }
+    return m;
+  }, [meta]);
+
+  const eligibleDrawerFaculty = useMemo(() => {
+    const list = meta?.faculty || [];
+    const targetCampusId = activeDrawerDivision?.campus_id || null;
+    const execCampusId = formExecCampusId ? Number(formExecCampusId) : targetCampusId;
+    return list
+      .filter((f) => {
+        if (String(f.id) === formFacultyId) return true;
+        if (f.is_active === false) return false;
+        if (f.visibility_mode === "WING_SCOPED") {
+          const allowed = f.visible_campus_ids || (f.home_campus_id ? [f.home_campus_id] : []);
+          if (targetCampusId && !allowed.includes(targetCampusId)) return false;
+          if (execCampusId && execCampusId !== targetCampusId && !allowed.includes(execCampusId)) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aHome = targetCampusId && a.home_campus_id === targetCampusId ? 0 : 1;
+        const bHome = targetCampusId && b.home_campus_id === targetCampusId ? 0 : 1;
+        if (aHome !== bHome) return aHome - bHome;
+        return a.faculty_code.localeCompare(b.faculty_code);
+      });
+  }, [meta, activeDrawerDivision, formExecCampusId, formFacultyId]);
 
   const visibleColumns = useMemo(() => {
     if (!matrix) return [];
@@ -2182,7 +2239,7 @@ export default function OcsMatrixPage() {
                       .filter((r) => r.building_id === formBuildingId)
                       .map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.room_no} ({r.room_type})
+                          {r.room_no} ({roomTypeNameByCode.get(r.room_type) || r.room_type})
                         </option>
                       ))}
                   </select>
@@ -2248,15 +2305,21 @@ export default function OcsMatrixPage() {
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                 >
                   <option value="">-- Select Faculty --</option>
-                  {(meta?.faculty || [])
-                    .filter((f) => f.is_active !== false || String(f.id) === formFacultyId)
-                    .map((f) => (
+                  {eligibleDrawerFaculty.map((f) => {
+                    const scopeBadge =
+                      f.visibility_mode === "WING_SCOPED"
+                        ? `Wing-Scoped: ${(f.visible_campus_ids || [])
+                            .map((cid) => meta?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
+                            .join("/")}`
+                        : "Global";
+                    return (
                       <option key={f.id} value={f.id}>
                         {f.faculty_code} — {f.name} ({f.subject || "General"}) [
-                        {f.home_campus_code || "NA"}]
+                        {f.home_campus_code || "NA"} · {scopeBadge}]
                         {f.is_active === false ? " [DEACTIVATED]" : ""}
                       </option>
-                    ))}
+                    );
+                  })}
                 </select>
               </div>
 
@@ -2814,7 +2877,10 @@ export default function OcsMatrixPage() {
                   <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
                     <div className="text-[10px] uppercase font-bold text-[#4B71BF]">Room Type</div>
                     <div className="font-bold text-[#010440] mt-0.5">
-                      {inspectingCol.room_type}
+                      {roomTypeNameByCode.get(inspectingCol.room_type) || inspectingCol.room_type}{" "}
+                      <span className="text-[10px] font-mono text-slate-500">
+                        ({inspectingCol.room_type})
+                      </span>
                     </div>
                   </div>
                   <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">

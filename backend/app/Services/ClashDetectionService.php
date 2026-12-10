@@ -12,6 +12,7 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\RoomType;
 use App\Support\DateFilter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -851,9 +852,11 @@ final class ClashDetectionService
 
     private function isExclusiveRoom(?Room $room): bool
     {
-        return $room !== null
-            && in_array(strtoupper($room->room_type), ['CLASSROOM', 'STUDIO'], true)
-            && ! in_array(strtoupper($room->room_no), ['COMMON', 'LV PARC', 'PCP PRIME'], true);
+        if ($room === null || in_array(strtoupper($room->room_no), ['COMMON', 'LV PARC', 'PCP PRIME'], true)) {
+            return false;
+        }
+
+        return in_array(strtoupper($room->room_type), RoomType::exclusiveCodes(), true);
     }
 
     private function isBatchConflictEligible(?TaskType $taskType): bool

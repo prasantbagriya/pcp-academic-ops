@@ -108,6 +108,8 @@ export default function UsersAccessControlPage() {
   const [linkFacultyId, setLinkFacultyId] = useState<string>("");
   const [createFacultyCode, setCreateFacultyCode] = useState("");
   const [facultySubject, setFacultySubject] = useState("");
+  const [formFacVisibilityMode, setFormFacVisibilityMode] = useState<"GLOBAL" | "WING_SCOPED">("GLOBAL");
+  const [formFacVisibleCampusIds, setFormFacVisibleCampusIds] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
 
@@ -167,6 +169,8 @@ export default function UsersAccessControlPage() {
     setLinkFacultyId("");
     setCreateFacultyCode("");
     setFacultySubject("");
+    setFormFacVisibilityMode("GLOBAL");
+    setFormFacVisibleCampusIds(payload?.campuses[0] ? [payload.campuses[0].id] : []);
     setFormErr(null);
     setDrawerOpen(true);
   }
@@ -193,6 +197,14 @@ export default function UsersAccessControlPage() {
     setFormIsSuperAdmin(u.is_super_admin);
     setUseRoleDefaults(!u.custom_permissions_active);
     setSelectedPerms(u.resolved_permissions || []);
+    setFormFacVisibilityMode(u.faculty?.visibility_mode === "WING_SCOPED" ? "WING_SCOPED" : "GLOBAL");
+    setFormFacVisibleCampusIds(
+      u.faculty?.visible_campus_ids && u.faculty.visible_campus_ids.length > 0
+        ? u.faculty.visible_campus_ids
+        : u.campus
+          ? [u.campus.id]
+          : []
+    );
     setFormErr(null);
     setDrawerOpen(true);
   }
@@ -246,6 +258,16 @@ export default function UsersAccessControlPage() {
           body.create_faculty_code = createFacultyCode.trim().toUpperCase();
           body.faculty_subject = facultySubject.trim() || null;
         }
+      }
+      if (formRole === "TEACHER" || editingUser?.faculty) {
+        if (formFacVisibilityMode === "WING_SCOPED" && formFacVisibleCampusIds.length === 0) {
+          setFormErr("Select at least one wing/campus when teacher is scoped to particular wings.");
+          setSaving(false);
+          return;
+        }
+        body.faculty_visibility_mode = formFacVisibilityMode;
+        body.faculty_visible_campus_ids =
+          formFacVisibilityMode === "WING_SCOPED" ? formFacVisibleCampusIds : [];
       }
 
       const res = editingUser
@@ -532,6 +554,22 @@ export default function UsersAccessControlPage() {
                       </td>
                       <td className="px-3 py-2.5 font-mono whitespace-nowrap">
                         <div>{u.campus?.code || "ALL"}</div>
+                        {u.faculty && (
+                          <div className="text-[10px] font-sans font-semibold mt-0.5">
+                            {u.faculty.visibility_mode === "WING_SCOPED" ? (
+                              <span className="px-1.5 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-amber-800">
+                                Wing:{" "}
+                                {(u.faculty.visible_campus_ids || [])
+                                  .map((cid) => payload?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
+                                  .join(", ") || u.campus?.code || "Scoped"}
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#010440]">
+                                Global (All Wings)
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {u.role === "BUILDING_INCHARGE" && (u.assigned_buildings?.length || 0) > 0 ? (
                           <div className="text-[10px] font-sans text-[#3B4FBF] font-semibold max-w-[200px] truncate">
                             {u.assigned_buildings?.map((b) => b.code).join(", ")}
@@ -850,47 +888,111 @@ export default function UsersAccessControlPage() {
               </label>
             </div>
 
-            {!editingUser && formRole === "TEACHER" && (
-              <div className="pt-2 border-t border-slate-200/60 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <label className="space-y-1">
-                  <span className="font-semibold text-[#4B71BF] block">Link Existing Faculty</span>
-                  <select
-                    value={linkFacultyId}
-                    onChange={(e) => setLinkFacultyId(e.target.value)}
-                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
-                  >
-                    <option value="">Create new below (or none)</option>
-                    {(payload?.unlinked_faculty || []).map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.faculty_code} — {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+            {(formRole === "TEACHER" || Boolean(editingUser?.faculty)) && (
+              <div className="pt-2 border-t border-slate-200/60 space-y-2.5">
+                {!editingUser && formRole === "TEACHER" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="font-semibold text-[#4B71BF] block">Link Existing Faculty</span>
+                      <select
+                        value={linkFacultyId}
+                        onChange={(e) => setLinkFacultyId(e.target.value)}
+                        className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value="">Create new below (or none)</option>
+                        {(payload?.unlinked_faculty || []).map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.faculty_code} — {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
 
-                <label className="space-y-1">
-                  <span className="font-semibold text-[#4B71BF] block">Or New Faculty Code</span>
-                  <input
-                    type="text"
-                    disabled={Boolean(linkFacultyId)}
-                    value={createFacultyCode}
-                    onChange={(e) => setCreateFacultyCode(e.target.value)}
-                    placeholder="e.g. RKT"
-                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white uppercase disabled:opacity-50"
-                  />
-                </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold text-[#4B71BF] block">Or New Faculty Code</span>
+                      <input
+                        type="text"
+                        disabled={Boolean(linkFacultyId)}
+                        value={createFacultyCode}
+                        onChange={(e) => setCreateFacultyCode(e.target.value)}
+                        placeholder="e.g. RKT"
+                        className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white uppercase disabled:opacity-50"
+                      />
+                    </label>
 
-                <label className="space-y-1">
-                  <span className="font-semibold text-[#4B71BF] block">Subject</span>
-                  <input
-                    type="text"
-                    disabled={Boolean(linkFacultyId)}
-                    value={facultySubject}
-                    onChange={(e) => setFacultySubject(e.target.value)}
-                    placeholder="Physics / Biology"
-                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:opacity-50"
-                  />
-                </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold text-[#4B71BF] block">Subject</span>
+                      <input
+                        type="text"
+                        disabled={Boolean(linkFacultyId)}
+                        value={facultySubject}
+                        onChange={(e) => setFacultySubject(e.target.value)}
+                        placeholder="Physics / Biology"
+                        className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white disabled:opacity-50"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#010440]">
+                      Teacher Wing Visibility (Global vs Selected Wings)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(["GLOBAL", "WING_SCOPED"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => {
+                            setFormFacVisibilityMode(mode);
+                            if (mode === "WING_SCOPED" && formFacVisibleCampusIds.length === 0 && formCampusId) {
+                              setFormFacVisibleCampusIds([Number(formCampusId)]);
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                            formFacVisibilityMode === mode
+                              ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                              : "bg-white text-[#010440] border-slate-200"
+                          }`}
+                        >
+                          {mode === "GLOBAL" ? "All Wings (Global)" : "Particular Wing(s)"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {formFacVisibilityMode === "WING_SCOPED" && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
+                      {(payload?.campuses || []).map((c) => {
+                        const checked = formFacVisibleCampusIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={`flex items-center gap-2 px-2 py-1.5 rounded-[4px] border text-[11px] cursor-pointer ${
+                              checked
+                                ? "bg-white border-[#3B4FBF] text-[#010440] font-semibold"
+                                : "bg-white/70 border-slate-200 text-slate-600"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setFormFacVisibleCampusIds((prev) =>
+                                  prev.includes(c.id)
+                                    ? prev.filter((id) => id !== c.id)
+                                    : [...prev, c.id]
+                                )
+                              }
+                            />
+                            <span className="truncate">{c.code} — {c.short_name || c.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

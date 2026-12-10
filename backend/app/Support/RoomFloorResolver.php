@@ -117,17 +117,51 @@ final class RoomFloorResolver
 
     public static function ordinalFloorLabel(int $floor): string
     {
-        return match ($floor) {
-            -1 => 'Basement',
-            0 => 'Ground Floor',
-            1 => '1st Floor',
-            2 => '2nd Floor',
-            3 => '3rd Floor',
-            4 => '4th Floor',
-            5 => '5th Floor',
-            6 => '6th Floor',
-            default => "Floor {$floor}",
-        };
+        if ($floor === -1) {
+            return 'Basement';
+        }
+        if ($floor === 0) {
+            return 'Ground Floor';
+        }
+        if ($floor > 0) {
+            $mod100 = $floor % 100;
+            $suffix = match (true) {
+                $mod100 >= 11 && $mod100 <= 13 => 'th',
+                $floor % 10 === 1 => 'st',
+                $floor % 10 === 2 => 'nd',
+                $floor % 10 === 3 => 'rd',
+                default => 'th',
+            };
+
+            return "{$floor}{$suffix} Floor";
+        }
+
+        return "Floor {$floor}";
+    }
+
+    /**
+     * Generate ordered floor labels for a building configured with N upper floors.
+     *
+     * @return list<string>
+     */
+    public static function buildFloorLabels(
+        int $totalFloors,
+        bool $includeGround = true,
+        bool $includeBasement = false,
+    ): array {
+        $labels = [];
+        if ($includeBasement) {
+            $labels[] = 'Basement';
+        }
+        if ($includeGround) {
+            $labels[] = 'Ground Floor';
+        }
+        $capped = max(0, min(30, $totalFloors));
+        for ($i = 1; $i <= $capped; $i++) {
+            $labels[] = self::ordinalFloorLabel($i);
+        }
+
+        return $labels !== [] ? $labels : ['Ground Floor'];
     }
 
     /**

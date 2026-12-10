@@ -50,6 +50,10 @@ export default function FacultyDprPage() {
   const [clashWarning, setClashWarning] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
+  const [visEditing, setVisEditing] = useState(false);
+  const [visMode, setVisMode] = useState<"GLOBAL" | "WING_SCOPED">("GLOBAL");
+  const [visCampusIds, setVisCampusIds] = useState<number[]>([]);
+  const [visSaving, setVisSaving] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -213,6 +217,37 @@ export default function FacultyDprPage() {
     }
   }
 
+  async function saveFacultyWingVisibility() {
+    if (!dpr?.faculty?.id) return;
+    if (visMode === "WING_SCOPED" && visCampusIds.length === 0) {
+      setFormMsg("Select at least one wing/campus for scoped teachers.");
+      return;
+    }
+    setVisSaving(true);
+    setFormMsg(null);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        message?: string;
+      }>(`/faculty/${dpr.faculty.id}/visibility`, {
+        method: "PUT",
+        body: JSON.stringify({
+          visibility_mode: visMode,
+          visible_campus_ids: visMode === "WING_SCOPED" ? visCampusIds : [],
+        }),
+      });
+      const boot = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
+      setMeta(boot.data);
+      setVisEditing(false);
+      setFormMsg(res.message || "Teacher wing visibility updated cleanly.");
+      await loadDpr();
+    } catch (err) {
+      setFormMsg(err instanceof ApiError ? err.message : "Failed to update wing visibility.");
+    } finally {
+      setVisSaving(false);
+    }
+  }
+
   if (loading || !user) {
     return <LoadingState label="Loading Faculty DPR workspace..." />;
   }
@@ -309,7 +344,17 @@ export default function FacultyDprPage() {
                           DEACTIVATED
                         </span>
                       )}
-                      {(f.campuses?.length || 0) > 1 && (
+                      {(f.visibility_mode === "WING_SCOPED") ? (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            active
+                              ? "bg-amber-400/25 text-amber-100"
+                              : "bg-amber-50 text-amber-800 border border-amber-200"
+                          }`}
+                        >
+                          Scoped
+                        </span>
+                      ) : (f.campuses?.length || 0) > 1 ? (
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                             active
@@ -319,7 +364,7 @@ export default function FacultyDprPage() {
                         >
                           {f.campuses?.length} Campuses
                         </span>
-                      )}
+                      ) : null}
                       <span
                         className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                           active ? "bg-[#3B4FBF] text-white" : "bg-[#F6F8FA] text-[#4B71BF]"
@@ -374,19 +419,121 @@ export default function FacultyDprPage() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 mt-1.5">
-                      Home Campus: <strong>{dpr.faculty.home_campus_code || "N/A"}</strong> ·
-                      Norm:{" "}
-                      <strong className="tabular-nums">
-                        {(dpr.faculty.min_daily_duty_minutes / 60).toFixed(1)} hrs
-                      </strong>
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-slate-500">
+                      <span>
+                        Home Campus: <strong>{dpr.faculty.home_campus_code || "N/A"}</strong> ·
+                        Norm:{" "}
+                        <strong className="tabular-nums">
+                          {(dpr.faculty.min_daily_duty_minutes / 60).toFixed(1)} hrs
+                        </strong>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                          meta?.faculty.find((f) => f.id === dpr.faculty.id)?.visibility_mode ===
+                          "WING_SCOPED"
+                            ? "bg-amber-50 border-amber-200 text-amber-800"
+                            : "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                        }`}
+                      >
+                        {meta?.faculty.find((f) => f.id === dpr.faculty.id)?.visibility_mode ===
+                        "WING_SCOPED"
+                          ? `Wing-Scoped: ${(
+                              meta?.faculty.find((f) => f.id === dpr.faculty.id)
+                                ?.visible_campus_ids || []
+                            )
+                              .map((cid) => meta?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
+                              .join(", ") || dpr.faculty.home_campus_code || "Scoped"}`
+                          : "Global (All Wings)"}
+                      </span>
+                      {(user.is_super_admin || user.permissions?.includes("user_access_management")) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const matched = meta?.faculty.find((f) => f.id === dpr.faculty.id);
+                            setVisMode(
+                              matched?.visibility_mode === "WING_SCOPED" ? "WING_SCOPED" : "GLOBAL"
+                            );
+                            setVisCampusIds(
+                              matched?.visible_campus_ids ||
+                                (dpr.faculty.home_campus_id ? [dpr.faculty.home_campus_id] : [])
+                            );
+                            setVisEditing((v) => !v);
+                          }}
+                          className="text-[11px] font-semibold text-[#3B4FBF] hover:underline bg-transparent border-0"
+                        >
+                          {visEditing ? "Close Wing Access" : "Edit Wing Access"}
+                        </button>
+                      )}
                       {dpr.faculty.legacy_name_variants &&
                         dpr.faculty.legacy_name_variants.length > 1 && (
-                          <span className="ml-2 text-[#4B71BF]">
+                          <span className="text-[#4B71BF]">
                             · Unified sheet names: {dpr.faculty.legacy_name_variants.join(" / ")}
                           </span>
                         )}
-                    </p>
+                    </div>
+                    {visEditing && (
+                      <div className="mt-2.5 p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-[#010440]">Teacher Wing Scope</span>
+                          <div className="flex items-center gap-1.5">
+                            {(["GLOBAL", "WING_SCOPED"] as const).map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setVisMode(m)}
+                                className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                  visMode === m
+                                    ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                                    : "bg-white text-[#010440] border-slate-200"
+                                }`}
+                              >
+                                {m === "GLOBAL" ? "All Wings (Global)" : "Specific Wing(s)"}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        {visMode === "WING_SCOPED" && (
+                          <div className="flex flex-wrap gap-2">
+                            {(meta?.campuses || []).map((c) => {
+                              const checked = visCampusIds.includes(c.id);
+                              return (
+                                <label
+                                  key={c.id}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border text-[11px] cursor-pointer ${
+                                    checked
+                                      ? "bg-white border-[#3B4FBF] font-semibold text-[#010440]"
+                                      : "bg-white/70 border-slate-200 text-slate-600"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setVisCampusIds((prev) =>
+                                        prev.includes(c.id)
+                                          ? prev.filter((id) => id !== c.id)
+                                          : [...prev, c.id]
+                                      )
+                                    }
+                                  />
+                                  {c.code}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            disabled={visSaving}
+                            onClick={() => void saveFacultyWingVisibility()}
+                            className="px-3 py-1 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white border-0 text-[11px] font-semibold btn-tactile disabled:opacity-60"
+                          >
+                            {visSaving ? "Saving..." : "Save Wing Scope"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {dpr.summary && (

@@ -107,11 +107,18 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/rooms', [InfrastructureController::class, 'storeRoom']);
             Route::put('/rooms/{room}', [InfrastructureController::class, 'updateRoom']);
             Route::delete('/rooms/{room}', [InfrastructureController::class, 'destroyRoom']);
+
+            Route::get('/room-types', [InfrastructureController::class, 'roomTypesIndex']);
+            Route::post('/room-types', [InfrastructureController::class, 'storeRoomType']);
+            Route::put('/room-types/{roomType}', [InfrastructureController::class, 'updateRoomType']);
+            Route::delete('/room-types/{roomType}', [InfrastructureController::class, 'destroyRoomType']);
         });
 
         // Faculty DPR Directory & Duty Management
         Route::get('/faculty/{faculty}/dpr', [FacultyDprController::class, 'show'])
             ->middleware('perm:faculty_dpr,ocs_scheduler,reports_all_faculty,teacher_portal');
+        Route::put('/faculty/{faculty}/visibility', [AdminUserController::class, 'updateFacultyVisibility'])
+            ->middleware('perm:user_access_management,profile_directory');
         Route::middleware('perm:faculty_dpr,ocs_scheduler')->group(function (): void {
             Route::post('/faculty/{faculty}/dpr-tasks', [FacultyDprController::class, 'storeTask']);
             Route::delete('/dpr-tasks/{task}', [FacultyDprController::class, 'destroyTask']);

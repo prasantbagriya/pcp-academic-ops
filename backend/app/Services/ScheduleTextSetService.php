@@ -624,7 +624,7 @@ final class ScheduleTextSetService
             $roomsByBldCompact[$r->building_id][$compact] = $r;
         }
 
-        $faculties = Faculty::query()->get();
+        $faculties = Faculty::query()->with(['user:id,is_active', 'campusAssignments'])->get();
         $facByCode = $faculties->keyBy(fn (Faculty $f): string => strtoupper(trim($f->faculty_code)));
         $facByEmp = $faculties->filter(fn (Faculty $f): bool => $f->emp_code !== null && trim($f->emp_code) !== '')
             ->keyBy(fn (Faculty $f): string => strtoupper(trim((string) $f->emp_code)));
@@ -771,6 +771,7 @@ final class ScheduleTextSetService
             $rawFacToken = trim($parts[4]);
             $facultyId = null;
             $facultySubject = null;
+            $facObj = null;
             if ($rawFacToken !== '' && $rawFacToken !== '-' && ! in_array(strtoupper($rawFacToken), ['UNASSIGNED', 'NONE'], true)) {
                 $facUpper = strtoupper($rawFacToken);
                 $facObj = $facByCode->get($facUpper) ?? $facByEmp->get($facUpper);
@@ -778,6 +779,14 @@ final class ScheduleTextSetService
                     $errors[] = [
                         'line' => $lineNo,
                         'message' => "Unknown FACULTY code '{$rawFacToken}'.",
+                    ];
+
+                    continue;
+                }
+                if ($facObj->user !== null && ! $facObj->user->is_active) {
+                    $errors[] = [
+                        'line' => $lineNo,
+                        'message' => "Faculty '{$rawFacToken}' is deactivated and cannot be scheduled.",
                     ];
 
                     continue;
@@ -812,6 +821,15 @@ final class ScheduleTextSetService
                     continue;
                 }
                 $execCampusId = $campusByCode->get($execCampusToken)->id;
+            }
+
+            if ($facObj !== null && (! $facObj->isVisibleInCampus($slotCampusId) || ! $facObj->isVisibleInCampus($execCampusId))) {
+                $errors[] = [
+                    'line' => $lineNo,
+                    'message' => "Faculty '{$facObj->faculty_code}' is wing-scoped and not enabled for this campus.",
+                ];
+
+                continue;
             }
 
             $refId = null;
@@ -904,8 +922,8 @@ final class ScheduleTextSetService
             'CLASS', 'OFFLINE', 'OFFLINE CLASS' => TaskType::OFFLINE_CLASS,
             'REC', 'RECORDING', 'VIDEO', 'VIDEO RECORDING', 'STUDIO' => TaskType::VIDEO_RECORDING,
             'DC', 'DOUBT', 'DOUBT CLEARING' => TaskType::DOUBT_CLEARING,
-            'SMDP' => TaskType::SMDP,
-            'OTHER', 'OTHER DUTY' => TaskType::OTHER_DUTY,
+            'SMDP', 'SMTP' => TaskType::SMDP,
+            'OTHER', 'OTHER DUTY', 'AJC', 'TPF' => TaskType::OTHER_DUTY,
             default => null,
         };
     }

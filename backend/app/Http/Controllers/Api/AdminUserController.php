@@ -10,6 +10,7 @@ use App\Models\AuditTrail;
 use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
+use App\Models\FacultyCampusAssignment;
 use App\Models\MonitoringLog;
 use App\Models\OcsSlot;
 use App\Models\PunctualityObjection;
@@ -33,7 +34,7 @@ final class AdminUserController extends Controller
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
 
         $users = User::query()
-            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])
+            ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
@@ -155,6 +156,9 @@ final class AdminUserController extends Controller
             'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'create_faculty_code' => ['nullable', 'string', 'max:32', 'unique:faculty,faculty_code'],
             'faculty_subject' => ['nullable', 'string', 'max:64'],
+            'faculty_visibility_mode' => ['nullable', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
+            'faculty_visible_campus_ids' => ['nullable', 'array'],
+            'faculty_visible_campus_ids.*' => ['integer', 'exists:campuses,id'],
         ]);
 
         $role = UserRole::from($validated['role']);
@@ -240,9 +244,15 @@ final class AdminUserController extends Controller
                         'phone' => $user->phone ?: $linkedFac->phone,
                         'home_campus_id' => $user->campus_id ?? $linkedFac->home_campus_id,
                     ]);
+                    $this->syncFacultyVisibility(
+                        $linkedFac,
+                        $validated['faculty_visibility_mode'] ?? null,
+                        $validated['faculty_visible_campus_ids'] ?? [],
+                        $user->campus_id ?? $linkedFac->home_campus_id,
+                    );
                 }
             } elseif (! empty($validated['create_faculty_code'])) {
-                Faculty::query()->create([
+                $createdFac = Faculty::query()->create([
                     'user_id' => $user->id,
                     'emp_code' => $validated['employee_code'] ?? null,
                     'faculty_code' => strtoupper(trim($validated['create_faculty_code'])),
@@ -253,7 +263,14 @@ final class AdminUserController extends Controller
                     'email' => $user->email,
                     'home_campus_id' => $user->campus_id,
                     'designation' => $user->designation ?? 'FACULTY',
+                    'visibility_mode' => strtoupper((string) ($validated['faculty_visibility_mode'] ?? 'GLOBAL')),
                 ]);
+                $this->syncFacultyVisibility(
+                    $createdFac,
+                    $validated['faculty_visibility_mode'] ?? 'GLOBAL',
+                    $validated['faculty_visible_campus_ids'] ?? [],
+                    $user->campus_id,
+                );
             }
 
             AuditTrail::query()->create([
@@ -279,7 +296,7 @@ final class AdminUserController extends Controller
             'success' => true,
             'message' => "User {$createdUser->name} created successfully.",
             'data' => [
-                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])),
+                'user' => $this->serializeManagedUser($createdUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])),
             ],
         ], 201);
     }
@@ -318,6 +335,9 @@ final class AdminUserController extends Controller
             'use_role_defaults' => ['sometimes', 'boolean'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', Rule::in($validKeys)],
+            'faculty_visibility_mode' => ['nullable', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
+            'faculty_visible_campus_ids' => ['nullable', 'array'],
+            'faculty_visible_campus_ids.*' => ['integer', 'exists:campuses,id'],
         ]);
 
         $nextRole = isset($validated['role']) ? UserRole::from($validated['role']) : $targetUser->role;
@@ -436,6 +456,18 @@ final class AdminUserController extends Controller
                 $targetUser->assignedBuildings()->sync($nextBuildingIds);
             }
 
+            if (array_key_exists('faculty_visibility_mode', $validated) || array_key_exists('faculty_visible_campus_ids', $validated)) {
+                $linkedFaculty = Faculty::query()->where('user_id', $targetUser->id)->first();
+                if ($linkedFaculty !== null) {
+                    $this->syncFacultyVisibility(
+                        $linkedFaculty,
+                        $validated['faculty_visibility_mode'] ?? $linkedFaculty->visibility_mode,
+                        $validated['faculty_visible_campus_ids'] ?? [],
+                        $nextCampusId ?? $linkedFaculty->home_campus_id,
+                    );
+                }
+            }
+
             if (! $nextActive || ! empty($validated['password'])) {
                 $targetUser->tokens()->delete();
             }
@@ -467,7 +499,73 @@ final class AdminUserController extends Controller
                 ? "Access & account updated for {$targetUser->name}."
                 : "Account deactivated for {$targetUser->name}. All past schedules, DPR & report records remain saved, and login/sessions are now blocked.",
             'data' => [
-                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus'])),
+                'user' => $this->serializeManagedUser($targetUser->fresh(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])),
+            ],
+        ]);
+    }
+
+    public function updateFacultyVisibility(Request $request, Faculty $faculty): JsonResponse
+    {
+        $validated = $request->validate([
+            'visibility_mode' => ['required', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
+            'visible_campus_ids' => ['nullable', 'array'],
+            'visible_campus_ids.*' => ['integer', 'exists:campuses,id'],
+        ]);
+
+        $mode = strtoupper(trim($validated['visibility_mode']));
+        $campusIds = array_values(array_unique(array_filter(
+            array_map('intval', $validated['visible_campus_ids'] ?? []),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($mode === 'WING_SCOPED' && $campusIds === [] && $faculty->home_campus_id === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select at least one wing/campus when scoping a teacher.',
+            ], 422);
+        }
+
+        $oldSnapshot = [
+            'visibility_mode' => $faculty->visibility_mode,
+            'visible_campus_ids' => $faculty->visibleCampusIds(),
+        ];
+
+        DB::transaction(function () use ($request, $faculty, $mode, $campusIds, $oldSnapshot): void {
+            $this->syncFacultyVisibility($faculty, $mode, $campusIds, $faculty->home_campus_id);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'faculty',
+                'entity_id' => $faculty->id,
+                'action' => 'FACULTY_VISIBILITY_UPDATED',
+                'old_values' => $oldSnapshot,
+                'new_values' => [
+                    'visibility_mode' => $faculty->fresh()->visibility_mode,
+                    'visible_campus_ids' => $faculty->fresh()->visibleCampusIds(),
+                ],
+                'created_at' => now(),
+            ]);
+        });
+
+        $fresh = $faculty->fresh(['homeCampus', 'campusAssignments.campus']);
+
+        return response()->json([
+            'success' => true,
+            'message' => $fresh->isGlobalVisibility()
+                ? "{$fresh->name} ({$fresh->faculty_code}) is now Global across all wings."
+                : "{$fresh->name} ({$fresh->faculty_code}) is now scoped to selected wing(s).",
+            'data' => [
+                'id' => $fresh->id,
+                'faculty_code' => $fresh->faculty_code,
+                'name' => $fresh->name,
+                'visibility_mode' => strtoupper((string) ($fresh->visibility_mode ?: 'GLOBAL')),
+                'visible_campus_ids' => $fresh->visibleCampusIds(),
+                'assigned_campuses' => $fresh->campusAssignments->map(fn (FacultyCampusAssignment $a): array => [
+                    'campus_id' => $a->campus_id,
+                    'campus_code' => $a->campus?->code,
+                    'campus_name' => $a->campus?->name,
+                    'is_primary' => (bool) $a->is_primary,
+                ])->values()->all(),
             ],
         ]);
     }
@@ -636,11 +734,69 @@ final class AdminUserController extends Controller
     }
 
     /**
+     * @param  array<int, mixed>  $campusIds
+     */
+    private function syncFacultyVisibility(
+        Faculty $faculty,
+        ?string $rawMode,
+        array $campusIds,
+        ?int $fallbackCampusId = null,
+    ): void {
+        $mode = strtoupper(trim((string) ($rawMode ?: $faculty->visibility_mode ?: 'GLOBAL')));
+        if (! in_array($mode, ['GLOBAL', 'WING_SCOPED'], true)) {
+            $mode = 'GLOBAL';
+        }
+
+        $cleanIds = array_values(array_unique(array_filter(
+            array_map('intval', $campusIds),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($mode === 'WING_SCOPED' && $cleanIds === []) {
+            $fallback = $faculty->home_campus_id ?: $fallbackCampusId;
+            if ($fallback !== null && $fallback > 0) {
+                $cleanIds = [(int) $fallback];
+            }
+        }
+
+        if ($mode === 'WING_SCOPED' && $cleanIds !== []) {
+            $nextHomeId = ($faculty->home_campus_id !== null && in_array((int) $faculty->home_campus_id, $cleanIds, true))
+                ? (int) $faculty->home_campus_id
+                : $cleanIds[0];
+            $faculty->home_campus_id = $nextHomeId;
+        }
+
+        $faculty->visibility_mode = $mode;
+        $faculty->save();
+
+        if ($cleanIds !== []) {
+            FacultyCampusAssignment::query()
+                ->where('faculty_id', $faculty->id)
+                ->whereNotIn('campus_id', $cleanIds)
+                ->delete();
+
+            $primaryId = $faculty->home_campus_id ?: $cleanIds[0];
+            foreach ($cleanIds as $cid) {
+                FacultyCampusAssignment::query()->updateOrCreate(
+                    [
+                        'faculty_id' => $faculty->id,
+                        'campus_id' => $cid,
+                        'division' => 'ALL',
+                    ],
+                    [
+                        'is_primary' => $cid === (int) $primaryId,
+                    ],
+                );
+            }
+        }
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function serializeManagedUser(User $u): array
     {
-        $u->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus']);
+        $u->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus']);
         $assignedBuildings = $u->assignedBuildings->map(fn (Building $b): array => [
             'id' => $b->id,
             'campus_id' => $b->campus_id,
@@ -691,6 +847,8 @@ final class AdminUserController extends Controller
                 'emp_code' => $u->faculty->emp_code,
                 'name' => $u->faculty->name,
                 'subject' => $u->faculty->subject,
+                'visibility_mode' => strtoupper((string) ($u->faculty->visibility_mode ?: 'GLOBAL')),
+                'visible_campus_ids' => $u->faculty->visibleCampusIds(),
             ] : null,
             'created_at' => $u->created_at?->toIso8601String(),
         ];

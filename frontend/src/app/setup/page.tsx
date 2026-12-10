@@ -14,6 +14,7 @@ import type {
   CampusManagedItem,
   OcsDivisionManagedItem,
   RoomManagedItem,
+  RoomTypeItem,
 } from "@/lib/types";
 import {
   Ban,
@@ -26,11 +27,12 @@ import {
   Pencil,
   Plus,
   Search,
+  Tags,
   Trash2,
   Users,
 } from "lucide-react";
 
-type SetupTab = "campuses" | "divisions" | "buildings" | "rooms" | "batches";
+type SetupTab = "campuses" | "divisions" | "buildings" | "rooms" | "room_types" | "batches";
 
 interface PageMeta {
   current_page: number;
@@ -63,14 +65,6 @@ const EMPTY_CONFIRM: PendingConfirmState = {
 
 const BUILDING_STREAMS = ["NEET", "JEE", "MIXED", "ALL"] as const;
 const DIVISION_STREAMS = ["NEET", "JEE", "PRE_FDN", "MIXED", "ALL"] as const;
-const ROOM_TYPE_OPTIONS = [
-  "CLASSROOM",
-  "STUDIO",
-  "DOUBT_HALL",
-  "SMDP",
-  "COMMON",
-] as const;
-
 const DEFAULT_FLOOR_OPTIONS = [
   "Basement",
   "Ground Floor",
@@ -82,6 +76,32 @@ const DEFAULT_FLOOR_OPTIONS = [
   "Studio Wing",
   "Common Area",
 ];
+
+function previewBuildingFloorLabels(
+  totalFloorsRaw: string,
+  includeGround: boolean,
+  includeBasement: boolean
+): string[] {
+  const n = Math.max(0, Math.min(30, Number(totalFloorsRaw || "0") || 0));
+  const out: string[] = [];
+  if (includeBasement) out.push("Basement");
+  if (includeGround) out.push("Ground Floor");
+  for (let i = 1; i <= n; i += 1) {
+    const mod100 = i % 100;
+    const suffix =
+      mod100 >= 11 && mod100 <= 13
+        ? "th"
+        : i % 10 === 1
+          ? "st"
+          : i % 10 === 2
+            ? "nd"
+            : i % 10 === 3
+              ? "rd"
+              : "th";
+    out.push(`${i}${suffix} Floor`);
+  }
+  return out;
+}
 
 const SHORT_CLASS_SUGGESTIONS = [
   "11th NEET",
@@ -113,11 +133,13 @@ export default function SetupMasterPage() {
   const [lookupCampuses, setLookupCampuses] = useState<CampusManagedItem[]>([]);
   const [lookupDivisions, setLookupDivisions] = useState<OcsDivisionManagedItem[]>([]);
   const [lookupBuildings, setLookupBuildings] = useState<BuildingManagedItem[]>([]);
+  const [lookupRoomTypes, setLookupRoomTypes] = useState<RoomTypeItem[]>([]);
   const [lookupCounts, setLookupCounts] = useState<Record<SetupTab, number>>({
     campuses: 0,
     divisions: 0,
     buildings: 0,
     rooms: 0,
+    room_types: 0,
     batches: 0,
   });
 
@@ -126,6 +148,7 @@ export default function SetupMasterPage() {
     divisions: 1,
     buildings: 1,
     rooms: 1,
+    room_types: 1,
     batches: 1,
   });
   const [tabMeta, setTabMeta] = useState<Partial<Record<SetupTab, PageMeta>>>({});
@@ -163,9 +186,24 @@ export default function SetupMasterPage() {
   const [bldCode, setBldCode] = useState("");
   const [bldName, setBldName] = useState("");
   const [bldStream, setBldStream] = useState<string>("NEET");
+  const [bldTotalFloors, setBldTotalFloors] = useState<string>("4");
+  const [bldIncludeGround, setBldIncludeGround] = useState(true);
+  const [bldIncludeBasement, setBldIncludeBasement] = useState(false);
   const [bldSortOrder, setBldSortOrder] = useState<string>("10");
   const [bldActive, setBldActive] = useState(true);
   const [bldSaving, setBldSaving] = useState(false);
+
+  // Room Types state
+  const [roomTypesList, setRoomTypesList] = useState<RoomTypeItem[]>([]);
+  const [rtSearch, setRtSearch] = useState("");
+  const [rtEditingId, setRtEditingId] = useState<number | null>(null);
+  const [rtCode, setRtCode] = useState("");
+  const [rtName, setRtName] = useState("");
+  const [rtDescription, setRtDescription] = useState("");
+  const [rtIsExclusive, setRtIsExclusive] = useState(false);
+  const [rtSortOrder, setRtSortOrder] = useState("50");
+  const [rtActive, setRtActive] = useState(true);
+  const [rtSaving, setRtSaving] = useState(false);
 
   // Rooms & Floors state
   const [rooms, setRooms] = useState<RoomManagedItem[]>([]);
@@ -206,6 +244,7 @@ export default function SetupMasterPage() {
           campuses: CampusManagedItem[];
           divisions: OcsDivisionManagedItem[];
           buildings: BuildingManagedItem[];
+          room_types?: RoomTypeItem[];
           floor_options?: string[];
           counts?: Record<SetupTab, number>;
         };
@@ -214,11 +253,13 @@ export default function SetupMasterPage() {
       const loadedCampuses = res.data?.campuses || [];
       const loadedDivisions = res.data?.divisions || [];
       const loadedBuildings = res.data?.buildings || [];
+      const loadedRoomTypes = res.data?.room_types || [];
       const loadedFloors = res.data?.floor_options || [];
 
       setLookupCampuses(loadedCampuses);
       setLookupDivisions(loadedDivisions);
       setLookupBuildings(loadedBuildings);
+      setLookupRoomTypes(loadedRoomTypes);
       if (loadedFloors.length > 0) {
         setFloorOptions(loadedFloors);
       }
@@ -313,6 +354,14 @@ export default function SetupMasterPage() {
         if (res.data?.meta) {
           setTabMeta((prev) => ({ ...prev, rooms: res.data.meta }));
         }
+      } else if (activeTab === "room_types") {
+        const rtQs = new URLSearchParams();
+        if (rtSearch.trim()) rtQs.set("search", rtSearch.trim());
+        const res = await apiRequest<{
+          success: boolean;
+          data: { room_types: RoomTypeItem[] };
+        }>(`/ocs/room-types?${rtQs.toString()}`);
+        setRoomTypesList(res.data?.room_types || []);
       } else if (activeTab === "batches") {
         if (batchSearch.trim()) qs.set("search", batchSearch.trim());
         if (batchCampusFilter !== "ALL") qs.set("campus_id", batchCampusFilter);
@@ -346,6 +395,7 @@ export default function SetupMasterPage() {
     roomCampusFilter,
     roomBuildingFilter,
     roomFloorFilter,
+    rtSearch,
     batchSearch,
     batchCampusFilter,
     batchDivisionFilter,
@@ -398,6 +448,52 @@ export default function SetupMasterPage() {
     return lookupBuildings.filter((b) => String(b.campus_id) === roomCampusFilter);
   }, [lookupBuildings, roomCampusFilter]);
 
+  const selectedRoomFilterBuilding = useMemo(
+    () =>
+      roomBuildingFilter === "ALL"
+        ? null
+        : lookupBuildings.find((b) => String(b.id) === roomBuildingFilter) || null,
+    [lookupBuildings, roomBuildingFilter]
+  );
+
+  const floorOptionsForRoomFilter = useMemo(() => {
+    if (selectedRoomFilterBuilding?.floor_options?.length) {
+      return selectedRoomFilterBuilding.floor_options.map((label) => ({
+        label,
+        count: selectedRoomFilterBuilding.floor_room_counts?.[label],
+      }));
+    }
+    const merged = new Set<string>();
+    const sourceBuildings =
+      roomCampusFilter === "ALL" ? lookupBuildings : buildingsForRoomFilter;
+    for (const b of sourceBuildings) {
+      for (const fl of b.floor_options || []) {
+        merged.add(fl);
+      }
+    }
+    const base = merged.size > 0 ? Array.from(merged) : floorOptions;
+    return base.map((label) => ({ label, count: undefined as number | undefined }));
+  }, [selectedRoomFilterBuilding, roomCampusFilter, lookupBuildings, buildingsForRoomFilter, floorOptions]);
+
+  const floorOptionsForRoomForm = useMemo(() => {
+    const bld = lookupBuildings.find((b) => String(b.id) === roomBuildingId);
+    if (bld?.floor_options?.length) {
+      return bld.floor_options;
+    }
+    return floorOptions;
+  }, [lookupBuildings, roomBuildingId, floorOptions]);
+
+  const roomTypeMetaByCode = useMemo(() => {
+    const m = new Map<string, RoomTypeItem>();
+    for (const rt of lookupRoomTypes) {
+      m.set(rt.code, rt);
+    }
+    for (const rt of roomTypesList) {
+      m.set(rt.code, rt);
+    }
+    return m;
+  }, [lookupRoomTypes, roomTypesList]);
+
   const filteredRooms = rooms;
 
   const filteredDivisionsForBatchForm = useMemo(() => {
@@ -434,6 +530,9 @@ export default function SetupMasterPage() {
       setBldCode("");
       setBldName("");
       setBldStream("NEET");
+      setBldTotalFloors("4");
+      setBldIncludeGround(true);
+      setBldIncludeBasement(false);
       setBldSortOrder("10");
       setBldActive(true);
     } else if (activeTab === "rooms") {
@@ -442,10 +541,18 @@ export default function SetupMasterPage() {
       const firstBld = lookupBuildings.find((b) => String(b.campus_id) === defaultCampusStr);
       setRoomBuildingId(firstBld ? String(firstBld.id) : "");
       setRoomNo("");
-      setRoomType("CLASSROOM");
-      setRoomFloorLabel("Ground Floor");
+      setRoomType(lookupRoomTypes[0]?.code || "CLASSROOM");
+      setRoomFloorLabel(firstBld?.floor_options?.[0] || "Ground Floor");
       setRoomCapacity("");
       setRoomActive(true);
+    } else if (activeTab === "room_types") {
+      setRtEditingId(null);
+      setRtCode("");
+      setRtName("");
+      setRtDescription("");
+      setRtIsExclusive(false);
+      setRtSortOrder("50");
+      setRtActive(true);
     } else if (activeTab === "batches") {
       setBatchEditingId(null);
       setBatchCampusId(defaultCampusStr);
@@ -703,6 +810,12 @@ export default function SetupMasterPage() {
     setBldCode(b.code);
     setBldName(b.name);
     setBldStream(b.stream || "NEET");
+    const existingLabels = b.floor_labels || b.floor_options || [];
+    setBldTotalFloors(
+      b.total_floors !== null && b.total_floors !== undefined ? String(b.total_floors) : "4"
+    );
+    setBldIncludeGround(existingLabels.length === 0 || existingLabels.includes("Ground Floor"));
+    setBldIncludeBasement(existingLabels.includes("Basement"));
     setBldSortOrder(String(b.sort_order ?? 10));
     setBldActive(b.is_active !== false);
     setDrawerOpen(true);
@@ -722,6 +835,9 @@ export default function SetupMasterPage() {
         code: bldCode.trim().toUpperCase(),
         name: bldName.trim(),
         stream: bldStream,
+        total_floors: bldTotalFloors.trim() === "" ? null : Number(bldTotalFloors),
+        include_ground: bldIncludeGround,
+        include_basement: bldIncludeBasement,
         sort_order: Number(bldSortOrder || "10"),
         is_active: bldActive,
       };
@@ -927,6 +1043,117 @@ export default function SetupMasterPage() {
     });
   }
 
+  // Room Type handlers
+  function startEditRoomType(rt: RoomTypeItem) {
+    setDrawerErr(null);
+    setRtEditingId(rt.id);
+    setRtCode(rt.code);
+    setRtName(rt.name);
+    setRtDescription(rt.description || "");
+    setRtIsExclusive(Boolean(rt.is_exclusive));
+    setRtSortOrder(String(rt.sort_order ?? 50));
+    setRtActive(rt.is_active !== false);
+    setDrawerOpen(true);
+  }
+
+  async function handleSaveRoomType(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rtCode.trim() || !rtName.trim()) {
+      setDrawerErr("Enter Room Type Code and Display Name.");
+      return;
+    }
+    setRtSaving(true);
+    setDrawerErr(null);
+    try {
+      const payload = {
+        code: rtCode.trim().toUpperCase(),
+        name: rtName.trim(),
+        description: rtDescription.trim() || null,
+        is_exclusive: rtIsExclusive,
+        sort_order: Number(rtSortOrder || "50"),
+        is_active: rtActive,
+      };
+      if (rtEditingId) {
+        await apiRequest(`/ocs/room-types/${rtEditingId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "Room Type updated cleanly." });
+      } else {
+        await apiRequest("/ocs/room-types", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "Custom Room Type created cleanly." });
+      }
+      setDrawerOpen(false);
+      await loadAll();
+    } catch (err) {
+      setDrawerErr(err instanceof ApiError ? err.message : "Failed to save room type.");
+    } finally {
+      setRtSaving(false);
+    }
+  }
+
+  function handleToggleRoomType(rt: RoomTypeItem) {
+    const nextActive = !rt.is_active;
+    openEntityConfirm({
+      title: nextActive ? `Activate Room Type ${rt.name}?` : `Deactivate Room Type ${rt.name}?`,
+      description: nextActive
+        ? `Re-enable "${rt.name}" (${rt.code}) in the Room Setup dropdown?`
+        : `Deactivate "${rt.name}" (${rt.code}) for new rooms?`,
+      details: `${rt.name} (${rt.code})`,
+      safetyNote: "Existing rooms assigned this type and past timetables remain intact.",
+      confirmLabel: nextActive ? "Activate Type" : "Deactivate Type",
+      tone: nextActive ? "primary" : "warning",
+      action: async () => {
+        setFeedback(null);
+        try {
+          await apiRequest(`/ocs/room-types/${rt.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setFeedback({
+            type: "ok",
+            text: `Room type '${rt.name}' ${nextActive ? "activated" : "deactivated"}.`,
+          });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update room type.",
+          });
+        }
+      },
+    });
+  }
+
+  function handleDeleteRoomType(rt: RoomTypeItem) {
+    openEntityConfirm({
+      title: `Remove / Archive Room Type ${rt.name}?`,
+      description: `Confirm removal for "${rt.name}" (${rt.code}). If linked to rooms, it is archived instead of erased.`,
+      details: `${rt.name} (${rt.code})`,
+      safetyNote: "All historical room tags and schedules stay preserved.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      action: async () => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(`/ocs/room-types/${rt.id}`, {
+            method: "DELETE",
+          });
+          setFeedback({ type: "ok", text: res.message || "Room type updated." });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove room type.",
+          });
+        }
+      },
+    });
+  }
+
   // Batch handlers
   function startEditBatch(b: Batch) {
     setDrawerErr(null);
@@ -1082,6 +1309,16 @@ export default function SetupMasterPage() {
       icon: <DoorOpen className="w-3.5 h-3.5" />,
     },
     {
+      id: "room_types",
+      label: "Room Types",
+      addLabel: "Add Room Type",
+      count:
+        roomTypesList.length > 0
+          ? roomTypesList.length
+          : lookupRoomTypes.length || lookupCounts.room_types || 0,
+      icon: <Tags className="w-3.5 h-3.5" />,
+    },
+    {
       id: "batches",
       label: "Batches",
       addLabel: "Add Batch",
@@ -1108,13 +1345,19 @@ export default function SetupMasterPage() {
     if (activeTab === "buildings") {
       return {
         title: bldEditingId ? "Edit Building / Block" : "Create Building / Block",
-        subtitle: "Configure campus building code, name, and stream",
+        subtitle: "Configure campus building code, floor count, and stream",
       };
     }
     if (activeTab === "rooms") {
       return {
         title: roomEditingId ? "Edit Room & Floor" : "Create Room & Assign Floor",
-        subtitle: "Assign room to building and exact physical floor",
+        subtitle: "Assign room to building, exact physical floor, and room category",
+      };
+    }
+    if (activeTab === "room_types") {
+      return {
+        title: rtEditingId ? "Edit Room Type Category" : "Create Room Type Category",
+        subtitle: "Configure Room Types (Class, Recording, SMTP, AJC, TPF, Custom)",
       };
     }
     return {
@@ -1503,6 +1746,7 @@ export default function SetupMasterPage() {
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Campus</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Stream</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Floors</th>
                           <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
                           <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
                           <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
@@ -1511,6 +1755,7 @@ export default function SetupMasterPage() {
                       <tbody className="divide-y divide-[#CCD3D9]/60">
                         {filteredBuildings.map((b) => {
                           const isActive = b.is_active !== false;
+                          const floorsList = b.floor_options || [];
                           return (
                             <tr key={b.id} className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}>
                               <td className="px-3 py-2.5">
@@ -1526,6 +1771,24 @@ export default function SetupMasterPage() {
                                 <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#3B4FBF] text-[10px] font-bold">
                                   {b.stream}
                                 </span>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="font-semibold text-[#010440] whitespace-nowrap">
+                                  {b.total_floors !== null && b.total_floors !== undefined
+                                    ? `${b.total_floors} Floor${b.total_floors === 1 ? "" : "s"}`
+                                    : `${floorsList.length} Floor Levels`}
+                                </div>
+                                {floorsList.length > 0 && (
+                                  <div className="text-[10px] text-slate-500 max-w-[220px] truncate">
+                                    {floorsList
+                                      .map((fl) =>
+                                        b.floor_room_counts?.[fl]
+                                          ? `${fl} (${b.floor_room_counts[fl]})`
+                                          : fl
+                                      )
+                                      .join(" · ")}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3 py-2.5 text-center font-semibold text-[#010440]">
                                 {b.rooms_count ?? 0}
@@ -1605,6 +1868,7 @@ export default function SetupMasterPage() {
                     onChange={(e) => {
                       setRoomCampusFilter(e.target.value);
                       setRoomBuildingFilter("ALL");
+                      setRoomFloorFilter("ALL");
                       resetTabPage("rooms");
                     }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
@@ -1620,6 +1884,7 @@ export default function SetupMasterPage() {
                     value={roomBuildingFilter}
                     onChange={(e) => {
                       setRoomBuildingFilter(e.target.value);
+                      setRoomFloorFilter("ALL");
                       resetTabPage("rooms");
                     }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
@@ -1628,6 +1893,9 @@ export default function SetupMasterPage() {
                     {buildingsForRoomFilter.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.code} — {b.name}
+                        {b.total_floors !== null && b.total_floors !== undefined
+                          ? ` (${b.total_floors}F)`
+                          : ""}
                       </option>
                     ))}
                   </select>
@@ -1639,10 +1907,13 @@ export default function SetupMasterPage() {
                     }}
                     className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-xs font-semibold bg-white text-[#010440]"
                   >
-                    <option value="ALL">All Floors</option>
-                    {floorOptions.map((fl) => (
-                      <option key={fl} value={fl}>
-                        {fl}
+                    <option value="ALL">
+                      All Floors ({floorOptionsForRoomFilter.length})
+                    </option>
+                    {floorOptionsForRoomFilter.map((opt) => (
+                      <option key={opt.label} value={opt.label}>
+                        {opt.label}
+                        {opt.count !== undefined ? ` (${opt.count} rooms)` : ""}
                       </option>
                     ))}
                   </select>
@@ -1693,8 +1964,18 @@ export default function SetupMasterPage() {
                                   {r.floor_label}
                                 </span>
                               </td>
-                              <td className="px-3 py-2.5 font-semibold text-slate-700 whitespace-nowrap">
-                                {r.room_type}
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <div className="font-semibold text-[#010440]">
+                                  {roomTypeMetaByCode.get(r.room_type)?.name || r.room_type}
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-500">
+                                  {r.room_type}
+                                  {roomTypeMetaByCode.get(r.room_type)
+                                    ? roomTypeMetaByCode.get(r.room_type)!.is_exclusive
+                                      ? " · Exclusive"
+                                      : " · Shared"
+                                    : ""}
+                                </div>
                               </td>
                               <td className="px-3 py-2.5 text-center font-semibold text-[#010440]">
                                 {r.slots_count ?? 0}
@@ -1740,6 +2021,136 @@ export default function SetupMasterPage() {
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 4B: ROOM TYPES */}
+            {activeTab === "room_types" && (
+              <div className="card-clean rounded-md overflow-hidden bg-white">
+                <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#010440]">
+                    Categories for physical rooms (Class, Recording, SMTP, AJC, TPF, Custom).{" "}
+                    <span className="text-slate-500 font-normal">
+                      Exclusive categories block room time-overlap clashes in OCS.
+                    </span>
+                  </div>
+                  <div className="relative sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={rtSearch}
+                      onChange={(e) => setRtSearch(e.target.value)}
+                      placeholder="Search room type..."
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {roomTypesList.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    No room types found. Click &ldquo;Add Room Type&rdquo; to create one.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto ocs-scroll">
+                    <table className="w-full min-w-[880px] text-left text-xs tabular-nums">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                        <tr>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Display Name &amp; Code</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Clash Behavior</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#CCD3D9]/60">
+                        {roomTypesList.map((rt) => {
+                          const isActive = rt.is_active !== false;
+                          return (
+                            <tr
+                              key={rt.id}
+                              className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}
+                            >
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <div className="font-bold text-[#010440]">{rt.name}</div>
+                                <div className="text-[10px] font-mono text-slate-500">
+                                  {rt.code}
+                                  {rt.is_system ? " · Core" : " · Custom"}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="max-w-[300px] text-[11px] text-slate-600 line-clamp-2">
+                                  {rt.description || "—"}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <span
+                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                    rt.is_exclusive
+                                      ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440]"
+                                      : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                  }`}
+                                >
+                                  {rt.is_exclusive
+                                    ? "Exclusive (Blocks Overlaps)"
+                                    : "Shared (Parallel Allowed)"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 text-center font-semibold text-[#010440]">
+                                {rt.rooms_count ?? 0}
+                              </td>
+                              <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                <span
+                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                    isActive
+                                      ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                      : "bg-rose-50 border-rose-300 text-rose-800"
+                                  }`}
+                                >
+                                  {isActive ? "ACTIVE" : "ARCHIVED"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditRoomType(rt)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleRoomType(rt)}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                      isActive
+                                        ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
+                                        : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
+                                    }`}
+                                  >
+                                    {isActive ? <Ban className="w-3 h-3" /> : <Check className="w-3 h-3" />}
+                                    {isActive ? "Deactivate" : "Activate"}
+                                  </button>
+                                  {!rt.is_system && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteRoomType(rt)}
+                                      className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                      title="Archive (if linked) or delete room type"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -2186,6 +2597,61 @@ export default function SetupMasterPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-3 gap-3 items-end">
+                <div>
+                  <label className={labelCls}>Above-Ground Floors</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={bldTotalFloors}
+                    onChange={(e) => setBldTotalFloors(e.target.value)}
+                    placeholder="e.g. 4"
+                    className={inputCls}
+                  />
+                </div>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#010440] pb-2">
+                  <input
+                    type="checkbox"
+                    checked={bldIncludeGround}
+                    onChange={(e) => setBldIncludeGround(e.target.checked)}
+                    className="rounded border-slate-300 text-[#3B4FBF]"
+                  />
+                  Ground Floor
+                </label>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#010440] pb-2">
+                  <input
+                    type="checkbox"
+                    checked={bldIncludeBasement}
+                    onChange={(e) => setBldIncludeBasement(e.target.checked)}
+                    className="rounded border-slate-300 text-[#3B4FBF]"
+                  />
+                  Basement
+                </label>
+              </div>
+
+              <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-1.5">
+                <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                  Configured Building Floors Preview (
+                  {previewBuildingFloorLabels(bldTotalFloors, bldIncludeGround, bldIncludeBasement).length}
+                  )
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {previewBuildingFloorLabels(
+                    bldTotalFloors,
+                    bldIncludeGround,
+                    bldIncludeBasement
+                  ).map((fl) => (
+                    <span
+                      key={fl}
+                      className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-[10px] font-semibold text-[#010440]"
+                    >
+                      {fl}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
               <label className="flex items-center gap-2 text-xs font-semibold text-[#010440]">
                 <input
                   type="checkbox"
@@ -2222,6 +2688,9 @@ export default function SetupMasterPage() {
                     setRoomCampusId(cId);
                     const firstBld = lookupBuildings.find((b) => String(b.campus_id) === cId);
                     setRoomBuildingId(firstBld ? String(firstBld.id) : "");
+                    if (firstBld?.floor_options?.length) {
+                      setRoomFloorLabel(firstBld.floor_options[0]);
+                    }
                   }}
                   className={selectCls}
                   required
@@ -2238,7 +2707,14 @@ export default function SetupMasterPage() {
                 <label className={labelCls}>Building / Block *</label>
                 <select
                   value={roomBuildingId}
-                  onChange={(e) => setRoomBuildingId(e.target.value)}
+                  onChange={(e) => {
+                    const nextBldId = e.target.value;
+                    setRoomBuildingId(nextBldId);
+                    const bObj = lookupBuildings.find((b) => String(b.id) === nextBldId);
+                    if (bObj?.floor_options?.length && !bObj.floor_options.includes(roomFloorLabel)) {
+                      setRoomFloorLabel(bObj.floor_options[0]);
+                    }
+                  }}
                   className={selectCls}
                   required
                 >
@@ -2246,6 +2722,9 @@ export default function SetupMasterPage() {
                   {buildingsForRoomForm.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.code} — {b.name}
+                      {b.total_floors !== null && b.total_floors !== undefined
+                        ? ` (${b.total_floors} Floors)`
+                        : ""}
                     </option>
                   ))}
                 </select>
@@ -2271,7 +2750,12 @@ export default function SetupMasterPage() {
                     className={selectCls}
                     required
                   >
-                    {floorOptions.map((fl) => (
+                    {Array.from(
+                      new Set([
+                        ...floorOptionsForRoomForm,
+                        ...(roomFloorLabel ? [roomFloorLabel] : []),
+                      ])
+                    ).map((fl) => (
                       <option key={fl} value={fl}>
                         {fl}
                       </option>
@@ -2288,11 +2772,16 @@ export default function SetupMasterPage() {
                     onChange={(e) => setRoomType(e.target.value)}
                     className={selectCls}
                   >
-                    {ROOM_TYPE_OPTIONS.map((rt) => (
-                      <option key={rt} value={rt}>
-                        {rt}
-                      </option>
-                    ))}
+                    {lookupRoomTypes
+                      .filter((rt) => rt.is_active || rt.code === roomType)
+                      .map((rt) => (
+                        <option key={rt.code} value={rt.code}>
+                          {rt.name} ({rt.code}){rt.is_exclusive ? " · Exclusive" : ""}
+                        </option>
+                      ))}
+                    {lookupRoomTypes.length === 0 && (
+                      <option value={roomType}>{roomType}</option>
+                    )}
                   </select>
                 </div>
                 <div>
@@ -2330,6 +2819,97 @@ export default function SetupMasterPage() {
                   : roomEditingId
                     ? "Save Room & Floor"
                     : "Create Room & Assign Floor"}
+              </button>
+            </form>
+          )}
+
+          {activeTab === "room_types" && (
+            <form onSubmit={handleSaveRoomType} className="card-clean rounded-md p-4 bg-white space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Category Code *</label>
+                  <input
+                    type="text"
+                    value={rtCode}
+                    disabled={Boolean(
+                      rtEditingId && roomTypesList.find((x) => x.id === rtEditingId)?.is_system
+                    )}
+                    onChange={(e) =>
+                      setRtCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_]+/g, "_"))
+                    }
+                    placeholder="e.g. LAB or TEST_HALL"
+                    className={`${inputCls} font-mono uppercase disabled:bg-[#F6F8FA]`}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Display Name *</label>
+                  <input
+                    type="text"
+                    value={rtName}
+                    onChange={(e) => setRtName(e.target.value)}
+                    placeholder="e.g. Lab Room"
+                    className={inputCls}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelCls}>Purpose / Notes</label>
+                <input
+                  type="text"
+                  value={rtDescription}
+                  onChange={(e) => setRtDescription(e.target.value)}
+                  placeholder="Optional note explaining how this room category is used"
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className={labelCls}>Sort Order</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={999}
+                    value={rtSortOrder}
+                    onChange={(e) => setRtSortOrder(e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#010440] pt-4">
+                  <input
+                    type="checkbox"
+                    checked={rtIsExclusive}
+                    onChange={(e) => setRtIsExclusive(e.target.checked)}
+                    className="rounded border-slate-300 text-[#3B4FBF]"
+                  />
+                  Exclusive (Block Time Overlaps)
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#010440]">
+                <input
+                  type="checkbox"
+                  checked={rtActive}
+                  onChange={(e) => setRtActive(e.target.checked)}
+                  className="rounded border-slate-300 text-[#3B4FBF]"
+                />
+                Active in Room Creation Dropdown
+              </label>
+
+              <button
+                type="submit"
+                disabled={rtSaving}
+                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {rtSaving
+                  ? "Saving..."
+                  : rtEditingId
+                    ? "Save Room Type"
+                    : "Create Room Type"}
               </button>
             </form>
           )}

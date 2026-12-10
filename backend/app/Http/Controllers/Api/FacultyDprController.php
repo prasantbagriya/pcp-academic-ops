@@ -56,6 +56,12 @@ final class FacultyDprController extends Controller
         }
 
         $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && $user->faculty?->id !== $faculty->id && ! $faculty->isVisibleInCampus($wingCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+            ], 403);
+        }
 
         $tasksQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.creditFaculty', 'eodTeachingLog'])

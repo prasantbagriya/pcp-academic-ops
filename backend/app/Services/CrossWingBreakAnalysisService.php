@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\TaskType;
+use App\Models\Campus;
 use App\Models\FacultyDprTask;
 use App\Models\OperationalPolicy;
 use Illuminate\Support\Collection;
@@ -13,10 +14,97 @@ final class CrossWingBreakAnalysisService
 {
     public function __construct(private readonly ClashDetectionService $clashService) {}
 
-    public function resolveLunchWindow(Collection $dayTasks, OperationalPolicy $policy): array
+    /**
+     * Pick the controlling wing/campus for a faculty member's day tasks.
+     * Prefers explicit lunch task's wing, else majority/latest active wing, else faculty home campus.
+     *
+     * @param  Collection<int, FacultyDprTask>  $dayTasks
+     */
+    public function resolveWingCampusForTasks(Collection $dayTasks): ?Campus
     {
-        $policyStart = $this->clashService->toMinutes($policy->lunch_window_start.':00');
-        $policyEnd = $this->clashService->toMinutes($policy->lunch_window_end.':00');
+        $explicitLunch = $dayTasks->first(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::LUNCH_BREAK);
+        if ($explicitLunch !== null) {
+            $explicitLunch->loadMissing('campus');
+            if ($explicitLunch->campus !== null) {
+                return $explicitLunch->campus;
+            }
+        }
+
+        $dutyTasks = $dayTasks
+            ->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())
+            ->sortBy('start_time')
+            ->values();
+
+        if ($dutyTasks->isEmpty()) {
+            $sample = $dayTasks->first();
+            $sample?->loadMissing(['campus', 'faculty.homeCampus']);
+
+            return $sample?->campus ?? $sample?->faculty?->homeCampus;
+        }
+
+        // Count wing occurrences; break ties by midday/afternoon wing where lunch falls
+        $wingCounts = [];
+        $wingModels = [];
+        foreach ($dutyTasks as $task) {
+            $task->loadMissing('campus');
+            if ($task->campus === null) {
+                continue;
+            }
+            $cid = (int) $task->campus->id;
+            $wingCounts[$cid] = ($wingCounts[$cid] ?? 0) + 1;
+            $wingModels[$cid] = $task->campus;
+        }
+
+        if ($wingModels === []) {
+            $sample = $dutyTasks->first();
+            $sample?->loadMissing('faculty.homeCampus');
+
+            return $sample?->faculty?->homeCampus;
+        }
+
+        // If faculty moved wings across the day, prefer a wing whose override or midday activity governs lunch
+        arsort($wingCounts);
+        $topCampusId = (int) array_key_first($wingCounts);
+
+        return $wingModels[$topCampusId] ?? null;
+    }
+
+    /**
+     * Resolve effective break policy for the given day tasks using wing overrides if configured.
+     *
+     * @param  Collection<int, FacultyDprTask>  $dayTasks
+     * @return array{
+     *   lunch_window_start: string,
+     *   lunch_window_end: string,
+     *   mid_break_max_minutes: int,
+     *   lunch_break_late_alert_minutes: int,
+     *   is_wing_override: bool
+     * }
+     */
+    public function resolveEffectiveBreakPolicy(
+        Collection $dayTasks,
+        OperationalPolicy $globalPolicy,
+        ?Campus $wingCampus = null,
+    ): array {
+        $campus = $wingCampus ?? $this->resolveWingCampusForTasks($dayTasks);
+        if ($campus !== null) {
+            return $campus->effectiveBreakPolicy($globalPolicy);
+        }
+
+        return [
+            'lunch_window_start' => $globalPolicy->lunch_window_start,
+            'lunch_window_end' => $globalPolicy->lunch_window_end,
+            'mid_break_max_minutes' => (int) $globalPolicy->mid_break_max_minutes,
+            'lunch_break_late_alert_minutes' => (int) $globalPolicy->lunch_break_late_alert_minutes,
+            'is_wing_override' => false,
+        ];
+    }
+
+    public function resolveLunchWindow(Collection $dayTasks, OperationalPolicy $policy, ?Campus $wingCampus = null): array
+    {
+        $effective = $this->resolveEffectiveBreakPolicy($dayTasks, $policy, $wingCampus);
+        $policyStart = $this->clashService->toMinutes($effective['lunch_window_start'].':00');
+        $policyEnd = $this->clashService->toMinutes($effective['lunch_window_end'].':00');
 
         $lunchTasks = $dayTasks
             ->filter(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::LUNCH_BREAK)
@@ -83,7 +171,9 @@ final class CrossWingBreakAnalysisService
     {
         $policy ??= OperationalPolicy::current();
 
-        $resolvedLunch = $this->resolveLunchWindow($dayTasks, $policy);
+        $wingCampus = $this->resolveWingCampusForTasks($dayTasks);
+        $effectivePolicy = $this->resolveEffectiveBreakPolicy($dayTasks, $policy, $wingCampus);
+        $resolvedLunch = $this->resolveLunchWindow($dayTasks, $policy, $wingCampus);
         $lunchStart = $resolvedLunch['start'];
         $lunchEnd = $resolvedLunch['end'];
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
@@ -201,7 +291,7 @@ final class CrossWingBreakAnalysisService
             }
         }
 
-        $maxMidBreak = max(0, (int) $policy->mid_break_max_minutes);
+        $maxMidBreak = max(0, (int) $effectivePolicy['mid_break_max_minutes']);
         $midBreakWorkingMinutes = 0;
         $excludedPreLunchMinutes = 0;
         $excessUncreditedMinutes = 0;
@@ -425,11 +515,32 @@ final class CrossWingBreakAnalysisService
 
         usort($rows, fn (array $a, array $b): int => $b['mid_break_working_minutes'] <=> $a['mid_break_working_minutes']);
 
+        $wingPolicies = Campus::query()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(function (Campus $c) use ($policy): array {
+                $eff = $c->effectiveBreakPolicy($policy);
+
+                return [
+                    'campus_id' => $c->id,
+                    'code' => $c->code,
+                    'name' => $c->name,
+                    'lunch_window' => "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}",
+                    'mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                    'is_wing_override' => $eff['is_wing_override'],
+                ];
+            })
+            ->values()
+            ->all();
+
         return [
             'policy' => [
                 'lunch_window' => "{$policy->lunch_window_start}–{$policy->lunch_window_end}",
                 'mid_break_max_minutes' => $policy->mid_break_max_minutes,
             ],
+            'wing_policies' => $wingPolicies,
             'summary' => $summary,
             'rows' => $rows,
         ];

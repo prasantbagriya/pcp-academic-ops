@@ -22,6 +22,7 @@ final class Faculty extends Model
         'phone',
         'email',
         'home_campus_id',
+        'visibility_mode',
         'designation',
         'qualification',
         'experience_years',
@@ -70,6 +71,40 @@ final class Faculty extends Model
     public function campusAssignments(): HasMany
     {
         return $this->hasMany(FacultyCampusAssignment::class);
+    }
+
+    public function isGlobalVisibility(): bool
+    {
+        return strtoupper((string) ($this->visibility_mode ?: 'GLOBAL')) !== 'WING_SCOPED';
+    }
+
+    /**
+     * Effective visible campus IDs when visibility_mode is WING_SCOPED.
+     *
+     * @return list<int>
+     */
+    public function visibleCampusIds(): array
+    {
+        $ids = $this->relationLoaded('campusAssignments')
+            ? $this->campusAssignments->pluck('campus_id')->map(static fn ($id): int => (int) $id)->all()
+            : $this->campusAssignments()->pluck('campus_id')->map(static fn ($id): int => (int) $id)->all();
+
+        $ids = array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
+
+        if ($ids === [] && $this->home_campus_id !== null && (int) $this->home_campus_id > 0) {
+            $ids[] = (int) $this->home_campus_id;
+        }
+
+        return $ids;
+    }
+
+    public function isVisibleInCampus(?int $campusId): bool
+    {
+        if ($campusId === null || $campusId <= 0 || $this->isGlobalVisibility()) {
+            return true;
+        }
+
+        return in_array($campusId, $this->visibleCampusIds(), true);
     }
 
     public function ocsSlots(): HasMany

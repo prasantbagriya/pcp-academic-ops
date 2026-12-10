@@ -15,6 +15,10 @@ final class Campus extends Model
         'short_name',
         'is_active',
         'sort_order',
+        'lunch_window_start',
+        'lunch_window_end',
+        'mid_break_max_minutes',
+        'lunch_break_late_alert_minutes',
     ];
 
     protected function casts(): array
@@ -22,6 +26,45 @@ final class Campus extends Model
         return [
             'is_active' => 'boolean',
             'sort_order' => 'integer',
+            'mid_break_max_minutes' => 'integer',
+            'lunch_break_late_alert_minutes' => 'integer',
+        ];
+    }
+
+    /**
+     * Resolve effective break / lunch thresholds for this wing (falling back to global OperationalPolicy).
+     *
+     * @return array{
+     *   lunch_window_start: string,
+     *   lunch_window_end: string,
+     *   mid_break_max_minutes: int,
+     *   lunch_break_late_alert_minutes: int,
+     *   is_wing_override: bool
+     * }
+     */
+    public function effectiveBreakPolicy(?OperationalPolicy $globalPolicy = null): array
+    {
+        $globalPolicy ??= OperationalPolicy::current();
+
+        $hasOverride = ($this->lunch_window_start !== null && $this->lunch_window_start !== '')
+            || ($this->lunch_window_end !== null && $this->lunch_window_end !== '')
+            || $this->mid_break_max_minutes !== null
+            || $this->lunch_break_late_alert_minutes !== null;
+
+        return [
+            'lunch_window_start' => ($this->lunch_window_start !== null && $this->lunch_window_start !== '')
+                ? $this->lunch_window_start
+                : $globalPolicy->lunch_window_start,
+            'lunch_window_end' => ($this->lunch_window_end !== null && $this->lunch_window_end !== '')
+                ? $this->lunch_window_end
+                : $globalPolicy->lunch_window_end,
+            'mid_break_max_minutes' => $this->mid_break_max_minutes !== null
+                ? (int) $this->mid_break_max_minutes
+                : (int) $globalPolicy->mid_break_max_minutes,
+            'lunch_break_late_alert_minutes' => $this->lunch_break_late_alert_minutes !== null
+                ? (int) $this->lunch_break_late_alert_minutes
+                : (int) $globalPolicy->lunch_break_late_alert_minutes,
+            'is_wing_override' => $hasOverride,
         ];
     }
 
