@@ -165,7 +165,12 @@ final class LegacyDprExcelImporter
                     'password' => $this->defaultPasswordHash,
                 ]);
                 $user->role = $acc['role'];
-                $user->campus_id = $this->campusCache[$acc['campus']]->id;
+                $campusModel = $this->campusCache[$acc['campus']];
+                $user->campus_id = $campusModel->id;
+                if (in_array($acc['role'], [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE, UserRole::SCHEDULER], true)) {
+                    $user->visibility_mode = 'WING_SCOPED';
+                    $user->visible_campus_ids = [$campusModel->id];
+                }
                 $user->is_active = true;
                 $user->save();
             }

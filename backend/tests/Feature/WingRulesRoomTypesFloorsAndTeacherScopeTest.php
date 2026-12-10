@@ -805,6 +805,104 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         }
     }
 
+    public function test_floor_and_building_incharges_follow_wing_scoped_visibility_by_default_and_can_be_shared_across_wings(): void
+    {
+        $pbMain = Building::query()->updateOrCreate(
+            ['campus_id' => $this->pb->id, 'code' => 'PB_MAIN'],
+            ['name' => 'PCP Brainy Main Block', 'stream' => 'ALL', 'total_floors' => 5, 'is_active' => true],
+        );
+
+        $path = $this->createSyntheticXlsx([
+            [
+                'name' => 'Sheet1',
+                'state' => 'visible',
+                'rows' => [
+                    1 => ['A' => 'NAME', 'B' => 'Floor & Duty', 'C' => 'DESIGNATION', 'D' => 'MOB. NO.', 'E' => 'EMP.Code'],
+                    2 => ['A' => 'Ashok Kumar', 'B' => 'CCTV ROOM', 'C' => 'Building Incharge', 'D' => '92516 34051', 'E' => '3512'],
+                    3 => ['A' => 'RANVEER SINGH', 'B' => '4', 'C' => 'P.T.I.', 'D' => '7627090952', 'E' => '7916'],
+                ],
+            ],
+        ]);
+
+        try {
+            app(WingRosterExcelImportService::class)->importFloorAndBuildingIncharges($path, 'PB', 'PB_MAIN');
+
+            $ashok = User::query()->where('employee_code', '3512')->firstOrFail();
+            $ranveer = User::query()->where('employee_code', '7916')->firstOrFail();
+
+            $this->assertFalse($ashok->isGlobalVisibility());
+            $this->assertSame([$this->pb->id], $ashok->visibleCampusIds());
+            $this->assertTrue($ashok->isVisibleInCampus($this->pb->id));
+            $this->assertFalse($ashok->isVisibleInCampus($this->parc->id));
+
+            $this->assertFalse($ranveer->isGlobalVisibility());
+            $this->assertSame([$this->pb->id], $ranveer->visibleCampusIds());
+            $this->assertTrue($ranveer->isVisibleInCampus($this->pb->id));
+            $this->assertFalse($ranveer->isVisibleInCampus($this->parc->id));
+
+            // Give PaRC Wing Admin profile_directory + user_access_management permissions
+            $this->parcWingAdmin->permissions = ['ocs_scheduler', 'reports_all_faculty', 'profile_directory', 'user_access_management'];
+            $this->parcWingAdmin->save();
+
+            Sanctum::actingAs($this->parcWingAdmin);
+
+            // Brainy Incharges must NOT leak into PaRC's directory, direct profile view, user management, or floor oversight reports
+            $dirIds = collect($this->getJson('/api/v1/profiles')->assertStatus(200)->json('data.profiles'))
+                ->pluck('user_id')
+                ->filter()
+                ->all();
+            $this->assertNotContains($ashok->id, $dirIds);
+            $this->assertNotContains($ranveer->id, $dirIds);
+
+            $this->getJson("/api/v1/profiles/user/{$ashok->id}")->assertStatus(403);
+            $this->getJson("/api/v1/profiles/user/{$ranveer->id}")->assertStatus(403);
+
+            $userIdsForParcAdmin = collect($this->getJson('/api/v1/admin/users?per_page=100')->assertStatus(200)->json('data.users'))
+                ->pluck('id')
+                ->all();
+            $this->assertNotContains($ashok->id, $userIdsForParcAdmin);
+            $this->assertNotContains($ranveer->id, $userIdsForParcAdmin);
+
+            $parcReportFiIds = collect($this->getJson('/api/v1/reports/floor-building?date=2026-12-10')->assertStatus(200)->json('data.floor_incharges_comparison'))
+                ->pluck('incharge.id')
+                ->all();
+            $this->assertNotContains($ranveer->id, $parcReportFiIds);
+
+            // Super Admin filtering by PaRC does not see PB-scoped incharges; filtering by PB does
+            Sanctum::actingAs($this->superAdmin);
+            $parcSuperProfiles = collect($this->getJson("/api/v1/profiles?role_group=FLOOR_INCHARGE&campus_id={$this->parc->id}")->assertStatus(200)->json('data.profiles'))
+                ->pluck('user_id')
+                ->all();
+            $this->assertNotContains($ranveer->id, $parcSuperProfiles);
+
+            $pbSuperProfiles = collect($this->getJson("/api/v1/profiles?role_group=FLOOR_INCHARGE&campus_id={$this->pb->id}")->assertStatus(200)->json('data.profiles'))
+                ->pluck('user_id')
+                ->all();
+            $this->assertContains($ranveer->id, $pbSuperProfiles);
+
+            // Same concept as Teachers: when Super Admin grants Ranveer multi-wing visibility [PB, PaRC], he appears in PaRC too
+            $this->putJson("/api/v1/admin/users/{$ranveer->id}", [
+                'visibility_mode' => 'WING_SCOPED',
+                'visible_campus_ids' => [$this->pb->id, $this->parc->id],
+            ])->assertStatus(200);
+
+            Sanctum::actingAs($this->parcWingAdmin);
+            $dirIdsAfter = collect($this->getJson('/api/v1/profiles')->assertStatus(200)->json('data.profiles'))
+                ->pluck('user_id')
+                ->filter()
+                ->all();
+            $this->assertContains($ranveer->id, $dirIdsAfter);
+            $this->getJson("/api/v1/profiles/user/{$ranveer->id}")->assertStatus(200);
+
+            $parcReportFiIdsAfter = collect($this->getJson('/api/v1/reports/floor-building?date=2026-12-10')->assertStatus(200)->json('data.floor_incharges_comparison'))
+                ->pluck('incharge.id')
+                ->all();
+            $this->assertContains($ranveer->id, $parcReportFiIdsAfter);
+        } finally {
+            @unlink($path);
+        }
+    }
+
     /**
      * @param  list<array{name: string, state: string, rows: array<int, array<string, string>>}>  $sheets
      */

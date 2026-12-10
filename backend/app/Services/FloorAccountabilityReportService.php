@@ -72,18 +72,20 @@ final class FloorAccountabilityReportService
         $floorUsers = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
             ->where('role', UserRole::FLOOR_INCHARGE->value)
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderByDesc('is_active')
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->filter(fn (User $u): bool => $effectiveCampusId === null || $u->isVisibleInCampus($effectiveCampusId))
+            ->values();
 
         $buildingIncharges = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
             ->where('role', UserRole::BUILDING_INCHARGE->value)
-            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderByDesc('is_active')
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->filter(fn (User $u): bool => $effectiveCampusId === null || $u->isVisibleInCampus($effectiveCampusId))
+            ->values();
 
         $allowedBuildingIds = null;
         if ($isBuildingViewer) {

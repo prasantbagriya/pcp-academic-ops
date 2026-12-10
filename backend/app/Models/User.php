@@ -72,6 +72,7 @@ final class User extends Authenticatable
             'is_active' => 'boolean',
             'is_super_admin' => 'boolean',
             'permissions' => 'array',
+            'visible_campus_ids' => 'array',
             'experience_years' => 'integer',
             'date_of_birth' => 'date',
             'joining_date' => 'date',
@@ -145,11 +146,80 @@ final class User extends Authenticatable
         if (
             $this->role === UserRole::SCHEDULER
             || $this->hasPermission('ocs_scheduler', 'reports_all_faculty', 'audit_alerts')
+            || (! $this->isGlobalVisibility() && $this->hasPermission('user_access_management', 'profile_directory'))
         ) {
             return (int) $this->campus_id;
         }
 
         return null;
+    }
+
+    public function isGlobalVisibility(): bool
+    {
+        if ($this->isSuperAdmin() || $this->isSupportOwner()) {
+            return true;
+        }
+
+        $faculty = $this->relationLoaded('faculty')
+            ? $this->faculty
+            : ($this->role === UserRole::TEACHER ? $this->faculty()->first() : null);
+
+        if ($faculty !== null) {
+            return $faculty->isGlobalVisibility();
+        }
+
+        return strtoupper((string) ($this->visibility_mode ?: 'GLOBAL')) !== 'WING_SCOPED';
+    }
+
+    /**
+     * Effective visible campus IDs when visibility_mode is WING_SCOPED.
+     *
+     * @return list<int>
+     */
+    public function visibleCampusIds(): array
+    {
+        $faculty = $this->relationLoaded('faculty')
+            ? $this->faculty
+            : ($this->role === UserRole::TEACHER ? $this->faculty()->with('campusAssignments')->first() : null);
+
+        if ($faculty !== null) {
+            return $faculty->visibleCampusIds();
+        }
+
+        $configured = is_array($this->visible_campus_ids)
+            ? array_values(array_unique(array_filter(array_map('intval', $this->visible_campus_ids), static fn (int $id): bool => $id > 0)))
+            : [];
+
+        if ($configured !== []) {
+            return $configured;
+        }
+
+        $ids = [];
+        if ($this->campus_id !== null && (int) $this->campus_id > 0) {
+            $ids[] = (int) $this->campus_id;
+        }
+
+        if ($this->role === UserRole::BUILDING_INCHARGE) {
+            $buildings = $this->relationLoaded('assignedBuildings')
+                ? $this->assignedBuildings
+                : $this->assignedBuildings()->get(['buildings.id', 'buildings.campus_id']);
+            foreach ($buildings as $bld) {
+                if ((int) $bld->campus_id > 0) {
+                    $ids[] = (int) $bld->campus_id;
+                }
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    public function isVisibleInCampus(?int $campusId): bool
+    {
+        if ($campusId === null || $campusId <= 0 || $this->isGlobalVisibility()) {
+            return true;
+        }
+
+        return in_array($campusId, $this->visibleCampusIds(), true);
     }
 
     public function isBuildingIncharge(): bool

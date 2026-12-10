@@ -29,6 +29,12 @@ final class AdminUserController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $actor = $request->user();
+        $actorWingId = $actor->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') && (int) $request->query('campus_id') > 0
+            ? (int) $request->query('campus_id')
+            : null;
+        $campusFilterId = $actorWingId ?? $requestedCampusId;
         $search = strtolower(trim((string) $request->query('search', '')));
         $roleFilter = strtoupper(trim((string) $request->query('role', 'ALL')));
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
@@ -41,7 +47,19 @@ final class AdminUserController extends Controller
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'BUILDING_INCHARGE' THEN 2 WHEN 'FLOOR_INCHARGE' THEN 3 ELSE 4 END")
             ->orderBy('name')
             ->get()
-            ->filter(function (User $u) use ($search, $roleFilter, $statusFilter): bool {
+            ->filter(function (User $u) use ($actorWingId, $campusFilterId, $search, $roleFilter, $statusFilter): bool {
+                if ($actorWingId !== null && $u->isSuperAdmin()) {
+                    return false;
+                }
+                if ($campusFilterId !== null) {
+                    if ($u->isSuperAdmin()) {
+                        if ((int) $u->campus_id !== $campusFilterId) {
+                            return false;
+                        }
+                    } elseif (! $u->isVisibleInCampus($campusFilterId)) {
+                        return false;
+                    }
+                }
                 if ($roleFilter !== 'ALL' && $u->role->value !== $roleFilter) {
                     return false;
                 }
@@ -99,9 +117,13 @@ final class AdminUserController extends Controller
                 'value' => $r->value,
                 'label' => $r->label(),
             ], $manageableRoles);
-            $data['campuses'] = Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']);
+            $data['campuses'] = Campus::query()
+                ->when($actorWingId !== null, fn ($q) => $q->where('id', $actorWingId))
+                ->orderBy('sort_order')
+                ->get(['id', 'code', 'name', 'short_name']);
             $data['buildings'] = Building::query()
                 ->with('campus:id,code')
+                ->when($actorWingId !== null, fn ($q) => $q->where('campus_id', $actorWingId))
                 ->orderBy('sort_order')
                 ->get(['id', 'campus_id', 'code', 'name'])
                 ->map(fn (Building $b): array => [
@@ -116,6 +138,7 @@ final class AdminUserController extends Controller
             $data['floor_options'] = RoomFloorResolver::standardFloorOptions();
             $data['unlinked_faculty'] = Faculty::query()
                 ->whereNull('user_id')
+                ->when($actorWingId !== null, fn ($q) => $q->where('home_campus_id', $actorWingId))
                 ->orderBy('faculty_code')
                 ->get(['id', 'faculty_code', 'emp_code', 'name', 'subject', 'home_campus_id']);
         }
@@ -159,6 +182,9 @@ final class AdminUserController extends Controller
             'faculty_visibility_mode' => ['nullable', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
             'faculty_visible_campus_ids' => ['nullable', 'array'],
             'faculty_visible_campus_ids.*' => ['integer', 'exists:campuses,id'],
+            'visibility_mode' => ['nullable', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
+            'visible_campus_ids' => ['nullable', 'array'],
+            'visible_campus_ids.*' => ['integer', 'exists:campuses,id'],
         ]);
 
         $role = UserRole::from($validated['role']);
@@ -193,9 +219,24 @@ final class AdminUserController extends Controller
                 $campusId = $bld->campus_id;
             }
         }
+        $actorWingId = $actor->wingRestrictedCampusId();
+        if ($actorWingId !== null && ($campusId === null || $campusId !== $actorWingId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only create accounts within their assigned wing.',
+            ], 403);
+        }
         $assignedFloor = isset($validated['assigned_floor']) && trim((string) $validated['assigned_floor']) !== ''
             ? trim((string) $validated['assigned_floor'])
             : null;
+        $userVisibility = $this->resolveUserVisibilityScope(
+            role: $role,
+            isSuperAdmin: $isSuperAdmin,
+            rawMode: $validated['visibility_mode'] ?? $validated['faculty_visibility_mode'] ?? null,
+            rawCampusIds: $validated['visible_campus_ids'] ?? $validated['faculty_visible_campus_ids'] ?? [],
+            fallbackCampusId: $campusId,
+            buildingIds: $buildingIds,
+        );
 
         $createdUser = DB::transaction(function () use (
             $actor,
@@ -206,7 +247,8 @@ final class AdminUserController extends Controller
             $campusId,
             $assignedBuildingId,
             $buildingIds,
-            $assignedFloor
+            $assignedFloor,
+            $userVisibility
         ): User {
             $user = new User([
                 'name' => trim($validated['name']),
@@ -219,6 +261,8 @@ final class AdminUserController extends Controller
             $user->campus_id = $campusId;
             $user->assigned_building_id = $assignedBuildingId;
             $user->assigned_floor = $assignedFloor;
+            $user->visibility_mode = $userVisibility['mode'];
+            $user->visible_campus_ids = $userVisibility['campus_ids'];
             $user->employee_code = $validated['employee_code'] ?? null;
             $user->designation = $validated['designation'] ?? $role->label();
             $user->is_active = (bool) ($validated['is_active'] ?? true);
@@ -338,6 +382,9 @@ final class AdminUserController extends Controller
             'faculty_visibility_mode' => ['nullable', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
             'faculty_visible_campus_ids' => ['nullable', 'array'],
             'faculty_visible_campus_ids.*' => ['integer', 'exists:campuses,id'],
+            'visibility_mode' => ['nullable', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
+            'visible_campus_ids' => ['nullable', 'array'],
+            'visible_campus_ids.*' => ['integer', 'exists:campuses,id'],
         ]);
 
         $nextRole = isset($validated['role']) ? UserRole::from($validated['role']) : $targetUser->role;
@@ -444,6 +491,29 @@ final class AdminUserController extends Controller
             $targetUser->is_super_admin = $nextSuperAdmin || $nextRole === UserRole::ADMIN_HEAD;
             $targetUser->is_active = $nextActive;
 
+            $hasUserVisPayload = array_key_exists('visibility_mode', $validated)
+                || array_key_exists('visible_campus_ids', $validated)
+                || array_key_exists('faculty_visibility_mode', $validated)
+                || array_key_exists('faculty_visible_campus_ids', $validated)
+                || array_key_exists('campus_id', $validated)
+                || $hasMultiBuildings;
+            if ($hasUserVisPayload) {
+                $resolvedVis = $this->resolveUserVisibilityScope(
+                    role: $nextRole,
+                    isSuperAdmin: $targetUser->is_super_admin,
+                    rawMode: $validated['visibility_mode']
+                        ?? $validated['faculty_visibility_mode']
+                        ?? $targetUser->visibility_mode,
+                    rawCampusIds: $validated['visible_campus_ids']
+                        ?? $validated['faculty_visible_campus_ids']
+                        ?? (is_array($targetUser->visible_campus_ids) ? $targetUser->visible_campus_ids : []),
+                    fallbackCampusId: $nextCampusId,
+                    buildingIds: $nextBuildingIds,
+                );
+                $targetUser->visibility_mode = $resolvedVis['mode'];
+                $targetUser->visible_campus_ids = $resolvedVis['campus_ids'];
+            }
+
             if ($targetUser->is_super_admin || (bool) ($validated['use_role_defaults'] ?? false)) {
                 $targetUser->permissions = null;
             } elseif (array_key_exists('permissions', $validated)) {
@@ -456,13 +526,22 @@ final class AdminUserController extends Controller
                 $targetUser->assignedBuildings()->sync($nextBuildingIds);
             }
 
-            if (array_key_exists('faculty_visibility_mode', $validated) || array_key_exists('faculty_visible_campus_ids', $validated)) {
+            if ($hasUserVisPayload) {
                 $linkedFaculty = Faculty::query()->where('user_id', $targetUser->id)->first();
-                if ($linkedFaculty !== null) {
+                if ($linkedFaculty !== null && (
+                    array_key_exists('faculty_visibility_mode', $validated)
+                    || array_key_exists('faculty_visible_campus_ids', $validated)
+                    || array_key_exists('visibility_mode', $validated)
+                    || array_key_exists('visible_campus_ids', $validated)
+                )) {
                     $this->syncFacultyVisibility(
                         $linkedFaculty,
-                        $validated['faculty_visibility_mode'] ?? $linkedFaculty->visibility_mode,
-                        $validated['faculty_visible_campus_ids'] ?? [],
+                        $validated['faculty_visibility_mode']
+                            ?? $validated['visibility_mode']
+                            ?? $linkedFaculty->visibility_mode,
+                        $validated['faculty_visible_campus_ids']
+                            ?? $validated['visible_campus_ids']
+                            ?? [],
                         $nextCampusId ?? $linkedFaculty->home_campus_id,
                     );
                 }
@@ -701,6 +780,14 @@ final class AdminUserController extends Controller
             ], 403);
         }
 
+        $actorWingId = $actor->wingRestrictedCampusId();
+        if ($actorWingId !== null && ($targetUser->isSuperAdmin() || ! $targetUser->isVisibleInCampus($actorWingId))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can only manage users within their assigned wing.',
+            ], 403);
+        }
+
         if ($actor->id === $targetUser->id && ($isDeletion || ! $nextActive)) {
             return response()->json([
                 'success' => false,
@@ -731,6 +818,66 @@ final class AdminUserController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * @param  array<int, mixed>  $rawCampusIds
+     * @param  list<int>  $buildingIds
+     * @return array{mode: string, campus_ids: list<int>}
+     */
+    private function resolveUserVisibilityScope(
+        UserRole $role,
+        bool $isSuperAdmin,
+        ?string $rawMode,
+        array $rawCampusIds,
+        ?int $fallbackCampusId,
+        array $buildingIds,
+    ): array {
+        if ($isSuperAdmin || $role === UserRole::ADMIN_HEAD || $role === UserRole::PLATFORM_OWNER) {
+            return ['mode' => 'GLOBAL', 'campus_ids' => []];
+        }
+
+        $isWingDefaultRole = in_array($role, [
+            UserRole::FLOOR_INCHARGE,
+            UserRole::BUILDING_INCHARGE,
+            UserRole::SCHEDULER,
+        ], true);
+
+        $mode = strtoupper(trim((string) ($rawMode ?? '')));
+        if (! in_array($mode, ['GLOBAL', 'WING_SCOPED'], true)) {
+            $mode = ($isWingDefaultRole && ($fallbackCampusId !== null || $buildingIds !== []))
+                ? 'WING_SCOPED'
+                : 'GLOBAL';
+        }
+
+        if ($mode === 'GLOBAL') {
+            return ['mode' => 'GLOBAL', 'campus_ids' => []];
+        }
+
+        $cleanIds = array_values(array_unique(array_filter(
+            array_map('intval', $rawCampusIds),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($cleanIds === [] && $buildingIds !== []) {
+            $cleanIds = Building::query()
+                ->whereIn('id', $buildingIds)
+                ->pluck('campus_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->filter(static fn (int $id): bool => $id > 0)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        if ($cleanIds === [] && $fallbackCampusId !== null && $fallbackCampusId > 0) {
+            $cleanIds = [$fallbackCampusId];
+        }
+
+        return [
+            'mode' => 'WING_SCOPED',
+            'campus_ids' => $cleanIds,
+        ];
     }
 
     /**
@@ -841,6 +988,8 @@ final class AdminUserController extends Controller
             'assigned_buildings' => $assignedBuildings,
             'assigned_building_ids' => $u->assignedBuildingIds(),
             'assigned_floor' => $u->assigned_floor,
+            'visibility_mode' => $u->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
+            'visible_campus_ids' => $u->visibleCampusIds(),
             'faculty' => $u->faculty ? [
                 'id' => $u->faculty->id,
                 'faculty_code' => $u->faculty->faculty_code,

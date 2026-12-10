@@ -138,6 +138,8 @@ export interface AuthUser {
   assigned_buildings?: AssignedBuildingSummary[];
   assigned_building_ids?: number[];
   assigned_floor?: string | null;
+  visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
+  visible_campus_ids?: number[];
   faculty: {
     id: number;
     emp_code: string | null;
@@ -520,6 +522,8 @@ export interface FullProfile {
   assigned_buildings?: AssignedBuildingSummary[];
   assigned_building_ids?: number[];
   assigned_floor?: string | null;
+  visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
+  visible_campus_ids?: number[];
   assigned_campuses: AssignedCampusInfo[];
   default_shift_start: string | null;
   default_shift_end: string | null;
@@ -574,6 +578,8 @@ export interface ManagedUserItem {
   assigned_buildings?: AssignedBuildingSummary[];
   assigned_building_ids?: number[];
   assigned_floor?: string | null;
+  visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
+  visible_campus_ids?: number[];
   faculty: {
     id: number;
     faculty_code: string;

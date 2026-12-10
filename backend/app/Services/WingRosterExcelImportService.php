@@ -164,6 +164,8 @@ final class WingRosterExcelImportService
                 $user->campus_id = $campus->id;
                 $user->assigned_building_id = $building->id;
                 $user->assigned_floor = $row['assigned_floor'];
+                $user->visibility_mode = 'WING_SCOPED';
+                $user->visible_campus_ids = [$campus->id];
                 if ($row['emp_code'] !== null) {
                     $user->employee_code = $row['emp_code'];
                 }

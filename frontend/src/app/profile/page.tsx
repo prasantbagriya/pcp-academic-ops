@@ -382,7 +382,14 @@ export default function ProfileAndDirectoryPage() {
                           )}
                         </div>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#99A637]/20 text-[#010440]">
-                          {p.home_campus?.code || "PCP"}
+                          {p.visibility_mode === "WING_SCOPED" && (p.assigned_campuses?.length || 0) > 0
+                            ? p.assigned_campuses.map((c) => c.campus_code).filter(Boolean).join(", ")
+                            : p.visibility_mode === "GLOBAL" &&
+                                (p.role === "TEACHER" ||
+                                  p.role === "FLOOR_INCHARGE" ||
+                                  p.role === "BUILDING_INCHARGE")
+                              ? "Global"
+                              : p.home_campus?.code || "PCP"}
                           {p.assigned_building?.code ? ` · ${p.assigned_building.code}` : ""}
                         </span>
                       </div>

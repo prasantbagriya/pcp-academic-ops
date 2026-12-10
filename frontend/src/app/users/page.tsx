@@ -81,6 +81,7 @@ export default function UsersAccessControlPage() {
   const [busy, setBusy] = useState(true);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [campusFilter, setCampusFilter] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
   const [page, setPage] = useState(1);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -120,6 +121,7 @@ export default function UsersAccessControlPage() {
       qs.set("page", String(page));
       qs.set("per_page", "20");
       if (roleFilter !== "ALL") qs.set("role", roleFilter);
+      if (campusFilter) qs.set("campus_id", campusFilter);
       if (statusFilter !== "ALL") qs.set("status", statusFilter);
       if (search.trim()) qs.set("search", search.trim());
       const res = await apiRequest<{ success: boolean; data: AdminUsersResponse }>(
@@ -138,7 +140,7 @@ export default function UsersAccessControlPage() {
     } finally {
       setBusy(false);
     }
-  }, [page, roleFilter, statusFilter, search]);
+  }, [page, roleFilter, campusFilter, statusFilter, search]);
 
   useEffect(() => {
     if (!user) return;
@@ -197,14 +199,17 @@ export default function UsersAccessControlPage() {
     setFormIsSuperAdmin(u.is_super_admin);
     setUseRoleDefaults(!u.custom_permissions_active);
     setSelectedPerms(u.resolved_permissions || []);
-    setFormFacVisibilityMode(u.faculty?.visibility_mode === "WING_SCOPED" ? "WING_SCOPED" : "GLOBAL");
-    setFormFacVisibleCampusIds(
-      u.faculty?.visible_campus_ids && u.faculty.visible_campus_ids.length > 0
+    const effMode = u.faculty?.visibility_mode || u.visibility_mode;
+    const effIds =
+      (u.faculty?.visible_campus_ids && u.faculty.visible_campus_ids.length > 0
         ? u.faculty.visible_campus_ids
-        : u.campus
-          ? [u.campus.id]
-          : []
-    );
+        : u.visible_campus_ids && u.visible_campus_ids.length > 0
+          ? u.visible_campus_ids
+          : u.campus
+            ? [u.campus.id]
+            : []);
+    setFormFacVisibilityMode(effMode === "WING_SCOPED" ? "WING_SCOPED" : "GLOBAL");
+    setFormFacVisibleCampusIds(effIds);
     setFormErr(null);
     setDrawerOpen(true);
   }
@@ -215,6 +220,17 @@ export default function UsersAccessControlPage() {
     setFormIsSuperAdmin(nextSuper);
     if (useRoleDefaults || nextSuper) {
       setSelectedPerms(payload?.role_defaults?.[nextRole] || []);
+    }
+    if (
+      !editingUser &&
+      (nextRole === "FLOOR_INCHARGE" ||
+        nextRole === "BUILDING_INCHARGE" ||
+        nextRole === "SCHEDULER")
+    ) {
+      setFormFacVisibilityMode("WING_SCOPED");
+      if (formFacVisibleCampusIds.length === 0 && formCampusId) {
+        setFormFacVisibleCampusIds([Number(formCampusId)]);
+      }
     }
   }
 
@@ -259,15 +275,26 @@ export default function UsersAccessControlPage() {
           body.faculty_subject = facultySubject.trim() || null;
         }
       }
-      if (formRole === "TEACHER" || editingUser?.faculty) {
+      if (
+        formRole === "TEACHER" ||
+        formRole === "FLOOR_INCHARGE" ||
+        formRole === "BUILDING_INCHARGE" ||
+        formRole === "SCHEDULER" ||
+        editingUser?.faculty
+      ) {
         if (formFacVisibilityMode === "WING_SCOPED" && formFacVisibleCampusIds.length === 0) {
-          setFormErr("Select at least one wing/campus when teacher is scoped to particular wings.");
+          setFormErr("Select at least one wing/campus when user visibility is scoped to particular wings.");
           setSaving(false);
           return;
         }
-        body.faculty_visibility_mode = formFacVisibilityMode;
-        body.faculty_visible_campus_ids =
+        body.visibility_mode = formFacVisibilityMode;
+        body.visible_campus_ids =
           formFacVisibilityMode === "WING_SCOPED" ? formFacVisibleCampusIds : [];
+        if (formRole === "TEACHER" || editingUser?.faculty) {
+          body.faculty_visibility_mode = formFacVisibilityMode;
+          body.faculty_visible_campus_ids =
+            formFacVisibilityMode === "WING_SCOPED" ? formFacVisibleCampusIds : [];
+        }
       }
 
       const res = editingUser
@@ -454,6 +481,23 @@ export default function UsersAccessControlPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
+            <select
+              value={campusFilter}
+              onChange={(e) => {
+                setCampusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by Wing"
+              className="px-2.5 py-2 text-xs font-semibold border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] text-[#010440] sm:w-52 shrink-0"
+            >
+              <option value="">All Wings / Campuses</option>
+              {(payload?.campuses || []).map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.code} — {c.short_name || c.name}
+                </option>
+              ))}
+            </select>
+
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
               <input
@@ -554,12 +598,19 @@ export default function UsersAccessControlPage() {
                       </td>
                       <td className="px-3 py-2.5 font-mono whitespace-nowrap">
                         <div>{u.campus?.code || "ALL"}</div>
-                        {u.faculty && (
+                        {(u.faculty ||
+                          u.role === "FLOOR_INCHARGE" ||
+                          u.role === "BUILDING_INCHARGE" ||
+                          u.role === "SCHEDULER") && (
                           <div className="text-[10px] font-sans font-semibold mt-0.5">
-                            {u.faculty.visibility_mode === "WING_SCOPED" ? (
+                            {(u.faculty?.visibility_mode || u.visibility_mode) === "WING_SCOPED" ? (
                               <span className="px-1.5 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-amber-800">
                                 Wing:{" "}
-                                {(u.faculty.visible_campus_ids || [])
+                                {(
+                                  (u.faculty?.visible_campus_ids?.length
+                                    ? u.faculty.visible_campus_ids
+                                    : u.visible_campus_ids) || []
+                                )
                                   .map((cid) => payload?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
                                   .join(", ") || u.campus?.code || "Scoped"}
                               </span>
@@ -888,7 +939,11 @@ export default function UsersAccessControlPage() {
               </label>
             </div>
 
-            {(formRole === "TEACHER" || Boolean(editingUser?.faculty)) && (
+            {(formRole === "TEACHER" ||
+              formRole === "FLOOR_INCHARGE" ||
+              formRole === "BUILDING_INCHARGE" ||
+              formRole === "SCHEDULER" ||
+              Boolean(editingUser?.faculty)) && (
               <div className="pt-2 border-t border-slate-200/60 space-y-2.5">
                 {!editingUser && formRole === "TEACHER" && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -937,7 +992,7 @@ export default function UsersAccessControlPage() {
                 <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-[#010440]">
-                      Teacher Wing Visibility (Global vs Selected Wings)
+                      Wing Visibility (Selected Wings Only vs Global All Wings)
                     </span>
                     <div className="flex items-center gap-1.5">
                       {(["GLOBAL", "WING_SCOPED"] as const).map((mode) => (

@@ -141,7 +141,7 @@ final class ProfileController extends Controller
         $wingCampusId = $viewer->wingRestrictedCampusId();
 
         if ($kind === 'user') {
-            $target = User::query()->with(['assignedBuilding', 'assignedBuildings'])->findOrFail($id);
+            $target = User::query()->with(['assignedBuilding', 'assignedBuildings', 'faculty.campusAssignments'])->findOrFail($id);
             if ($target->isSupportOwner() && ! $viewer->isSupportOwner()) {
                 return response()->json([
                     'success' => false,
@@ -162,8 +162,7 @@ final class ProfileController extends Controller
             if (
                 $wingCampusId !== null
                 && $viewer->id !== $id
-                && ! $target->isTeacher()
-                && (int) $target->campus_id !== $wingCampusId
+                && ! $target->isVisibleInCampus($wingCampusId)
             ) {
                 return response()->json([
                     'success' => false,

@@ -1153,10 +1153,10 @@ final class OcsMatrixController extends Controller
         $floorIncharges = $campusIds === []
             ? collect()
             : User::query()
+                ->with('assignedBuildings:id,campus_id')
                 ->where('role', UserRole::FLOOR_INCHARGE->value)
                 ->where('is_active', true)
-                ->whereIn('campus_id', $campusIds)
-                ->get(['id', 'name', 'campus_id', 'assigned_building_id', 'assigned_floor']);
+                ->get(['id', 'name', 'campus_id', 'assigned_building_id', 'assigned_floor', 'visibility_mode', 'visible_campus_ids']);
 
         $slotsByRoom = $slots->whereNotNull('room_id')->groupBy('room_id');
         $roomsByBld = $rooms->groupBy('building_id');
@@ -1186,10 +1186,10 @@ final class OcsMatrixController extends Controller
                 if (! isset($floorsMap[$fLabel])) {
                     $matchingIncharges = $floorIncharges
                         ->filter(function (User $u) use ($bld, $fLabel): bool {
-                            if ($u->campus_id !== $bld->campus_id) {
+                            if (! $u->isVisibleInCampus((int) $bld->campus_id)) {
                                 return false;
                             }
-                            if ($u->assigned_building_id !== null && $u->assigned_building_id !== $bld->id) {
+                            if ((int) $u->campus_id === (int) $bld->campus_id && $u->assigned_building_id !== null && (int) $u->assigned_building_id !== (int) $bld->id) {
                                 return false;
                             }
                             if ($u->assigned_floor !== null && trim($u->assigned_floor) !== '' && trim($u->assigned_floor) !== $fLabel) {

@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
 use App\Models\Building;
+use App\Models\Campus;
 use App\Models\EodTeachingLog;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
@@ -97,13 +98,7 @@ final class ProfileDirectoryService
         $viewerWingCampusId = $viewer->wingRestrictedCampusId();
         if ($viewerWingCampusId !== null) {
             $users = $users
-                ->filter(function (User $u) use ($viewerWingCampusId): bool {
-                    if ($u->faculty !== null) {
-                        return $u->faculty->isVisibleInCampus($viewerWingCampusId);
-                    }
-
-                    return true;
-                })
+                ->filter(fn (User $u): bool => $u->isVisibleInCampus($viewerWingCampusId))
                 ->values();
 
             $standaloneFaculty = $standaloneFaculty
@@ -136,10 +131,17 @@ final class ProfileDirectoryService
             }
 
             if ($campusId !== null) {
+                $isScopedStaffGlobal = in_array($p['role'], [
+                    UserRole::TEACHER->value,
+                    UserRole::FLOOR_INCHARGE->value,
+                    UserRole::BUILDING_INCHARGE->value,
+                    UserRole::SCHEDULER->value,
+                ], true) && strtoupper((string) ($p['visibility_mode'] ?? 'GLOBAL')) === 'GLOBAL';
+                $visibleIds = array_map('intval', $p['visible_campus_ids'] ?? []);
                 $homeMatch = ($p['home_campus']['id'] ?? null) === $campusId;
                 $assignedMatch = collect($p['assigned_campuses'] ?? [])
                     ->contains(fn (array $c): bool => ($c['campus_id'] ?? null) === $campusId);
-                if (! $homeMatch && ! $assignedMatch) {
+                if (! $isScopedStaffGlobal && ! in_array($campusId, $visibleIds, true) && ! $homeMatch && ! $assignedMatch) {
                     return false;
                 }
             }
@@ -191,7 +193,7 @@ final class ProfileDirectoryService
         $faculty = $user->faculty;
         $homeCampus = $faculty?->homeCampus ?? $user->campus;
 
-        $assignedCampuses = $this->serializeAssignedCampuses($faculty, $user->campus);
+        $assignedCampuses = $this->serializeAssignedCampuses($faculty, $user->campus, $user);
         $rawPhone = $faculty?->phone ?: $user->phone;
 
         $payload = [
@@ -252,8 +254,8 @@ final class ProfileDirectoryService
             ])->values()->all(),
             'assigned_building_ids' => $user->assignedBuildingIds(),
             'assigned_floor' => $user->assigned_floor,
-            'visibility_mode' => $faculty ? strtoupper((string) ($faculty->visibility_mode ?: 'GLOBAL')) : 'GLOBAL',
-            'visible_campus_ids' => $faculty ? $faculty->visibleCampusIds() : ($user->campus_id ? [$user->campus_id] : []),
+            'visibility_mode' => $user->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
+            'visible_campus_ids' => $user->visibleCampusIds(),
             'assigned_campuses' => $assignedCampuses,
             'default_shift_start' => $faculty?->default_shift_start ? substr((string) $faculty->default_shift_start, 0, 5) : null,
             'default_shift_end' => $faculty?->default_shift_end ? substr((string) $faculty->default_shift_end, 0, 5) : null,
@@ -348,7 +350,7 @@ final class ProfileDirectoryService
     /**
      * @return list<array<string, mixed>>
      */
-    private function serializeAssignedCampuses(?Faculty $faculty, mixed $fallbackCampus): array
+    private function serializeAssignedCampuses(?Faculty $faculty, mixed $fallbackCampus, ?User $user = null): array
     {
         if ($faculty !== null && $faculty->campusAssignments->isNotEmpty()) {
             return $faculty->campusAssignments->map(fn ($a): array => [
@@ -360,6 +362,32 @@ final class ProfileDirectoryService
                 'shift_opening' => $a->shift_opening ? substr((string) $a->shift_opening, 0, 5) : null,
                 'shift_closing' => $a->shift_closing ? substr((string) $a->shift_closing, 0, 5) : null,
             ])->values()->all();
+        }
+
+        if ($user !== null && ! $user->isGlobalVisibility()) {
+            $visibleIds = $user->visibleCampusIds();
+            if ($visibleIds !== []) {
+                $campusesById = Campus::query()->whereIn('id', $visibleIds)->orderBy('sort_order')->get()->keyBy('id');
+                $out = [];
+                foreach ($visibleIds as $cid) {
+                    $c = $campusesById->get($cid);
+                    if ($c === null) {
+                        continue;
+                    }
+                    $out[] = [
+                        'campus_id' => $c->id,
+                        'campus_code' => $c->code,
+                        'campus_name' => $c->name,
+                        'division' => 'ALL',
+                        'is_primary' => $user->campus_id === $c->id,
+                        'shift_opening' => null,
+                        'shift_closing' => null,
+                    ];
+                }
+                if ($out !== []) {
+                    return $out;
+                }
+            }
         }
 
         if ($fallbackCampus !== null) {
