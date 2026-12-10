@@ -23,11 +23,13 @@ use App\Models\User;
 use App\Services\CrossWingBreakAnalysisService;
 use App\Services\LegacyDprExcelImporter;
 use App\Services\PunctualityGovernanceService;
+use App\Services\WingRosterExcelImportService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
+use ZipArchive;
 
 final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
 {
@@ -611,5 +613,232 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         } finally {
             DB::prohibitDestructiveCommands(false);
         }
+    }
+
+    public function test_additive_wing_floor_incharge_workbook_import_preserves_existing_records_and_expands_floors(): void
+    {
+        $pbMain = Building::query()->updateOrCreate(
+            [
+                'campus_id' => $this->pb->id,
+                'code' => 'PB_MAIN',
+            ],
+            [
+                'name' => 'PCP Brainy Main Block',
+                'stream' => 'ALL',
+                'total_floors' => 2,
+                'is_active' => true,
+            ],
+        );
+
+        $path = $this->createSyntheticXlsx([
+            [
+                'name' => 'Sheet1',
+                'state' => 'visible',
+                'rows' => [
+                    1 => ['A' => 'NAME', 'B' => 'Floor & Duty', 'C' => 'DESIGNATION', 'D' => 'MOB. NO.', 'E' => 'EMP.Code'],
+                    2 => ['A' => 'Ashok Kumar', 'B' => 'CCTV ROOM', 'C' => 'Building Incharge', 'D' => '92516 34051', 'E' => '3512'],
+                    3 => ['A' => 'RANVEER SINGH', 'B' => '4', 'C' => 'P.T.I.', 'D' => '7627090952', 'E' => '7916'],
+                    4 => ['A' => 'MAHESH KUMAR', 'B' => '1, CCTV Room', 'C' => 'P.T.I.', 'D' => '7976494607', 'E' => '8441'],
+                    5 => ['A' => 'Anil Sain', 'B' => '5', 'C' => 'P.T.I.', 'D' => '9660225119', 'E' => '7582'],
+                ],
+            ],
+        ]);
+
+        try {
+            $this->artisan('pcp:import-wing-rosters', [
+                '--incharge' => $path,
+                '--campus' => 'PB',
+                '--building' => 'PB_MAIN',
+            ])->assertExitCode(0);
+
+            $pbMain->refresh();
+            $this->assertSame(5, $pbMain->total_floors);
+            $this->assertContains('5th Floor', $pbMain->resolvedFloorOptions());
+
+            $ashok = User::query()->where('employee_code', '3512')->first();
+            $this->assertNotNull($ashok);
+            $this->assertSame(UserRole::BUILDING_INCHARGE, $ashok->role);
+            $this->assertSame('9251634051', $ashok->phone);
+            $this->assertNull($ashok->assigned_floor);
+            $this->assertSame([$pbMain->id], $ashok->assignedBuildingIds());
+
+            $ranveer = User::query()->where('employee_code', '7916')->first();
+            $this->assertNotNull($ranveer);
+            $this->assertSame('Ranveer Singh', $ranveer->name);
+            $this->assertSame(UserRole::FLOOR_INCHARGE, $ranveer->role);
+            $this->assertSame('4th Floor', $ranveer->assigned_floor);
+            $this->assertSame([$pbMain->id], $ranveer->assignedBuildingIds());
+
+            $mahesh = User::query()->where('employee_code', '8441')->first();
+            $this->assertNotNull($mahesh);
+            $this->assertSame('1st Floor', $mahesh->assigned_floor);
+            $this->assertStringContainsString('CCTV Room', (string) $mahesh->designation);
+
+            // Re-running import must be idempotent without creating duplicate rows or dropping existing admins
+            $res2 = app(WingRosterExcelImportService::class)->importFloorAndBuildingIncharges($path, 'PB', 'PB_MAIN');
+            $this->assertSame(0, $res2['users_created']);
+            $this->assertSame(4, $res2['users_updated']);
+            $this->assertNotNull(User::query()->find($this->superAdmin->id));
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function test_additive_flr_all_campus_workbook_import_assigns_wings_subjects_and_preserves_admins(): void
+    {
+        $rkrAdmin = User::query()->where('email', 'rkr@pcp.edu')->firstOrFail();
+        $rkrAdmin->is_super_admin = true;
+        $rkrAdmin->save();
+        $originalPasswordHash = $rkrAdmin->password;
+
+        $path = $this->createSyntheticXlsx([
+            [
+                'name' => 'OLD_HIDDEN',
+                'state' => 'hidden',
+                'rows' => [
+                    3 => ['B' => 'Department of Chemistry'],
+                    4 => ['B' => 'S.N.', 'C' => 'Faculty Name', 'D' => 'Faculty Code', 'E' => 'Employee Code', 'F' => 'Mobile No.'],
+                    5 => ['B' => 'Palwas Road Campus (PaRC)'],
+                    6 => ['B' => '1', 'C' => 'Mr. Archived Teacher', 'D' => 'ARCH', 'E' => '99999', 'F' => '9999999999'],
+                ],
+            ],
+            [
+                'name' => 'CHEMISTRY-NEET',
+                'state' => 'visible',
+                'rows' => [
+                    2 => ['D' => 'Faculty Load Report (FLR)'],
+                    3 => ['B' => 'Department of Chemistry (NEET Division)'],
+                    4 => ['B' => 'S.N.', 'C' => 'Faculty Name', 'D' => 'Faculty Code', 'E' => 'Employee Code', 'F' => 'Division', 'G' => 'Subject Part', 'H' => 'Mobile No.'],
+                    5 => ['B' => 'Piprali Road Campus (PiRC)'],
+                    6 => ['B' => '1', 'C' => 'Mr. Chena Ram Choudhary', 'D' => 'CRC', 'E' => '4235', 'F' => 'NEET', 'G' => 'Organic', 'H' => '9039745853'],
+                    7 => ['B' => 'Total Classes'],
+                    8 => ['B' => 'Brainy Campus (PB)'],
+                    9 => ['B' => '2', 'C' => 'Mr. Mukesh Meel', 'D' => 'MM', 'E' => '2679', 'F' => 'NEET', 'G' => 'Oraganic', 'H' => '8003666180'],
+                    10 => ['B' => 'Jaipur Campus (JPR)'],
+                    11 => ['B' => '3', 'C' => 'Mr. Maliram Gurjar', 'D' => 'MGC', 'E' => '7723', 'F' => 'JEE', 'G' => 'Physical', 'H' => '85020 09460'],
+                ],
+            ],
+            [
+                'name' => 'ZOOLOGY',
+                'state' => 'visible',
+                'rows' => [
+                    3 => ['B' => 'Department of Biology (Zoology)'],
+                    4 => ['B' => 'S.N.', 'C' => 'Faculty Name', 'D' => 'Faculty Code', 'E' => 'Employee Code', 'F' => 'Mobile No.'],
+                    5 => ['B' => 'Palwas Road Campus (PaRC)'],
+                    6 => ['B' => '1', 'C' => 'Dr. Rakesh Kumar Ruhela', 'D' => 'RKR', 'E' => 'EC-0571-DC-PIA', 'F' => '9024463535'],
+                ],
+            ],
+            [
+                'name' => 'BOTANY',
+                'state' => 'visible',
+                'rows' => [
+                    3 => ['B' => 'Department of Biology (Botany)'],
+                    4 => ['B' => 'S.N.', 'C' => 'Faculty Name', 'D' => 'Faculty Code', 'E' => 'Employee Code', 'F' => 'Mobile No.'],
+                    5 => ['B' => 'Palwas Road Campus (PaRC)'],
+                    6 => ['B' => '1', 'C' => "Mr. \u{200E}Abhishek Sharma", 'D' => 'ABB', 'E' => '6884', 'F' => '95296 65595'],
+                ],
+            ],
+        ]);
+
+        try {
+            $summary = app(WingRosterExcelImportService::class)->importAllCampusFlrWorkbook($path);
+
+            $this->assertSame(['CHEMISTRY-NEET', 'ZOOLOGY', 'BOTANY'], $summary['sheets_parsed']);
+            $this->assertSame(5, $summary['unique_teachers']);
+            $this->assertNull(Faculty::query()->where('faculty_code', 'ARCH')->first());
+
+            $crc = Faculty::query()->where('faculty_code', 'CRC')->first();
+            $this->assertNotNull($crc);
+            $this->assertSame('WING_SCOPED', $crc->visibility_mode);
+            $this->assertSame($this->pirc->id, $crc->home_campus_id);
+            $this->assertSame('Chemistry (Organic)', $crc->subject);
+            $this->assertTrue($crc->isVisibleInCampus($this->pirc->id));
+            $this->assertFalse($crc->isVisibleInCampus($this->parc->id));
+
+            $mm = Faculty::query()->where('faculty_code', 'MM')->first();
+            $this->assertNotNull($mm);
+            $this->assertSame('Chemistry (Organic)', $mm->subject);
+            $this->assertSame($this->pb->id, $mm->home_campus_id);
+
+            $mgc = Faculty::query()->where('faculty_code', 'MGC')->first();
+            $this->assertNotNull($mgc);
+            $this->assertSame('Chemistry (Physical)', $mgc->subject);
+            $this->assertSame('8502009460', $mgc->phone);
+            $this->assertSame('JEE', $mgc->campusAssignments()->first()?->division);
+
+            $abb = Faculty::query()->where('faculty_code', 'ABB')->first();
+            $this->assertNotNull($abb);
+            $this->assertSame('Mr. Abhishek Sharma', $abb->name);
+            $this->assertSame('Botany', $abb->subject);
+            $this->assertSame('Biology', $abb->department);
+
+            // RKR keeps ADMIN_HEAD + is_super_admin + password while linked to RKR Faculty profile
+            $rkrAdmin->refresh();
+            $this->assertSame(UserRole::ADMIN_HEAD, $rkrAdmin->role);
+            $this->assertTrue($rkrAdmin->isSuperAdmin());
+            $this->assertSame($originalPasswordHash, $rkrAdmin->password);
+            $rkrFac = Faculty::query()->where('faculty_code', 'RKR')->first();
+            $this->assertNotNull($rkrFac);
+            $this->assertSame($rkrAdmin->id, $rkrFac->user_id);
+            $this->assertSame('EC-0571-DC-PIA', $rkrFac->emp_code);
+            $this->assertSame('Zoology', $rkrFac->subject);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    /**
+     * @param  list<array{name: string, state: string, rows: array<int, array<string, string>>}>  $sheets
+     */
+    private function createSyntheticXlsx(array $sheets): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'pcp_xlsx_').'.xlsx';
+        $zip = new ZipArchive;
+        $opened = $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $this->assertTrue($opened === true);
+
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+</Types>');
+
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>');
+
+        $sheetNodes = '';
+        $relNodes = '';
+        foreach ($sheets as $idx => $sheet) {
+            $num = $idx + 1;
+            $rId = 'rId'.$num;
+            $stateAttr = $sheet['state'] !== 'visible' ? ' state="'.htmlspecialchars($sheet['state'], ENT_XML1).'"' : '';
+            $sheetNodes .= '<sheet name="'.htmlspecialchars($sheet['name'], ENT_XML1).'" sheetId="'.$num.'"'.$stateAttr.' r:id="'.$rId.'"/>';
+            $relNodes .= '<Relationship Id="'.$rId.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'.$num.'.xml"/>';
+
+            $rowsXml = '';
+            foreach ($sheet['rows'] as $rNum => $cells) {
+                $cellsXml = '';
+                foreach ($cells as $col => $val) {
+                    $cellsXml .= '<c r="'.$col.$rNum.'" t="inlineStr"><is><t>'.htmlspecialchars($val, ENT_XML1).'</t></is></c>';
+                }
+                $rowsXml .= '<row r="'.$rNum.'">'.$cellsXml.'</row>';
+            }
+
+            $zip->addFromString("xl/worksheets/sheet{$num}.xml", '<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'.$rowsXml.'</sheetData></worksheet>');
+        }
+
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'.$sheetNodes.'</sheets></workbook>');
+
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$relNodes.'</Relationships>');
+
+        $zip->close();
+
+        return $path;
     }
 }
