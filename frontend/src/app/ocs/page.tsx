@@ -1893,15 +1893,15 @@ export default function OcsMatrixPage() {
               </div>
             ) : (
               <table className="w-full border-collapse text-xs">
-                <thead className="sticky top-0 z-20 bg-[#F1F5F9] text-[#010440]">
+                <thead className="sticky top-0 z-20 bg-[#E4EAFA] text-[#010440]">
                   <tr>
-                    <th className="sticky left-0 z-30 bg-[#F1F5F9] border-b border-r border-slate-200 px-3 py-2 text-left font-mono text-[11px] w-[112px] min-w-[112px]">
+                    <th className="sticky left-0 z-30 bg-[#DBE3F8] border-b border-r border-[#C4D0EE] px-3 py-2 text-left font-mono text-[11px] w-[112px] min-w-[112px]">
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="font-bold text-[#010440]">TIME</span>
                         <button
                           type="button"
                           onClick={() => setTableInfoOpen(true)}
-                          className="p-0.5 rounded bg-white/80 hover:bg-white text-slate-500 hover:text-[#3B4FBF] border border-slate-200/80"
+                          className="p-0.5 rounded bg-white/90 hover:bg-white text-[#3B4FBF] border border-[#C4D0EE]"
                           title="Inspect schedule overview & legend"
                         >
                           <HelpCircle className="w-3.5 h-3.5" />
@@ -1913,12 +1913,12 @@ export default function OcsMatrixPage() {
                       return (
                         <th
                           key={`${col.building_id}-${col.room_id}`}
-                          className={`border-b border-r border-slate-200 px-2.5 py-2 text-left min-w-[172px] ${
-                            col.has_unpublished_changes ? "bg-amber-50" : "bg-[#F1F5F9]"
+                          className={`border-b border-r border-[#C4D0EE] px-2.5 py-2 text-left min-w-[172px] ${
+                            col.has_unpublished_changes ? "bg-amber-100/90" : "bg-[#E4EAFA]"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] text-slate-600 font-medium truncate">
+                            <span className="text-[10px] text-[#3B4FBF] font-semibold truncate">
                               {col.building_code}
                               {col.floor_label ? ` · ${col.floor_label}` : ""}
                             </span>
@@ -1929,12 +1929,12 @@ export default function OcsMatrixPage() {
                                   e.stopPropagation();
                                   setInspectingCol(col);
                                 }}
-                                className="p-0.5 rounded bg-white/80 hover:bg-white text-slate-500 hover:text-[#3B4FBF] border border-slate-200/80"
+                                className="p-0.5 rounded bg-white/90 hover:bg-white text-[#3B4FBF] border border-[#C4D0EE]"
                                 title={`Inspect ${col.room_no} details`}
                               >
                                 <HelpCircle className="w-3 h-3" />
                               </button>
-                              <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[#3B4FBF] tabular-nums">
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white tabular-nums">
                                 {count}
                               </span>
                             </div>
