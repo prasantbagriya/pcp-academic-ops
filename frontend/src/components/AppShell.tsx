@@ -592,7 +592,7 @@ export function AppShell({
 
       {/* Main Content Area (Independently Scrollable Page Content) */}
       <div
-        className={`min-h-screen flex flex-col min-w-0 transition-[padding] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`min-h-screen flex flex-col min-w-0 pl-0 lg:transition-[padding] lg:duration-150 lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
           collapsed ? "lg:pl-[68px]" : "lg:pl-[236px] xl:pl-[252px]"
         }`}
       >

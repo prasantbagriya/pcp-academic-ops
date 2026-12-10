@@ -539,23 +539,23 @@ export default function UsersAccessControlPage() {
             <LoadingState label="Loading user accounts..." compact />
           ) : (
             <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[1060px] text-xs text-left tabular-nums">
+              <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
                 <thead className="bg-[#010440] text-white text-[11px] font-medium">
                   <tr>
-                    <th className="px-3 py-2.5 whitespace-nowrap">Name &amp; Code</th>
-                    <th className="px-3 py-2.5 whitespace-nowrap">Email / Mobile</th>
-                    <th className="px-3 py-2.5 whitespace-nowrap">Role</th>
-                    <th className="px-3 py-2.5 whitespace-nowrap">Campus</th>
-                    <th className="px-3 py-2.5 whitespace-nowrap">Access Scope</th>
-                    <th className="px-3 py-2.5 whitespace-nowrap">Status</th>
-                    <th className="px-3 py-2.5 whitespace-nowrap">Actions</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Name &amp; Code</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Email / Mobile</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Role</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Campus</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Access Scope</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Status</th>
+                    <th className="px-2.5 py-2 whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#CCD3D9]/60">
                   {usersList.map((u) => (
                     <tr key={u.id} className="hover:bg-[#F6F8FA]">
-                      <td className="px-3 py-2.5">
-                        <div className="max-w-[260px]">
+                      <td className="px-2.5 py-2">
+                        <div className="max-w-[205px]">
                           <div className="font-bold text-[#010440] flex items-center gap-1.5 truncate">
                             {u.faculty?.faculty_code && (
                               <span className="font-mono px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white text-[10px] shrink-0">
@@ -570,15 +570,15 @@ export default function UsersAccessControlPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5">
-                        <div className="max-w-[220px]">
+                      <td className="px-2.5 py-2">
+                        <div className="max-w-[180px]">
                           <div className="font-medium text-[#010440] truncate">{u.email}</div>
                           <div className="text-[11px] text-slate-500 font-mono truncate">
                             {u.phone || "—"}
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
+                      <td className="px-2.5 py-2 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
                             u.is_super_admin
@@ -596,7 +596,7 @@ export default function UsersAccessControlPage() {
                           {u.role_label}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 font-mono whitespace-nowrap">
+                      <td className="px-2.5 py-2 font-mono whitespace-nowrap">
                         <div>{u.campus?.code || "ALL"}</div>
                         {(u.faculty ||
                           u.role === "FLOOR_INCHARGE" ||
@@ -622,7 +622,7 @@ export default function UsersAccessControlPage() {
                           </div>
                         )}
                         {u.role === "BUILDING_INCHARGE" && (u.assigned_buildings?.length || 0) > 0 ? (
-                          <div className="text-[10px] font-sans text-[#3B4FBF] font-semibold max-w-[200px] truncate">
+                          <div className="text-[10px] font-sans text-[#3B4FBF] font-semibold max-w-[160px] truncate">
                             {u.assigned_buildings?.map((b) => b.code).join(", ")}
                           </div>
                         ) : (
@@ -633,7 +633,7 @@ export default function UsersAccessControlPage() {
                           )
                         )}
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
+                      <td className="px-2.5 py-2 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440] whitespace-nowrap">
                           {u.is_super_admin
                             ? "All Modules (Super Admin)"
@@ -642,7 +642,7 @@ export default function UsersAccessControlPage() {
                               })`}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
+                      <td className="px-2.5 py-2 whitespace-nowrap">
                         <span
                           className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
                             u.is_active
@@ -653,7 +653,7 @@ export default function UsersAccessControlPage() {
                           {u.is_active ? "ACTIVE" : "DEACTIVATED"}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
+                      <td className="px-2.5 py-2 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"

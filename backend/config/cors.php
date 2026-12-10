@@ -21,7 +21,7 @@ return [
 
     'allowed_origins' => array_values(array_filter(array_merge(
         [env('FRONTEND_URL', 'http://localhost:3000')],
-        env('APP_ENV', 'production') !== 'production' ? ['http://127.0.0.1:3000'] : [],
+        env('APP_ENV', 'production') !== 'production' ? ['http://127.0.0.1:3000', 'http://127.0.0.1:3010', 'http://localhost:3010'] : [],
     ))),
 
     'allowed_origins_patterns' => [],
