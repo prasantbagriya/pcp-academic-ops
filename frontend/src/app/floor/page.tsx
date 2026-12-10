@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -17,15 +15,14 @@ import {
   Lock,
   LogOut,
   Search,
-  UserCircle,
-  Users,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
-import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
+import { ApiError, apiRequest } from "@/lib/api";
 import {
   clampMaxDateYmd,
   formatShortIstDate,
@@ -151,7 +148,6 @@ function hhmmToMinutes(hhmm: string): number {
 }
 
 export default function FloorQueuePage() {
-  const router = useRouter();
   const { user, loading } = useAuthGuard({ permissions: ["floor_manager", "building_incharge"] });
   const todayIst = getTodayIstYmd();
   const [activeTab, setActiveTab] = useState<"queue" | "weekly_report">("queue");
@@ -679,7 +675,6 @@ export default function FloorQueuePage() {
       </button>
     );
   }
-  const canTeamDirectory = isSuperHead || isBuildingRole || userHasPermission(user, "profile_directory");
   const floorScopeLabel = isSuperHead
     ? `${user.campus?.code || "ALL"} · All Buildings & Floors`
     : isBuildingRole
@@ -749,8 +744,8 @@ export default function FloorQueuePage() {
             { label: isViewingToday ? "Today Live" : "Past Logs", accent: "dark" },
           ]}
           rightSlot={
-            <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
-              {overdueExitTasks.length > 0 && activeTab === "queue" && (
+            overdueExitTasks.length > 0 && activeTab === "queue" ? (
+              <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
                 <button
                   type="button"
                   onClick={() => openLogger(overdueExitTasks[0])}
@@ -759,17 +754,8 @@ export default function FloorQueuePage() {
                   <LogOut className="w-3.5 h-3.5" strokeWidth={1.6} />
                   <span>Submit Exit ({overdueExitTasks[0].room_no || overdueExitTasks[0].start_time})</span>
                 </button>
-              )}
-              <Link
-                href="/profile"
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => navigateClientHref("/profile", router, e)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-medium whitespace-nowrap btn-tactile"
-              >
-                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" strokeWidth={1.6} />
-                <span>My Profile</span>
-              </Link>
-            </div>
+              </div>
+            ) : undefined
           }
           stats={[
             {
@@ -801,41 +787,22 @@ export default function FloorQueuePage() {
           ]}
           actions={[
             {
-              label: `Live Floor Queue${stats.pending + stats.exitPending > 0 ? ` (${stats.pending + stats.exitPending})` : ""}`,
+              label: `Queue${stats.pending + stats.exitPending > 0 ? ` (${stats.pending + stats.exitPending})` : ""}`,
               icon: <Building2 className="w-3.5 h-3.5 shrink-0" />,
               active: activeTab === "queue",
               onClick: () => setActiveTab("queue"),
             },
             {
-              label: "Weekly Floor Report",
+              label: "Weekly Report",
               icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" />,
               active: activeTab === "weekly_report",
               onClick: () => setActiveTab("weekly_report"),
             },
-            ...(isBuildingRole
-              ? [
-                  {
-                    label: "Building Oversight",
-                    icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
-                    href: "/reports",
-                  },
-                ]
-              : [
-                  {
-                    label: "Accountability Reports",
-                    icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
-                    href: "/reports",
-                  },
-                ]),
-            ...(canTeamDirectory
-              ? [
-                  {
-                    label: isBuildingRole ? "Floor Team Profiles" : "Profiles",
-                    icon: <Users className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
-                    href: isBuildingRole ? "/profile?tab=directory" : "/profile",
-                  },
-                ]
-              : []),
+            {
+              label: isBuildingRole ? "Oversight" : "Reports",
+              icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
+              href: "/reports",
+            },
           ]}
         />
       </div>
@@ -1026,12 +993,21 @@ export default function FloorQueuePage() {
               </div>
             </div>
 
-            <div className="text-[11px] text-[#010440] bg-[#99A637]/15 border border-[#99A637]/40 rounded-[4px] px-3 py-1.5 font-medium flex flex-wrap items-center justify-between gap-1.5">
+            <div className="text-[11px] text-[#010440] bg-[#F6F8FA] border border-slate-200 rounded-[4px] px-3 py-1.5 font-medium flex flex-wrap items-center justify-between gap-1.5">
               <span className="inline-flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-[#010440] shrink-0" />
-                {isStrictFloorMode
-                  ? `Live Floor Mode (${floorWindowMinutes}m Entry & Exit Window): Completed entries lock immediately. Submitting past deadline requires a Floor Miss Reason — Teacher attendance updates immediately without BI approval while counting under Floor Defaults.`
-                  : `Oversight Mode (${floorWindowMinutes}m Floor Window): Floor defaults auto-apply clean Teacher data while counting permanently in your Floor Report & Warning console; Building Incharge can override or warn anytime.`}
+                <Building2 className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
+                <span>
+                  {isStrictFloorMode
+                    ? `Live Floor Mode (${floorWindowMinutes}m Window)`
+                    : `Oversight Mode (${floorWindowMinutes}m Window)`}
+                </span>
+                <InfoHint
+                  text={
+                    isStrictFloorMode
+                      ? `Completed entries lock immediately. Submissions past the ${floorWindowMinutes}m deadline require a Floor Miss Reason — Teacher attendance updates right away while counting under Floor Defaults.`
+                      : `Floor defaults auto-apply clean Teacher data while counting permanently in your Floor Report & Warning console; Building Incharge can override or warn anytime.`
+                  }
+                />
               </span>
               {typeof queueSummary?.pending_escalations_count === "number" &&
                 queueSummary.pending_escalations_count > 0 && (

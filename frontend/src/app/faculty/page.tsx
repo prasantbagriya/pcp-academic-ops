@@ -236,27 +236,29 @@ export default function FacultyDprPage() {
       title="Merged Faculty DPR Timeline"
       subtitle="Single human timeline anchored by emp_code — detects cross-campus overlaps & credits execution campuses"
       headerActions={
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white text-[#010440] tabular-nums"
-        />
+        <div className="flex items-center gap-1.5 w-full sm:w-auto">
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white text-[#010440] tabular-nums shrink-0"
+          />
+          <div className="relative flex-1 sm:w-64 min-w-0">
+            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search code, EMP, name..."
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+            />
+          </div>
+        </div>
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5">
         {/* Directory */}
         <div className="lg:col-span-4 xl:col-span-3 card-clean rounded-xl p-3.5 space-y-3 h-fit">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search code (RSZ, MKPC), EMP, name..."
-              className="w-full pl-8 pr-3 py-2 text-xs border border-slate-200 rounded-lg bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-            />
-          </div>
 
           <div className="flex flex-wrap gap-1.5">
             {[
@@ -569,11 +571,11 @@ export default function FacultyDprPage() {
                 <div className="text-xs font-bold text-[#010440]">
                   Add Non-OCS Duty Slot (DC / SMDP / TPF / Lunch / Transit)
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
                   <select
                     value={taskType}
                     onChange={(e) => setTaskType(e.target.value as TaskType)}
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white min-w-0"
                   >
                     <option value="DOUBT_CLEARING">Doubt Clearing (DC)</option>
                     <option value="SMDP">SMDP</option>
@@ -586,7 +588,7 @@ export default function FacultyDprPage() {
                   <select
                     value={campusId}
                     onChange={(e) => setCampusId(Number(e.target.value))}
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white min-w-0"
                   >
                     {(meta?.campuses || []).map((c) => (
                       <option key={c.id} value={c.id}>
@@ -600,7 +602,7 @@ export default function FacultyDprPage() {
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
                     required
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums min-w-0"
                   />
 
                   <input
@@ -608,12 +610,12 @@ export default function FacultyDprPage() {
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
                     required
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
+                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums min-w-0"
                   />
 
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                    className="col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Task

@@ -28,6 +28,7 @@ import {
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
@@ -1026,8 +1027,8 @@ export default function OcsMatrixPage() {
     >
       {/* Structured Wing / Campus / Block / Floor Selector Toolbar */}
       <div className="card-clean rounded-md p-3.5 mb-4 space-y-3 bg-white">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-12 gap-2.5 items-end text-xs">
-          <label className="space-y-1 xl:col-span-2">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-12 gap-2 sm:gap-2.5 items-end text-xs">
+          <label className="space-y-1 xl:col-span-2 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               {user.wing_restricted_campus_id ? "Assigned Wing" : "Campus / Wing"}
             </span>
@@ -1060,7 +1061,7 @@ export default function OcsMatrixPage() {
             )}
           </label>
 
-          <label className="space-y-1 xl:col-span-2">
+          <label className="space-y-1 xl:col-span-2 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               OCS Division / Sheet
             </span>
@@ -1098,7 +1099,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 xl:col-span-2">
+          <label className="space-y-1 xl:col-span-2 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
               <Building2 className="w-3 h-3" /> Block
             </span>
@@ -1119,7 +1120,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 xl:col-span-2">
+          <label className="space-y-1 xl:col-span-2 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
               <Layers className="w-3 h-3" /> Floor
             </span>
@@ -1137,7 +1138,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 xl:col-span-2">
+          <label className="space-y-1 xl:col-span-2 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               Publish Stage
             </span>
@@ -1186,30 +1187,30 @@ export default function OcsMatrixPage() {
               />
             </div>
 
-            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:inline-flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
+            <div className="grid grid-cols-3 sm:inline-flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setViewMode("matrix")}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-[4px] text-[11px] sm:text-xs font-semibold border whitespace-nowrap min-w-0 btn-tactile ${
                   viewMode === "matrix"
                     ? "bg-[#010440] !text-white border-[#010440] hover:border-[#3B4FBF]/45"
                     : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-                <span>Compact Matrix</span>
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                <span className="truncate">Compact Matrix</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode("pdf")}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-[4px] text-[11px] sm:text-xs font-semibold border whitespace-nowrap min-w-0 btn-tactile ${
                   viewMode === "pdf"
                     ? "bg-[#010440] !text-white border-[#010440] hover:border-[#3B4FBF]/45"
                     : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
-                <Table2 className="w-3.5 h-3.5 shrink-0" />
-                <span>PDF Format View</span>
+                <Table2 className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
+                <span className="truncate">PDF Format View</span>
               </button>
               <button
                 type="button"
@@ -1217,7 +1218,7 @@ export default function OcsMatrixPage() {
                   if (viewMode === "pdf") setViewMode("matrix");
                   setShowEmptyRooms((v) => !v);
                 }}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
+                className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-[4px] text-[11px] sm:text-xs font-semibold border whitespace-nowrap min-w-0 btn-tactile ${
                   viewMode === "matrix" && showEmptyRooms
                     ? "bg-[#3B4FBF] !text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
                     : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
@@ -1228,14 +1229,14 @@ export default function OcsMatrixPage() {
                   readOnly
                   checked={viewMode === "matrix" && showEmptyRooms}
                   tabIndex={-1}
-                  className="pointer-events-none w-3.5 h-3.5 rounded border-slate-300 accent-[#99A637] shrink-0"
+                  className="pointer-events-none w-3 h-3 sm:w-3.5 sm:h-3.5 rounded border-slate-300 accent-[#99A637] shrink-0"
                 />
-                <span>Show Empty Rooms</span>
+                <span className="truncate">Show Empty Rooms</span>
               </button>
             </div>
           </div>
 
-          <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
+          <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
               {viewMode === "pdf" && (
                 <button
                   type="button"
@@ -1333,9 +1334,9 @@ export default function OcsMatrixPage() {
                 </div>
 
                 <div className="px-4 py-2 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                  <span>
-                    Click any timetable cell to edit Faculty / Room / Time or click <strong>+</strong>{" "}
-                    to assign a slot. Edited / unpublished cells appear highlighted in soft amber.
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#010440]">
+                    <span>Timetable Grid</span>
+                    <InfoHint text="Click any cell to edit Faculty, Room, or Time, or click + to assign a slot. Edited / unpublished cells appear in soft amber." />
                   </span>
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="inline-flex items-center gap-1">

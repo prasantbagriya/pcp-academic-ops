@@ -295,9 +295,9 @@ export function ProfileBioCard({
                   disabled={photoBusy}
                   onClick={() => fileInputRef.current?.click()}
                   title="Auto-compresses photo under 20 KB"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border border-white/25 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
                 >
-                  <Camera className="w-3.5 h-3.5 text-[#99A637]" />
+                  <Camera className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   {photoBusy ? "Compressing..." : profile.avatar_url ? "Change Photo (<20 KB)" : "Upload Photo (<20 KB)"}
                 </button>
                 {profile.avatar_url && (
@@ -307,7 +307,7 @@ export function ProfileBioCard({
                     onClick={() => void handlePhotoRemove()}
                     title="Remove Profile Photo"
                     aria-label="Remove Profile Photo"
-                    className="inline-flex items-center justify-center p-2 rounded-[4px] border border-white/25 bg-white/10 hover:bg-rose-500/80 text-white text-xs btn-tactile disabled:opacity-60"
+                    className="inline-flex items-center justify-center p-1.5 rounded-[4px] border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-600 hover:text-rose-700 text-xs btn-tactile disabled:opacity-60"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -318,7 +318,7 @@ export function ProfileBioCard({
               <button
                 type="button"
                 onClick={startEdit}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit Bio-Data

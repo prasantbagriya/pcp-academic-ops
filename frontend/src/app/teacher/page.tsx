@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  BarChart3,
   BookOpenCheck,
   CalendarDays,
   CheckCircle2,
@@ -13,22 +11,20 @@ import {
   ClipboardCheck,
   Clock,
   Download,
-  FileText,
   Flag,
   History,
   Lock,
   MapPin,
-  UserCircle,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
 import {
   apiRequest,
   downloadTeacherReportPdf,
-  IS_STATIC_EXPORT,
   navigateClientHref,
 } from "@/lib/api";
 import {
@@ -627,17 +623,8 @@ export default function TeacherPortalPage() {
             },
           ]}
           rightSlot={
-            <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
-              <Link
-                href="/profile"
-                prefetch={!IS_STATIC_EXPORT}
-                onClick={(e) => navigateClientHref("/profile", router, e)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-medium whitespace-nowrap btn-tactile"
-              >
-                <UserCircle className="w-3.5 h-3.5 text-[#99A637]" strokeWidth={1.6} />
-                <span>My Profile</span>
-              </Link>
-              {canEditEod && reportableTasks.length > 0 && tab !== "eod" && (
+            canEditEod && reportableTasks.length > 0 && tab !== "eod" ? (
+              <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
                 <button
                   type="button"
                   onClick={() => setTab("eod")}
@@ -646,8 +633,8 @@ export default function TeacherPortalPage() {
                   <ClipboardCheck className="w-3.5 h-3.5" strokeWidth={1.6} />
                   <span>Submit EOD</span>
                 </button>
-              )}
-            </div>
+              </div>
+            ) : undefined
           }
           stats={
             schedule?.faculty
@@ -701,50 +688,23 @@ export default function TeacherPortalPage() {
           }
           actions={[
             {
-              label: "Daily Schedule",
+              label: "Schedule",
               icon: <CalendarDays className="w-3.5 h-3.5 shrink-0" />,
               active: tab === "schedule",
               onClick: () => setTab("schedule"),
             },
             {
-              label: `Evening EOD (${eodDoneCount}/${reportableTasks.length})`,
+              label: `EOD (${eodDoneCount}/${reportableTasks.length})`,
               icon: <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />,
               active: tab === "eod",
               onClick: () => setTab("eod"),
             },
             {
-              label: `Past History (${historyDays.length})`,
+              label: `History (${historyDays.length})`,
               icon: <History className="w-3.5 h-3.5 shrink-0" />,
               active: tab === "history",
               onClick: () => setTab("history"),
             },
-            ...(userHasPermission(user, "resolutions_self", "resolutions_approval")
-              ? [
-                  {
-                    label: "Resolutions",
-                    icon: <Flag className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
-                    href: "/resolutions",
-                  },
-                ]
-              : []),
-            ...(userHasPermission(user, "notices_self", "notices_dispatch")
-              ? [
-                  {
-                    label: "Notices & PDF",
-                    icon: <FileText className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
-                    href: "/notices",
-                  },
-                ]
-              : []),
-            ...(userHasPermission(user, "reports_self", "reports_all_faculty")
-              ? [
-                  {
-                    label: "Visual Reports",
-                    icon: <BarChart3 className="w-3.5 h-3.5 shrink-0 text-[#3B4FBF]" />,
-                    href: "/reports",
-                  },
-                ]
-              : []),
           ]}
           footerNote={
             win ? (
@@ -1058,9 +1018,9 @@ export default function TeacherPortalPage() {
                 {/* Desktop Tabular Schedule View */}
                 <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
                   <div className="px-3.5 py-2 border-b border-slate-200/70 bg-[#F6F8FA] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                    <span>
-                      Daily class timetable — submit <strong>EOD Topic</strong> or{" "}
-                      <strong>Resolution</strong> (unlocks after slot end time).
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[#010440]">
+                      <span>Daily Timetable</span>
+                      <InfoHint text="Submit EOD Topic or Resolution after each slot's end time." />
                     </span>
                     <span className="font-mono font-semibold text-[#010440]">
                       {schedule.tasks.length} slots

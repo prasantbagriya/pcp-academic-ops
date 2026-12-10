@@ -14,7 +14,6 @@ import {
   Search,
   TrendingUp,
   UserCheck,
-  UserCircle,
   Users,
 } from "lucide-react";
 import {
@@ -802,27 +801,6 @@ export function ReportsWorkspace({
                 ]
               : []
           }
-          actions={[
-            {
-              label: "Live Floor Queue",
-              icon: <Building2 className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />,
-              href: "/floor",
-            },
-            ...(isPureBuildingOversight
-              ? [
-                  {
-                    label: "Floor Team Profiles",
-                    icon: <Users className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />,
-                    href: "/profile?tab=directory",
-                  },
-                ]
-              : []),
-            {
-              label: "My Profile & Bio-Data",
-              icon: <UserCircle className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />,
-              href: "/profile",
-            },
-          ]}
         />
       )}
 
