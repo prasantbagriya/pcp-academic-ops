@@ -99,6 +99,7 @@ export function AdminWingBreakReportPanel({
               <th className="px-3 py-2 whitespace-nowrap text-center">Class Time</th>
               <th className="px-3 py-2 whitespace-nowrap text-center">Pre-Lunch Free (0m)</th>
               <th className="px-3 py-2 whitespace-nowrap text-center">Mid-Break Work</th>
+              <th className="px-3 py-2 whitespace-nowrap text-center">Excess Gap (0m)</th>
               <th className="px-3 py-2 whitespace-nowrap text-center">Admin Working Total</th>
               <th className="px-3 py-2 whitespace-nowrap">Gap Breakdown</th>
             </tr>
@@ -106,7 +107,7 @@ export function AdminWingBreakReportPanel({
           <tbody className="divide-y divide-[#CCD3D9]/60">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
                   No matching faculty break analysis rows found in selected range.
                 </td>
               </tr>
@@ -138,6 +139,9 @@ export function AdminWingBreakReportPanel({
                   </td>
                   <td className="px-3 py-2 text-center font-bold text-[#495113]">
                     +{formatDurationMinutes(r.mid_break_working_minutes)}
+                  </td>
+                  <td className="px-3 py-2 text-center font-semibold text-rose-700">
+                    {formatDurationMinutes(r.excess_uncredited_minutes)}
                   </td>
                   <td className="px-3 py-2 text-center font-bold text-[#3B4FBF]">
                     {formatDurationMinutes(r.admin_working_minutes)}

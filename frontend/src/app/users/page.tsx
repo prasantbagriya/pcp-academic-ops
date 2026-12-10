@@ -379,7 +379,7 @@ export default function UsersAccessControlPage() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
             <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap gap-1.5 pb-0.5 sm:pb-0">
               {[
-                { id: "ALL", label: `All (${usersList.length})` },
+                { id: "ALL", label: `All (${payload?.meta?.total ?? usersList.length})` },
                 { id: "ADMIN_HEAD", label: "Super Admins" },
                 { id: "SCHEDULER", label: "Schedulers" },
                 { id: "BUILDING_INCHARGE", label: "Building Incharges" },
@@ -786,7 +786,7 @@ export default function UsersAccessControlPage() {
                     })}
                   </div>
                 </div>
-              ) : (
+              ) : formRole === "FLOOR_INCHARGE" ? (
                 <>
                   <label className="space-y-1">
                     <span className="font-semibold text-[#010440] block">
@@ -827,7 +827,7 @@ export default function UsersAccessControlPage() {
                     </select>
                   </label>
                 </>
-              )}
+              ) : null}
 
               <label className="space-y-1">
                 <span className="font-semibold text-[#010440] block">Employee / Staff ID</span>

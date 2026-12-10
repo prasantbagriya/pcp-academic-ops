@@ -96,7 +96,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach(array_slice($overview['tables']['all_faculty_summary'], 0, 120) as $row)
+            @foreach($overview['tables']['all_faculty_summary'] as $row)
                 <tr>
                     <td><strong>{{ $row['faculty_code'] }}</strong></td>
                     <td>{{ $row['emp_code'] ?? '—' }}</td>
@@ -134,7 +134,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach(array_slice($overview['tables']['subject_summary'], 0, 25) as $sub)
+                @foreach($overview['tables']['subject_summary'] as $sub)
                     <tr>
                         <td><strong>{{ $sub['subject'] }}</strong></td>
                         <td>{{ $sub['faculty_count'] }}</td>
@@ -165,7 +165,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach(array_slice($overview['tables']['batch_summary'], 0, 30) as $bat)
+                @foreach($overview['tables']['batch_summary'] as $bat)
                     <tr>
                         <td><strong>{{ $bat['batch_display'] }}</strong></td>
                         <td>{{ $bat['campus_codes'] }}</td>
@@ -195,7 +195,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach(array_slice($overview['tables']['punctuality_proxy'], 0, 45) as $p)
+                @foreach($overview['tables']['punctuality_proxy'] as $p)
                     <tr>
                         <td>{{ $p['date'] }}</td>
                         <td><strong>{{ $p['faculty_code'] ?? '—' }}</strong> {{ $p['faculty_name'] ?? '' }}</td>
@@ -222,6 +222,94 @@
                 @endforeach
             </tbody>
         </table>
+    @endif
+
+    @php($flags = array_merge($overview['punctuality_governance']['persisted_flags'] ?? [], $overview['punctuality_governance']['live_candidates'] ?? []))
+    @if(!empty($flags))
+        <h2>6. Academic Head Late Flags &amp; Threshold Breaches</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Faculty</th>
+                    <th>Flag Type</th>
+                    <th>Date / Week</th>
+                    <th>Breach Detail</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($flags as $flg)
+                    <tr>
+                        <td><strong>{{ $flg['faculty_code'] ?? '—' }}</strong> {{ $flg['faculty_name'] ?? '' }}</td>
+                        <td>{{ $flg['flag_scope'] ?? '' }}</td>
+                        <td>{{ $flg['flag_date'] ?? '' }}</td>
+                        <td>{{ $flg['trigger_reason'] ?? '' }}</td>
+                        <td><span class="{{ ($flg['status'] ?? 'LIVE') === 'OPEN' || empty($flg['status']) ? 'badge-warn' : 'badge-ok' }}">{{ $flg['status'] ?? 'CANDIDATE' }}</span></td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if(!empty($floorOversight) && (!empty($floorOversight['building_incharges_comparison']) || !empty($floorOversight['floor_incharges_comparison'])))
+        <h2>7. Floor Manager &amp; Building Manager Oversight Summary</h2>
+        @if(!empty($floorOversight['building_incharges_comparison']))
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Building Manager</th>
+                        <th>Assigned Buildings</th>
+                        <th>Floor Team</th>
+                        <th>Assigned / Completed</th>
+                        <th>Not Sub / Out Pend</th>
+                        <th>Defaults / Warn</th>
+                        <th>Compliance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($floorOversight['building_incharges_comparison'] as $bi)
+                        <tr>
+                            <td><strong>{{ $bi['incharge']['name'] }}</strong></td>
+                            <td>{{ collect($bi['assigned_buildings'])->pluck('code')->implode(', ') ?: '—' }}</td>
+                            <td>{{ $bi['floor_incharges_count'] }}</td>
+                            <td>{{ $bi['kpis']['total_assigned_slots'] }} / {{ $bi['kpis']['completed_submissions_count'] }}</td>
+                            <td>{{ $bi['kpis']['not_submitted_count'] }} / {{ $bi['kpis']['missing_exit_count'] }}</td>
+                            <td>{{ $bi['kpis']['floor_defaults_count'] ?? 0 }}D / {{ $bi['kpis']['warnings_issued_count'] ?? 0 }}W</td>
+                            <td><span class="{{ $bi['kpis']['compliance_rate_pct'] >= 85 ? 'badge-ok' : 'badge-warn' }}">{{ $bi['kpis']['compliance_rate_pct'] }}%</span></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+
+        @if(!empty($floorOversight['floor_incharges_comparison']))
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Floor Manager</th>
+                        <th>Campus · Building · Floor</th>
+                        <th>Assigned / Completed</th>
+                        <th>Not Sub / Out Pend</th>
+                        <th>Defaults / Warnings</th>
+                        <th>Resolutions (Time)</th>
+                        <th>Compliance / Acc</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($floorOversight['floor_incharges_comparison'] as $fi)
+                        <tr>
+                            <td><strong>{{ $fi['incharge']['name'] }}</strong></td>
+                            <td>{{ collect([$fi['incharge']['campus_code'] ?? null, $fi['incharge']['building_code'] ?? null, $fi['incharge']['floor_label'] ?? null])->filter()->implode(' · ') }}</td>
+                            <td>{{ $fi['kpis']['total_assigned_slots'] }} / {{ $fi['kpis']['completed_submissions_count'] }}</td>
+                            <td>{{ $fi['kpis']['not_submitted_count'] }} / {{ $fi['kpis']['missing_exit_count'] }}</td>
+                            <td>{{ $fi['kpis']['floor_defaults_count'] ?? 0 }}D / {{ $fi['kpis']['warnings_issued_count'] ?? 0 }}W</td>
+                            <td>{{ $fi['kpis']['resolutions_raised_count'] }} ({{ $fi['kpis']['timing_objections_count'] }}T)</td>
+                            <td>{{ $fi['kpis']['compliance_rate_pct'] }}% / {{ $fi['kpis']['accuracy_rate_pct'] }}%</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
     @endif
 </body>
 </html>

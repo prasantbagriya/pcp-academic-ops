@@ -421,6 +421,36 @@ final class EccSecurityAuditRegressionTest extends TestCase
             'status' => ScheduleStatus::PUBLISHED->value,
         ]);
 
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-10',
+            'faculty_id' => $this->facParc->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomB409->id,
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'batch_display' => 'Tomorrow Draft Hidden',
+            'start_time' => '14:00:00',
+            'end_time' => '15:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::DRAFT->value,
+        ]);
+
+        FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-11',
+            'faculty_id' => $this->facParc->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'building_id' => $this->b4->id,
+            'room_id' => $this->roomB409->id,
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'batch_display' => 'Locked Day After 11 Dec',
+            'start_time' => '09:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
         Sanctum::actingAs($this->teacherA, [UserRole::TEACHER->value]);
 
         // On Dec 9: default schedule shows Dec 9 (NOT Dec 8)
@@ -436,13 +466,23 @@ final class EccSecurityAuditRegressionTest extends TestCase
             ->assertJsonPath('data.future_locked', false);
         $this->assertSame('Yesterday Batch', $pastRes->json('data.tasks.0.batch_display'));
 
-        // Teacher CANNOT view future Dec 10 schedule or PDF on Dec 9; History & Meta exclude Dec 10
-        $this->getJson('/api/v1/teacher/schedule?date=2026-12-10')
+        // Teacher CAN view tomorrow (Dec 10) PUBLISHED schedule & daily pattern read-only, while DRAFT tomorrow slots stay hidden
+        $tomorrowRes = $this->getJson('/api/v1/teacher/schedule?date=2026-12-10')
+            ->assertOk()
+            ->assertJsonPath('data.future_locked', false)
+            ->assertJsonPath('data.is_tomorrow_preview', true)
+            ->assertJsonPath('data.eod_window.can_edit_eod', false)
+            ->assertJsonCount(1, 'data.tasks');
+        $this->assertSame('Tomorrow Batch 10 Dec', $tomorrowRes->json('data.tasks.0.batch_display'));
+        $this->assertNotEmpty($tomorrowRes->json('data.daily_pattern.blocks'));
+
+        // Day after tomorrow (Dec 11+) & its PDF remain strictly locked until 1 day prior
+        $this->getJson('/api/v1/teacher/schedule?date=2026-12-11')
             ->assertOk()
             ->assertJsonPath('data.future_locked', true)
             ->assertJsonCount(0, 'data.tasks');
 
-        $this->getJson('/api/v1/teacher/report-pdf?date=2026-12-10')->assertStatus(422);
+        $this->getJson('/api/v1/teacher/report-pdf?date=2026-12-11')->assertStatus(422);
 
         $histDates = collect($this->getJson('/api/v1/teacher/history')->assertOk()->json('data.daily_history'))
             ->pluck('date')

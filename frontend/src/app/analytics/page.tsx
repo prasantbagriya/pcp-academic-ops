@@ -253,6 +253,11 @@ export default function AnalyticsPage() {
         </div>
       }
     >
+      {loadErr && (
+        <div className="mb-4 p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+          {loadErr}
+        </div>
+      )}
       {h && (
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mb-5">
           <KpiCard
@@ -624,11 +629,6 @@ export default function AnalyticsPage() {
 
           {tab === "imports" && (
             <div className="space-y-5">
-              {loadErr && (
-                <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
-                  {loadErr}
-                </div>
-              )}
               <form
                 onSubmit={handleUpload}
                 className="p-4 rounded-xl bg-[#F6F8FA] border border-slate-200 flex flex-wrap items-end gap-3"

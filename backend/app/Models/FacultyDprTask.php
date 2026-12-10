@@ -22,6 +22,7 @@ final class FacultyDprTask extends Model
         'credit_campus_id',
         'building_id',
         'room_id',
+        'batch_id',
         'batch_display',
         'short_class_label',
         'subject',
@@ -37,6 +38,7 @@ final class FacultyDprTask extends Model
         'raw_task_label',
         'has_fac_clash',
         'has_room_clash',
+        'has_batch_clash',
         'clash_details',
         'waiting_arrived_at',
         'waiting_reason',
@@ -54,8 +56,14 @@ final class FacultyDprTask extends Model
             'publication_stage' => PublicationStage::class,
             'has_fac_clash' => 'boolean',
             'has_room_clash' => 'boolean',
+            'has_batch_clash' => 'boolean',
             'clash_details' => 'array',
         ];
+    }
+
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(Batch::class);
     }
 
     public function ocsSlot(): BelongsTo

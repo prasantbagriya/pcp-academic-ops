@@ -8,12 +8,14 @@ use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
 use App\Enums\TaskType;
 use App\Models\AuditTrail;
+use App\Models\Batch;
 use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -350,6 +352,10 @@ final class ScheduleTextSetService
         }
 
         if ($dryRun) {
+            $replacedSlotIds = $mode === 'REPLACE_SCOPE'
+                ? $existingSlots->keys()->map(fn ($id): int => (int) $id)->values()->all()
+                : array_keys($matchedExistingIds);
+
             return [
                 'dry_run' => true,
                 'target_date' => $targetDate,
@@ -359,6 +365,7 @@ final class ScheduleTextSetService
                 'to_create' => $plannedCreates,
                 'to_update' => $plannedUpdates,
                 'to_remove' => $unmatchedExisting->count(),
+                'clash_summary' => $this->clashService->predictDryRunOverlaps($targetDate, $rows, $replacedSlotIds),
                 'errors' => [],
             ];
         }
@@ -396,6 +403,7 @@ final class ScheduleTextSetService
                     'building_id' => $row['building_id'],
                     'room_id' => $row['room_id'],
                     'faculty_id' => $row['faculty_id'],
+                    'batch_id' => $row['batch_id'] ?? null,
                     'batch_display' => $row['batch_display'],
                     'short_class_label' => $row['short_class_label'],
                     'subject' => $row['subject'] ?? $row['faculty_subject'],
@@ -519,15 +527,16 @@ final class ScheduleTextSetService
     ): Builder {
         $buildingFilter = strtoupper(trim((string) $buildingCode));
 
-        return OcsSlot::query()
+        $query = OcsSlot::query()
             ->with(['ocsDivision', 'campus', 'building', 'room', 'faculty', 'executionCampus'])
-            ->whereDate('schedule_date', $scheduleDate)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($divisionId !== null && $divisionId > 0, fn (Builder $q) => $q->where('ocs_division_id', $divisionId))
             ->when($campusId !== null && $campusId > 0, fn (Builder $q) => $q->where('campus_id', $campusId))
             ->when($buildingFilter !== '' && $buildingFilter !== 'ALL', function (Builder $q) use ($buildingFilter): void {
                 $q->whereHas('building', fn (Builder $bq) => $bq->whereRaw('UPPER(code) = ?', [$buildingFilter]));
             });
+
+        return DateFilter::eq($query, 'schedule_date', $scheduleDate);
     }
 
     private function resolveScopeLabel(?int $divisionId, ?int $campusId, ?string $buildingCode): string
@@ -619,6 +628,16 @@ final class ScheduleTextSetService
         $facByCode = $faculties->keyBy(fn (Faculty $f): string => strtoupper(trim($f->faculty_code)));
         $facByEmp = $faculties->filter(fn (Faculty $f): bool => $f->emp_code !== null && trim($f->emp_code) !== '')
             ->keyBy(fn (Faculty $f): string => strtoupper(trim((string) $f->emp_code)));
+
+        $batchesByCampusAndKey = [];
+        foreach (Batch::query()->where('is_active', true)->get() as $b) {
+            foreach ([$b->name, $b->code] as $candidate) {
+                $norm = preg_replace('/\s+/', ' ', strtolower(trim((string) $candidate))) ?: '';
+                if ($norm !== '') {
+                    $batchesByCampusAndKey[$b->campus_id][$norm] = $b;
+                }
+            }
+        }
 
         $rawLines = preg_split('/\r\n|\r|\n/', $rawText) ?: [];
         $rows = [];
@@ -810,6 +829,9 @@ final class ScheduleTextSetService
                 $refId = (int) $stripped;
             }
 
+            $batchNorm = $batchDisplay ? (preg_replace('/\s+/', ' ', strtolower(trim($batchDisplay))) ?: '') : '';
+            $matchedBatch = $batchNorm !== '' ? ($batchesByCampusAndKey[$slotCampusId][$batchNorm] ?? null) : null;
+
             $rows[] = [
                 'line' => $lineNo,
                 'ref_id' => $refId,
@@ -820,8 +842,9 @@ final class ScheduleTextSetService
                 'faculty_id' => $facultyId,
                 'faculty_subject' => $facultySubject,
                 'task_type' => $taskType->value,
-                'batch_display' => $batchDisplay ? mb_substr($batchDisplay, 0, 128) : null,
-                'short_class_label' => $shortLabel ? mb_substr($shortLabel, 0, 64) : null,
+                'batch_id' => $matchedBatch?->id,
+                'batch_display' => $matchedBatch ? $matchedBatch->name : ($batchDisplay ? mb_substr($batchDisplay, 0, 128) : null),
+                'short_class_label' => ($shortLabel ?: $matchedBatch?->short_class_label) ? mb_substr((string) ($shortLabel ?: $matchedBatch?->short_class_label), 0, 64) : null,
                 'subject' => $subject ? mb_substr($subject, 0, 64) : null,
                 'execution_campus_id' => $execCampusId,
                 'start_time' => $startTime,

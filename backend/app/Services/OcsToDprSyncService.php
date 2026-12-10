@@ -23,7 +23,7 @@ final class OcsToDprSyncService
             $dprTask = $this->syncSlotWithoutRecompute($slot);
             $this->clashService->recomputeForDate($slot->schedule_date->toDateString());
 
-            return $dprTask;
+            return $dprTask?->fresh();
         });
     }
 
@@ -48,6 +48,7 @@ final class OcsToDprSyncService
                 'credit_campus_id' => $creditCampusId,
                 'building_id' => $slot->building_id,
                 'room_id' => $slot->room_id,
+                'batch_id' => $slot->batch_id,
                 'batch_display' => $slot->batch_display,
                 'short_class_label' => $slot->short_class_label,
                 'subject' => $slot->subject,

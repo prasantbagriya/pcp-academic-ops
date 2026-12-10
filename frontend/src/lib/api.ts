@@ -206,11 +206,25 @@ export async function downloadAuthorizedFile(
 export async function downloadExcelExport(
   date: string,
   dateFrom?: string,
-  dateTo?: string
+  dateTo?: string,
+  params: {
+    scope?: string;
+    facultyId?: number;
+    campusId?: number;
+    buildingId?: number;
+    buildingInchargeUserId?: number;
+  } = {}
 ): Promise<void> {
   const qs = new URLSearchParams({ date });
   if (dateFrom) qs.set("date_from", dateFrom);
   if (dateTo) qs.set("date_to", dateTo);
+  if (params.scope) qs.set("scope", params.scope);
+  if (params.facultyId) qs.set("faculty_id", String(params.facultyId));
+  if (params.campusId) qs.set("campus_id", String(params.campusId));
+  if (params.buildingId) qs.set("building_id", String(params.buildingId));
+  if (params.buildingInchargeUserId) {
+    qs.set("building_incharge_user_id", String(params.buildingInchargeUserId));
+  }
   const tag = dateFrom && dateTo && dateFrom !== dateTo ? `${dateFrom}_to_${dateTo}` : date;
   return downloadAuthorizedFile(
     `/exports/daily-excel?${qs.toString()}`,
@@ -245,6 +259,7 @@ export async function downloadReportCsv(
     | "room_utilization"
     | "punctuality_proxy"
     | "wing_breaks"
+    | "late_flags"
     | "eod"
     | "governance",
   params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}
@@ -268,4 +283,60 @@ export async function downloadMasterReportPdf(
   if (params.dateFrom) qs.set("date_from", params.dateFrom);
   if (params.dateTo) qs.set("date_to", params.dateTo);
   return downloadAuthorizedFile(`/reports/master-pdf?${qs.toString()}`, `PCP_Master_Operations_Report.pdf`);
+}
+
+export interface FloorOversightQueryParams {
+  campusId?: number;
+  buildingId?: number;
+  floorUserId?: number;
+  buildingInchargeUserId?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  date?: string;
+}
+
+function buildOversightSearchParams(params: FloorOversightQueryParams): URLSearchParams {
+  const qs = new URLSearchParams();
+  if (params.campusId) qs.set("campus_id", String(params.campusId));
+  if (params.buildingId) qs.set("building_id", String(params.buildingId));
+  if (params.floorUserId) qs.set("floor_user_id", String(params.floorUserId));
+  if (params.buildingInchargeUserId) {
+    qs.set("building_incharge_user_id", String(params.buildingInchargeUserId));
+  }
+  if (params.dateFrom) qs.set("date_from", params.dateFrom);
+  if (params.dateTo) qs.set("date_to", params.dateTo);
+  if (params.date) qs.set("date", params.date);
+  return qs;
+}
+
+export async function downloadFloorBuildingPdf(params: FloorOversightQueryParams = {}): Promise<void> {
+  const qs = buildOversightSearchParams(params);
+  const tag =
+    params.dateFrom && params.dateTo ? `${params.dateFrom}_to_${params.dateTo}` : params.date || "week";
+  return downloadAuthorizedFile(
+    `/reports/floor-building-pdf?${qs.toString()}`,
+    `PCP_Floor_Building_Oversight_${tag}.pdf`
+  );
+}
+
+export type FloorOversightCsvSubType =
+  | "floor_incharges"
+  | "building_incharges"
+  | "building_summary"
+  | "daily_rows"
+  | "floor_logs"
+  | "room_delays"
+  | "floor_defaults"
+  | "floor_warnings";
+
+export async function downloadFloorBuildingCsv(
+  subType: FloorOversightCsvSubType,
+  params: FloorOversightQueryParams = {}
+): Promise<void> {
+  const qs = buildOversightSearchParams(params);
+  qs.set("sub_type", subType);
+  return downloadAuthorizedFile(
+    `/reports/floor-building-csv?${qs.toString()}`,
+    `PCP_Floor_Oversight_${subType}.csv`
+  );
 }

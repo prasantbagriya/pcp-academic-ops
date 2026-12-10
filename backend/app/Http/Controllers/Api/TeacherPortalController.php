@@ -20,6 +20,7 @@ use App\Models\PunctualityObjection;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
 use App\Services\ProfileDirectoryService;
@@ -40,6 +41,7 @@ final class TeacherPortalController extends Controller
         private readonly ResolutionWindowService $windowService,
         private readonly TeacherReportPdfService $pdfService,
         private readonly ProfileDirectoryService $profileService,
+        private readonly CrossWingBreakAnalysisService $breakService,
     ) {}
 
     public function schedule(Request $request): JsonResponse
@@ -54,23 +56,31 @@ final class TeacherPortalController extends Controller
             ], 404);
         }
 
-        $todayIst = now('Asia/Kolkata')->toDateString();
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $tomorrowIst = $nowIst->copy()->addDay()->toDateString();
         $requestedDate = trim((string) $request->query('date', ''));
         $date = ($requestedDate !== '' && Carbon::canBeCreatedFromFormat($requestedDate, 'Y-m-d'))
             ? $requestedDate
             : $todayIst;
         $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
-        $isFutureLocked = $isTeacherViewer && $date > $todayIst;
+        $isFutureLocked = $isTeacherViewer && $date > $tomorrowIst;
+        $isTomorrowPreview = $date === $tomorrowIst;
 
         $window = $this->windowService->windowForDate($date);
 
-        $alerts = NotificationLog::query()
+        $alertsQuery = NotificationLog::query()
             ->with(['faculty', 'user'])
             ->where('faculty_id', $faculty->id)
             ->orderByDesc('sent_at')
-            ->orderByDesc('id')
-            ->limit(15)
-            ->get();
+            ->orderByDesc('id');
+        if ($isTeacherViewer) {
+            $alertsQuery->where(function ($q) use ($tomorrowIst): void {
+                $q->whereNull('schedule_date')
+                    ->orWhere(fn ($sq) => DateFilter::lte($sq, 'schedule_date', $tomorrowIst));
+            });
+        }
+        $alerts = $alertsQuery->limit(15)->get();
 
         $noticesCount = TeacherNotice::query()
             ->where('faculty_id', $faculty->id)
@@ -82,11 +92,14 @@ final class TeacherPortalController extends Controller
                 'data' => [
                     'schedule_date' => $date,
                     'today_ist' => $todayIst,
+                    'tomorrow_ist' => $tomorrowIst,
+                    'is_tomorrow_preview' => false,
                     'future_locked' => true,
                     'is_teacher_owner' => $user->isTeacher(),
                     'window' => $this->serializeWindow($window),
                     'eod_window' => $this->windowService->eodWindowForDate($date),
                     'daily_eod_report' => null,
+                    'daily_pattern' => null,
                     'faculty' => $faculty,
                     'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                     'summary' => null,
@@ -109,6 +122,7 @@ final class TeacherPortalController extends Controller
             ])
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($isTeacherViewer && $isTomorrowPreview, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
         $tasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
 
@@ -116,12 +130,44 @@ final class TeacherPortalController extends Controller
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
-            // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
-            $pureMins = (int) ($rawSummary['pure_class_minutes'] ?? $rawSummary['effective_duty_minutes'] ?? 0);
+            if ($isTeacherViewer && $isTomorrowPreview) {
+                $publishedOnly = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours());
+                $pureMins = (int) $publishedOnly->sum('duration_minutes');
+            } else {
+                // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
+                $pureMins = (int) ($rawSummary['pure_class_minutes'] ?? $rawSummary['effective_duty_minutes'] ?? 0);
+            }
             $summary['effective_duty_minutes'] = $pureMins;
             $summary['effective_duty_hours'] = round($pureMins / 60, 2);
             $summary['gap_credit_minutes'] = 0;
+            $auditedNorm = (bool) ($rawSummary['audited_for_norm'] ?? false);
+            $normMins = (int) ($rawSummary['norm_minutes'] ?? 0);
+            $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
+            $summary['deficit_minutes'] = $defMin;
+            $summary['deficit_hours'] = round($defMin / 60, 2);
         }
+
+        $dayAnalysis = $this->breakService->analyzeDayTasks($tasks);
+        $teacherPattern = [
+            'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
+            'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,
+            'class_slots_count' => $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK)->count(),
+            'pure_class_minutes' => (int) ($summary['effective_duty_minutes'] ?? $dayAnalysis['active_unique_minutes']),
+            'lunch_window' => $dayAnalysis['lunch_window'],
+            'morning_breaks' => $dayAnalysis['morning_breaks'] ?? [],
+            'campuses' => $dayAnalysis['wings_covered'] ?? [],
+            'blocks' => array_map(fn (array $b): array => [
+                'kind' => in_array($b['kind'], ['MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP'], true) ? 'FREE_WINDOW' : $b['kind'],
+                'start' => $b['start'],
+                'end' => $b['end'],
+                'minutes' => $b['minutes'],
+                'label' => match ($b['kind']) {
+                    'MID_BREAK_GAP', 'EXCESS_GAP', 'PRE_LUNCH_GAP' => 'Break / Free Window',
+                    default => $b['label'],
+                },
+                'campus_code' => $b['campus_code'],
+            ], $dayAnalysis['daily_pattern']['blocks'] ?? []),
+        ];
 
         $dailyEodQuery = TeacherDailyEodReport::query()
             ->with('submittedBy:id,name,role')
@@ -133,11 +179,14 @@ final class TeacherPortalController extends Controller
             'data' => [
                 'schedule_date' => $date,
                 'today_ist' => $todayIst,
+                'tomorrow_ist' => $tomorrowIst,
+                'is_tomorrow_preview' => $isTomorrowPreview,
                 'future_locked' => false,
                 'is_teacher_owner' => $user->isTeacher(),
                 'window' => $this->serializeWindow($window),
                 'eod_window' => $this->windowService->eodWindowForDate($date),
                 'daily_eod_report' => $dailyEodReport,
+                'daily_pattern' => $teacherPattern,
                 'faculty' => $faculty,
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'summary' => $summary,
@@ -186,6 +235,7 @@ final class TeacherPortalController extends Controller
                         'published_at' => $t->published_at?->toIso8601String(),
                         'has_fac_clash' => $t->has_fac_clash,
                         'has_room_clash' => $t->has_room_clash,
+                        'has_batch_clash' => (bool) $t->has_batch_clash,
                         'clash_details' => $t->clash_details,
                         'is_completed_time' => $slotCompleted,
                         'can_raise_resolution' => $canRaiseResolution,
@@ -259,12 +309,13 @@ final class TeacherPortalController extends Controller
 
         foreach ($allDates as $dateStr) {
             $dayTasks = $groupedTasks->get($dateStr, collect());
+            $reportableDayTasks = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
             $window = $this->windowService->windowForDate($dateStr);
 
-            $heldCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-            $eodDoneCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
-            $scheduledMinutes = (int) $dayTasks->sum('duration_minutes');
-            $creditMinutes = (int) $dayTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+            $heldCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+            $eodDoneCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+            $scheduledMinutes = (int) $reportableDayTasks->sum('duration_minutes');
+            $creditMinutes = (int) $reportableDayTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
             $objCount = $objectionsByDate->get($dateStr, collect())->count();
             $noticeCount = $noticesByDate->get($dateStr, collect())->count();
 
@@ -275,7 +326,7 @@ final class TeacherPortalController extends Controller
                 'week_label' => $window['week_label'],
                 'resolution_deadline_label' => $window['resolution_deadline_label'],
                 'is_finalized' => $window['is_finalized'],
-                'tasks_count' => $dayTasks->count(),
+                'tasks_count' => $reportableDayTasks->count(),
                 'held_count' => $heldCount,
                 'eod_done_count' => $eodDoneCount,
                 'scheduled_hours' => round($scheduledMinutes / 60, 2),
@@ -302,7 +353,7 @@ final class TeacherPortalController extends Controller
                 ];
             }
             $weeklyBuckets[$wk]['days_count']++;
-            $weeklyBuckets[$wk]['tasks_count'] += $dayTasks->count();
+            $weeklyBuckets[$wk]['tasks_count'] += $reportableDayTasks->count();
             $weeklyBuckets[$wk]['held_count'] += $heldCount;
             $weeklyBuckets[$wk]['scheduled_minutes'] += $scheduledMinutes;
             $weeklyBuckets[$wk]['credit_minutes'] += $creditMinutes;
@@ -568,18 +619,19 @@ final class TeacherPortalController extends Controller
         }
 
         $todayIst = now('Asia/Kolkata')->toDateString();
+        $tomorrowIst = now('Asia/Kolkata')->addDay()->toDateString();
         $dateParam = (string) ($request->query('date') ?? $request->query('date_to') ?? $todayIst);
         $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
         $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
         $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
         $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
 
-        if ($isTeacherViewer && ($date > $todayIst || ($dateTo !== null && $dateTo > $todayIst))) {
-            $blockedDate = ($dateTo !== null && $dateTo > $todayIst) ? $dateTo : $date;
+        if ($isTeacherViewer && ($date > $tomorrowIst || ($dateTo !== null && $dateTo > $tomorrowIst))) {
+            $blockedDate = ($dateTo !== null && $dateTo > $tomorrowIst) ? $dateTo : $date;
 
             return response()->json([
                 'success' => false,
-                'message' => "Schedule & report for {$blockedDate} opens on {$blockedDate} (IST).",
+                'message' => "Schedule & report for {$blockedDate} unlocks closer to its active day (IST).",
             ], 422);
         }
 

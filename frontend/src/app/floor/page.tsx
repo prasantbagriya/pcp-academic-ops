@@ -166,9 +166,15 @@ export default function FloorQueuePage() {
   const [viewMode, setViewMode] = useState<"rooms" | "list">("rooms");
   const [date, setDate] = useState<string>(() => getTodayIstYmd());
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [queueFilter, setQueueFilter] = useState<
     "ALL" | "PENDING" | "EXIT_PENDING" | "LOGGED" | "LOCKED"
   >("ALL");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 200);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const [buildings, setBuildings] = useState<FloorBuilding[]>([]);
   const [floorOptions, setFloorOptions] = useState<string[]>([]);
@@ -223,6 +229,7 @@ export default function FloorQueuePage() {
   const [reportDate, setReportDate] = useState<string>(() => getTodayIstYmd());
   const [reportBuildingId, setReportBuildingId] = useState<number>(0);
   const [selectedFloorUserId, setSelectedFloorUserId] = useState<number>(0);
+  const [selectedBiUserId, setSelectedBiUserId] = useState<number>(0);
   const [weeklyReport, setWeeklyReport] = useState<FloorBuildingOversightPayload | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
 
@@ -252,7 +259,7 @@ export default function FloorQueuePage() {
       if (timeWindow) qs.set("time_window", timeWindow);
       if (onlyLive) qs.set("only_live", "1");
       if (includeCompleted) qs.set("include_completed", "1");
-      if (search.trim()) qs.set("search", search.trim());
+      if (debouncedSearch.trim()) qs.set("search", debouncedSearch.trim());
 
       const res = await apiRequest<{
         success: boolean;
@@ -310,7 +317,7 @@ export default function FloorQueuePage() {
     } finally {
       setBusy(false);
     }
-  }, [date, campusId, buildingId, floorLabel, timeWindow, onlyLive, includeCompleted, search, isSuperHead]);
+  }, [date, campusId, buildingId, floorLabel, timeWindow, onlyLive, includeCompleted, debouncedSearch, isSuperHead]);
 
   const loadWeeklyReport = useCallback(async () => {
     setReportBusy(true);
@@ -322,6 +329,9 @@ export default function FloorQueuePage() {
       if (selectedFloorUserId > 0) {
         qs.set("floor_user_id", String(selectedFloorUserId));
       }
+      if (selectedBiUserId > 0) {
+        qs.set("building_incharge_user_id", String(selectedBiUserId));
+      }
       const res = await apiRequest<{ success: boolean; data: FloorBuildingOversightPayload }>(
         `/floor/weekly-report?${qs.toString()}`
       );
@@ -331,7 +341,7 @@ export default function FloorQueuePage() {
     } finally {
       setReportBusy(false);
     }
-  }, [reportDate, reportBuildingId, selectedFloorUserId]);
+  }, [reportDate, reportBuildingId, selectedFloorUserId, selectedBiUserId]);
 
   useEffect(() => {
     if (!user || activeTab !== "queue") return;
@@ -585,7 +595,7 @@ export default function FloorQueuePage() {
       setBannerMsg(
         res.message || "Floor entry applied directly (No Admin Approval Needed)."
       );
-      setTimeout(() => setBannerMsg(null), 4000);
+      setTimeout(() => setBannerMsg(null), 6500);
       await loadQueue();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -1482,8 +1492,13 @@ export default function FloorQueuePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setReportDate((prev) => shiftDateYmd(prev, 7))}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#010440] btn-tactile"
+                onClick={() =>
+                  setReportDate((prev) =>
+                    isSuperHead ? shiftDateYmd(prev, 7) : clampMaxDateYmd(shiftDateYmd(prev, 7), todayIst)
+                  )
+                }
+                disabled={!isSuperHead && reportDate >= todayIst}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#010440] btn-tactile disabled:opacity-45"
               >
                 Next Week
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -1500,6 +1515,11 @@ export default function FloorQueuePage() {
               onSelectBuildingId={setReportBuildingId}
               selectedFloorUserId={selectedFloorUserId}
               onSelectFloorUserId={setSelectedFloorUserId}
+              selectedBuildingInchargeId={selectedBiUserId}
+              onSelectBuildingInchargeId={setSelectedBiUserId}
+              dateFrom={weeklyReport.week_start}
+              dateTo={weeklyReport.week_end}
+              canExportExcel={userHasPermission(user, "audit_alerts")}
               onWarningIssued={() => void loadWeeklyReport()}
             />
           ) : null}

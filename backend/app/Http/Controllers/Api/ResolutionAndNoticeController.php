@@ -150,6 +150,13 @@ final class ResolutionAndNoticeController extends Controller
         $adjInStr = $data['adjusted_in_time'] ?? ($objection->requested_in_time ? substr((string) $objection->requested_in_time, 0, 5) : null);
         $adjOutStr = $data['adjusted_out_time'] ?? ($objection->requested_out_time ? substr((string) $objection->requested_out_time, 0, 5) : null);
 
+        if ($isApprove && $adjInStr !== null && $adjOutStr !== null && $adjOutStr <= $adjInStr) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Verified Out time must be strictly after Verified In time.',
+            ], 422);
+        }
+
         $oldSnapshot = $objection->toArray();
         $changes = [];
 
@@ -252,6 +259,34 @@ final class ResolutionAndNoticeController extends Controller
         });
 
         $targetDate = $objection->task_date?->toDateString() ?? $objection->week_start_date->toDateString();
+        $clashWarning = null;
+        if ($isApprove && $objection->dprTask !== null) {
+            $resolvedTask = $objection->dprTask->fresh(['monitoringLog']);
+            if ($resolvedTask !== null) {
+                $this->clashService->recomputeForDate($targetDate);
+                $checkIn = $resolvedTask->monitoringLog?->actual_in_time ?? (string) $resolvedTask->start_time;
+                $checkOut = $resolvedTask->monitoringLog?->actual_out_time ?? (string) $resolvedTask->end_time;
+                if ($checkIn && $checkOut && $checkOut > $checkIn) {
+                    $detected = $this->clashService->detectForCandidate(
+                        scheduleDate: $targetDate,
+                        facultyId: $resolvedTask->monitoringLog?->substitute_faculty_id ?? $resolvedTask->faculty_id,
+                        campusId: $resolvedTask->campus_id,
+                        buildingId: $resolvedTask->building_id,
+                        roomId: $resolvedTask->room_id,
+                        startTime: $checkIn,
+                        endTime: $checkOut,
+                        taskType: $resolvedTask->task_type,
+                        ignoreDprTaskId: $resolvedTask->id,
+                        batchId: $resolvedTask->batch_id,
+                        batchDisplay: $resolvedTask->batch_display,
+                    );
+                    if ($detected['has_clash']) {
+                        $clashWarning = $detected;
+                    }
+                }
+            }
+        }
+
         $notice = $this->noticeDispatchService->issueNotice(
             faculty: $objection->faculty,
             issuer: $admin,
@@ -269,10 +304,13 @@ final class ResolutionAndNoticeController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $isApprove ? 'Resolution approved & synced. Notice emailed with PDF report.' : 'Resolution decision logged and teacher notified.',
+            'message' => $isApprove
+                ? ($clashWarning ? 'Resolution approved & synced (clash warning detected on adjusted timings).' : 'Resolution approved & synced. Notice emailed with PDF report.')
+                : 'Resolution decision logged and teacher notified.',
             'data' => [
                 'objection' => $objection->fresh(['faculty', 'reviewer', 'monitoringLog']),
                 'notice' => $notice,
+                'clash_warning' => $clashWarning,
             ],
         ]);
     }

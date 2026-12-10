@@ -89,6 +89,7 @@ interface PdfShiftCellItem {
   last_change_note: string | null;
   has_fac_clash: boolean;
   has_room_clash: boolean;
+  has_batch_clash?: boolean;
 }
 
 interface PdfShiftData {
@@ -197,7 +198,13 @@ export default function OcsMatrixPage() {
   const [inspectingCol, setInspectingCol] = useState<MatrixColumn | null>(null);
   const [tableInfoOpen, setTableInfoOpen] = useState(false);
   const [gridSearch, setGridSearch] = useState("");
+  const [debouncedGridSearch, setDebouncedGridSearch] = useState("");
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedGridSearch(gridSearch), 180);
+    return () => clearTimeout(t);
+  }, [gridSearch]);
   const [viewMode, setViewMode] = useState<"matrix" | "pdf">("matrix");
   const [stageManuallyChosen, setStageManuallyChosen] = useState(false);
 
@@ -379,7 +386,7 @@ export default function OcsMatrixPage() {
         if (slot.room_id) {
           counts.set(slot.room_id, (counts.get(slot.room_id) || 0) + 1);
         }
-        if (slot.has_fac_clash || slot.has_room_clash) {
+        if (slot.has_fac_clash || slot.has_room_clash || slot.has_batch_clash) {
           clashes++;
         }
       }
@@ -450,7 +457,8 @@ export default function OcsMatrixPage() {
       !formEndTime ||
       formStartTime >= formEndTime
     ) {
-      return;
+      const clearTimer = setTimeout(() => setClashPreview(null), 0);
+      return () => clearTimeout(clearTimer);
     }
 
     const timer = setTimeout(() => {
@@ -462,6 +470,8 @@ export default function OcsMatrixPage() {
           campus_id: activeDrawerDivision.campus_id,
           building_id: formBuildingId || null,
           room_id: formRoomId || null,
+          batch_id: formBatchId > 0 ? formBatchId : null,
+          batch_display: formBatch || null,
           start_time: formStartTime,
           end_time: formEndTime,
           task_type: formTaskType,
@@ -480,6 +490,8 @@ export default function OcsMatrixPage() {
     formFacultyId,
     formBuildingId,
     formRoomId,
+    formBatchId,
+    formBatch,
     formStartTime,
     formEndTime,
     formTaskType,
@@ -829,7 +841,12 @@ export default function OcsMatrixPage() {
           created_count?: number;
           updated_count?: number;
           removed_count?: number;
-          clash_summary?: { fac_clash_tasks: number; room_clash_tasks: number };
+          clash_summary?: {
+            fac_clash_tasks: number;
+            room_clash_tasks: number;
+            batch_clash_tasks?: number;
+            conflicts_preview?: string[];
+          };
           publication?: { slots_count: number; notified_teachers_count: number; stage: string };
         };
       }>("/ocs/apply-text-set", {
@@ -847,16 +864,25 @@ export default function OcsMatrixPage() {
       });
 
       if (dryRun) {
+        const cs = res.data.clash_summary;
+        const dryClashCount =
+          (cs?.fac_clash_tasks || 0) +
+          (cs?.room_clash_tasks || 0) +
+          (cs?.batch_clash_tasks || 0);
         setTextFeedback({
-          type: "info",
-          title: `Validation OK (${res.data.parsed_lines} rows) — Target ${res.data.target_date}: +${res.data.to_create ?? 0} new, ${res.data.to_update ?? 0} updated, -${res.data.to_remove ?? 0} removed.`,
+          type: dryClashCount > 0 ? "err" : "info",
+          title: `Validation OK (${res.data.parsed_lines} rows) — Target ${res.data.target_date}: +${res.data.to_create ?? 0} new, ${res.data.to_update ?? 0} updated, -${res.data.to_remove ?? 0} removed.${
+            dryClashCount > 0 ? ` ⚠ ${dryClashCount} potential overlap(s) detected!` : ""
+          }`,
+          details: cs?.conflicts_preview && cs.conflicts_preview.length > 0 ? cs.conflicts_preview : undefined,
         });
         return;
       }
 
       const clashesTotal =
         (res.data.clash_summary?.fac_clash_tasks || 0) +
-        (res.data.clash_summary?.room_clash_tasks || 0);
+        (res.data.clash_summary?.room_clash_tasks || 0) +
+        (res.data.clash_summary?.batch_clash_tasks || 0);
 
       if (textTargetDate !== scheduleDate) {
         setScheduleDate(textTargetDate);
@@ -914,7 +940,11 @@ export default function OcsMatrixPage() {
           created_count: number;
           skipped_count: number;
           removed_count: number;
-          clash_summary?: { fac_clash_tasks: number; room_clash_tasks: number };
+          clash_summary?: {
+            fac_clash_tasks: number;
+            room_clash_tasks: number;
+            batch_clash_tasks?: number;
+          };
         };
       }>("/ocs/clone-set", {
         method: "POST",
@@ -930,9 +960,14 @@ export default function OcsMatrixPage() {
 
       const clashesTotal =
         (res.data.clash_summary?.fac_clash_tasks || 0) +
-        (res.data.clash_summary?.room_clash_tasks || 0);
+        (res.data.clash_summary?.room_clash_tasks || 0) +
+        (res.data.clash_summary?.batch_clash_tasks || 0);
 
-      setScheduleDate(res.data.target_date);
+      if (res.data.target_date !== scheduleDate) {
+        setScheduleDate(res.data.target_date);
+      } else {
+        await loadMatrix();
+      }
       setStatusBanner({
         type: "ok",
         text: `Copied ${res.data.created_count} slots from ${res.data.source_date} → ${res.data.target_date} (${res.data.scope_label}) as editable DRAFT${clashesTotal > 0 ? ` (${clashesTotal} clashes flagged)` : ""}. Modify slots or use Text Editor, then click Publish & Alert.`,
@@ -960,7 +995,7 @@ export default function OcsMatrixPage() {
     return <LoadingState label="Loading OCS workspace..." />;
   }
 
-  const normalizedSearch = gridSearch.trim().toLowerCase();
+  const normalizedSearch = debouncedGridSearch.trim().toLowerCase();
 
   return (
     <AppShell
@@ -1539,7 +1574,9 @@ export default function OcsMatrixPage() {
                                                 <div className="space-y-1">
                                                   {items.map((cell) => {
                                                     const clash =
-                                                      cell.has_fac_clash || cell.has_room_clash;
+                                                      cell.has_fac_clash ||
+                                                      cell.has_room_clash ||
+                                                      Boolean(cell.has_batch_clash);
                                                     const isRec =
                                                       cell.task_type === "VIDEO_RECORDING";
                                                     const isChanged =
@@ -1924,7 +1961,10 @@ export default function OcsMatrixPage() {
                           >
                             <div className="space-y-1.5">
                               {cellSlots.map((slot) => {
-                                const clash = slot.has_fac_clash || slot.has_room_clash;
+                                const clash =
+                                  slot.has_fac_clash ||
+                                  slot.has_room_clash ||
+                                  Boolean(slot.has_batch_clash);
                                 const isRec = slot.task_type === "VIDEO_RECORDING";
                                 const isChanged =
                                   Boolean(slot.has_unpublished_changes) ||
@@ -2312,7 +2352,17 @@ export default function OcsMatrixPage() {
                   {(clashPreview.room_clashes || []).map((c, idx) => (
                     <div key={`rc-${idx}`}>
                       • Room overlap ({c.overlap_minutes}m) with{" "}
-                      <strong>{c.faculty_code}</strong> ({c.start_time}-{c.end_time})
+                      <strong>{c.faculty_code || c.with_faculty || "Slot"}</strong> ({c.start_time || c.time}
+                      {c.end_time ? `-${c.end_time}` : ""})
+                    </div>
+                  ))}
+                  {(clashPreview.batch_clashes || []).map((c, idx) => (
+                    <div key={`bc-${idx}`}>
+                      • Batch overlap ({c.overlap_minutes}m) for{" "}
+                      <strong>{c.batch_display || "Batch"}</strong> with{" "}
+                      <strong>{c.faculty_code || c.with_faculty || "Faculty"}</strong>{" "}
+                      ({c.start_time || c.time}
+                      {c.end_time ? `-${c.end_time}` : ""})
                     </div>
                   ))}
                   <label className="flex items-center gap-2 pt-1 font-semibold">

@@ -16,8 +16,14 @@ use App\Models\User;
 
 final class ProfileDirectoryService
 {
-    public function isFloorInchargeUnderBuildingIncharge(User $floorUser, User $buildingIncharge): bool
-    {
+    /**
+     * @param  array<int, int>|null  $buildingCampusMap
+     */
+    public function isFloorInchargeUnderBuildingIncharge(
+        User $floorUser,
+        User $buildingIncharge,
+        ?array $buildingCampusMap = null,
+    ): bool {
         if ($floorUser->role !== UserRole::FLOOR_INCHARGE || ! $floorUser->is_active) {
             return false;
         }
@@ -35,11 +41,13 @@ final class ProfileDirectoryService
             return array_intersect($biBuildingIds, $fiBuildingIds) !== [];
         }
 
-        $biCampusIds = Building::query()
-            ->whereIn('id', $biBuildingIds)
-            ->pluck('campus_id')
-            ->unique()
-            ->all();
+        $biCampusIds = $buildingCampusMap !== null
+            ? array_values(array_unique(array_filter(array_map(fn (int $bid): ?int => $buildingCampusMap[$bid] ?? null, $biBuildingIds))))
+            : Building::query()
+                ->whereIn('id', $biBuildingIds)
+                ->pluck('campus_id')
+                ->unique()
+                ->all();
 
         return $floorUser->campus_id !== null && in_array($floorUser->campus_id, $biCampusIds, true);
     }
@@ -67,8 +75,9 @@ final class ProfileDirectoryService
             ->get();
 
         if ($isBuildingTeamOnly) {
+            $buildingCampusMap = Building::query()->pluck('campus_id', 'id')->all();
             $users = $users
-                ->filter(fn (User $u): bool => $this->isFloorInchargeUnderBuildingIncharge($u, $viewer))
+                ->filter(fn (User $u): bool => $this->isFloorInchargeUnderBuildingIncharge($u, $viewer, $buildingCampusMap))
                 ->values();
         }
 

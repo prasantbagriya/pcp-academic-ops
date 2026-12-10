@@ -1,11 +1,29 @@
 "use client";
 
-"use client";
-
 import { useState } from "react";
-import { AlertTriangle, Building2, CheckCircle2, Layers, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import {
+  AlertTriangle,
+  BarChart3,
+  Building2,
+  CheckCircle2,
+  Download,
+  FileText,
+  Layers,
+  PieChart,
+  ShieldAlert,
+  ShieldCheck,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
-import { ApiError, apiRequest } from "@/lib/api";
+import {
+  ApiError,
+  apiRequest,
+  downloadExcelExport,
+  downloadFloorBuildingCsv,
+  downloadFloorBuildingPdf,
+  type FloorOversightCsvSubType,
+} from "@/lib/api";
 import type { FloorBuildingOversightPayload } from "@/lib/types";
 
 interface FloorBuildingOversightViewProps {
@@ -14,6 +32,12 @@ interface FloorBuildingOversightViewProps {
   onSelectBuildingId?: (buildingId: number) => void;
   selectedFloorUserId?: number;
   onSelectFloorUserId?: (userId: number) => void;
+  selectedBuildingInchargeId?: number;
+  onSelectBuildingInchargeId?: (userId: number) => void;
+  campusId?: string | number;
+  dateFrom?: string;
+  dateTo?: string;
+  canExportExcel?: boolean;
   showLedger?: boolean;
   onWarningIssued?: () => void;
 }
@@ -27,12 +51,20 @@ interface WarnDraftTarget {
   defaultReason: string;
 }
 
+const SPLIT_COLORS = ["#99A637", "#F59E0B", "#E11D48", "#3B4FBF"];
+
 export function FloorBuildingOversightView({
   report,
   selectedBuildingId = 0,
   onSelectBuildingId,
   selectedFloorUserId = 0,
   onSelectFloorUserId,
+  selectedBuildingInchargeId = 0,
+  onSelectBuildingInchargeId,
+  campusId,
+  dateFrom,
+  dateTo,
+  canExportExcel = false,
   showLedger = true,
   onWarningIssued,
 }: FloorBuildingOversightViewProps) {
@@ -46,6 +78,33 @@ export function FloorBuildingOversightView({
   const [warnError, setWarnError] = useState<string | null>(null);
   const [warnBanner, setWarnBanner] = useState<string | null>(null);
   const [ackBusyId, setAckBusyId] = useState<number | null>(null);
+  const [csvSubType, setCsvSubType] = useState<FloorOversightCsvSubType>(
+    isAnonymousSelf ? "daily_rows" : "floor_incharges"
+  );
+  const [exportBusy, setExportBusy] = useState(false);
+
+  const resolvedFrom = dateFrom || report.week_start;
+  const resolvedTo = dateTo || report.week_end;
+  const exportQuery = {
+    campusId: campusId && Number(campusId) > 0 ? Number(campusId) : undefined,
+    buildingId: selectedBuildingId > 0 ? selectedBuildingId : undefined,
+    floorUserId: selectedFloorUserId > 0 ? selectedFloorUserId : undefined,
+    buildingInchargeUserId: selectedBuildingInchargeId > 0 ? selectedBuildingInchargeId : undefined,
+    dateFrom: resolvedFrom,
+    dateTo: resolvedTo,
+  };
+
+  async function runOversightExport(task: () => Promise<void>) {
+    if (exportBusy) return;
+    setExportBusy(true);
+    try {
+      await task();
+    } catch (err) {
+      setWarnBanner(err instanceof Error ? err.message : "Failed to generate export.");
+    } finally {
+      setExportBusy(false);
+    }
+  }
 
   function openWarningDrawer(target: WarnDraftTarget) {
     setWarnTarget(target);
@@ -87,6 +146,8 @@ export function FloorBuildingOversightView({
     try {
       await apiRequest(`/floor/warnings/${warningId}/acknowledge`, { method: "POST" });
       onWarningIssued?.();
+    } catch (err) {
+      setWarnBanner(err instanceof Error ? err.message : "Could not acknowledge floor warning.");
     } finally {
       setAckBusyId(null);
     }
@@ -143,56 +204,151 @@ export function FloorBuildingOversightView({
         )}
       </div>
 
-      {/* Building & Active Incharge Filter Pills */}
-      {!isAnonymousSelf &&
-        (report.assigned_buildings.length > 1 ||
-          (selectedFloorUserId > 0 && report.selected_incharge)) && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {onSelectBuildingId && report.assigned_buildings.length > 1 ? (
-              <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => onSelectBuildingId(0)}
-                  className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
-                    selectedBuildingId === 0
-                      ? "bg-[#010440] !text-white border-[#010440]"
-                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                  }`}
-                >
-                  All Buildings ({report.assigned_buildings.length})
-                </button>
-                {report.assigned_buildings.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => onSelectBuildingId(b.id)}
-                    className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
-                      selectedBuildingId === b.id
-                        ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
-                        : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                    }`}
-                  >
-                    {b.campus_code ? `${b.campus_code} · ` : ""}
-                    {b.code}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div />
-            )}
+      {/* Individual Floor/Building Manager Selectors + PDF/CSV Exports Toolbar */}
+      <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {!isAnonymousSelf && report.building_incharges_comparison.length > 0 && onSelectBuildingInchargeId && (
+            <select
+              value={selectedBuildingInchargeId}
+              onChange={(e) => onSelectBuildingInchargeId(Number(e.target.value))}
+              aria-label="Filter by Building Manager"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold text-xs max-w-[230px]"
+            >
+              <option value={0}>All Building Managers ({report.building_incharges_comparison.length})</option>
+              {report.building_incharges_comparison.map((bi) => (
+                <option key={bi.incharge.id} value={bi.incharge.id}>
+                  BI: {bi.incharge.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {!isAnonymousSelf && report.floor_incharges_comparison.length > 0 && onSelectFloorUserId && (
+            <select
+              value={selectedFloorUserId}
+              onChange={(e) => onSelectFloorUserId(Number(e.target.value))}
+              aria-label="Filter by Floor Manager"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440] font-semibold text-xs max-w-[230px]"
+            >
+              <option value={0}>All Floor Managers ({report.floor_incharges_comparison.length})</option>
+              {report.floor_incharges_comparison.map((fi) => (
+                <option key={fi.incharge.id} value={fi.incharge.id}>
+                  FI: {fi.incharge.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {selectedBuildingInchargeId > 0 && report.selected_building_incharge && onSelectBuildingInchargeId && (
+            <button
+              type="button"
+              onClick={() => onSelectBuildingInchargeId(0)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-indigo-50 border border-[#3B4FBF]/35 text-[11px] font-bold text-[#010440] whitespace-nowrap btn-tactile"
+            >
+              <span>BI: {report.selected_building_incharge.name}</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+          {selectedFloorUserId > 0 && report.selected_incharge && onSelectFloorUserId && (
+            <button
+              type="button"
+              onClick={() => onSelectFloorUserId(0)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] font-bold text-[#010440] whitespace-nowrap btn-tactile"
+            >
+              <span>FI: {report.selected_incharge.name}</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
 
-            {selectedFloorUserId > 0 && report.selected_incharge && onSelectFloorUserId && (
-              <button
-                type="button"
-                onClick={() => onSelectFloorUserId(0)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] font-bold text-[#010440] whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <span>Filtered: {report.selected_incharge.name}</span>
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        )}
+        <div className="flex flex-nowrap overflow-x-auto ocs-scroll items-center gap-1.5">
+          <button
+            type="button"
+            disabled={exportBusy}
+            onClick={() => void runOversightExport(() => downloadFloorBuildingPdf(exportQuery))}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Oversight PDF
+          </button>
+
+          <select
+            value={csvSubType}
+            onChange={(e) => setCsvSubType(e.target.value as FloorOversightCsvSubType)}
+            aria-label="Oversight CSV Sheet"
+            className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440] text-xs font-semibold shrink-0"
+          >
+            {!isAnonymousSelf && <option value="floor_incharges">CSV: Floor Managers</option>}
+            {!isAnonymousSelf && <option value="building_incharges">CSV: Building Managers</option>}
+            {!isAnonymousSelf && <option value="building_summary">CSV: Building Summary</option>}
+            <option value="daily_rows">CSV: Daily Trend</option>
+            {!isAnonymousSelf && <option value="floor_logs">CSV: Submission Ledger</option>}
+            <option value="floor_defaults">CSV: Floor Defaults</option>
+            <option value="room_delays">CSV: Delayed Room Joins</option>
+            <option value="floor_warnings">CSV: Floor Warnings</option>
+          </select>
+
+          <button
+            type="button"
+            disabled={exportBusy}
+            onClick={() => void runOversightExport(() => downloadFloorBuildingCsv(csvSubType, exportQuery))}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+
+          {canExportExcel && (
+            <button
+              type="button"
+              disabled={exportBusy}
+              onClick={() =>
+                void runOversightExport(() =>
+                  downloadExcelExport(resolvedTo, resolvedFrom, resolvedTo, {
+                    campusId: exportQuery.campusId,
+                    buildingId: exportQuery.buildingId,
+                    buildingInchargeUserId: exportQuery.buildingInchargeUserId,
+                  })
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-slate-50 text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
+              Workbook .xlsx
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Building Filter Pills */}
+      {!isAnonymousSelf && report.assigned_buildings.length > 1 && onSelectBuildingId && (
+        <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 pb-0.5">
+          <button
+            type="button"
+            onClick={() => onSelectBuildingId(0)}
+            className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
+              selectedBuildingId === 0
+                ? "bg-[#010440] !text-white border-[#010440]"
+                : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+            }`}
+          >
+            All Buildings ({report.assigned_buildings.length})
+          </button>
+          {report.assigned_buildings.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => onSelectBuildingId(b.id)}
+              className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap shrink-0 btn-tactile ${
+                selectedBuildingId === b.id
+                  ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                  : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+              }`}
+            >
+              {b.campus_code ? `${b.campus_code} · ` : ""}
+              {b.code}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 6 Accountability KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 text-xs">
@@ -314,6 +470,234 @@ export function FloorBuildingOversightView({
         </div>
       </div>
 
+      {/* Visual Oversight Charts: Submission Split Donut + Daily Trend + Team & Building Bars */}
+      {report.visual_series && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+            {/* Status Split Multi-Segment SVG Donut */}
+            <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5">
+              <div className="text-xs font-bold text-[#010440] flex items-center gap-1.5">
+                <PieChart className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Floor Slot Status Breakdown
+              </div>
+              {(() => {
+                const segs = report.visual_series.status_split || [];
+                const totalSeg = Math.max(1, segs.reduce((acc, s) => acc + s.count, 0));
+                const r = 42;
+                const circ = 2 * Math.PI * r;
+                const arcs = segs.reduce<
+                  Array<{ label: string; color: string; dash: string; offset: number; cum: number }>
+                >((acc, s, idx) => {
+                  const prev = idx === 0 ? 0 : acc[idx - 1].cum;
+                  const len = (s.count / totalSeg) * circ;
+                  acc.push({
+                    label: s.label,
+                    color: SPLIT_COLORS[idx % SPLIT_COLORS.length],
+                    dash: `${len} ${Math.max(0, circ - len)}`,
+                    offset: -prev,
+                    cum: prev + len,
+                  });
+                  return acc;
+                }, []);
+                return (
+                  <div className="flex items-center gap-4">
+                    <svg width="108" height="108" viewBox="0 0 108 108" className="shrink-0">
+                      <circle cx="54" cy="54" r={r} fill="none" stroke="#EEF2F6" strokeWidth="14" />
+                      {arcs.map((a) => (
+                        <circle
+                          key={a.label}
+                          cx="54"
+                          cy="54"
+                          r={r}
+                          fill="none"
+                          stroke={a.color}
+                          strokeWidth="14"
+                          strokeDasharray={a.dash}
+                          strokeDashoffset={a.offset}
+                          transform="rotate(-90 54 54)"
+                        />
+                      ))}
+                      <text x="54" y="52" textAnchor="middle" fontSize="13" fontWeight="700" fill="#010440">
+                        {report.kpis.compliance_rate_pct}%
+                      </text>
+                      <text x="54" y="65" textAnchor="middle" fontSize="8.5" fontWeight="500" fill="#64748B">
+                        Compliance
+                      </text>
+                    </svg>
+                    <div className="flex-1 min-w-0 space-y-1 text-[11px] tabular-nums">
+                      {segs.map((s, idx) => (
+                        <div key={s.label} className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 truncate text-[#010440] font-medium">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: SPLIT_COLORS[idx % SPLIT_COLORS.length] }}
+                            />
+                            <span className="truncate">{s.label}</span>
+                          </span>
+                          <span className="font-mono text-slate-600 shrink-0">
+                            {s.count} ({s.pct}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Daily Compliance Trend SVG Line Chart */}
+            <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2 lg:col-span-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#010440] flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                  Daily Oversight Compliance &amp; Missed Trend ({report.week_label})
+                </span>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  Olive: Completed · Rose: Missed/Pending
+                </span>
+              </div>
+              {(() => {
+                const pts = report.visual_series.daily_trend || [];
+                if (pts.length === 0) {
+                  return <div className="text-xs text-slate-400 py-8 text-center">No daily oversight points.</div>;
+                }
+                const W = 540;
+                const H = 136;
+                const pL = 32;
+                const pR = 14;
+                const pT = 14;
+                const pB = 26;
+                const cW = W - pL - pR;
+                const cH = H - pT - pB;
+                const maxSlot = Math.max(1, ...pts.map((p) => Math.max(p.completed, p.missed, p.assigned)));
+                const coords = pts.map((p, idx) => {
+                  const x = pts.length <= 1 ? pL + cW / 2 : pL + (idx / (pts.length - 1)) * cW;
+                  return {
+                    x,
+                    yComp: pT + cH - (p.completed / maxSlot) * cH,
+                    yMiss: pT + cH - (p.missed / maxSlot) * cH,
+                    label: p.day_name,
+                  };
+                });
+                const lineComp = coords.map((c) => `${c.x},${c.yComp}`).join(" ");
+                const lineMiss = coords.map((c) => `${c.x},${c.yMiss}`).join(" ");
+                return (
+                  <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-36">
+                    <line x1={pL} y1={pT} x2={pL} y2={pT + cH} stroke="#CBD5E1" strokeWidth="1" />
+                    <line x1={pL} y1={pT + cH} x2={W - pR} y2={pT + cH} stroke="#CBD5E1" strokeWidth="1" />
+                    {coords.length > 1 && (
+                      <>
+                        <polyline fill="none" stroke="#99A637" strokeWidth="2" points={lineComp} />
+                        <polyline fill="none" stroke="#E11D48" strokeWidth="1.8" strokeDasharray="3 2" points={lineMiss} />
+                      </>
+                    )}
+                    {coords.map((c, idx) => (
+                      <g key={`${c.label}-${idx}`}>
+                        <circle cx={c.x} cy={c.yComp} r="3" fill="#99A637" />
+                        <circle cx={c.x} cy={c.yMiss} r="2.5" fill="#E11D48" />
+                        <text x={c.x} y={H - 8} textAnchor="middle" fontSize="9" fill="#475569">
+                          {c.label}
+                        </text>
+                      </g>
+                    ))}
+                  </svg>
+                );
+              })()}
+            </div>
+          </div>
+
+          {!isAnonymousSelf &&
+            (report.visual_series.building_bars.length > 0 ||
+              report.visual_series.floor_manager_bars.length > 0 ||
+              report.visual_series.building_manager_bars.length > 0) && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                {report.visual_series.building_bars.length > 0 && (
+                  <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5 text-xs">
+                    <div className="font-bold text-[#010440] flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Building Compliance (%)
+                    </div>
+                    <div className="space-y-2 tabular-nums">
+                      {report.visual_series.building_bars.slice(0, 6).map((b) => (
+                        <div key={b.building_id} className="space-y-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="font-semibold text-[#010440] truncate">{b.label}</span>
+                            <span className="font-mono text-[#3B4FBF] shrink-0">
+                              {b.compliance_pct}% ({b.completed}/{b.assigned})
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full overflow-hidden bg-[#F6F8FA] border border-slate-200">
+                            <div
+                              className="h-full bg-[#3B4FBF]"
+                              style={{ width: `${Math.max(4, b.compliance_pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {report.visual_series.floor_manager_bars.length > 0 && (
+                  <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5 text-xs">
+                    <div className="font-bold text-[#010440] flex items-center gap-1.5">
+                      <BarChart3 className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Floor Manager Accuracy &amp; Compliance
+                    </div>
+                    <div className="space-y-2 tabular-nums">
+                      {report.visual_series.floor_manager_bars.slice(0, 6).map((f) => (
+                        <div key={f.id} className="space-y-1">
+                          <div className="flex justify-between text-[11px] gap-2">
+                            <span className="font-semibold text-[#010440] truncate">{f.name}</span>
+                            <span className="font-mono text-emerald-700 shrink-0">
+                              {f.compliance_pct}% · {f.accuracy_pct}% Acc
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full overflow-hidden bg-[#F6F8FA] border border-slate-200">
+                            <div
+                              className="h-full bg-[#99A637]"
+                              style={{ width: `${Math.max(4, f.compliance_pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {report.visual_series.building_manager_bars.length > 0 && (
+                  <div className="card-clean rounded-[4px] p-3.5 bg-white space-y-2.5 text-xs">
+                    <div className="font-bold text-[#010440] flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Building Manager Comparison
+                    </div>
+                    <div className="space-y-2 tabular-nums">
+                      {report.visual_series.building_manager_bars.slice(0, 6).map((bm) => (
+                        <div key={bm.id} className="space-y-1">
+                          <div className="flex justify-between text-[11px] gap-2">
+                            <span className="font-semibold text-[#010440] truncate">
+                              {bm.name} ({bm.buildings})
+                            </span>
+                            <span className="font-mono text-[#010440] shrink-0">
+                              {bm.compliance_pct}% · {bm.warnings_issued}W
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full overflow-hidden bg-[#F6F8FA] border border-slate-200">
+                            <div
+                              className="h-full bg-[#010440]"
+                              style={{ width: `${Math.max(4, bm.compliance_pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+        </div>
+      )}
+
       {/* Building Incharges Comparison (Admin Head sees all Building Incharges; BI sees self scope) */}
       {report.building_incharges_comparison.length > 0 && (
         <div className="card-clean rounded-[4px] overflow-hidden bg-white">
@@ -332,13 +716,25 @@ export function FloorBuildingOversightView({
                   <th className="px-3 py-2 text-center whitespace-nowrap">Completed</th>
                   <th className="px-3 py-2 text-center whitespace-nowrap">Not Submitted</th>
                   <th className="px-3 py-2 text-center whitespace-nowrap">Out-Time Pending</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Defaults / Warn</th>
                   <th className="px-3 py-2 text-center whitespace-nowrap">Resolutions (Time)</th>
                   <th className="px-3 py-2 text-right whitespace-nowrap">Compliance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
-                {report.building_incharges_comparison.map((row) => (
-                  <tr key={row.incharge.id} className="hover:bg-[#F6F8FA]">
+                {report.building_incharges_comparison.map((row) => {
+                  const biSelected = selectedBuildingInchargeId === row.incharge.id;
+                  return (
+                  <tr
+                    key={row.incharge.id}
+                    onClick={() =>
+                      onSelectBuildingInchargeId &&
+                      onSelectBuildingInchargeId(biSelected ? 0 : row.incharge.id)
+                    }
+                    className={`${onSelectBuildingInchargeId ? "cursor-pointer" : ""} ${
+                      biSelected ? "bg-indigo-50/70" : "hover:bg-[#F6F8FA]"
+                    }`}
+                  >
                     <td className="px-3 py-2">
                       <div className="max-w-[200px]">
                         <div className="font-bold text-[#010440] truncate">{row.incharge.name}</div>
@@ -370,6 +766,12 @@ export function FloorBuildingOversightView({
                     <td className="px-3 py-2 text-center text-amber-700 font-bold">
                       {row.kpis.missing_exit_count}
                     </td>
+                    <td className="px-3 py-2 text-center font-semibold">
+                      <span className={(row.kpis.floor_defaults_count ?? 0) > 0 ? "text-rose-700 font-bold" : "text-slate-600"}>
+                        {row.kpis.floor_defaults_count ?? 0}D
+                      </span>{" "}
+                      <span className="text-[#3B4FBF]">· {row.kpis.warnings_issued_count ?? 0}W</span>
+                    </td>
                     <td className="px-3 py-2 text-center">
                       <span className="font-bold text-[#010440]">{row.kpis.resolutions_raised_count}</span>{" "}
                       <span className="text-[#3B4FBF]">({row.kpis.timing_objections_count}T)</span>
@@ -378,7 +780,8 @@ export function FloorBuildingOversightView({
                       {row.kpis.compliance_rate_pct}%
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

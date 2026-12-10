@@ -95,22 +95,19 @@ final class ReportBuilderService
             ->with(['faculty.homeCampus', 'reviewer'])
             ->where(function ($q) use ($dateFrom, $dateTo): void {
                 $q->where(function ($q2) use ($dateFrom, $dateTo): void {
-                    $q2->whereNotNull('task_date')
-                        ->whereDate('task_date', '>=', $dateFrom)
-                        ->whereDate('task_date', '<=', $dateTo);
+                    $q2->whereNotNull('task_date');
+                    DateFilter::range($q2, 'task_date', $dateFrom, $dateTo);
                 })->orWhere(function ($q2) use ($dateFrom, $dateTo): void {
-                    $q2->whereNull('task_date')
-                        ->whereDate('week_start_date', '>=', $dateFrom)
-                        ->whereDate('week_start_date', '<=', $dateTo);
+                    $q2->whereNull('task_date');
+                    DateFilter::range($q2, 'week_start_date', $dateFrom, $dateTo);
                 });
             })
             ->orderByDesc('id');
 
         $noticesQuery = TeacherNotice::query()
             ->with(['faculty.homeCampus', 'issuer'])
-            ->whereDate('notice_date', '>=', $dateFrom)
-            ->whereDate('notice_date', '<=', $dateTo)
             ->orderByDesc('id');
+        DateFilter::range($noticesQuery, 'notice_date', $dateFrom, $dateTo);
 
         if ($facultyId !== null) {
             $objectionsQuery->where('faculty_id', $facultyId);
@@ -157,12 +154,13 @@ final class ReportBuilderService
             : 0;
         $substituteCount = count(array_filter($punctualityRows, fn (array $r): bool => $r['is_substitute']));
 
-        $totalTasks = $tasks->count();
+        $reportableTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
+        $totalTasks = $reportableTasks->count();
         $offlineClasses = $tasks->where('task_type', TaskType::OFFLINE_CLASS);
-        $heldTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-        $eodCount = $tasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
-        $reportableCount = $tasks->where('task_type', '!=', TaskType::LUNCH_BREAK)->count();
-        $scheduledMinutes = (int) $tasks->sum('duration_minutes');
+        $heldTasks = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+        $eodCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+        $reportableCount = $totalTasks;
+        $scheduledMinutes = (int) $reportableTasks->sum('duration_minutes');
         $creditedMinutes = (int) $tasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
         $clashCount = $tasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
 
@@ -361,8 +359,9 @@ final class ReportBuilderService
             $fObjs = $objByFac->get($f->id, collect());
             $fNotices = $noticesByFac->get($f->id, collect());
 
+            $reportableFacTasks = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
             $activeDays = max(1, $fTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->unique()->count());
-            $schedMin = (int) $fTasks->sum('duration_minutes');
+            $schedMin = (int) $reportableFacTasks->sum('duration_minutes');
             $credMin = (int) $fTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
             $normTotalMin = $f->is_hod_excluded ? 0 : ($f->min_daily_duty_minutes * ($fTasks->isEmpty() ? 1 : $activeDays));
             $heldCount = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();

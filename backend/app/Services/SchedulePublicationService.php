@@ -13,6 +13,7 @@ use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
 use App\Models\SchedulePublication;
 use App\Models\User;
+use App\Support\DateFilter;
 use App\Support\DurationFormatter;
 use Illuminate\Support\Facades\DB;
 
@@ -38,23 +39,28 @@ final class SchedulePublicationService
         $publication = DB::transaction(function () use ($scheduleDate, $stage, $actorUserId, $campusId, $notes, &$dispatchJobs, &$actor): SchedulePublication {
             $now = now();
 
-            $slotQuery = OcsSlot::query()
-                ->whereDate('schedule_date', $scheduleDate)
-                ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+            $slotQuery = DateFilter::eq(
+                OcsSlot::query()->where('status', '!=', ScheduleStatus::CANCELLED->value),
+                'schedule_date',
+                $scheduleDate,
+            );
 
-            $taskQuery = FacultyDprTask::query()
-                ->whereDate('schedule_date', $scheduleDate)
-                ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+            $taskQuery = DateFilter::eq(
+                FacultyDprTask::query()->where('status', '!=', ScheduleStatus::CANCELLED->value),
+                'schedule_date',
+                $scheduleDate,
+            );
 
             if ($campusId !== null) {
                 $slotQuery->where('campus_id', $campusId);
                 $taskQuery->where('campus_id', $campusId);
             }
 
-            $priorPubExists = SchedulePublication::query()
-                ->whereDate('schedule_date', $scheduleDate)
-                ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
-                ->exists();
+            $priorPubExists = DateFilter::eq(
+                SchedulePublication::query()->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId)),
+                'schedule_date',
+                $scheduleDate,
+            )->exists();
 
             $changedSlots = (clone $slotQuery)
                 ->where(function ($q): void {
@@ -102,10 +108,13 @@ final class SchedulePublicationService
                 'publication_stage' => $stage->value,
             ]);
 
-            $facultySummaryQuery = FacultyDprTask::query()
-                ->whereDate('schedule_date', $scheduleDate)
-                ->where('status', ScheduleStatus::PUBLISHED->value)
-                ->where('task_type', '!=', TaskType::LUNCH_BREAK->value);
+            $facultySummaryQuery = DateFilter::eq(
+                FacultyDprTask::query()
+                    ->where('status', ScheduleStatus::PUBLISHED->value)
+                    ->where('task_type', '!=', TaskType::LUNCH_BREAK->value),
+                'schedule_date',
+                $scheduleDate,
+            );
 
             if ($campusId !== null) {
                 $facultySummaryQuery->where('campus_id', $campusId);
@@ -235,9 +244,11 @@ final class SchedulePublicationService
         $nowIst = now('Asia/Kolkata');
         $isEvening = $nowIst->hour > 17 || ($nowIst->hour === 17 && $nowIst->minute >= 30);
 
-        $pubQuery = SchedulePublication::query()
-            ->with('publisher:id,name')
-            ->whereDate('schedule_date', $scheduleDate);
+        $pubQuery = DateFilter::eq(
+            SchedulePublication::query()->with('publisher:id,name'),
+            'schedule_date',
+            $scheduleDate,
+        );
         if ($campusId !== null) {
             $pubQuery->where(function ($q) use ($campusId): void {
                 $q->where('campus_id', $campusId)->orWhereNull('campus_id');
@@ -258,15 +269,17 @@ final class SchedulePublicationService
                 : '5:00 PM Target already published — Evening 10:00 PM Final Cutoff ready.';
         }
 
-        $changedSlots = OcsSlot::query()
-            ->whereDate('schedule_date', $scheduleDate)
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->where(function ($q): void {
-                $q->where('has_unpublished_changes', true)
-                    ->orWhere('status', ScheduleStatus::DRAFT->value);
-            })
-            ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
-            ->get(['id', 'ocs_division_id']);
+        $changedSlots = DateFilter::eq(
+            OcsSlot::query()
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->where(function ($q): void {
+                    $q->where('has_unpublished_changes', true)
+                        ->orWhere('status', ScheduleStatus::DRAFT->value);
+                })
+                ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId)),
+            'schedule_date',
+            $scheduleDate,
+        )->get(['id', 'ocs_division_id']);
 
         $byDiv = [];
         foreach ($changedSlots as $s) {

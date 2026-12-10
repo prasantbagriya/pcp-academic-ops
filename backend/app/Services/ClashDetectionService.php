@@ -4,23 +4,30 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\MonitoringStatus;
 use App\Enums\ScheduleStatus;
 use App\Enums\TaskType;
+use App\Models\Campus;
+use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Support\DateFilter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 final class ClashDetectionService
 {
     /**
-     * Detect potential cross-campus faculty overlaps and (Campus, Building, Room) overlaps
-     * BEFORE or AFTER writing a slot/task.
+     * Detect potential faculty (including cross-campus & substitute), room, and batch overlaps
+     * BEFORE or AFTER writing a slot/task using half-open [start, end) intervals.
      *
      * @return array{
      *   has_clash: bool,
      *   faculty_clashes: list<array<string, mixed>>,
-     *   room_clashes: list<array<string, mixed>>
+     *   room_clashes: list<array<string, mixed>>,
+     *   batch_clashes: list<array<string, mixed>>
      * }
      */
     public function detectForCandidate(
@@ -34,45 +41,56 @@ final class ClashDetectionService
         ?TaskType $taskType = null,
         ?int $ignoreOcsSlotId = null,
         ?int $ignoreDprTaskId = null,
+        ?int $batchId = null,
+        ?string $batchDisplay = null,
     ): array {
-        $facultyClashes = [];
-        $roomClashes = [];
+        $startHis = $this->normalizeHis($startTime);
+        $endHis = $this->normalizeHis($endTime);
 
-        if ($startTime >= $endTime) {
+        if ($startHis >= $endHis) {
             return [
                 'has_clash' => false,
                 'faculty_clashes' => [],
                 'room_clashes' => [],
+                'batch_clashes' => [],
             ];
         }
+
+        $facultyClashes = [];
+        $roomClashes = [];
+        $batchClashes = [];
 
         $skipFacClash = in_array($taskType, [TaskType::LUNCH_BREAK, TaskType::SELF_REPORTING], true);
 
         if ($facultyId !== null && ! $skipFacClash) {
             $facQuery = FacultyDprTask::query()
-                ->with(['campus', 'building', 'room'])
-                ->whereDate('schedule_date', $scheduleDate)
-                ->where('faculty_id', $facultyId)
+                ->with(['campus', 'building', 'room', 'monitoringLog'])
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->whereNotIn('task_type', [TaskType::LUNCH_BREAK->value, TaskType::SELF_REPORTING->value])
-                ->where('start_time', '<', $endTime)
-                ->where('end_time', '>', $startTime);
-
-            if ($ignoreOcsSlotId !== null) {
-                $facQuery->where(function ($q) use ($ignoreOcsSlotId): void {
-                    $q->whereNull('ocs_slot_id')
-                        ->orWhere('ocs_slot_id', '!=', $ignoreOcsSlotId);
+                ->where('start_time', '<', $endHis)
+                ->where('end_time', '>', $startHis)
+                ->where(function ($q) use ($facultyId): void {
+                    $q->where('faculty_id', $facultyId)
+                        ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $facultyId));
                 });
-            }
 
-            if ($ignoreDprTaskId !== null) {
-                $facQuery->where('id', '!=', $ignoreDprTaskId);
-            }
+            DateFilter::eq($facQuery, 'schedule_date', $scheduleDate);
+            $this->applyIgnoreFilters($facQuery, $ignoreOcsSlotId, $ignoreDprTaskId);
 
             foreach ($facQuery->get() as $conflict) {
+                if ($this->monitoringCancelsTask($conflict)) {
+                    continue;
+                }
+                // If scheduled faculty was replaced by an arrangement substitute on a completed log,
+                // only treat it as conflicting with the substitute, not the absent scheduled teacher.
+                $subId = $conflict->monitoringLog?->substitute_faculty_id;
+                if ($subId !== null && $subId !== $facultyId && $conflict->faculty_id === $facultyId) {
+                    continue;
+                }
+
                 $overlapMinutes = $this->overlapMinutes(
-                    $startTime,
-                    $endTime,
+                    $startHis,
+                    $endHis,
                     (string) $conflict->start_time,
                     (string) $conflict->end_time,
                 );
@@ -91,46 +109,39 @@ final class ClashDetectionService
                     'end_time' => $this->shortTime((string) $conflict->end_time),
                     'overlap_minutes' => $overlapMinutes,
                     'cross_campus' => $conflict->campus_id !== $campusId,
+                    'via_substitute' => $subId === $facultyId && $conflict->faculty_id !== $facultyId,
                 ];
             }
         }
 
-        $checksRoomExclusivity = $taskType === null || $taskType->isOcsGridTask();
-
-        if ($checksRoomExclusivity && $roomId !== null && $buildingId !== null) {
+        $occupiesExclusiveRoom = $this->taskOccupiesRoom($taskType) && $roomId !== null && $buildingId !== null;
+        if ($occupiesExclusiveRoom) {
             $room = Room::query()->find($roomId);
-            $isExclusiveRoom = $room !== null
-                && in_array(strtoupper($room->room_type), ['CLASSROOM', 'STUDIO'], true)
-                && ! in_array(strtoupper($room->room_no), ['COMMON', 'LV PARC', 'PCP PRIME'], true);
-
-            if ($isExclusiveRoom) {
+            if ($this->isExclusiveRoom($room)) {
                 $roomQuery = FacultyDprTask::query()
-                    ->with(['faculty', 'campus', 'building', 'room'])
-                    ->whereDate('schedule_date', $scheduleDate)
+                    ->with(['faculty', 'campus', 'building', 'room', 'monitoringLog.substituteFaculty'])
                     ->where('campus_id', $campusId)
                     ->where('building_id', $buildingId)
                     ->where('room_id', $roomId)
                     ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                    ->whereIn('task_type', [TaskType::OFFLINE_CLASS->value, TaskType::VIDEO_RECORDING->value])
-                    ->where('start_time', '<', $endTime)
-                    ->where('end_time', '>', $startTime);
+                    ->whereNotIn('task_type', [
+                        TaskType::LUNCH_BREAK->value,
+                        TaskType::SELF_REPORTING->value,
+                        TaskType::TRANSIT->value,
+                    ])
+                    ->where('start_time', '<', $endHis)
+                    ->where('end_time', '>', $startHis);
 
-                if ($ignoreOcsSlotId !== null) {
-                    $roomQuery->where(function ($q) use ($ignoreOcsSlotId): void {
-                        $q->whereNull('ocs_slot_id')
-                            ->orWhere('ocs_slot_id', '!=', $ignoreOcsSlotId);
-                    });
-                }
-
-                if ($ignoreDprTaskId !== null) {
-                    $roomQuery->where('id', '!=', $ignoreDprTaskId);
-                }
+                DateFilter::eq($roomQuery, 'schedule_date', $scheduleDate);
+                $this->applyIgnoreFilters($roomQuery, $ignoreOcsSlotId, $ignoreDprTaskId);
 
                 foreach ($roomQuery->get() as $conflict) {
-                    // Self-overlap in the exact same room is already caught unless team-taught; check faculty difference or duplicate slot
+                    if ($this->monitoringCancelsTask($conflict)) {
+                        continue;
+                    }
                     $overlapMinutes = $this->overlapMinutes(
-                        $startTime,
-                        $endTime,
+                        $startHis,
+                        $endHis,
                         (string) $conflict->start_time,
                         (string) $conflict->end_time,
                     );
@@ -138,10 +149,12 @@ final class ClashDetectionService
                         continue;
                     }
 
+                    $effFac = $conflict->monitoringLog?->substituteFaculty ?: $conflict->faculty;
                     $roomClashes[] = [
                         'conflicting_task_id' => $conflict->id,
-                        'faculty_code' => $conflict->faculty?->faculty_code,
-                        'faculty_name' => $conflict->faculty?->name,
+                        'ocs_slot_id' => $conflict->ocs_slot_id,
+                        'faculty_code' => $effFac?->faculty_code,
+                        'faculty_name' => $effFac?->name,
                         'campus_code' => $conflict->campus?->code,
                         'building_code' => $conflict->building?->code,
                         'room_no' => $conflict->room?->room_no,
@@ -151,92 +164,551 @@ final class ClashDetectionService
                         'overlap_minutes' => $overlapMinutes,
                     ];
                 }
+
+                // Also catch unassigned OCS slots (faculty_id IS NULL) holding this exclusive room
+                $unassignedRoomQuery = OcsSlot::query()
+                    ->with(['campus', 'building', 'room'])
+                    ->whereNull('faculty_id')
+                    ->where('campus_id', $campusId)
+                    ->where('building_id', $buildingId)
+                    ->where('room_id', $roomId)
+                    ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                    ->whereNotIn('task_type', [
+                        TaskType::LUNCH_BREAK->value,
+                        TaskType::SELF_REPORTING->value,
+                        TaskType::TRANSIT->value,
+                    ])
+                    ->where('start_time', '<', $endHis)
+                    ->where('end_time', '>', $startHis);
+
+                DateFilter::eq($unassignedRoomQuery, 'schedule_date', $scheduleDate);
+                if ($ignoreOcsSlotId !== null) {
+                    $unassignedRoomQuery->where('id', '!=', $ignoreOcsSlotId);
+                }
+
+                foreach ($unassignedRoomQuery->get() as $slotConflict) {
+                    $overlapMinutes = $this->overlapMinutes(
+                        $startHis,
+                        $endHis,
+                        (string) $slotConflict->start_time,
+                        (string) $slotConflict->end_time,
+                    );
+                    if ($overlapMinutes <= 0) {
+                        continue;
+                    }
+
+                    $roomClashes[] = [
+                        'ocs_slot_id' => $slotConflict->id,
+                        'faculty_code' => 'UNASSIGNED',
+                        'faculty_name' => 'Unassigned OCS Slot',
+                        'campus_code' => $slotConflict->campus?->code,
+                        'building_code' => $slotConflict->building?->code,
+                        'room_no' => $slotConflict->room?->room_no,
+                        'batch_display' => $slotConflict->batch_display,
+                        'start_time' => $this->shortTime((string) $slotConflict->start_time),
+                        'end_time' => $this->shortTime((string) $slotConflict->end_time),
+                        'overlap_minutes' => $overlapMinutes,
+                    ];
+                }
+            }
+        }
+
+        $batchKey = $this->normalizeBatchMatchKey($campusId, $batchId, $batchDisplay);
+        if ($this->isBatchConflictEligible($taskType) && $batchKey !== null) {
+            $batchTasksQuery = FacultyDprTask::query()
+                ->with(['faculty', 'campus', 'building', 'room'])
+                ->where('campus_id', $campusId)
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->whereIn('task_type', [
+                    TaskType::OFFLINE_CLASS->value,
+                    TaskType::DOUBT_CLEARING->value,
+                    TaskType::SMDP->value,
+                ])
+                ->where('start_time', '<', $endHis)
+                ->where('end_time', '>', $startHis);
+
+            DateFilter::eq($batchTasksQuery, 'schedule_date', $scheduleDate);
+            $this->applyIgnoreFilters($batchTasksQuery, $ignoreOcsSlotId, $ignoreDprTaskId);
+
+            foreach ($batchTasksQuery->get() as $conflict) {
+                if ($this->monitoringCancelsTask($conflict)) {
+                    continue;
+                }
+                if (! $this->batchesMatch($campusId, $batchId, $batchDisplay, $conflict->batch_id, $conflict->batch_display)) {
+                    continue;
+                }
+
+                $overlapMinutes = $this->overlapMinutes(
+                    $startHis,
+                    $endHis,
+                    (string) $conflict->start_time,
+                    (string) $conflict->end_time,
+                );
+                if ($overlapMinutes <= 0) {
+                    continue;
+                }
+
+                $batchClashes[] = [
+                    'conflicting_task_id' => $conflict->id,
+                    'ocs_slot_id' => $conflict->ocs_slot_id,
+                    'batch_display' => $conflict->batch_display,
+                    'faculty_code' => $conflict->faculty?->faculty_code,
+                    'faculty_name' => $conflict->faculty?->name,
+                    'campus_code' => $conflict->campus?->code,
+                    'building_code' => $conflict->building?->code,
+                    'room_no' => $conflict->room?->room_no,
+                    'start_time' => $this->shortTime((string) $conflict->start_time),
+                    'end_time' => $this->shortTime((string) $conflict->end_time),
+                    'overlap_minutes' => $overlapMinutes,
+                ];
+            }
+
+            $unassignedBatchQuery = OcsSlot::query()
+                ->with(['campus', 'building', 'room'])
+                ->whereNull('faculty_id')
+                ->where('campus_id', $campusId)
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->whereIn('task_type', [
+                    TaskType::OFFLINE_CLASS->value,
+                    TaskType::DOUBT_CLEARING->value,
+                    TaskType::SMDP->value,
+                ])
+                ->where('start_time', '<', $endHis)
+                ->where('end_time', '>', $startHis);
+
+            DateFilter::eq($unassignedBatchQuery, 'schedule_date', $scheduleDate);
+            if ($ignoreOcsSlotId !== null) {
+                $unassignedBatchQuery->where('id', '!=', $ignoreOcsSlotId);
+            }
+
+            foreach ($unassignedBatchQuery->get() as $slotConflict) {
+                if (! $this->batchesMatch($campusId, $batchId, $batchDisplay, $slotConflict->batch_id, $slotConflict->batch_display)) {
+                    continue;
+                }
+
+                $overlapMinutes = $this->overlapMinutes(
+                    $startHis,
+                    $endHis,
+                    (string) $slotConflict->start_time,
+                    (string) $slotConflict->end_time,
+                );
+                if ($overlapMinutes <= 0) {
+                    continue;
+                }
+
+                $batchClashes[] = [
+                    'ocs_slot_id' => $slotConflict->id,
+                    'batch_display' => $slotConflict->batch_display,
+                    'faculty_code' => 'UNASSIGNED',
+                    'faculty_name' => 'Unassigned OCS Slot',
+                    'campus_code' => $slotConflict->campus?->code,
+                    'building_code' => $slotConflict->building?->code,
+                    'room_no' => $slotConflict->room?->room_no,
+                    'start_time' => $this->shortTime((string) $slotConflict->start_time),
+                    'end_time' => $this->shortTime((string) $slotConflict->end_time),
+                    'overlap_minutes' => $overlapMinutes,
+                ];
             }
         }
 
         return [
-            'has_clash' => $facultyClashes !== [] || $roomClashes !== [],
+            'has_clash' => $facultyClashes !== [] || $roomClashes !== [] || $batchClashes !== [],
             'faculty_clashes' => $facultyClashes,
             'room_clashes' => $roomClashes,
+            'batch_clashes' => $batchClashes,
         ];
     }
 
     /**
-     * Recompute stored clash flags across all tasks on a schedule_date (O(N) sweep).
+     * Recompute stored clash flags across all tasks and unassigned OCS slots on a schedule_date (O(N) sweep).
      *
-     * @return array{tasks_checked: int, fac_clash_tasks: int, room_clash_tasks: int}
+     * @return array{
+     *   tasks_checked: int,
+     *   fac_clash_tasks: int,
+     *   room_clash_tasks: int,
+     *   batch_clash_tasks: int,
+     *   unassigned_clash_slots: int
+     * }
      */
     public function recomputeForDate(string $scheduleDate): array
     {
-        /** @var Collection<int, FacultyDprTask> $tasks */
-        $tasks = FacultyDprTask::query()
-            ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,room_type', 'faculty:id,faculty_code'])
-            ->whereDate('schedule_date', $scheduleDate)
+        $tasksQuery = FacultyDprTask::query()
+            ->with([
+                'campus:id,code',
+                'building:id,code',
+                'room:id,room_no,room_type',
+                'faculty:id,faculty_code',
+                'monitoringLog.substituteFaculty:id,faculty_code',
+            ])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->orderBy('start_time')
-            ->get([
-                'id',
-                'schedule_date',
-                'faculty_id',
-                'campus_id',
-                'building_id',
-                'room_id',
-                'task_type',
-                'start_time',
-                'end_time',
-                'has_fac_clash',
-                'has_room_clash',
-                'clash_details',
-            ]);
+            ->orderBy('start_time');
+        DateFilter::eq($tasksQuery, 'schedule_date', $scheduleDate);
 
-        $facGroups = $tasks
-            ->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, [TaskType::LUNCH_BREAK, TaskType::SELF_REPORTING], true))
-            ->groupBy('faculty_id');
+        /** @var Collection<int, FacultyDprTask> $tasks */
+        $tasks = $tasksQuery->get([
+            'id',
+            'ocs_slot_id',
+            'schedule_date',
+            'faculty_id',
+            'campus_id',
+            'building_id',
+            'room_id',
+            'batch_id',
+            'batch_display',
+            'task_type',
+            'start_time',
+            'end_time',
+            'has_fac_clash',
+            'has_room_clash',
+            'has_batch_clash',
+            'clash_details',
+        ]);
 
-        $roomGroups = $tasks
-            ->filter(function (FacultyDprTask $t): bool {
-                if (! $t->task_type->isOcsGridTask() || $t->room_id === null || $t->building_id === null || $t->room === null) {
-                    return false;
+        $unassignedQuery = OcsSlot::query()
+            ->with(['campus:id,code', 'building:id,code', 'room:id,room_no,room_type'])
+            ->whereNull('faculty_id')
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->orderBy('start_time');
+        DateFilter::eq($unassignedQuery, 'schedule_date', $scheduleDate);
+
+        /** @var Collection<int, OcsSlot> $unassignedSlots */
+        $unassignedSlots = $unassignedQuery->get([
+            'id',
+            'schedule_date',
+            'campus_id',
+            'building_id',
+            'room_id',
+            'batch_id',
+            'batch_display',
+            'task_type',
+            'start_time',
+            'end_time',
+            'clash_summary',
+        ]);
+
+        $items = [];
+        foreach ($tasks as $t) {
+            if ($this->monitoringCancelsTask($t)) {
+                continue;
+            }
+            $effFacultyId = $t->monitoringLog?->substitute_faculty_id ?? $t->faculty_id;
+            $effFacultyCode = $t->monitoringLog?->substituteFaculty?->faculty_code ?? $t->faculty?->faculty_code;
+            $items[] = [
+                'key' => "dpr:{$t->id}",
+                'kind' => 'dpr',
+                'id' => $t->id,
+                'ocs_slot_id' => $t->ocs_slot_id,
+                'faculty_id' => $effFacultyId,
+                'faculty_code' => $effFacultyCode,
+                'campus_id' => $t->campus_id,
+                'campus_code' => $t->campus?->code,
+                'building_id' => $t->building_id,
+                'room_id' => $t->room_id,
+                'room' => $t->room,
+                'batch_id' => $t->batch_id,
+                'batch_display' => $t->batch_display,
+                'task_type' => $t->task_type,
+                'start_time' => $this->normalizeHis((string) $t->start_time),
+                'end_time' => $this->normalizeHis((string) $t->end_time),
+            ];
+        }
+
+        foreach ($unassignedSlots as $s) {
+            $items[] = [
+                'key' => "ocs:{$s->id}",
+                'kind' => 'ocs',
+                'id' => $s->id,
+                'ocs_slot_id' => $s->id,
+                'faculty_id' => null,
+                'faculty_code' => 'UNASSIGNED',
+                'campus_id' => $s->campus_id,
+                'campus_code' => $s->campus?->code,
+                'building_id' => $s->building_id,
+                'room_id' => $s->room_id,
+                'room' => $s->room,
+                'batch_id' => $s->batch_id,
+                'batch_display' => $s->batch_display,
+                'task_type' => $s->task_type,
+                'start_time' => $this->normalizeHis((string) $s->start_time),
+                'end_time' => $this->normalizeHis((string) $s->end_time),
+            ];
+        }
+
+        $swept = $this->sweepItems($items);
+
+        $facClashCount = 0;
+        $roomClashCount = 0;
+        $batchClashCount = 0;
+
+        foreach ($tasks as $task) {
+            $k = "dpr:{$task->id}";
+            $fList = $swept['fac'][$k] ?? [];
+            $rList = $swept['room'][$k] ?? [];
+            $bList = $swept['batch'][$k] ?? [];
+            $hasFac = $fList !== [];
+            $hasRoom = $rList !== [];
+            $hasBatch = $bList !== [];
+
+            if ($hasFac) {
+                $facClashCount++;
+            }
+            if ($hasRoom) {
+                $roomClashCount++;
+            }
+            if ($hasBatch) {
+                $batchClashCount++;
+            }
+
+            $details = ($hasFac || $hasRoom || $hasBatch)
+                ? [
+                    'faculty_clashes' => $fList,
+                    'room_clashes' => $rList,
+                    'batch_clashes' => $bList,
+                ]
+                : null;
+
+            $existingJson = $task->clash_details !== null ? json_encode($task->clash_details) : null;
+            $nextJson = $details !== null ? json_encode($details) : null;
+
+            if (
+                (bool) $task->has_fac_clash !== $hasFac
+                || (bool) $task->has_room_clash !== $hasRoom
+                || (bool) $task->has_batch_clash !== $hasBatch
+                || $existingJson !== $nextJson
+            ) {
+                DB::table('faculty_dpr_tasks')
+                    ->where('id', $task->id)
+                    ->update([
+                        'has_fac_clash' => $hasFac,
+                        'has_room_clash' => $hasRoom,
+                        'has_batch_clash' => $hasBatch,
+                        'clash_details' => $nextJson,
+                    ]);
+            }
+        }
+
+        $unassignedClashCount = 0;
+        foreach ($unassignedSlots as $slot) {
+            $k = "ocs:{$slot->id}";
+            $rList = $swept['room'][$k] ?? [];
+            $bList = $swept['batch'][$k] ?? [];
+            $hasAny = $rList !== [] || $bList !== [];
+            if ($hasAny) {
+                $unassignedClashCount++;
+            }
+            $summary = $hasAny
+                ? [
+                    'has_clash' => true,
+                    'faculty_clashes' => [],
+                    'room_clashes' => $rList,
+                    'batch_clashes' => $bList,
+                ]
+                : null;
+            $existingJson = $slot->clash_summary !== null ? json_encode($slot->clash_summary) : null;
+            $nextJson = $summary !== null ? json_encode($summary) : null;
+            if ($existingJson !== $nextJson) {
+                DB::table('ocs_slots')
+                    ->where('id', $slot->id)
+                    ->update(['clash_summary' => $nextJson]);
+            }
+        }
+
+        return [
+            'tasks_checked' => $tasks->count(),
+            'fac_clash_tasks' => $facClashCount,
+            'room_clash_tasks' => $roomClashCount,
+            'batch_clash_tasks' => $batchClashCount,
+            'unassigned_clash_slots' => $unassignedClashCount,
+        ];
+    }
+
+    /**
+     * In-memory dry-run overlap predictor for ScheduleTextSetService without DB writes.
+     *
+     * @param  list<array<string, mixed>>  $plannedRows
+     * @param  list<int>  $replacedSlotIds
+     * @return array{
+     *   has_clash: bool,
+     *   fac_clash_tasks: int,
+     *   room_clash_tasks: int,
+     *   batch_clash_tasks: int,
+     *   conflicts_preview: list<string>
+     * }
+     */
+    public function predictDryRunOverlaps(string $scheduleDate, array $plannedRows, array $replacedSlotIds = []): array
+    {
+        $replacedSet = array_flip($replacedSlotIds);
+        $items = [];
+
+        $existingQuery = FacultyDprTask::query()
+            ->with(['campus:id,code', 'room:id,room_no,room_type', 'faculty:id,faculty_code', 'monitoringLog.substituteFaculty:id,faculty_code'])
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+        DateFilter::eq($existingQuery, 'schedule_date', $scheduleDate);
+        foreach ($existingQuery->get() as $t) {
+            if ($t->ocs_slot_id !== null && isset($replacedSet[$t->ocs_slot_id])) {
+                continue;
+            }
+            if ($this->monitoringCancelsTask($t)) {
+                continue;
+            }
+            $items[] = [
+                'key' => "db_dpr:{$t->id}",
+                'kind' => 'dpr',
+                'id' => $t->id,
+                'ocs_slot_id' => $t->ocs_slot_id,
+                'faculty_id' => $t->monitoringLog?->substitute_faculty_id ?? $t->faculty_id,
+                'faculty_code' => $t->monitoringLog?->substituteFaculty?->faculty_code ?? $t->faculty?->faculty_code,
+                'campus_id' => $t->campus_id,
+                'campus_code' => $t->campus?->code,
+                'building_id' => $t->building_id,
+                'room_id' => $t->room_id,
+                'room' => $t->room,
+                'batch_id' => $t->batch_id,
+                'batch_display' => $t->batch_display,
+                'task_type' => $t->task_type,
+                'start_time' => $this->normalizeHis((string) $t->start_time),
+                'end_time' => $this->normalizeHis((string) $t->end_time),
+            ];
+        }
+
+        $rooms = Room::query()->get()->keyBy('id');
+        $faculties = Faculty::query()->pluck('faculty_code', 'id')->all();
+        $campusCodes = Campus::query()->pluck('code', 'id')->all();
+
+        $plannedKeys = [];
+        foreach ($plannedRows as $idx => $r) {
+            $k = "plan:{$idx}";
+            $plannedKeys[$k] = true;
+            $typeEnum = TaskType::tryFrom((string) $r['task_type']) ?? TaskType::OFFLINE_CLASS;
+            $items[] = [
+                'key' => $k,
+                'kind' => 'plan',
+                'id' => $r['ref_id'] ?? $idx,
+                'ocs_slot_id' => $r['ref_id'] ?? null,
+                'faculty_id' => $r['faculty_id'] ?? null,
+                'faculty_code' => ($r['faculty_id'] ?? null) !== null ? ($faculties[$r['faculty_id']] ?? 'FAC') : 'UNASSIGNED',
+                'campus_id' => (int) $r['campus_id'],
+                'campus_code' => $campusCodes[$r['campus_id']] ?? null,
+                'building_id' => $r['building_id'] ?? null,
+                'room_id' => $r['room_id'] ?? null,
+                'room' => ($r['room_id'] ?? null) !== null ? $rooms->get((int) $r['room_id']) : null,
+                'batch_id' => $r['batch_id'] ?? null,
+                'batch_display' => $r['batch_display'] ?? null,
+                'task_type' => $typeEnum,
+                'start_time' => $this->normalizeHis((string) $r['start_time']),
+                'end_time' => $this->normalizeHis((string) $r['end_time']),
+                'line' => $r['line'] ?? ($idx + 1),
+            ];
+        }
+
+        $swept = $this->sweepItems($items);
+
+        $facCount = 0;
+        $roomCount = 0;
+        $batchCount = 0;
+        $preview = [];
+
+        foreach ($items as $it) {
+            $k = $it['key'];
+            $f = $swept['fac'][$k] ?? [];
+            $rm = $swept['room'][$k] ?? [];
+            $b = $swept['batch'][$k] ?? [];
+            if ($f !== []) {
+                $facCount++;
+            }
+            if ($rm !== []) {
+                $roomCount++;
+            }
+            if ($b !== []) {
+                $batchCount++;
+            }
+            if (isset($plannedKeys[$k]) && ($f !== [] || $rm !== [] || $b !== []) && count($preview) < 8) {
+                $lineTag = isset($it['line']) ? "Line {$it['line']} " : '';
+                $tRange = $this->shortTime($it['start_time']).'-'.$this->shortTime($it['end_time']);
+                if ($f !== []) {
+                    $preview[] = "{$lineTag}({$tRange} · {$it['faculty_code']}): Faculty overlap ({$f[0]['time']} @ {$f[0]['campus_code']})";
                 }
+                if ($rm !== []) {
+                    $preview[] = "{$lineTag}({$tRange} · Room): Room overlap with {$rm[0]['with_faculty']} ({$rm[0]['time']})";
+                }
+                if ($b !== []) {
+                    $preview[] = "{$lineTag}({$tRange} · {$it['batch_display']}): Batch overlap with {$b[0]['with_faculty']} ({$b[0]['time']})";
+                }
+            }
+        }
 
-                return in_array(strtoupper($t->room->room_type), ['CLASSROOM', 'STUDIO'], true)
-                    && ! in_array(strtoupper($t->room->room_no), ['COMMON', 'LV PARC', 'PCP PRIME'], true);
-            })
-            ->groupBy(fn (FacultyDprTask $t) => "{$t->campus_id}:{$t->building_id}:{$t->room_id}");
+        return [
+            'has_clash' => $facCount > 0 || $roomCount > 0 || $batchCount > 0,
+            'fac_clash_tasks' => $facCount,
+            'room_clash_tasks' => $roomCount,
+            'batch_clash_tasks' => $batchCount,
+            'conflicts_preview' => array_slice($preview, 0, 8),
+        ];
+    }
+
+    /**
+     * Unified O(N) sweep over interval items for faculty, room, and batch overlaps.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return array{
+     *   fac: array<string, list<array<string, mixed>>>,
+     *   room: array<string, list<array<string, mixed>>>,
+     *   batch: array<string, list<array<string, mixed>>>
+     * }
+     */
+    private function sweepItems(array $items): array
+    {
+        $facGroups = [];
+        $roomGroups = [];
+        $batchGroups = [];
+
+        foreach ($items as $it) {
+            /** @var TaskType $type */
+            $type = $it['task_type'];
+            if ($it['faculty_id'] !== null && ! in_array($type, [TaskType::LUNCH_BREAK, TaskType::SELF_REPORTING], true)) {
+                $facGroups[$it['faculty_id']][] = $it;
+            }
+            if ($this->taskOccupiesRoom($type) && $it['room_id'] !== null && $it['building_id'] !== null && $this->isExclusiveRoom($it['room'])) {
+                $roomGroups["{$it['campus_id']}:{$it['building_id']}:{$it['room_id']}"][] = $it;
+            }
+            if ($this->isBatchConflictEligible($type)) {
+                $batchKey = $this->normalizeBatchMatchKey((int) $it['campus_id'], $it['batch_id'] ? (int) $it['batch_id'] : null, $it['batch_display']);
+                if ($batchKey !== null) {
+                    $batchGroups[$batchKey][] = $it;
+                }
+            }
+        }
+
+        $sortByStart = static fn (array &$group): bool => usort($group, fn (array $a, array $b): int => [$a['start_time'], $a['end_time']] <=> [$b['start_time'], $b['end_time']]);
 
         $facAlerts = [];
         foreach ($facGroups as $group) {
-            $list = $group->values();
-            $count = $list->count();
-            for ($i = 0; $i < $count; $i++) {
-                $a = $list[$i];
-                for ($j = $i + 1; $j < $count; $j++) {
-                    $b = $list[$j];
-                    if ((string) $b->start_time >= (string) $a->end_time) {
+            $sortByStart($group);
+            $n = count($group);
+            for ($i = 0; $i < $n; $i++) {
+                $a = $group[$i];
+                for ($j = $i + 1; $j < $n; $j++) {
+                    $b = $group[$j];
+                    if ($b['start_time'] >= $a['end_time']) {
                         break;
                     }
-                    $mins = $this->overlapMinutes(
-                        (string) $a->start_time,
-                        (string) $a->end_time,
-                        (string) $b->start_time,
-                        (string) $b->end_time,
-                    );
+                    $mins = $this->overlapMinutes($a['start_time'], $a['end_time'], $b['start_time'], $b['end_time']);
                     if ($mins > 0) {
-                        $facAlerts[$a->id][] = [
-                            'with_task_id' => $b->id,
-                            'campus_code' => $b->campus?->code,
-                            'task_type' => $b->task_type->value,
-                            'time' => $this->shortTime((string) $b->start_time).'-'.$this->shortTime((string) $b->end_time),
+                        $facAlerts[$a['key']][] = [
+                            'with_task_id' => $b['id'],
+                            'campus_code' => $b['campus_code'],
+                            'task_type' => $b['task_type']->value,
+                            'time' => $this->shortTime($b['start_time']).'-'.$this->shortTime($b['end_time']),
                             'overlap_minutes' => $mins,
-                            'cross_campus' => $a->campus_id !== $b->campus_id,
+                            'cross_campus' => $a['campus_id'] !== $b['campus_id'],
                         ];
-                        $facAlerts[$b->id][] = [
-                            'with_task_id' => $a->id,
-                            'campus_code' => $a->campus?->code,
-                            'task_type' => $a->task_type->value,
-                            'time' => $this->shortTime((string) $a->start_time).'-'.$this->shortTime((string) $a->end_time),
+                        $facAlerts[$b['key']][] = [
+                            'with_task_id' => $a['id'],
+                            'campus_code' => $a['campus_code'],
+                            'task_type' => $a['task_type']->value,
+                            'time' => $this->shortTime($a['start_time']).'-'.$this->shortTime($a['end_time']),
                             'overlap_minutes' => $mins,
-                            'cross_campus' => $a->campus_id !== $b->campus_id,
+                            'cross_campus' => $a['campus_id'] !== $b['campus_id'],
                         ];
                     }
                 }
@@ -245,32 +717,27 @@ final class ClashDetectionService
 
         $roomAlerts = [];
         foreach ($roomGroups as $group) {
-            $list = $group->values();
-            $count = $list->count();
-            for ($i = 0; $i < $count; $i++) {
-                $a = $list[$i];
-                for ($j = $i + 1; $j < $count; $j++) {
-                    $b = $list[$j];
-                    if ((string) $b->start_time >= (string) $a->end_time) {
+            $sortByStart($group);
+            $n = count($group);
+            for ($i = 0; $i < $n; $i++) {
+                $a = $group[$i];
+                for ($j = $i + 1; $j < $n; $j++) {
+                    $b = $group[$j];
+                    if ($b['start_time'] >= $a['end_time']) {
                         break;
                     }
-                    $mins = $this->overlapMinutes(
-                        (string) $a->start_time,
-                        (string) $a->end_time,
-                        (string) $b->start_time,
-                        (string) $b->end_time,
-                    );
+                    $mins = $this->overlapMinutes($a['start_time'], $a['end_time'], $b['start_time'], $b['end_time']);
                     if ($mins > 0) {
-                        $roomAlerts[$a->id][] = [
-                            'with_task_id' => $b->id,
-                            'with_faculty' => $b->faculty?->faculty_code,
-                            'time' => $this->shortTime((string) $b->start_time).'-'.$this->shortTime((string) $b->end_time),
+                        $roomAlerts[$a['key']][] = [
+                            'with_task_id' => $b['id'],
+                            'with_faculty' => $b['faculty_code'],
+                            'time' => $this->shortTime($b['start_time']).'-'.$this->shortTime($b['end_time']),
                             'overlap_minutes' => $mins,
                         ];
-                        $roomAlerts[$b->id][] = [
-                            'with_task_id' => $a->id,
-                            'with_faculty' => $a->faculty?->faculty_code,
-                            'time' => $this->shortTime((string) $a->start_time).'-'.$this->shortTime((string) $a->end_time),
+                        $roomAlerts[$b['key']][] = [
+                            'with_task_id' => $a['id'],
+                            'with_faculty' => $a['faculty_code'],
+                            'time' => $this->shortTime($a['start_time']).'-'.$this->shortTime($a['end_time']),
                             'overlap_minutes' => $mins,
                         ];
                     }
@@ -278,44 +745,42 @@ final class ClashDetectionService
             }
         }
 
-        $facClashCount = 0;
-        $roomClashCount = 0;
-
-        foreach ($tasks as $task) {
-            $fList = $facAlerts[$task->id] ?? [];
-            $rList = $roomAlerts[$task->id] ?? [];
-            $hasFac = $fList !== [];
-            $hasRoom = $rList !== [];
-
-            if ($hasFac) {
-                $facClashCount++;
-            }
-            if ($hasRoom) {
-                $roomClashCount++;
-            }
-
-            $details = ($hasFac || $hasRoom)
-                ? ['faculty_clashes' => $fList, 'room_clashes' => $rList]
-                : null;
-
-            $existingJson = $task->clash_details !== null ? json_encode($task->clash_details) : null;
-            $nextJson = $details !== null ? json_encode($details) : null;
-
-            if ((bool) $task->has_fac_clash !== $hasFac || (bool) $task->has_room_clash !== $hasRoom || $existingJson !== $nextJson) {
-                DB::table('faculty_dpr_tasks')
-                    ->where('id', $task->id)
-                    ->update([
-                        'has_fac_clash' => $hasFac,
-                        'has_room_clash' => $hasRoom,
-                        'clash_details' => $nextJson,
-                    ]);
+        $batchAlerts = [];
+        foreach ($batchGroups as $group) {
+            $sortByStart($group);
+            $n = count($group);
+            for ($i = 0; $i < $n; $i++) {
+                $a = $group[$i];
+                for ($j = $i + 1; $j < $n; $j++) {
+                    $b = $group[$j];
+                    if ($b['start_time'] >= $a['end_time']) {
+                        break;
+                    }
+                    $mins = $this->overlapMinutes($a['start_time'], $a['end_time'], $b['start_time'], $b['end_time']);
+                    if ($mins > 0) {
+                        $batchAlerts[$a['key']][] = [
+                            'with_task_id' => $b['id'],
+                            'with_faculty' => $b['faculty_code'],
+                            'batch_display' => $b['batch_display'],
+                            'time' => $this->shortTime($b['start_time']).'-'.$this->shortTime($b['end_time']),
+                            'overlap_minutes' => $mins,
+                        ];
+                        $batchAlerts[$b['key']][] = [
+                            'with_task_id' => $a['id'],
+                            'with_faculty' => $a['faculty_code'],
+                            'batch_display' => $a['batch_display'],
+                            'time' => $this->shortTime($a['start_time']).'-'.$this->shortTime($a['end_time']),
+                            'overlap_minutes' => $mins,
+                        ];
+                    }
+                }
             }
         }
 
         return [
-            'tasks_checked' => $tasks->count(),
-            'fac_clash_tasks' => $facClashCount,
-            'room_clash_tasks' => $roomClashCount,
+            'fac' => $facAlerts,
+            'room' => $roomAlerts,
+            'batch' => $batchAlerts,
         ];
     }
 
@@ -341,5 +806,105 @@ final class ClashDetectionService
     private function shortTime(string $timeStr): string
     {
         return substr($timeStr, 0, 5);
+    }
+
+    private function normalizeHis(string $timeStr): string
+    {
+        $clean = trim($timeStr);
+
+        return strlen($clean) === 5 ? "{$clean}:00" : substr($clean, 0, 8);
+    }
+
+    /**
+     * @param  Builder<FacultyDprTask>  $query
+     */
+    private function applyIgnoreFilters($query, ?int $ignoreOcsSlotId, ?int $ignoreDprTaskId): void
+    {
+        if ($ignoreOcsSlotId !== null) {
+            $query->where(function ($q) use ($ignoreOcsSlotId): void {
+                $q->whereNull('ocs_slot_id')
+                    ->orWhere('ocs_slot_id', '!=', $ignoreOcsSlotId);
+            });
+        }
+        if ($ignoreDprTaskId !== null) {
+            $query->where('id', '!=', $ignoreDprTaskId);
+        }
+    }
+
+    private function monitoringCancelsTask(FacultyDprTask $task): bool
+    {
+        return $task->monitoringLog !== null && $task->monitoringLog->status === MonitoringStatus::CANCELLED;
+    }
+
+    private function taskOccupiesRoom(?TaskType $taskType): bool
+    {
+        if ($taskType === null) {
+            return true;
+        }
+
+        return ! in_array($taskType, [
+            TaskType::LUNCH_BREAK,
+            TaskType::SELF_REPORTING,
+            TaskType::TRANSIT,
+        ], true);
+    }
+
+    private function isExclusiveRoom(?Room $room): bool
+    {
+        return $room !== null
+            && in_array(strtoupper($room->room_type), ['CLASSROOM', 'STUDIO'], true)
+            && ! in_array(strtoupper($room->room_no), ['COMMON', 'LV PARC', 'PCP PRIME'], true);
+    }
+
+    private function isBatchConflictEligible(?TaskType $taskType): bool
+    {
+        if ($taskType === null) {
+            return true;
+        }
+
+        return in_array($taskType, [
+            TaskType::OFFLINE_CLASS,
+            TaskType::DOUBT_CLEARING,
+            TaskType::SMDP,
+        ], true);
+    }
+
+    private function normalizeBatchToken(?string $batchDisplay): ?string
+    {
+        $clean = strtoupper(preg_replace('/\s+/', ' ', trim((string) $batchDisplay)) ?: '');
+        if ($clean === '' || in_array($clean, ['COMMON', 'ALL', 'GENERAL', 'MIXED', '—', '-', 'N/A', 'NA'], true)) {
+            return null;
+        }
+
+        return $clean;
+    }
+
+    private function normalizeBatchMatchKey(int $campusId, ?int $batchId, ?string $batchDisplay): ?string
+    {
+        $tok = $this->normalizeBatchToken($batchDisplay);
+        if ($tok !== null) {
+            return "{$campusId}:N:{$tok}";
+        }
+        if ($batchId !== null && $batchId > 0) {
+            return "{$campusId}:B:{$batchId}";
+        }
+
+        return null;
+    }
+
+    private function batchesMatch(
+        int $campusId,
+        ?int $aBatchId,
+        ?string $aDisplay,
+        ?int $bBatchId,
+        ?string $bDisplay,
+    ): bool {
+        if ($aBatchId !== null && $bBatchId !== null && $aBatchId > 0 && $bBatchId > 0) {
+            return $aBatchId === $bBatchId;
+        }
+        $aTok = $this->normalizeBatchToken($aDisplay);
+        $bTok = $this->normalizeBatchToken($bDisplay);
+
+        return $aTok !== null && $bTok !== null && $aTok === $bTok;
     }
 }

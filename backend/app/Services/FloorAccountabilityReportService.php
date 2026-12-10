@@ -40,6 +40,9 @@ final class FloorAccountabilityReportService
         ?string $dateFrom = null,
         ?string $dateTo = null,
         ?int $buildingFilterId = null,
+        ?int $campusFilterId = null,
+        ?int $buildingInchargeUserId = null,
+        bool $fullLedger = false,
     ): array {
         $viewer->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings.campus']);
         $nowIst = now(self::TIMEZONE);
@@ -62,13 +65,14 @@ final class FloorAccountabilityReportService
 
         $isAdminViewer = $viewer->isSuperAdmin() || $viewer->hasPermission('reports_all_faculty', 'audit_alerts');
         $wingCampusId = $isAdminViewer ? $viewer->wingRestrictedCampusId() : null;
+        $effectiveCampusId = $wingCampusId ?? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null);
         $isBuildingViewer = ! $isAdminViewer && ($viewer->isBuildingIncharge() || $viewer->hasPermission('building_incharge'));
         $isFloorViewer = ! $isAdminViewer && ! $isBuildingViewer;
 
         $floorUsers = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
             ->where('role', UserRole::FLOOR_INCHARGE->value)
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderByDesc('is_active')
             ->orderBy('name')
             ->get();
@@ -76,7 +80,7 @@ final class FloorAccountabilityReportService
         $buildingIncharges = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
             ->where('role', UserRole::BUILDING_INCHARGE->value)
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderByDesc('is_active')
             ->orderBy('name')
             ->get();
@@ -104,7 +108,7 @@ final class FloorAccountabilityReportService
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderBy('schedule_date')
             ->orderBy('start_time');
         if ($periodStart->toDateString() <= $queryEndDate) {
@@ -128,20 +132,28 @@ final class FloorAccountabilityReportService
                 ->groupBy('dpr_task_id');
 
         $warningsQuery = FloorInchargeWarning::query()
-            ->with(['floorUser:id,name,campus_id,assigned_building_id,assigned_floor', 'issuedBy:id,name', 'building:id,code,name', 'dprTask:id,schedule_date,start_time,end_time,batch_display'])
+            ->with(['floorUser:id,name,campus_id,assigned_building_id,assigned_floor', 'issuedBy:id,name', 'building:id,code,name,campus_id', 'dprTask:id,schedule_date,start_time,end_time,batch_display'])
             ->orderByDesc('created_at');
         DateFilter::range($warningsQuery, 'warning_date', $periodStart->toDateString(), $periodEnd->toDateString());
 
         if ($isFloorViewer) {
             $warningsQuery->where('floor_user_id', $viewer->id);
-        } elseif ($allowedBuildingIds !== null) {
-            $warningsQuery->whereIn('building_id', $allowedBuildingIds);
-        }
-        if ($targetFloorUserId !== null && $targetFloorUserId > 0 && ! $isFloorViewer) {
-            $warningsQuery->where('floor_user_id', $targetFloorUserId);
+        } else {
+            if ($allowedBuildingIds !== null) {
+                $warningsQuery->whereIn('building_id', $allowedBuildingIds);
+            } elseif ($effectiveCampusId !== null) {
+                $warningsQuery->where(function ($wq) use ($effectiveCampusId): void {
+                    $wq->whereHas('building', fn ($bq) => $bq->where('campus_id', $effectiveCampusId))
+                        ->orWhereHas('floorUser', fn ($fq) => $fq->where('campus_id', $effectiveCampusId));
+                });
+            }
+            if ($targetFloorUserId !== null && $targetFloorUserId > 0) {
+                $warningsQuery->where('floor_user_id', $targetFloorUserId);
+            }
         }
 
-        $scopedWarnings = $warningsQuery->limit(80)->get();
+        $allScopedWarnings = $warningsQuery->get();
+        $scopedWarnings = $fullLedger ? $allScopedWarnings : $allScopedWarnings->take(150);
         $serializedWarnings = $scopedWarnings->map(fn (FloorInchargeWarning $w): array => [
             'id' => $w->id,
             'floor_user_id' => $w->floor_user_id,
@@ -168,7 +180,7 @@ final class FloorAccountabilityReportService
                 periodEnd: $periodEnd,
                 objectionsByTaskId: $objectionsByTaskId,
                 nowIst: $nowIst,
-                floorWarningsCount: $scopedWarnings->count(),
+                floorWarningsCount: $allScopedWarnings->count(),
             );
 
             return [
@@ -180,6 +192,7 @@ final class FloorAccountabilityReportService
                 'week_label' => $periodStart->format('d M').' – '.$periodEnd->format('d M Y'),
                 'assigned_buildings' => [],
                 'selected_incharge' => $this->serializeUserBadge($viewer),
+                'selected_building_incharge' => null,
                 'kpis' => $summary['kpis'],
                 'daily_rows' => $summary['daily_rows'],
                 'room_delay_events' => $summary['room_delay_events'],
@@ -189,13 +202,20 @@ final class FloorAccountabilityReportService
                 'building_incharges_comparison' => [],
                 'building_summary' => [],
                 'floor_logs_ledger' => [],
+                'visual_series' => [
+                    'daily_trend' => $this->buildOversightDailyTrend($summary['daily_rows']),
+                    'building_bars' => [],
+                    'floor_manager_bars' => [],
+                    'building_manager_bars' => [],
+                    'status_split' => $this->buildOversightStatusSplit($summary['kpis']),
+                ],
             ];
         }
 
         // Relevant buildings in scope
         $buildingsQuery = Building::query()
             ->with('campus:id,code')
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderBy('sort_order')
             ->orderBy('code');
         if ($allowedBuildingIds !== null) {
@@ -219,7 +239,7 @@ final class FloorAccountabilityReportService
             })->values()
             : $floorUsers;
 
-        $floorComparison = $relevantFloorUsers->map(function (User $fi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $isBuildingViewer, $allowedBuildingIds, $scopedWarnings): array {
+        $floorComparison = $relevantFloorUsers->map(function (User $fi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $isBuildingViewer, $allowedBuildingIds, $allScopedWarnings): array {
             $scoped = $periodTasks->filter(function (FacultyDprTask $t) use ($fi, $isBuildingViewer, $allowedBuildingIds): bool {
                 if ($isBuildingViewer && $allowedBuildingIds !== null && ! in_array((int) $t->building_id, $allowedBuildingIds, true)) {
                     return false;
@@ -227,7 +247,7 @@ final class FloorAccountabilityReportService
 
                 return $this->taskMatchesFloorUser($t, $fi);
             })->values();
-            $fiWarningsCount = $scopedWarnings->where('floor_user_id', $fi->id)->count();
+            $fiWarningsCount = $allScopedWarnings->where('floor_user_id', $fi->id)->count();
             $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $fiWarningsCount);
 
             return [
@@ -237,12 +257,18 @@ final class FloorAccountabilityReportService
         })->values()->all();
 
         // Building-wise summary
-        $buildingSummary = $buildings->map(function (Building $bld) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers, $scopedWarnings): array {
+        $buildingSummary = $buildings->map(function (Building $bld) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers, $allScopedWarnings): array {
             $bTasks = $periodTasks->where('building_id', $bld->id)->values();
-            $bWarningsCount = $scopedWarnings->where('building_id', $bld->id)->count();
+            $bWarningsCount = $allScopedWarnings->where('building_id', $bld->id)->count();
             $res = $this->summarizeTasks($bTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $bWarningsCount);
-            $fiCount = $floorUsers->filter(fn (User $fi): bool => $fi->assigned_building_id === $bld->id
-                || ($fi->assigned_building_id === null && $fi->campus_id === $bld->campus_id))->count();
+            $fiCount = $floorUsers->filter(function (User $fi) use ($bld): bool {
+                $fiBuildings = $fi->assignedBuildingIds();
+                if ($fiBuildings !== []) {
+                    return in_array($bld->id, $fiBuildings, true);
+                }
+
+                return $fi->campus_id === $bld->campus_id;
+            })->count();
 
             return [
                 'building_id' => $bld->id,
@@ -259,14 +285,19 @@ final class FloorAccountabilityReportService
             ? collect([$viewer])
             : $buildingIncharges;
 
-        $buildingInchargesComparison = $relevantBuildingIncharges->map(function (User $bi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers): array {
+        $buildingInchargesComparison = $relevantBuildingIncharges->map(function (User $bi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers, $allScopedWarnings): array {
             $biBuildingIds = $bi->assignedBuildingIds();
             $scoped = $biBuildingIds === []
                 ? collect()
                 : $periodTasks->filter(fn (FacultyDprTask $t): bool => in_array((int) $t->building_id, $biBuildingIds, true))->values();
-            $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst);
+            $biWarningsIssued = $allScopedWarnings->where('issued_by_user_id', $bi->id)->count();
+            $biBuildingsWarnings = $biBuildingIds === []
+                ? 0
+                : $allScopedWarnings->whereIn('building_id', $biBuildingIds)->count();
+            $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $biWarningsIssued);
             $coveredFloorInchargesCount = $floorUsers->filter(function (User $fi) use ($biBuildingIds, $scoped): bool {
-                if ($fi->assigned_building_id !== null && in_array($fi->assigned_building_id, $biBuildingIds, true)) {
+                $fiBuildings = $fi->assignedBuildingIds();
+                if ($fiBuildings !== [] && array_intersect($fiBuildings, $biBuildingIds) !== []) {
                     return true;
                 }
 
@@ -282,24 +313,40 @@ final class FloorAccountabilityReportService
                     'campus_code' => $b->campus?->code,
                 ])->values()->all(),
                 'floor_incharges_count' => $coveredFloorInchargesCount,
+                'warnings_received_count' => $biBuildingsWarnings,
                 'kpis' => $res['kpis'],
             ];
         })->values()->all();
 
-        // Target Floor Incharge drilldown (for Building Incharge / Admin inspecting a specific Floor Incharge OR all building scope)
+        // Target Floor Incharge OR Building Incharge drilldown
+        $selectedBuildingIncharge = (! $isBuildingViewer && $buildingInchargeUserId !== null && $buildingInchargeUserId > 0)
+            ? $buildingIncharges->firstWhere('id', $buildingInchargeUserId)
+            : null;
         $selectedUser = ($targetFloorUserId !== null && $targetFloorUserId > 0)
             ? $relevantFloorUsers->firstWhere('id', $targetFloorUserId)
             : null;
 
-        $detailTasks = $selectedUser !== null
-            ? $periodTasks->filter(fn (FacultyDprTask $t): bool => $this->taskMatchesFloorUser($t, $selectedUser))->values()
-            : $periodTasks;
+        $detailTasks = $periodTasks;
+        $detailWarningsCount = $allScopedWarnings->count();
+        if ($selectedBuildingIncharge !== null) {
+            $biBuildings = $selectedBuildingIncharge->assignedBuildingIds();
+            $detailTasks = $biBuildings === []
+                ? collect()
+                : $detailTasks->filter(fn (FacultyDprTask $t): bool => in_array((int) $t->building_id, $biBuildings, true))->values();
+            $detailWarningsCount = $biBuildings === []
+                ? 0
+                : $allScopedWarnings->whereIn('building_id', $biBuildings)->count();
+        }
+        if ($selectedUser !== null) {
+            $detailTasks = $detailTasks->filter(fn (FacultyDprTask $t): bool => $this->taskMatchesFloorUser($t, $selectedUser))->values();
+            $detailWarningsCount = $allScopedWarnings->where('floor_user_id', $selectedUser->id)->count();
+        }
 
-        $detailSummary = $this->summarizeTasks($detailTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $scopedWarnings->count());
+        $detailSummary = $this->summarizeTasks($detailTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $detailWarningsCount);
 
         // Floor Submissions Ledger (strictly for Admin Head & Building Incharge inside their assigned buildings)
-        $floorLogsLedger = $detailTasks->sortByDesc(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString().' '.$t->start_time)
-            ->take(120)
+        $sortedLedger = $detailTasks->sortByDesc(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString().' '.$t->start_time);
+        $floorLogsLedger = ($fullLedger ? $sortedLedger : $sortedLedger->take(120))
             ->map(function (FacultyDprTask $t) use ($objectionsByTaskId): array {
                 $log = $t->monitoringLog;
                 $floorInfo = $t->room?->floor_label
@@ -355,6 +402,7 @@ final class FloorAccountabilityReportService
                 'name' => $b->name,
             ])->values()->all(),
             'selected_incharge' => $selectedUser ? $this->serializeUserBadge($selectedUser) : null,
+            'selected_building_incharge' => $selectedBuildingIncharge ? $this->serializeUserBadge($selectedBuildingIncharge) : null,
             'kpis' => $detailSummary['kpis'],
             'daily_rows' => $detailSummary['daily_rows'],
             'room_delay_events' => $detailSummary['room_delay_events'],
@@ -364,6 +412,38 @@ final class FloorAccountabilityReportService
             'building_incharges_comparison' => $buildingInchargesComparison,
             'building_summary' => $buildingSummary,
             'floor_logs_ledger' => $floorLogsLedger,
+            'visual_series' => [
+                'daily_trend' => $this->buildOversightDailyTrend($detailSummary['daily_rows']),
+                'building_bars' => array_map(fn (array $b): array => [
+                    'building_id' => $b['building_id'],
+                    'label' => ($b['campus_code'] ? "{$b['campus_code']}·" : '').$b['building_code'],
+                    'assigned' => $b['kpis']['total_assigned_slots'],
+                    'completed' => $b['kpis']['completed_submissions_count'],
+                    'defaults' => $b['kpis']['floor_defaults_count'] ?? 0,
+                    'compliance_pct' => $b['kpis']['compliance_rate_pct'],
+                ], $buildingSummary),
+                'floor_manager_bars' => array_map(fn (array $fi): array => [
+                    'id' => $fi['incharge']['id'],
+                    'name' => $fi['incharge']['name'],
+                    'assigned' => $fi['kpis']['total_assigned_slots'],
+                    'completed' => $fi['kpis']['completed_submissions_count'],
+                    'defaults' => $fi['kpis']['floor_defaults_count'] ?? 0,
+                    'resolutions' => $fi['kpis']['resolutions_raised_count'],
+                    'compliance_pct' => $fi['kpis']['compliance_rate_pct'],
+                    'accuracy_pct' => $fi['kpis']['accuracy_rate_pct'],
+                ], $floorComparison),
+                'building_manager_bars' => array_map(fn (array $bi): array => [
+                    'id' => $bi['incharge']['id'],
+                    'name' => $bi['incharge']['name'],
+                    'buildings' => implode(', ', array_column($bi['assigned_buildings'], 'code')) ?: 'None',
+                    'assigned' => $bi['kpis']['total_assigned_slots'],
+                    'completed' => $bi['kpis']['completed_submissions_count'],
+                    'defaults' => $bi['kpis']['floor_defaults_count'] ?? 0,
+                    'warnings_issued' => $bi['kpis']['warnings_issued_count'] ?? 0,
+                    'compliance_pct' => $bi['kpis']['compliance_rate_pct'],
+                ], $buildingInchargesComparison),
+                'status_split' => $this->buildOversightStatusSplit($detailSummary['kpis']),
+            ],
         ];
     }
 
@@ -373,10 +453,12 @@ final class FloorAccountabilityReportService
         if ($log !== null && $log->logged_by_user_id === $floorUser->id) {
             return true;
         }
-        if ($floorUser->campus_id !== null && $t->campus_id !== $floorUser->campus_id) {
-            return false;
-        }
-        if ($floorUser->assigned_building_id !== null && $t->building_id !== $floorUser->assigned_building_id) {
+        $fiBuildingIds = $floorUser->assignedBuildingIds();
+        if ($fiBuildingIds !== []) {
+            if (! in_array((int) $t->building_id, $fiBuildingIds, true)) {
+                return false;
+            }
+        } elseif ($floorUser->campus_id !== null && $t->campus_id !== $floorUser->campus_id) {
             return false;
         }
         if ($floorUser->assigned_floor !== null && trim($floorUser->assigned_floor) !== '') {
@@ -461,7 +543,17 @@ final class FloorAccountabilityReportService
             $dayResolutions = 0;
             $dayTimingObj = 0;
 
-            $latestScheduledStartOnDay = $dayTasks->max('start_time');
+            $latestStartedByBld = [];
+            foreach ($dayTasks as $dt) {
+                $dtStartAt = Carbon::createFromFormat('Y-m-d H:i:s', $dStr.' '.substr((string) $dt->start_time, 0, 8), self::TIMEZONE);
+                if ($dtStartAt !== false && $nowIst->greaterThanOrEqualTo($dtStartAt)) {
+                    $bldKey = (int) ($dt->building_id ?? 0);
+                    $sVal = (string) $dt->start_time;
+                    if (! isset($latestStartedByBld[$bldKey]) || $sVal > $latestStartedByBld[$bldKey]) {
+                        $latestStartedByBld[$bldKey] = $sVal;
+                    }
+                }
+            }
 
             foreach ($dayTasks as $t) {
                 $totalAssigned++;
@@ -471,18 +563,18 @@ final class FloorAccountabilityReportService
                     $elapsedCount++;
                 }
 
+                $bldKey = (int) ($t->building_id ?? 0);
+                $subsequentStartedInBld = isset($latestStartedByBld[$bldKey]) && $latestStartedByBld[$bldKey] >= $t->end_time;
+
                 $log = $t->monitoringLog;
                 if ($log === null) {
                     if ($hasEnded) {
                         $notSubmitted++;
                         $dayNotSubmitted++;
                         $effectiveMissesForCompliance++;
-                        if ($latestScheduledStartOnDay !== null && $t->end_time <= $latestScheduledStartOnDay) {
-                            $nextTaskStarted = $this->hasSubsequentSlotStarted($dayTasks, $t, $dStr, $nowIst);
-                            if ($nextTaskStarted) {
-                                $missedBeforeNextClass++;
-                                $dayMissedBeforeNext++;
-                            }
+                        if ($subsequentStartedInBld) {
+                            $missedBeforeNextClass++;
+                            $dayMissedBeforeNext++;
                         }
                     }
                 } else {
@@ -529,10 +621,7 @@ final class FloorAccountabilityReportService
                         ];
                     }
 
-                    if ($log->missed_before_next_class) {
-                        $missedBeforeNextClass++;
-                        $dayMissedBeforeNext++;
-                    } elseif ($isExitMissing && $hasEnded && $this->hasSubsequentSlotStarted($dayTasks, $t, $dStr, $nowIst)) {
+                    if ($log->missed_before_next_class || ($isExitMissing && $hasEnded && $subsequentStartedInBld)) {
                         $missedBeforeNextClass++;
                         $dayMissedBeforeNext++;
                     }
@@ -649,24 +738,47 @@ final class FloorAccountabilityReportService
     }
 
     /**
-     * @param  Collection<int, FacultyDprTask>  $dayTasks
+     * @param  list<array<string, mixed>>  $dailyRows
+     * @return list<array<string, mixed>>
      */
-    private function hasSubsequentSlotStarted(
-        Collection $dayTasks,
-        FacultyDprTask $task,
-        string $dateStr,
-        Carbon $nowIst,
-    ): bool {
-        return $dayTasks->contains(function (FacultyDprTask $other) use ($task, $dateStr, $nowIst): bool {
-            if ($other->id === $task->id || $other->start_time < $task->end_time) {
-                return false;
-            }
-            if ($task->building_id !== null && $other->building_id !== $task->building_id) {
-                return false;
-            }
-            $otherStartAt = Carbon::createFromFormat('Y-m-d H:i:s', $dateStr.' '.substr((string) $other->start_time, 0, 8), self::TIMEZONE);
+    private function buildOversightDailyTrend(array $dailyRows): array
+    {
+        return array_map(static function (array $d): array {
+            $assigned = (int) ($d['assigned_slots'] ?? 0);
+            $completed = (int) ($d['submitted_complete'] ?? 0);
+            $notSub = (int) ($d['not_submitted'] ?? 0);
+            $missingExit = (int) ($d['missing_exit'] ?? 0);
 
-            return $otherStartAt !== false && $nowIst->greaterThanOrEqualTo($otherStartAt);
-        });
+            return [
+                'date' => $d['date'],
+                'day_name' => $d['day_name'],
+                'assigned' => $assigned,
+                'completed' => $completed,
+                'missed' => $notSub + $missingExit,
+                'defaults' => (int) ($d['floor_defaults_count'] ?? 0),
+                'resolutions' => (int) ($d['resolutions_count'] ?? 0),
+                'compliance_pct' => $assigned > 0 ? round(($completed / $assigned) * 100, 1) : 100.0,
+            ];
+        }, $dailyRows);
+    }
+
+    /**
+     * @param  array<string, mixed>  $kpis
+     * @return list<array<string, mixed>>
+     */
+    private function buildOversightStatusSplit(array $kpis): array
+    {
+        $completed = (int) ($kpis['completed_submissions_count'] ?? 0);
+        $missingExit = (int) ($kpis['missing_exit_count'] ?? 0);
+        $notSub = (int) ($kpis['not_submitted_count'] ?? 0);
+        $pendingNow = max(0, (int) ($kpis['total_assigned_slots'] ?? 0) - ($completed + $missingExit + $notSub));
+        $total = max(1, $completed + $missingExit + $notSub + $pendingNow);
+
+        return [
+            ['label' => 'Completed', 'count' => $completed, 'pct' => round(($completed / $total) * 100, 1)],
+            ['label' => 'Out-Time Pending', 'count' => $missingExit, 'pct' => round(($missingExit / $total) * 100, 1)],
+            ['label' => 'Not Submitted', 'count' => $notSub, 'pct' => round(($notSub / $total) * 100, 1)],
+            ['label' => 'Upcoming / In-Progress', 'count' => $pendingNow, 'pct' => round(($pendingNow / $total) * 100, 1)],
+        ];
     }
 }

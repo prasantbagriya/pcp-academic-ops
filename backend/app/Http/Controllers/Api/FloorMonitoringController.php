@@ -13,6 +13,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreFloorLogRequest;
 use App\Models\AuditTrail;
 use App\Models\Building;
+use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\FloorInchargeWarning;
 use App\Models\FloorMissedEscalation;
@@ -269,6 +270,13 @@ final class FloorMonitoringController extends Controller
 
         $pendingEscalationsCount = $allScopedTasks->filter(fn (FacultyDprTask $t): bool => $t->missedEscalation?->status === 'PENDING')->count();
 
+        $tasksByBuildingFloor = [];
+        foreach ($allScopedTasks as $st) {
+            $stFloor = $st->room?->floor_label
+                ?? RoomFloorResolver::resolve($st->building?->code, $st->room?->room_no)['floor_label'];
+            $tasksByBuildingFloor[((int) ($st->building_id ?? 0)).'|'.$stFloor][] = $st;
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -303,14 +311,15 @@ final class FloorMonitoringController extends Controller
                 'floor_options' => $floorOptions,
                 'rooms' => $rooms,
                 'time_windows' => $timeWindows,
-                'tasks' => $filteredTasks->map(function (FacultyDprTask $t) use ($user, $nowIst, $allScopedTasks, $policy, $isFloorViewer): array {
+                'tasks' => $filteredTasks->map(function (FacultyDprTask $t) use ($user, $nowIst, $tasksByBuildingFloor, $policy, $isFloorViewer): array {
                     $log = $t->monitoringLog;
                     $win = $this->evaluateTaskWindow($t, $log, $policy, $nowIst);
                     $floorInfo = $t->room?->floor_label
                         ? ['floor_number' => $t->room->floor_number ?? 99, 'floor_label' => $t->room->floor_label]
                         : RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no);
 
-                    $blockingPrior = $this->findBlockingPriorTask($t, $allScopedTasks, $floorInfo['floor_label'], $nowIst);
+                    $bucketTasks = collect($tasksByBuildingFloor[((int) ($t->building_id ?? 0)).'|'.$floorInfo['floor_label']] ?? []);
+                    $blockingPrior = $this->findBlockingPriorTask($t, $bucketTasks, $floorInfo['floor_label'], $nowIst);
                     $exitPending = $win['exit_pending'];
                     $hasEnded = $win['has_ended'];
                     $inPrestart = $win['in_prestart'];
@@ -435,6 +444,9 @@ final class FloorMonitoringController extends Controller
             }
         }
 
+        $campusFilterId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        $buildingInchargeUserId = $request->filled('building_incharge_user_id') ? (int) $request->query('building_incharge_user_id') : null;
+
         $report = $this->floorReportService->buildWeeklyReport(
             viewer: $user,
             referenceDate: $date,
@@ -442,6 +454,8 @@ final class FloorMonitoringController extends Controller
             dateFrom: $dateFrom,
             dateTo: $dateTo,
             buildingFilterId: $buildingFilterId,
+            campusFilterId: $campusFilterId,
+            buildingInchargeUserId: $buildingInchargeUserId,
         );
 
         return response()->json([
@@ -731,6 +745,35 @@ final class FloorMonitoringController extends Controller
         $noCredit = in_array($status, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)
             || $activity === HuiActivity::SELF_STUDY;
 
+        $subClashWarning = null;
+        if (! $noCredit && $substituteId !== null && $substituteId !== $task->faculty_id) {
+            $subCheckStart = $inTime ?? $schedStartHis;
+            $subCheckEnd = $outTime ?? substr((string) $task->end_time, 0, 8);
+            if ($subCheckEnd > $subCheckStart) {
+                $subClash = $this->clashService->detectForCandidate(
+                    scheduleDate: $taskDate,
+                    facultyId: $substituteId,
+                    campusId: $task->campus_id,
+                    buildingId: $task->building_id,
+                    roomId: null,
+                    startTime: $subCheckStart,
+                    endTime: $subCheckEnd,
+                    taskType: $task->task_type,
+                    ignoreDprTaskId: $task->id,
+                );
+                if ($subClash['faculty_clashes'] !== []) {
+                    $first = $subClash['faculty_clashes'][0];
+                    $subFac = Faculty::query()->find($substituteId);
+                    $subCode = $subFac?->faculty_code ?? 'Substitute';
+                    $subClashWarning = [
+                        'has_clash' => true,
+                        'message' => "Substitute overlap flagged: {$subCode} also has a slot {$first['start_time']}–{$first['end_time']} at {$first['campus_code']}.",
+                        'faculty_clashes' => $subClash['faculty_clashes'],
+                    ];
+                }
+            }
+        }
+
         if ($noCredit) {
             $creditFacultyId = null;
             $creditMinutes = 0;
@@ -874,6 +917,22 @@ final class FloorMonitoringController extends Controller
         $task->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'room']);
         $targetDate = $task->schedule_date->toDateString();
 
+        if ($freshLog?->substitute_faculty_id !== null || $existing?->substitute_faculty_id !== null) {
+            $this->clashService->recomputeForDate($targetDate);
+        }
+
+        if ($subClashWarning !== null) {
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'MonitoringLog',
+                'entity_id' => $log->id,
+                'action' => 'FLOOR_SUBSTITUTE_CLASH_FLAGGED',
+                'old_values' => null,
+                'new_values' => $subClashWarning,
+                'reason' => $subClashWarning['message'],
+            ]);
+        }
+
         $oldStatus = $existing ? $existing->status->value : 'Pending';
         $oldCredit = $existing ? "{$existing->credit_minutes} min" : '0 min';
         $actualInForTeacher = $freshLog?->effectiveTeacherInTime((string) $task->start_time) ?? ($inTime ? substr($inTime, 0, 5) : '—');
@@ -933,13 +992,16 @@ final class FloorMonitoringController extends Controller
             'requires_building_approval' => false,
             'exit_completed' => $isCompleteExit,
             'floor_defaulted' => $isFloorDefaulted,
-            'message' => $isWindowMissedFix
-                ? ($isFloorManagerOnly
-                    ? 'Teacher attendance applied immediately without approval; Floor Manager late-submission default recorded for Building Oversight.'
-                    : 'Missed Floor slot recorded cleanly for Teacher records; Floor Manager window default retained for Oversight.')
-                : ($isCompleteExit
-                    ? 'Class monitoring & Exit applied and locked cleanly without extra edits.'
-                    : 'Class Entry saved! Submit Class Exit within the configured post-class window.'),
+            'clash_warning' => $subClashWarning,
+            'message' => $subClashWarning !== null
+                ? ($subClashWarning['message'].' Saved & overlap deducted from duty total.')
+                : ($isWindowMissedFix
+                    ? ($isFloorManagerOnly
+                        ? 'Teacher attendance applied immediately without approval; Floor Manager late-submission default recorded for Building Oversight.'
+                        : 'Missed Floor slot recorded cleanly for Teacher records; Floor Manager window default retained for Oversight.')
+                    : ($isCompleteExit
+                        ? 'Class monitoring & Exit applied and locked cleanly without extra edits.'
+                        : 'Class Entry saved! Submit Class Exit within the configured post-class window.')),
             'data' => $freshLog,
         ]);
     }

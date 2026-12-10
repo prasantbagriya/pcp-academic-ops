@@ -28,6 +28,7 @@ use App\Services\DualNotificationService;
 use App\Services\OcsToDprSyncService;
 use App\Services\SchedulePublicationService;
 use App\Services\ScheduleTextSetService;
+use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -105,7 +106,7 @@ final class OcsMatrixController extends Controller
             ? collect()
             : OcsSlot::query()
                 ->with(['ocsDivision', 'campus', 'building.campus', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
-                ->whereDate('schedule_date', $date)
+                ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
                 ->whereIn('ocs_division_id', $divisionIds)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->orderBy('start_time')
@@ -257,9 +258,10 @@ final class OcsMatrixController extends Controller
                 'status' => $s->status->value,
                 'has_unpublished_changes' => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
                 'last_change_note' => $s->last_change_note,
-                'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? false),
-                'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? false),
-                'clash_details' => $s->dprTask?->clash_details,
+                'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? ($s->clash_summary['has_fac_clash'] ?? false)),
+                'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? ($s->clash_summary['has_room_clash'] ?? false)),
+                'has_batch_clash' => (bool) ($s->dprTask?->has_batch_clash ?? ($s->clash_summary['has_batch_clash'] ?? false)),
+                'clash_details' => $s->dprTask?->clash_details ?? $s->clash_summary,
             ];
         })->values()->all();
 
@@ -294,6 +296,8 @@ final class OcsMatrixController extends Controller
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
             'building_id' => ['nullable', 'integer', 'exists:buildings,id'],
             'room_id' => ['nullable', 'integer', 'exists:rooms,id'],
+            'batch_id' => ['nullable', 'integer', 'exists:batches,id'],
+            'batch_display' => ['nullable', 'string', 'max:128'],
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'task_type' => ['nullable', 'string'],
@@ -308,6 +312,14 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
+        $resolvedBatchId = isset($validated['batch_id']) ? (int) $validated['batch_id'] : null;
+        $resolvedBatchDisplay = isset($validated['batch_display']) && trim((string) $validated['batch_display']) !== ''
+            ? trim((string) $validated['batch_display'])
+            : null;
+        if ($resolvedBatchDisplay === null && $resolvedBatchId !== null) {
+            $resolvedBatchDisplay = Batch::query()->whereKey($resolvedBatchId)->value('name');
+        }
+
         $result = $this->clashService->detectForCandidate(
             scheduleDate: $validated['schedule_date'],
             facultyId: isset($validated['faculty_id']) ? (int) $validated['faculty_id'] : null,
@@ -318,6 +330,8 @@ final class OcsMatrixController extends Controller
             endTime: $validated['end_time'].':00',
             taskType: $taskType,
             ignoreOcsSlotId: isset($validated['ignore_ocs_slot_id']) ? (int) $validated['ignore_ocs_slot_id'] : null,
+            batchId: $resolvedBatchId,
+            batchDisplay: $resolvedBatchDisplay,
         );
 
         return response()->json([
@@ -357,27 +371,6 @@ final class OcsMatrixController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskType::from($data['task_type']);
-
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $data['schedule_date'],
-            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
-            campusId: (int) $data['campus_id'],
-            buildingId: (int) $data['building_id'],
-            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
-            startTime: $startTime,
-            endTime: $endTime,
-            taskType: $taskType,
-        );
-
-        $allowClash = (bool) ($data['allow_clash'] ?? false);
-        if ($clash['has_clash'] && ! $allowClash) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Schedule clash detected across faculty or room.',
-                'data' => $clash,
-            ], 409);
-        }
-
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
         $resolvedMeta = $this->resolveBatchAndSubject($data);
@@ -388,6 +381,28 @@ final class OcsMatrixController extends Controller
             isset($resolvedMeta['ocs_division_id']) ? (int) $resolvedMeta['ocs_division_id'] : null,
         )) {
             return $denied;
+        }
+
+        $clash = $this->clashService->detectForCandidate(
+            scheduleDate: $data['schedule_date'],
+            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+            campusId: (int) $data['campus_id'],
+            buildingId: (int) $data['building_id'],
+            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+            startTime: $startTime,
+            endTime: $endTime,
+            taskType: $taskType,
+            batchId: $resolvedMeta['batch_id'],
+            batchDisplay: $resolvedMeta['batch_display'],
+        );
+
+        $allowClash = (bool) ($data['allow_clash'] ?? false);
+        if ($clash['has_clash'] && ! $allowClash) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Schedule clash detected across faculty, room, or batch.',
+                'data' => $clash,
+            ], 409);
         }
 
         $slot = OcsSlot::query()->create([
@@ -501,38 +516,7 @@ final class OcsMatrixController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskType::from($data['task_type']);
-
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $data['schedule_date'],
-            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
-            campusId: (int) $data['campus_id'],
-            buildingId: (int) $data['building_id'],
-            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
-            startTime: $startTime,
-            endTime: $endTime,
-            taskType: $taskType,
-            ignoreOcsSlotId: $ocsSlot->id,
-        );
-
-        $allowClash = (bool) ($data['allow_clash'] ?? false);
-        if ($clash['has_clash'] && ! $allowClash) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Schedule clash detected across faculty or room.',
-                'data' => $clash,
-            ], 409);
-        }
-
         $oldSlot = $ocsSlot->loadMissing(['faculty.user', 'campus', 'building', 'room', 'executionCampus']);
-        $oldValues = $oldSlot->toArray();
-        $oldFaculty = $oldSlot->faculty;
-        $oldLocation = trim(($oldSlot->campus?->code ?? '').' '.($oldSlot->building?->code ?? '').' '.($oldSlot->room?->room_no ?? 'COMMON'));
-        $oldTime = substr((string) $oldSlot->start_time, 0, 5).'–'.substr((string) $oldSlot->end_time, 0, 5);
-        $oldTaskLabel = $oldSlot->task_type->label();
-        $oldBatch = (string) ($oldSlot->batch_display ?: '—');
-        $oldSubject = (string) ($oldSlot->subject ?: '—');
-        $oldExecCampus = (string) ($oldSlot->executionCampus?->code ?? $oldSlot->campus?->code ?? '—');
-
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
         $resolvedMeta = $this->resolveBatchAndSubject($data, $oldSlot);
@@ -544,6 +528,38 @@ final class OcsMatrixController extends Controller
         )) {
             return $denied;
         }
+
+        $clash = $this->clashService->detectForCandidate(
+            scheduleDate: $data['schedule_date'],
+            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+            campusId: (int) $data['campus_id'],
+            buildingId: (int) $data['building_id'],
+            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+            startTime: $startTime,
+            endTime: $endTime,
+            taskType: $taskType,
+            ignoreOcsSlotId: $ocsSlot->id,
+            batchId: $resolvedMeta['batch_id'],
+            batchDisplay: $resolvedMeta['batch_display'],
+        );
+
+        $allowClash = (bool) ($data['allow_clash'] ?? false);
+        if ($clash['has_clash'] && ! $allowClash) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Schedule clash detected across faculty, room, or batch.',
+                'data' => $clash,
+            ], 409);
+        }
+
+        $oldValues = $oldSlot->toArray();
+        $oldFaculty = $oldSlot->faculty;
+        $oldLocation = trim(($oldSlot->campus?->code ?? '').' '.($oldSlot->building?->code ?? '').' '.($oldSlot->room?->room_no ?? 'COMMON'));
+        $oldTime = substr((string) $oldSlot->start_time, 0, 5).'–'.substr((string) $oldSlot->end_time, 0, 5);
+        $oldTaskLabel = $oldSlot->task_type->label();
+        $oldBatch = (string) ($oldSlot->batch_display ?: '—');
+        $oldSubject = (string) ($oldSlot->subject ?: '—');
+        $oldExecCampus = (string) ($oldSlot->executionCampus?->code ?? $oldSlot->campus?->code ?? '—');
 
         $ocsSlot->update([
             'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
@@ -1095,8 +1111,9 @@ final class OcsMatrixController extends Controller
                         'status' => $s->status->value,
                         'has_unpublished_changes' => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
                         'last_change_note' => $s->last_change_note,
-                        'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? false),
-                        'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? false),
+                        'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? ($s->clash_summary['has_fac_clash'] ?? false)),
+                        'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? ($s->clash_summary['has_room_clash'] ?? false)),
+                        'has_batch_clash' => (bool) ($s->dprTask?->has_batch_clash ?? ($s->clash_summary['has_batch_clash'] ?? false)),
                     ];
                 }
 
@@ -1248,7 +1265,7 @@ final class OcsMatrixController extends Controller
 
         $tasks = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'building', 'room'])
-            ->whereDate('schedule_date', $date)
+            ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->whereNotIn('task_type', [TaskType::LUNCH_BREAK->value, TaskType::SELF_REPORTING->value])
             ->where(function ($q): void {

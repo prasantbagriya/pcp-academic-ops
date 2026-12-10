@@ -56,11 +56,30 @@ import type {
 interface TeacherScheduleResponse {
   schedule_date: string;
   today_ist?: string;
+  tomorrow_ist?: string;
+  is_tomorrow_preview?: boolean;
   future_locked?: boolean;
   is_teacher_owner: boolean;
   window: ResolutionWindowMeta;
   eod_window?: EodWindowMeta;
   daily_eod_report?: TeacherDailyEodReport | null;
+  daily_pattern?: {
+    first_start: string | null;
+    last_end: string | null;
+    class_slots_count: number;
+    pure_class_minutes: number;
+    lunch_window: string;
+    morning_breaks: Array<{ window: string; label: string }>;
+    campuses: string[];
+    blocks: Array<{
+      kind: string;
+      start: string;
+      end: string;
+      minutes: number;
+      label: string;
+      campus_code?: string | null;
+    }>;
+  } | null;
   faculty: {
     id: number;
     emp_code: string | null;
@@ -134,6 +153,7 @@ export default function TeacherPortalPage() {
   });
   const [tab, setTab] = useState<"schedule" | "eod" | "history">("schedule");
   const todayIst = getTodayIstYmd();
+  const tomorrowIst = shiftDateYmd(todayIst, 1);
   const [date, setDate] = useState(() => getTodayIstYmd());
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [previewFacultyId, setPreviewFacultyId] = useState<number>(0);
@@ -168,6 +188,8 @@ export default function TeacherPortalPage() {
   const [reqInTime, setReqInTime] = useState("");
   const [reqOutTime, setReqOutTime] = useState("");
   const [resSubmitting, setResSubmitting] = useState(false);
+  const [eodDrawerErr, setEodDrawerErr] = useState<string | null>(null);
+  const [resDrawerErr, setResDrawerErr] = useState<string | null>(null);
 
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -177,16 +199,16 @@ export default function TeacherPortalPage() {
 
   const selectScheduleDate = useCallback(
     (nextDate: string) => {
-      setDate(canPreviewFaculty ? nextDate : clampMaxDateYmd(nextDate, todayIst));
+      setDate(canPreviewFaculty ? nextDate : clampMaxDateYmd(nextDate, tomorrowIst));
     },
-    [canPreviewFaculty, todayIst]
+    [canPreviewFaculty, tomorrowIst]
   );
 
   useEffect(() => {
-    if (user && !canPreviewFaculty && date > todayIst) {
+    if (user && !canPreviewFaculty && date > tomorrowIst) {
       Promise.resolve().then(() => setDate(todayIst));
     }
-  }, [user, canPreviewFaculty, date, todayIst]);
+  }, [user, canPreviewFaculty, date, todayIst, tomorrowIst]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -214,10 +236,10 @@ export default function TeacherPortalPage() {
         setTab(t);
       }
       if (d) {
-        setDate(canPreviewFaculty ? d : clampMaxDateYmd(d, todayIst));
+        setDate(canPreviewFaculty ? d : clampMaxDateYmd(d, tomorrowIst));
       }
     });
-  }, [router, canPreviewFaculty, todayIst]);
+  }, [router, canPreviewFaculty, tomorrowIst]);
 
   useEffect(() => {
     if (!user || !canPreviewFaculty) return;
@@ -333,6 +355,7 @@ export default function TeacherPortalPage() {
 
   function openEodDrawer(t: DprTaskItem) {
     setEodTask(t);
+    setEodDrawerErr(null);
     setEodSlotStatus(t.eod_teaching_log?.eod_status || "COMPLETED");
     setTopicName(t.eod_teaching_log?.topic_name || "");
     setLectureNo(t.eod_teaching_log?.lecture_no || "");
@@ -349,6 +372,7 @@ export default function TeacherPortalPage() {
   async function submitEod(e: React.FormEvent) {
     e.preventDefault();
     if (!eodTask) return;
+    setEodDrawerErr(null);
     setBanner(null);
     try {
       await apiRequest(`/teacher/dpr-tasks/${eodTask.id}/eod`, {
@@ -374,10 +398,7 @@ export default function TeacherPortalPage() {
       setBanner({ type: "ok", text: "EOD Slot Report saved (Auto-Accepted)." });
       await loadAll();
     } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to submit EOD log.",
-      });
+      setEodDrawerErr(err instanceof Error ? err.message : "Failed to submit EOD log.");
     }
   }
 
@@ -435,6 +456,7 @@ export default function TeacherPortalPage() {
 
   function openResolutionModal(t: DprTaskItem) {
     setResTask(t);
+    setResDrawerErr(null);
     setResType(t.monitoring_log ? "TIMING_ERROR" : "SCHEDULE_ERROR");
     setResReason("");
     setReqStatus(t.monitoring_log?.status || "HELD");
@@ -446,6 +468,11 @@ export default function TeacherPortalPage() {
   async function submitResolution(e: React.FormEvent) {
     e.preventDefault();
     if (!resTask) return;
+    setResDrawerErr(null);
+    if (reqInTime && reqOutTime && reqOutTime <= reqInTime) {
+      setResDrawerErr("Actual Out time must be strictly after Actual In time.");
+      return;
+    }
     setResSubmitting(true);
     setBanner(null);
     try {
@@ -467,10 +494,7 @@ export default function TeacherPortalPage() {
       setBanner({ type: "ok", text: res.message });
       await loadAll();
     } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "Could not submit resolution request.",
-      });
+      setResDrawerErr(err instanceof Error ? err.message : "Could not submit resolution request.");
     } finally {
       setResSubmitting(false);
     }
@@ -533,7 +557,7 @@ export default function TeacherPortalPage() {
             </button>
             <input
               type="date"
-              max={!canPreviewFaculty ? todayIst : undefined}
+              max={!canPreviewFaculty ? tomorrowIst : undefined}
               value={date}
               onChange={(e) => selectScheduleDate(e.target.value)}
               className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
@@ -547,6 +571,17 @@ export default function TeacherPortalPage() {
                 Today
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => selectScheduleDate(tomorrowIst)}
+              className={`px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile shrink-0 ${
+                date === tomorrowIst
+                  ? "border-[#99A637] bg-[#99A637]/20 text-[#010440]"
+                  : "border-slate-200 bg-white text-[#010440] hover:border-[#3B4FBF]/45"
+              }`}
+            >
+              Tomorrow (Kal)
+            </button>
             {schedule?.faculty && !schedule?.future_locked && (
               <button
                 type="button"
@@ -580,7 +615,16 @@ export default function TeacherPortalPage() {
           badges={[
             { label: activeCampusCode, accent: "olive" },
             ...(activeFacultyCode ? [{ label: activeFacultyCode, accent: "cobalt" as const }] : []),
-            { label: isViewingToday ? "Today" : date < todayIst ? "Past History" : "Locked", accent: "dark" },
+            {
+              label: isViewingToday
+                ? "Today"
+                : date === tomorrowIst
+                ? "Tomorrow · Published"
+                : date < todayIst
+                ? "Past History"
+                : "Locked",
+              accent: "dark",
+            },
           ]}
           rightSlot={
             <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -722,7 +766,12 @@ export default function TeacherPortalPage() {
                 </div>
                 {eodWindow && (
                   <span className={canEditEod ? "font-semibold text-[#010440]" : "font-semibold text-rose-700"}>
-                    EOD ({date}): {canEditEod ? `Open till ${eodWindow.eod_deadline_label}` : "Locked at 12:00 AM"}
+                    EOD ({date}):{" "}
+                    {date > todayIst
+                      ? `Opens on ${date} (Read-Only Tomorrow)`
+                      : canEditEod
+                      ? `Open till ${eodWindow.eod_deadline_label}`
+                      : "Locked at 12:00 AM"}
                   </span>
                 )}
               </div>
@@ -754,10 +803,10 @@ export default function TeacherPortalPage() {
               <div className="card-clean rounded-xl p-8 text-center space-y-3 bg-white">
                 <Lock className="w-6 h-6 text-[#3B4FBF] mx-auto" />
                 <div className="text-sm font-bold text-[#010440]">
-                  Schedule for {schedule.schedule_date} unlocks on {formatShortIstDate(schedule.schedule_date)}
+                  Schedule for {schedule.schedule_date} unlocks closer to {formatShortIstDate(schedule.schedule_date)}
                 </div>
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Next-day timetables only appear on their active day (IST). You can view today ({todayIst}) or any past date in History.
+                  Teachers can view Today ({todayIst}) and Tomorrow&apos;s published timetable ({tomorrowIst}) plus Past History.
                 </p>
                 <div className="flex justify-center gap-2">
                   <button
@@ -790,10 +839,84 @@ export default function TeacherPortalPage() {
               </div>
             ) : (
               <>
+                {schedule.is_tomorrow_preview && (
+                  <div className="card-clean rounded-xl px-4 py-2.5 bg-[#EEF2FF]/70 border border-[#3B4FBF]/30 text-xs text-[#010440] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Tomorrow ({schedule.schedule_date}) · Published Schedule (Read-Only)</strong>{" "}
+                      — Only published classes &amp; breaks are shown. Floor logs, EOD, and Resolutions activate on {schedule.schedule_date}.
+                    </span>
+                  </div>
+                )}
+
+                {schedule.daily_pattern && schedule.daily_pattern.blocks.length > 0 && (
+                  <div className="card-clean rounded-xl p-3.5 bg-white space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#010440]">
+                        Full-Day Teaching Pattern ({formatShortIstDate(date)})
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600 tabular-nums">
+                        {schedule.daily_pattern.first_start && schedule.daily_pattern.last_end && (
+                          <span>
+                            Span:{" "}
+                            <strong className="text-[#010440]">
+                              {schedule.daily_pattern.first_start}–{schedule.daily_pattern.last_end}
+                            </strong>
+                          </span>
+                        )}
+                        <span>
+                          Classes:{" "}
+                          <strong className="text-[#010440]">{schedule.daily_pattern.class_slots_count}</strong>
+                        </span>
+                        <span>
+                          Lunch Window:{" "}
+                          <strong className="text-[#010440]">{schedule.daily_pattern.lunch_window}</strong>
+                        </span>
+                        {schedule.daily_pattern.morning_breaks.length > 0 && (
+                          <span>
+                            Morning Break:{" "}
+                            <strong className="text-[#010440]">
+                              {schedule.daily_pattern.morning_breaks.map((b) => b.window).join(", ")}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 ocs-scroll">
+                      {schedule.daily_pattern.blocks.map((blk, bi) => {
+                        const isLunch = blk.kind === "LUNCH_WINDOW";
+                        const isMornBreak = blk.kind === "MORNING_BREAK";
+                        const isFree = blk.kind === "FREE_WINDOW";
+                        return (
+                          <div
+                            key={`${blk.start}-${blk.end}-${bi}`}
+                            className={`shrink-0 px-2.5 py-1.5 rounded-[4px] border text-[11px] tabular-nums ${
+                              isLunch
+                                ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                : isMornBreak
+                                ? "bg-amber-50 border-amber-200 text-amber-900"
+                                : isFree
+                                ? "bg-slate-50 border-slate-200 text-slate-600"
+                                : "bg-[#EEF2FF]/60 border-[#3B4FBF]/30 text-[#010440]"
+                            }`}
+                          >
+                            <div className="font-mono font-bold text-[10px]">
+                              {blk.start}–{blk.end} ({blk.minutes}m)
+                            </div>
+                            <div className="font-medium truncate max-w-[160px]">
+                              {blk.label}
+                              {blk.campus_code ? ` · ${blk.campus_code}` : ""}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Mobile App Timeline Feed (Zero horizontal scroll needed on mobile phones) */}
                 <div className="md:hidden space-y-2.5">
                   {schedule.tasks.map((t) => {
-                    const clash = t.has_fac_clash || t.has_room_clash;
+                    const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
                     const latestObj = t.objections?.[0];
                     const isBreak = t.task_type === "LUNCH_BREAK";
                     const slotAllowRes =
@@ -958,7 +1081,7 @@ export default function TeacherPortalPage() {
                     </thead>
                     <tbody className="divide-y divide-[#CCD3D9]/60">
                       {schedule.tasks.map((t) => {
-                        const clash = t.has_fac_clash || t.has_room_clash;
+                        const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
                         const latestObj = t.objections?.[0];
                         const isBreak = t.task_type === "LUNCH_BREAK";
                         const slotAllowRes =
@@ -1010,7 +1133,9 @@ export default function TeacherPortalPage() {
                             </td>
 
                             <td className="px-3 py-2 whitespace-nowrap">
-                              {t.monitoring_log ? (
+                              {isBreak ? (
+                                <span className="text-slate-400">Break Window</span>
+                              ) : t.monitoring_log ? (
                                 <span
                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
                                     floorOk
@@ -1889,6 +2014,11 @@ export default function TeacherPortalPage() {
                 className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white disabled:bg-slate-100"
               />
             </div>
+            {eodDrawerErr && (
+              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {eodDrawerErr}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1995,6 +2125,12 @@ export default function TeacherPortalPage() {
                 className="w-full px-3 py-2 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
               />
             </div>
+
+            {resDrawerErr && (
+              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {resDrawerErr}
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button

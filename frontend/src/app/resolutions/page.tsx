@@ -52,6 +52,7 @@ export default function ResolutionsPage() {
   const [reqOutTime, setReqOutTime] = useState("");
   const [resReason, setResReason] = useState("");
   const [resSubmitting, setResSubmitting] = useState(false);
+  const [resSubmitErr, setResSubmitErr] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!user) return;
@@ -109,9 +110,17 @@ export default function ResolutionsPage() {
   async function submitDecision(e: React.FormEvent) {
     e.preventDefault();
     if (!reviewObj) return;
+    if (decision === "APPROVE" && adjIn && adjOut && adjOut <= adjIn) {
+      setResolveErr("Verified Out time must be strictly after Verified In time.");
+      return;
+    }
     setResolveErr(null);
     try {
-      const res = await apiRequest<{ success: boolean; message: string }>(
+      const res = await apiRequest<{
+        success: boolean;
+        message: string;
+        data?: { clash_warning?: { has_clash?: boolean } | null };
+      }>(
         `/admin/resolutions/${reviewObj.id}/resolve`,
         {
           method: "POST",
@@ -125,7 +134,10 @@ export default function ResolutionsPage() {
         }
       );
       setReviewObj(null);
-      setBanner({ type: "ok", text: res.message });
+      setBanner({
+        type: res.data?.clash_warning?.has_clash ? "err" : "ok",
+        text: res.message,
+      });
       await loadData();
     } catch (err) {
       setResolveErr(err instanceof Error ? err.message : "Resolution save failed.");
@@ -134,6 +146,11 @@ export default function ResolutionsPage() {
 
   async function submitTeacherResolution(e: React.FormEvent) {
     e.preventDefault();
+    setResSubmitErr(null);
+    if (reqInTime && reqOutTime && reqOutTime <= reqInTime) {
+      setResSubmitErr("Actual Out time must be strictly after Actual In time.");
+      return;
+    }
     setResSubmitting(true);
     try {
       const res = await apiRequest<{ success: boolean; message: string }>("/teacher/resolutions", {
@@ -150,13 +167,11 @@ export default function ResolutionsPage() {
       });
       setSubmitDrawerOpen(false);
       setResReason("");
+      setResSubmitErr(null);
       setBanner({ type: "ok", text: res.message });
       await loadData();
     } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to submit resolution request.",
-      });
+      setResSubmitErr(err instanceof Error ? err.message : "Failed to submit resolution request.");
     } finally {
       setResSubmitting(false);
     }
@@ -202,6 +217,7 @@ export default function ResolutionsPage() {
                   setSelectedTaskId(eligible ? String(eligible.id) : "");
                   setReqInTime(eligible?.start_time || "");
                   setReqOutTime(eligible?.end_time || "");
+                  setResSubmitErr(null);
                   setSubmitDrawerOpen(true);
                 }}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
@@ -584,6 +600,12 @@ export default function ResolutionsPage() {
               className="w-full px-3 py-2 border border-slate-200 rounded-[4px]"
             />
           </label>
+
+          {resSubmitErr && (
+            <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              {resSubmitErr}
+            </div>
+          )}
 
           <div className="flex justify-end gap-2 pt-1">
             <button

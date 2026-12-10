@@ -46,6 +46,9 @@ export default function FacultyDprPage() {
   const [startTime, setStartTime] = useState("16:00");
   const [endTime, setEndTime] = useState("17:30");
   const [batchDisplay, setBatchDisplay] = useState("Offline Doubt Clearing");
+  const [allowClash, setAllowClash] = useState(false);
+  const [clashWarning, setClashWarning] = useState<string | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -122,9 +125,57 @@ export default function FacultyDprPage() {
     };
   }, [user, selectedFacultyId, date, loadDpr]);
 
+  useEffect(() => {
+    if (!user || !selectedFacultyId || !campusId || !startTime || !endTime || startTime >= endTime) {
+      const clearTimer = setTimeout(() => setClashWarning(null), 0);
+      return () => clearTimeout(clearTimer);
+    }
+    const timer = setTimeout(() => {
+      apiRequest<{
+        success: boolean;
+        data: {
+          has_clash?: boolean;
+          faculty_clashes?: Array<{ start_time?: string; end_time?: string; campus_code?: string | null }>;
+          batch_clashes?: Array<{ start_time?: string; end_time?: string; batch_display?: string | null }>;
+        };
+      }>("/ocs/slots/check-clash", {
+        method: "POST",
+        body: JSON.stringify({
+          schedule_date: date,
+          faculty_id: selectedFacultyId,
+          campus_id: campusId,
+          batch_display: batchDisplay || null,
+          start_time: startTime,
+          end_time: endTime,
+          task_type: taskType,
+        }),
+      })
+        .then((res) => {
+          if (!res.data?.has_clash) {
+            setClashWarning(null);
+            return;
+          }
+          const parts: string[] = [];
+          (res.data.faculty_clashes || []).forEach((c) => {
+            parts.push(`Faculty overlap ${c.start_time || ""}-${c.end_time || ""} at ${c.campus_code || "campus"}`);
+          });
+          (res.data.batch_clashes || []).forEach((b) => {
+            parts.push(`Batch ${b.batch_display || ""} overlap ${b.start_time || ""}-${b.end_time || ""}`);
+          });
+          setClashWarning(parts.join(" · ") || "Time overlap detected on selected date.");
+        })
+        .catch(() => {});
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [user, selectedFacultyId, date, campusId, taskType, startTime, endTime, batchDisplay]);
+
   async function addManualTask(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedFacultyId) return;
+    if (startTime >= endTime) {
+      setFormMsg("End time must be strictly after Start time.");
+      return;
+    }
     setFormMsg(null);
     try {
       await apiRequest(`/faculty/${selectedFacultyId}/dpr-tasks`, {
@@ -136,8 +187,10 @@ export default function FacultyDprPage() {
           start_time: startTime,
           end_time: endTime,
           batch_display: batchDisplay,
+          allow_clash: allowClash,
         }),
       });
+      setAllowClash(false);
       setFormMsg("Added duty task to faculty DPR.");
       await loadDpr();
     } catch (err) {
@@ -152,6 +205,8 @@ export default function FacultyDprPage() {
   async function removeManualTask(taskId: number) {
     try {
       await apiRequest(`/dpr-tasks/${taskId}`, { method: "DELETE" });
+      setPendingDeleteId(null);
+      setFormMsg("Removed manual duty slot.");
       await loadDpr();
     } catch (err) {
       setFormMsg(err instanceof Error ? err.message : "Delete failed.");
@@ -162,8 +217,18 @@ export default function FacultyDprPage() {
     return <LoadingState label="Loading Faculty DPR workspace..." />;
   }
 
-  const rulerStart = 360;
-  const rulerSpan = 900;
+  const allTaskMins = (dpr?.tasks || []).flatMap((t) => [toMins(t.start_time), toMins(t.end_time)]);
+  const minTaskMin = allTaskMins.length > 0 ? Math.min(...allTaskMins) : 360;
+  const maxTaskMin = allTaskMins.length > 0 ? Math.max(...allTaskMins) : 1260;
+  const rulerStart = Math.max(0, Math.min(360, Math.floor(minTaskMin / 60) * 60));
+  const rulerEnd = Math.min(1440, Math.max(1260, Math.ceil(maxTaskMin / 60) * 60));
+  const rulerSpan = Math.max(60, rulerEnd - rulerStart);
+  const fmtRuler = (m: number) => {
+    const h = Math.floor(m / 60) % 24;
+    const ampm = h >= 12 ? "PM" : "AM";
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${String(h12).padStart(2, "0")}:00 ${ampm}`;
+  };
 
   return (
     <AppShell
@@ -355,10 +420,10 @@ export default function FacultyDprPage() {
                 {/* Shift Timeline Ruler */}
                 <div className="pt-3 border-t border-slate-200/50">
                   <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1.5 font-mono tabular-nums">
-                    <span>06:00 AM</span>
-                    <span>12:00 PM</span>
-                    <span>06:00 PM</span>
-                    <span>09:00 PM</span>
+                    <span>{fmtRuler(rulerStart)}</span>
+                    <span>{fmtRuler(Math.round(rulerStart + rulerSpan * 0.33))}</span>
+                    <span>{fmtRuler(Math.round(rulerStart + rulerSpan * 0.67))}</span>
+                    <span>{fmtRuler(rulerEnd)}</span>
                   </div>
                   <div className="relative h-9 bg-[#F6F8FA] rounded-lg border border-slate-200 overflow-hidden">
                     {dpr.tasks.map((t) => {
@@ -373,7 +438,7 @@ export default function FacultyDprPage() {
                         1.4,
                         Math.min(100 - leftPct, ((e - s) / rulerSpan) * 100)
                       );
-                      const clash = t.has_fac_clash || t.has_room_clash;
+                      const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
                       const bg = clash
                         ? "bg-rose-600/85 border-rose-800"
                         : t.task_type === "OFFLINE_CLASS"
@@ -466,14 +531,33 @@ export default function FacultyDprPage() {
                         </div>
 
                         {!t.ocs_slot_id && (
-                          <button
-                            type="button"
-                            onClick={() => removeManualTask(t.id)}
-                            title="Delete manual non-OCS slot"
-                            className="p-2 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          pendingDeleteId === t.id ? (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void removeManualTask(t.id)}
+                                className="px-2 py-1 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteId(null)}
+                                className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteId(t.id)}
+                              title="Delete manual non-OCS slot"
+                              className="p-2 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
                         )}
                       </div>
                     );
@@ -542,6 +626,19 @@ export default function FacultyDprPage() {
                   placeholder="Task / description"
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
                 />
+                {clashWarning && (
+                  <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1.5">
+                    <div className="font-semibold">⚠ {clashWarning}</div>
+                    <label className="inline-flex items-center gap-2 font-semibold text-[#010440]">
+                      <input
+                        type="checkbox"
+                        checked={allowClash}
+                        onChange={(e) => setAllowClash(e.target.checked)}
+                      />
+                      Admin Override (Allow overlap &amp; deduct double credit)
+                    </label>
+                  </div>
+                )}
                 {formMsg && <p className="text-xs text-[#3B4FBF] font-medium">{formMsg}</p>}
               </form>
             </>

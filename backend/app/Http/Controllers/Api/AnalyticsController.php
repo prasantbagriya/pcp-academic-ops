@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ScheduleStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Campus;
 use App\Models\FacultyDprTask;
@@ -11,7 +12,9 @@ use App\Models\ImportRun;
 use App\Models\NotificationLog;
 use App\Models\SchedulePublication;
 use App\Services\DutyHoursCalculatorService;
+use App\Services\FloorAccountabilityReportService;
 use App\Services\LegacyDprExcelImporter;
+use App\Services\ReportBuilderService;
 use App\Services\SchedulePublicationService;
 use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +29,8 @@ final class AnalyticsController extends Controller
         private readonly DutyHoursCalculatorService $dutyService,
         private readonly LegacyDprExcelImporter $importer,
         private readonly SchedulePublicationService $publicationService,
+        private readonly ReportBuilderService $reportBuilder,
+        private readonly FloorAccountabilityReportService $floorReportService,
     ) {}
 
     public function daily(Request $request): JsonResponse
@@ -49,7 +54,9 @@ final class AnalyticsController extends Controller
             ->with(['faculty', 'campus', 'building', 'room'])
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->where(function ($q): void {
-                $q->where('has_fac_clash', true)->orWhere('has_room_clash', true);
+                $q->where('has_fac_clash', true)
+                    ->orWhere('has_room_clash', true)
+                    ->orWhere('has_batch_clash', true);
             })
             ->orderBy('start_time');
         $clashes = DateFilter::eq($clashesQuery, 'schedule_date', $date)
@@ -62,10 +69,12 @@ final class AnalyticsController extends Controller
                 'campus_code' => $t->campus?->code,
                 'building_code' => $t->building?->code,
                 'room_no' => $t->room?->room_no,
+                'batch_display' => $t->batch_display,
                 'task_type' => $t->task_type->value,
                 'time' => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5),
                 'has_fac_clash' => $t->has_fac_clash,
                 'has_room_clash' => $t->has_room_clash,
+                'has_batch_clash' => (bool) $t->has_batch_clash,
                 'clash_details' => $t->clash_details,
             ])
             ->values()
@@ -208,6 +217,9 @@ final class AnalyticsController extends Controller
         }
 
         $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $facultyFilterId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
+        $buildingFilterId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
+        $buildingInchargeUserId = $request->filled('building_incharge_user_id') ? (int) $request->query('building_incharge_user_id') : null;
         $date = (string) ($request->query('date') ?? $request->query('date_to') ?? now('Asia/Kolkata')->toDateString());
         $from = (string) ($request->query('date_from') ?? $date);
         $to = (string) ($request->query('date_to') ?? $date);
@@ -215,11 +227,26 @@ final class AnalyticsController extends Controller
             [$from, $to] = [$to, $from];
         }
 
-        $analytics = $this->dutyService->buildDailyAnalytics($to, $effectiveCampusId);
+        $overview = $this->reportBuilder->buildOverview($user, [
+            'scope' => $request->query('scope', $facultyFilterId ? 'INDIVIDUAL' : 'ALL'),
+            'faculty_id' => $facultyFilterId,
+            'campus_id' => $effectiveCampusId,
+            'date_from' => $from,
+            'date_to' => $to,
+        ]);
+
+        $analytics = $from === $to
+            ? $this->dutyService->buildDailyAnalytics($to, $effectiveCampusId, $facultyFilterId)
+            : null;
+        $dailyByFac = $analytics !== null
+            ? collect($analytics['faculty_audits'])->keyBy('faculty_id')
+            : collect();
 
         $tasksQuery = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'creditCampus', 'building', 'room'])
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when($facultyFilterId !== null, fn ($q) => $q->where('faculty_id', $facultyFilterId))
             ->orderBy('schedule_date')
             ->orderBy('campus_id')
             ->orderBy('start_time');
@@ -240,24 +267,26 @@ final class AnalyticsController extends Controller
         $sheet1 = $spreadsheet->getActiveSheet();
         $sheet1->setTitle('FACULTY_AUDIT');
         $sheet1->fromArray(
-            [['Emp Code', 'Code', 'Name', 'Home Campus', 'Credit Campuses', 'Tasks', 'Effective Hrs', 'Norm Mins', 'Deficit Mins', 'Category', 'Clash?']],
+            [['Emp Code', 'Code', 'Name', 'Home Campus', 'Days', 'Tasks', 'Held', 'Sched Hrs', 'Credited Hrs', 'Norm Hrs', 'Clashes', 'Status']],
             null,
             'A1',
         );
         $r = 2;
-        foreach ($analytics['faculty_audits'] as $row) {
+        foreach ($overview['tables']['all_faculty_summary'] as $row) {
+            $dayRow = $dailyByFac->get($row['faculty_id']);
             $sheet1->fromArray([[
                 $sanitizeFormula($row['emp_code'] ?? ''),
                 $sanitizeFormula($row['faculty_code']),
                 $sanitizeFormula($row['name']),
-                $sanitizeFormula($row['home_campus'] ?? ''),
-                $sanitizeFormula(implode(', ', $row['credit_campuses'])),
-                $row['task_count'],
-                $row['effective_duty_hours'],
-                $row['norm_minutes'],
-                $row['deficit_minutes'],
-                $sanitizeFormula($row['low_duty_category'] ?? 'OK'),
-                $row['has_clash'] ? 'YES' : 'NO',
+                $sanitizeFormula($row['home_campus_code'] ?? ''),
+                $row['active_days'] ?? 1,
+                $row['tasks_count'],
+                $row['held_count'],
+                $row['scheduled_hours'],
+                $row['credited_hours'],
+                $row['norm_hours'],
+                $row['clash_count'],
+                $sanitizeFormula($dayRow['low_duty_category'] ?? $row['compliance_status']),
             ]], null, "A{$r}");
             $r++;
         }
@@ -265,7 +294,7 @@ final class AnalyticsController extends Controller
         $sheet2 = $spreadsheet->createSheet();
         $sheet2->setTitle('ALL_TASKS');
         $sheet2->fromArray(
-            [['ID', 'Date', 'Campus', 'Credit Campus', 'Building', 'Room', 'Task Type', 'Start', 'End', 'Min', 'Faculty Code', 'Faculty Name', 'Batch', 'FAC Clash', 'Room Clash']],
+            [['ID', 'Date', 'Campus', 'Credit Campus', 'Building', 'Room', 'Task Type', 'Start', 'End', 'Min', 'Faculty Code', 'Faculty Name', 'Batch', 'FAC Clash', 'Room Clash', 'Batch Clash']],
             null,
             'A1',
         );
@@ -287,8 +316,107 @@ final class AnalyticsController extends Controller
                 $sanitizeFormula($t->batch_display),
                 $t->has_fac_clash ? 'CLASH' : '',
                 $t->has_room_clash ? 'CLASH' : '',
+                $t->has_batch_clash ? 'CLASH' : '',
             ]], null, "A{$r}");
             $r++;
+        }
+
+        $oversight = $this->floorReportService->buildWeeklyReport(
+            viewer: $user,
+            dateFrom: $from,
+            dateTo: $to,
+            buildingFilterId: $buildingFilterId,
+            campusFilterId: $effectiveCampusId,
+            buildingInchargeUserId: $buildingInchargeUserId,
+            fullLedger: true,
+        );
+
+        if (! empty($oversight['floor_incharges_comparison'])) {
+            $sheet3 = $spreadsheet->createSheet();
+            $sheet3->setTitle('FLOOR_MANAGERS');
+            $sheet3->fromArray(
+                [['Floor Manager', 'Campus', 'Building', 'Floor Scope', 'Assigned Slots', 'Completed', 'Not Submitted', 'Out Pending', 'Floor Defaults', 'Warnings Issued', 'Resolutions', 'Wrong Time', 'Compliance %', 'Accuracy %']],
+                null,
+                'A1',
+            );
+            $r = 2;
+            foreach ($oversight['floor_incharges_comparison'] as $fi) {
+                $sheet3->fromArray([[
+                    $sanitizeFormula($fi['incharge']['name'] ?? ''),
+                    $sanitizeFormula($fi['incharge']['campus_code'] ?? ''),
+                    $sanitizeFormula($fi['incharge']['building_code'] ?? ''),
+                    $sanitizeFormula($fi['incharge']['floor_label'] ?? ''),
+                    $fi['kpis']['total_assigned_slots'] ?? 0,
+                    $fi['kpis']['completed_submissions_count'] ?? 0,
+                    $fi['kpis']['not_submitted_count'] ?? 0,
+                    $fi['kpis']['missing_exit_count'] ?? 0,
+                    $fi['kpis']['floor_defaults_count'] ?? 0,
+                    $fi['kpis']['warnings_issued_count'] ?? 0,
+                    $fi['kpis']['resolutions_raised_count'] ?? 0,
+                    $fi['kpis']['timing_objections_count'] ?? 0,
+                    $fi['kpis']['compliance_rate_pct'] ?? 100,
+                    $fi['kpis']['accuracy_rate_pct'] ?? 100,
+                ]], null, "A{$r}");
+                $r++;
+            }
+        }
+
+        if (! empty($oversight['building_incharges_comparison'])) {
+            $sheet4 = $spreadsheet->createSheet();
+            $sheet4->setTitle('BUILDING_MANAGERS');
+            $sheet4->fromArray(
+                [['Building Manager', 'Assigned Buildings', 'Floor Team', 'Assigned Slots', 'Completed', 'Not Submitted', 'Out Pending', 'Floor Defaults', 'Warnings Issued', 'Building Warnings', 'Resolutions', 'Compliance %', 'Accuracy %']],
+                null,
+                'A1',
+            );
+            $r = 2;
+            foreach ($oversight['building_incharges_comparison'] as $bi) {
+                $sheet4->fromArray([[
+                    $sanitizeFormula($bi['incharge']['name'] ?? ''),
+                    $sanitizeFormula(implode(', ', array_column($bi['assigned_buildings'] ?? [], 'code'))),
+                    $bi['floor_incharges_count'] ?? 0,
+                    $bi['kpis']['total_assigned_slots'] ?? 0,
+                    $bi['kpis']['completed_submissions_count'] ?? 0,
+                    $bi['kpis']['not_submitted_count'] ?? 0,
+                    $bi['kpis']['missing_exit_count'] ?? 0,
+                    $bi['kpis']['floor_defaults_count'] ?? 0,
+                    $bi['kpis']['warnings_issued_count'] ?? 0,
+                    $bi['warnings_received_count'] ?? 0,
+                    $bi['kpis']['resolutions_raised_count'] ?? 0,
+                    $bi['kpis']['compliance_rate_pct'] ?? 100,
+                    $bi['kpis']['accuracy_rate_pct'] ?? 100,
+                ]], null, "A{$r}");
+                $r++;
+            }
+        }
+
+        if (! empty($oversight['building_summary'])) {
+            $sheet5 = $spreadsheet->createSheet();
+            $sheet5->setTitle('BUILDING_SUMMARY');
+            $sheet5->fromArray(
+                [['Campus', 'Building Code', 'Building Name', 'Floor Managers', 'Assigned Slots', 'Completed', 'Not Submitted', 'Out Pending', 'Floor Defaults', 'Warnings', 'Resolutions', 'Compliance %', 'Accuracy %']],
+                null,
+                'A1',
+            );
+            $r = 2;
+            foreach ($oversight['building_summary'] as $b) {
+                $sheet5->fromArray([[
+                    $sanitizeFormula($b['campus_code'] ?? ''),
+                    $sanitizeFormula($b['building_code'] ?? ''),
+                    $sanitizeFormula($b['building_name'] ?? ''),
+                    $b['floor_incharges_count'] ?? 0,
+                    $b['kpis']['total_assigned_slots'] ?? 0,
+                    $b['kpis']['completed_submissions_count'] ?? 0,
+                    $b['kpis']['not_submitted_count'] ?? 0,
+                    $b['kpis']['missing_exit_count'] ?? 0,
+                    $b['kpis']['floor_defaults_count'] ?? 0,
+                    $b['kpis']['warnings_issued_count'] ?? 0,
+                    $b['kpis']['resolutions_raised_count'] ?? 0,
+                    $b['kpis']['compliance_rate_pct'] ?? 100,
+                    $b['kpis']['accuracy_rate_pct'] ?? 100,
+                ]], null, "A{$r}");
+                $r++;
+            }
         }
 
         $rangeTag = $from !== $to ? "{$from}_to_{$to}" : $to;

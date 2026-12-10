@@ -23,6 +23,7 @@ final class PunctualityGovernanceService
         private readonly ClashDetectionService $clashService,
         private readonly ResolutionWindowService $windowService,
         private readonly DualNotificationService $notificationService,
+        private readonly CrossWingBreakAnalysisService $breakAnalysisService,
     ) {}
 
     /**
@@ -115,13 +116,11 @@ final class PunctualityGovernanceService
         }
 
         // 3. Rolling Weekly Multi-Day Cumulative Flag (default: >= 3 late days / >= 8m total)
-        $weekTasks = FacultyDprTask::query()
+        $weekTasksQuery = FacultyDprTask::query()
             ->with('monitoringLog')
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', '>=', $win['week_start'])
-            ->whereDate('schedule_date', '<=', $win['week_end'])
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->get();
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+        $weekTasks = DateFilter::range($weekTasksQuery, 'schedule_date', $win['week_start'], $win['week_end'])->get();
 
         $lateDates = [];
         $weeklyLateTotal = 0;
@@ -351,23 +350,17 @@ final class PunctualityGovernanceService
                 $dateStr,
             )->get();
 
-        $lunchTasks = $dayTasks->filter(fn (FacultyDprTask $dt): bool => $dt->task_type === TaskType::LUNCH_BREAK);
-        if ($lunchTasks->isNotEmpty()) {
-            /** @var FacultyDprTask $lunch */
-            $lunch = $lunchTasks->sortBy('start_time')->first();
-            $lunchStart = $this->clashService->toMinutes((string) $lunch->start_time);
-            $lunchEnd = $this->clashService->toMinutes((string) $lunch->end_time);
-        } else {
-            $lunchStart = $this->clashService->toMinutes($policy->lunch_window_start.':00');
-            $lunchEnd = $this->clashService->toMinutes($policy->lunch_window_end.':00');
-        }
+        $resolvedLunch = $this->breakAnalysisService->resolveLunchWindow($dayTasks, $policy);
+        $lunchStart = $resolvedLunch['start'];
+        $lunchEnd = $resolvedLunch['end'];
+        $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
 
         $dutyTasks = $dayTasks
             ->filter(fn (FacultyDprTask $dt): bool => $dt->task_type->countsTowardDutyHours())
             ->sortBy('start_time')
             ->values();
 
-        $hasMorningWork = $lunchTasks->isNotEmpty() || $dutyTasks->contains(
+        $hasMorningWork = $hasExplicitLunch || $dutyTasks->contains(
             fn (FacultyDprTask $dt): bool => $this->clashService->toMinutes((string) $dt->end_time) <= $lunchEnd
         );
 

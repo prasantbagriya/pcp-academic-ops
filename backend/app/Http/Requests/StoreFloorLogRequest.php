@@ -35,6 +35,7 @@ final class StoreFloorLogRequest extends FormRequest
             'teacher_arrived_at' => ['nullable', 'date_format:H:i'],
             'delay_reason' => ['nullable', 'string', 'max:255'],
             'floor_miss_reason' => ['nullable', 'string', 'max:500'],
+            'allow_clash' => ['nullable', 'boolean'],
         ];
     }
 }

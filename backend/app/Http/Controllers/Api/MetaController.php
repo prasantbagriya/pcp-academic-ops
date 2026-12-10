@@ -109,15 +109,17 @@ final class MetaController extends Controller
 
         $todayIst = now('Asia/Kolkata')->toDateString();
         $datesQuery = FacultyDprTask::query()
-            ->selectRaw('DATE(schedule_date) as d');
+            ->select('schedule_date');
         if (! $user->hasPermission('ocs_scheduler')) {
             DateFilter::lte($datesQuery, 'schedule_date', $todayIst);
         }
         $availableDates = $datesQuery
             ->distinct()
-            ->orderByDesc('d')
+            ->orderByDesc('schedule_date')
             ->limit(30)
-            ->pluck('d')
+            ->pluck('schedule_date')
+            ->map(static fn ($d): string => substr((string) $d, 0, 10))
+            ->unique()
             ->values()
             ->all();
 

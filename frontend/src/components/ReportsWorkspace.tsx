@@ -394,10 +394,17 @@ export function ReportsWorkspace({
   const [floorOversightLoading, setFloorOversightLoading] = useState(false);
   const [oversightBuildingId, setOversightBuildingId] = useState<number>(0);
   const [oversightFloorUserId, setOversightFloorUserId] = useState<number>(0);
+  const [oversightBiUserId, setOversightBiUserId] = useState<number>(0);
   const [tableSearch, setTableSearch] = useState<string>("");
+  const [debouncedTableSearch, setDebouncedTableSearch] = useState<string>("");
   const [facultyComplianceFilter, setFacultyComplianceFilter] = useState<
     "ALL" | "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT"
   >("ALL");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedTableSearch(tableSearch), 180);
+    return () => clearTimeout(t);
+  }, [tableSearch]);
 
   const effectiveFacultyId = forcedFacultyId
     ? String(forcedFacultyId)
@@ -458,21 +465,21 @@ export function ReportsWorkspace({
       const qs = new URLSearchParams();
       if (dateFrom) qs.set("date_from", dateFrom);
       if (dateTo) qs.set("date_to", dateTo);
+      if (campusId) qs.set("campus_id", campusId);
       if (oversightBuildingId > 0) qs.set("building_id", String(oversightBuildingId));
       if (oversightFloorUserId > 0) qs.set("floor_user_id", String(oversightFloorUserId));
+      if (oversightBiUserId > 0) qs.set("building_incharge_user_id", String(oversightBiUserId));
       const res = await apiRequest<{
         success: boolean;
         data: FloorBuildingOversightPayload;
       }>(`/reports/floor-building?${qs.toString()}`);
       setFloorOversight(res.data);
-      if (res.data.week_start) setDateFrom((prev) => prev || res.data.week_start);
-      if (res.data.week_end) setDateTo((prev) => prev || res.data.week_end);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load floor & building report.");
     } finally {
       setFloorOversightLoading(false);
     }
-  }, [canFloorBuilding, dateFrom, dateTo, oversightBuildingId, oversightFloorUserId]);
+  }, [canFloorBuilding, dateFrom, dateTo, campusId, oversightBuildingId, oversightFloorUserId, oversightBiUserId]);
 
   useEffect(() => {
     if (!canFloorBuilding) return;
@@ -513,7 +520,7 @@ export function ReportsWorkspace({
     }
   }
 
-  const queryTerm = tableSearch.trim().toLowerCase();
+  const queryTerm = debouncedTableSearch.trim().toLowerCase();
 
   const filteredFacultyRows = useMemo(() => {
     if (!data) return [];
@@ -627,8 +634,8 @@ export function ReportsWorkspace({
   );
 
   const todayIst = getTodayIstYmd();
-  const activeDateFrom = dateFrom || data?.date_from || todayIst;
-  const activeDateTo = dateTo || data?.date_to || todayIst;
+  const activeDateFrom = dateFrom || data?.date_from || floorOversight?.week_start || todayIst;
+  const activeDateTo = dateTo || data?.date_to || floorOversight?.week_end || todayIst;
 
   const exportParams = {
     scope: !canAllFaculty || forcedFacultyId || scope === "INDIVIDUAL" ? "INDIVIDUAL" : "ALL",
@@ -903,7 +910,11 @@ export function ReportsWorkspace({
                     type="button"
                     onClick={() =>
                       void runDownload(() =>
-                        downloadExcelExport(activeDateTo, activeDateFrom, activeDateTo)
+                        downloadExcelExport(activeDateTo, activeDateFrom, activeDateTo, {
+                          ...exportParams,
+                          buildingId: oversightBuildingId > 0 ? oversightBuildingId : undefined,
+                          buildingInchargeUserId: oversightBiUserId > 0 ? oversightBiUserId : undefined,
+                        })
                       )
                     }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
@@ -1148,6 +1159,12 @@ export function ReportsWorkspace({
                       onSelectBuildingId={setOversightBuildingId}
                       selectedFloorUserId={oversightFloorUserId}
                       onSelectFloorUserId={setOversightFloorUserId}
+                      selectedBuildingInchargeId={oversightBiUserId}
+                      onSelectBuildingInchargeId={setOversightBiUserId}
+                      campusId={campusId}
+                      dateFrom={activeDateFrom}
+                      dateTo={activeDateTo}
+                      canExportExcel={canExportExcel}
                       onWarningIssued={() => void loadFloorOversight()}
                     />
                   ) : (
@@ -1159,12 +1176,26 @@ export function ReportsWorkspace({
                   )
                 ) : !data || !k ? null : currentTab === "late_flags" ? (
                   data.punctuality_governance ? (
-                    <AdminPunctualityFlagsPanel
-                      governance={data.punctuality_governance}
-                      facultyOptions={data.faculty_options || []}
-                      canEditSettings={userHasPermission(user, "user_access_management")}
-                      onReload={loadReport}
-                    />
+                    <div className="space-y-3">
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void runDownload(() => downloadReportCsv("late_flags", exportParams))
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Export Late Flags CSV
+                        </button>
+                      </div>
+                      <AdminPunctualityFlagsPanel
+                        governance={data.punctuality_governance}
+                        facultyOptions={data.faculty_options || []}
+                        canEditSettings={userHasPermission(user, "user_access_management")}
+                        onReload={loadReport}
+                      />
+                    </div>
                   ) : null
                 ) : currentTab === "visuals" ? (
                   <div className="space-y-4">

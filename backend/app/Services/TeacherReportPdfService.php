@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\ScheduleStatus;
+use App\Enums\TaskType;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
@@ -33,7 +34,8 @@ final class TeacherReportPdfService
     ): array {
         $faculty->loadMissing(['homeCampus']);
 
-        $anchorDate = Carbon::canBeCreatedFromFormat($date, 'Y-m-d') ? $date : now('Asia/Kolkata')->toDateString();
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $anchorDate = Carbon::canBeCreatedFromFormat($date, 'Y-m-d') ? $date : $todayIst;
         $resolvedTo = $dateTo !== null && Carbon::canBeCreatedFromFormat($dateTo, 'Y-m-d') ? $dateTo : $anchorDate;
         $resolvedFrom = $dateFrom !== null && Carbon::canBeCreatedFromFormat($dateFrom, 'Y-m-d') ? $dateFrom : $resolvedTo;
         if ($resolvedFrom > $resolvedTo) {
@@ -46,6 +48,7 @@ final class TeacherReportPdfService
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($teacherSelfView && $resolvedTo > $todayIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
         $dailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
 
@@ -55,40 +58,52 @@ final class TeacherReportPdfService
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
             ->orderBy('start_time');
-        $periodTasks = DateFilter::range($periodQuery, 'schedule_date', $resolvedFrom, $resolvedTo)->get();
+        $periodTasks = DateFilter::range($periodQuery, 'schedule_date', $resolvedFrom, $resolvedTo)
+            ->get()
+            ->filter(fn (FacultyDprTask $t): bool => ! $teacherSelfView || $t->schedule_date->toDateString() <= $todayIst || $t->status === ScheduleStatus::PUBLISHED)
+            ->values();
 
+        $reportablePeriodTasks = $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
         $periodSummary = [
-            'tasks_count' => $periodTasks->count(),
-            'held_count' => $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count(),
-            'eod_count' => $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count(),
-            'scheduled_hours' => round(((int) $periodTasks->sum('duration_minutes')) / 60, 2),
-            'credited_hours' => round(((int) $periodTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0))) / 60, 2),
+            'tasks_count' => $reportablePeriodTasks->count(),
+            'held_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count(),
+            'eod_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count(),
+            'scheduled_hours' => round(((int) $reportablePeriodTasks->sum('duration_minutes')) / 60, 2),
+            'credited_hours' => round(((int) $reportablePeriodTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0))) / 60, 2),
         ];
 
         $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, null, $faculty->id);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         if ($teacherSelfView && is_array($dailySummary)) {
-            $pureMins = (int) ($dailySummary['pure_class_minutes'] ?? $dailySummary['effective_duty_minutes'] ?? 0);
+            $pureMins = $resolvedTo > $todayIst
+                ? (int) $dailyTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())->sum('duration_minutes')
+                : (int) ($dailySummary['pure_class_minutes'] ?? $dailySummary['effective_duty_minutes'] ?? 0);
             $dailySummary['effective_duty_minutes'] = $pureMins;
             $dailySummary['effective_duty_hours'] = round($pureMins / 60, 2);
             $dailySummary['gap_credit_minutes'] = 0;
+            $auditedNorm = (bool) ($dailySummary['audited_for_norm'] ?? false);
+            $normMins = (int) ($dailySummary['norm_minutes'] ?? 0);
+            $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
+            $dailySummary['deficit_minutes'] = $defMin;
+            $dailySummary['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $weekTasks = FacultyDprTask::query()
+        $weekTasksQuery = FacultyDprTask::query()
             ->with(['monitoringLog', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', '>=', $window['week_start'])
-            ->whereDate('schedule_date', '<=', $window['week_end'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $weekTasks = DateFilter::range($weekTasksQuery, 'schedule_date', $window['week_start'], $window['week_end'])
+            ->get()
+            ->filter(fn (FacultyDprTask $t): bool => ! $teacherSelfView || $t->schedule_date->toDateString() <= $todayIst || $t->status === ScheduleStatus::PUBLISHED)
+            ->values();
 
         $weeklyDays = [];
         $cursor = Carbon::createFromFormat('Y-m-d', $window['week_start'], 'Asia/Kolkata');
         for ($i = 0; $i < 7; $i++) {
             $dayStr = $cursor->toDateString();
-            $dayTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $dayStr);
+            $dayTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $dayStr && $t->task_type !== TaskType::LUNCH_BREAK);
             $heldCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
             $creditMins = $dayTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
             $scheduledMins = $dayTasks->sum('duration_minutes');
@@ -118,11 +133,10 @@ final class TeacherReportPdfService
             ->limit(25)
             ->get();
 
-        $dailyEodReport = TeacherDailyEodReport::query()
+        $dailyEodQuery = TeacherDailyEodReport::query()
             ->with('submittedBy:id,name,role')
-            ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $resolvedTo)
-            ->first();
+            ->where('faculty_id', $faculty->id);
+        $dailyEodReport = DateFilter::eq($dailyEodQuery, 'schedule_date', $resolvedTo)->first();
 
         return [
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',

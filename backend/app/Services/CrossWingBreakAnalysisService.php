@@ -13,6 +13,60 @@ final class CrossWingBreakAnalysisService
 {
     public function __construct(private readonly ClashDetectionService $clashService) {}
 
+    public function resolveLunchWindow(Collection $dayTasks, OperationalPolicy $policy): array
+    {
+        $policyStart = $this->clashService->toMinutes($policy->lunch_window_start.':00');
+        $policyEnd = $this->clashService->toMinutes($policy->lunch_window_end.':00');
+
+        $lunchTasks = $dayTasks
+            ->filter(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::LUNCH_BREAK)
+            ->sortBy('start_time')
+            ->values();
+
+        $explicitLunch = null;
+        $morningBreaks = [];
+
+        foreach ($lunchTasks as $lt) {
+            $ls = $this->clashService->toMinutes((string) $lt->start_time);
+            $le = $this->clashService->toMinutes((string) $lt->end_time);
+            $labelText = strtoupper(trim((string) ($lt->batch_display.' '.$lt->short_class_label.' '.$lt->subject)));
+
+            $isExplicitLunchLabel = str_contains($labelText, 'LUNCH');
+            $nearPolicyWindow = $le > ($policyStart - 45) && $ls < ($policyEnd + 60);
+
+            if ($explicitLunch === null && ($isExplicitLunchLabel || $nearPolicyWindow)) {
+                $explicitLunch = [$ls, $le];
+
+                continue;
+            }
+
+            if ($ls < $policyStart) {
+                $morningBreaks[] = [
+                    'start' => $ls,
+                    'end' => $le,
+                    'window' => $this->formatRange($ls, $le),
+                    'label' => $lt->batch_display ?: 'Morning Break',
+                ];
+            }
+        }
+
+        if ($explicitLunch !== null) {
+            return [
+                'start' => $explicitLunch[0],
+                'end' => $explicitLunch[1],
+                'has_explicit_lunch' => true,
+                'morning_breaks' => $morningBreaks,
+            ];
+        }
+
+        return [
+            'start' => $policyStart,
+            'end' => $policyEnd,
+            'has_explicit_lunch' => false,
+            'morning_breaks' => $morningBreaks,
+        ];
+    }
+
     /**
      * Analyze a single faculty member's single-day tasks across ALL wings/campuses.
      *
@@ -29,21 +83,14 @@ final class CrossWingBreakAnalysisService
     {
         $policy ??= OperationalPolicy::current();
 
-        $lunchTasks = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::LUNCH_BREAK);
+        $resolvedLunch = $this->resolveLunchWindow($dayTasks, $policy);
+        $lunchStart = $resolvedLunch['start'];
+        $lunchEnd = $resolvedLunch['end'];
+        $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
         $dutyTasks = $dayTasks
             ->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())
             ->sortBy('start_time')
             ->values();
-
-        if ($lunchTasks->isNotEmpty()) {
-            /** @var FacultyDprTask $firstLunch */
-            $firstLunch = $lunchTasks->sortBy('start_time')->first();
-            $lunchStart = $this->clashService->toMinutes((string) $firstLunch->start_time);
-            $lunchEnd = $this->clashService->toMinutes((string) $firstLunch->end_time);
-        } else {
-            $lunchStart = $this->clashService->toMinutes($policy->lunch_window_start.':00');
-            $lunchEnd = $this->clashService->toMinutes($policy->lunch_window_end.':00');
-        }
 
         if ($dutyTasks->isEmpty()) {
             return [
@@ -59,7 +106,13 @@ final class CrossWingBreakAnalysisService
                 'is_multi_wing' => false,
                 'cross_wing_hops' => 0,
                 'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+                'morning_breaks' => $resolvedLunch['morning_breaks'],
                 'gap_events' => [],
+                'daily_pattern' => [
+                    'first_start' => null,
+                    'last_end' => null,
+                    'blocks' => [],
+                ],
             ];
         }
 
@@ -181,7 +234,7 @@ final class CrossWingBreakAnalysisService
             }
 
             if ($postLunchSlice > 0) {
-                $touchesExplicitLunch = $lunchTasks->isNotEmpty()
+                $touchesExplicitLunch = $hasExplicitLunch
                     && $postLunchStart < $lunchEnd
                     && $gEnd > $lunchStart;
 
@@ -211,6 +264,51 @@ final class CrossWingBreakAnalysisService
         }
 
         $wingsUnique = array_values(array_unique($wingsOrdered));
+        $firstStartMin = $merged[0]['start'];
+        $lastEndMin = $merged[count($merged) - 1]['end'];
+        $patternBlocks = [];
+
+        foreach ($dayTasks->sortBy('start_time') as $t) {
+            $ts = $this->clashService->toMinutes((string) $t->start_time);
+            $te = $this->clashService->toMinutes((string) $t->end_time);
+            $kind = $t->task_type === TaskType::LUNCH_BREAK
+                ? ($ts >= ($lunchStart - 45) && $te <= ($lunchEnd + 60) ? 'LUNCH_WINDOW' : 'MORNING_BREAK')
+                : 'TASK';
+            $patternBlocks[] = [
+                'kind' => $kind,
+                'start' => substr((string) $t->start_time, 0, 5),
+                'end' => substr((string) $t->end_time, 0, 5),
+                'minutes' => max(0, $te - $ts),
+                'label' => $t->task_type === TaskType::LUNCH_BREAK
+                    ? ($t->batch_display ?: ($kind === 'LUNCH_WINDOW' ? 'Lunch Window' : 'Short Break'))
+                    : ($t->subject ?: $t->batch_display ?: $t->task_type->label()),
+                'campus_code' => $t->campus?->code,
+            ];
+        }
+
+        foreach ($gapEvents as $gev) {
+            [$gsStr, $geStr] = array_pad(explode('–', (string) $gev['window']), 2, '');
+            if ($gsStr === '' || $geStr === '') {
+                continue;
+            }
+            $kind = $gev['pre_lunch_excluded_minutes'] > 0 && $gev['mid_break_credited_minutes'] === 0
+                ? 'PRE_LUNCH_GAP'
+                : ($gev['mid_break_credited_minutes'] > 0 ? 'MID_BREAK_GAP' : 'EXCESS_GAP');
+            $patternBlocks[] = [
+                'kind' => $kind,
+                'start' => $gsStr,
+                'end' => $geStr,
+                'minutes' => (int) $gev['total_minutes'],
+                'label' => $kind === 'PRE_LUNCH_GAP'
+                    ? 'Pre-Lunch Free Gap'
+                    : ($kind === 'MID_BREAK_GAP' ? 'Mid-Day Break' : 'Extended Free Window'),
+                'campus_code' => $gev['cross_wing'] ? "{$gev['from_wing']} -> {$gev['to_wing']}" : $gev['from_wing'],
+            ];
+        }
+
+        usort($patternBlocks, fn (array $a, array $b): int => strcmp((string) $a['start'], (string) $b['start']));
+
+        $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
 
         return [
             'raw_minutes' => $rawMinutes,
@@ -225,7 +323,13 @@ final class CrossWingBreakAnalysisService
             'is_multi_wing' => count($wingsUnique) > 1,
             'cross_wing_hops' => $crossWingHops,
             'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+            'morning_breaks' => $resolvedLunch['morning_breaks'],
             'gap_events' => $gapEvents,
+            'daily_pattern' => [
+                'first_start' => $fmt($firstStartMin),
+                'last_end' => $fmt($lastEndMin),
+                'blocks' => $patternBlocks,
+            ],
         ];
     }
 

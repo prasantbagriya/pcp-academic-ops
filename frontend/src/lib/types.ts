@@ -204,10 +204,24 @@ export interface ClashDetails {
     time?: string;
     overlap_minutes: number;
     cross_campus: boolean;
+    via_substitute?: boolean;
   }>;
   room_clashes?: Array<{
     conflicting_task_id?: number;
+    ocs_slot_id?: number | null;
     with_task_id?: number;
+    faculty_code?: string | null;
+    with_faculty?: string | null;
+    room_no?: string | null;
+    start_time?: string;
+    end_time?: string;
+    time?: string;
+    overlap_minutes: number;
+  }>;
+  batch_clashes?: Array<{
+    conflicting_task_id?: number;
+    ocs_slot_id?: number | null;
+    batch_display?: string | null;
     faculty_code?: string | null;
     with_faculty?: string | null;
     room_no?: string | null;
@@ -252,6 +266,7 @@ export interface OcsSlotItem {
   last_change_note?: string | null;
   has_fac_clash: boolean;
   has_room_clash: boolean;
+  has_batch_clash?: boolean;
   clash_details: ClashDetails | null;
 }
 
@@ -275,6 +290,7 @@ export interface DprTaskItem {
   source?: string;
   has_fac_clash: boolean;
   has_room_clash: boolean;
+  has_batch_clash?: boolean;
   clash_details: ClashDetails | null;
   can_raise_resolution?: boolean;
   resolution_block_reason?: string | null;
@@ -1028,6 +1044,7 @@ export interface FloorBuildingOversightPayload {
   week_label: string;
   assigned_buildings: AssignedBuildingSummary[];
   selected_incharge: FloorInchargeBadge | null;
+  selected_building_incharge?: FloorInchargeBadge | null;
   kpis: FloorAccountabilityKpis;
   daily_rows: Array<{
     date: string;
@@ -1067,6 +1084,7 @@ export interface FloorBuildingOversightPayload {
     incharge: FloorInchargeBadge;
     assigned_buildings: AssignedBuildingSummary[];
     floor_incharges_count: number;
+    warnings_received_count?: number;
     kpis: FloorAccountabilityKpis;
   }>;
   building_summary: Array<{
@@ -1104,6 +1122,51 @@ export interface FloorBuildingOversightPayload {
     objections_count: number;
     timing_objections_count: number;
   }>;
+  visual_series?: {
+    daily_trend: Array<{
+      date: string;
+      day_name: string;
+      assigned: number;
+      completed: number;
+      missed: number;
+      defaults: number;
+      resolutions: number;
+      compliance_pct: number;
+    }>;
+    building_bars: Array<{
+      building_id: number;
+      label: string;
+      assigned: number;
+      completed: number;
+      defaults: number;
+      compliance_pct: number;
+    }>;
+    floor_manager_bars: Array<{
+      id: number;
+      name: string;
+      assigned: number;
+      completed: number;
+      defaults: number;
+      resolutions: number;
+      compliance_pct: number;
+      accuracy_pct: number;
+    }>;
+    building_manager_bars: Array<{
+      id: number;
+      name: string;
+      buildings: string;
+      assigned: number;
+      completed: number;
+      defaults: number;
+      warnings_issued: number;
+      compliance_pct: number;
+    }>;
+    status_split: Array<{
+      label: string;
+      count: number;
+      pct: number;
+    }>;
+  };
 }
 
 export interface OcsDivisionManagedItem {

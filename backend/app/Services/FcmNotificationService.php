@@ -38,12 +38,13 @@ final class FcmNotificationService
      */
     public function sendToUser(User $user, string $title, string $body, string $eventType, array $payload = []): array
     {
-        $subscriptions = $user->pushSubscriptions()
-            ->where('content_encoding', 'fcm')
-            ->get();
+        $allSubs = $user->relationLoaded('pushSubscriptions')
+            ? $user->pushSubscriptions
+            : $user->pushSubscriptions()->get();
+        $subscriptions = $allSubs->where('content_encoding', 'fcm')->values();
 
         if ($subscriptions->isEmpty()) {
-            $hasWebPush = $user->pushSubscriptions()->exists();
+            $hasWebPush = $allSubs->isNotEmpty();
 
             return [
                 'attempted' => 0,

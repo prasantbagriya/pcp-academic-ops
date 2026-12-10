@@ -62,6 +62,10 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:reports_all_faculty');
         Route::get('/reports/floor-building', [ReportController::class, 'floorBuildingOversight'])
             ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
+        Route::get('/reports/floor-building-pdf', [ReportController::class, 'floorBuildingPdf'])
+            ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
+        Route::get('/reports/floor-building-csv', [ReportController::class, 'floorBuildingCsv'])
+            ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
 
         // OCS Timetable Scheduler
         Route::middleware('perm:ocs_scheduler')->group(function (): void {

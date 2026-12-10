@@ -15,6 +15,7 @@ use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
 use App\Services\ProfileDirectoryService;
+use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -30,7 +31,8 @@ final class FacultyDprController extends Controller
     public function show(Request $request, Faculty $faculty): JsonResponse
     {
         $user = $request->user();
-        if (! $user->hasPermission('faculty_dpr', 'ocs_scheduler', 'reports_all_faculty')) {
+        $isAdminOrScheduler = $user->hasPermission('faculty_dpr', 'ocs_scheduler', 'reports_all_faculty');
+        if (! $isAdminOrScheduler) {
             $user->loadMissing('faculty');
             if ($user->faculty?->id !== $faculty->id) {
                 return response()->json([
@@ -40,21 +42,47 @@ final class FacultyDprController extends Controller
             }
         }
 
-        $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $tomorrowIst = $nowIst->copy()->addDay()->toDateString();
+        $date = (string) $request->query('date', $todayIst);
+        $isTeacherViewer = ! $isAdminOrScheduler && $user->isTeacher() && ! $user->isAdminHead();
+
+        if ($isTeacherViewer && $date > $tomorrowIst) {
+            return response()->json([
+                'success' => false,
+                'message' => "Schedule for {$date} opens closer to its active day (IST).",
+            ], 422);
+        }
+
         $wingCampusId = $user->wingRestrictedCampusId();
 
-        $tasks = FacultyDprTask::query()
+        $tasksQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $date)
             ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($isTeacherViewer && $date === $tomorrowIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $tasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
 
-        $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusId);
+        $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusId, $faculty->id);
         $facultyAudit = collect($analytics['faculty_audits'])
             ->firstWhere('faculty_id', $faculty->id);
+
+        if ($isTeacherViewer && is_array($facultyAudit)) {
+            $pureMins = $date === $tomorrowIst
+                ? (int) $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())->sum('duration_minutes')
+                : (int) ($facultyAudit['pure_class_minutes'] ?? $facultyAudit['effective_duty_minutes'] ?? 0);
+            $facultyAudit['effective_duty_minutes'] = $pureMins;
+            $facultyAudit['effective_duty_hours'] = round($pureMins / 60, 2);
+            $facultyAudit['gap_credit_minutes'] = 0;
+            $auditedNorm = (bool) ($facultyAudit['audited_for_norm'] ?? false);
+            $normMins = (int) ($facultyAudit['norm_minutes'] ?? 0);
+            $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
+            $facultyAudit['deficit_minutes'] = $defMin;
+            $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
+        }
 
         return response()->json([
             'success' => true,
@@ -83,6 +111,7 @@ final class FacultyDprController extends Controller
                     'source' => $t->source,
                     'has_fac_clash' => $t->has_fac_clash,
                     'has_room_clash' => $t->has_room_clash,
+                    'has_batch_clash' => (bool) $t->has_batch_clash,
                     'clash_details' => $t->clash_details,
                     'monitoring_log' => $t->monitoringLog,
                     'eod_teaching_log' => $t->eodTeachingLog,
@@ -123,6 +152,7 @@ final class FacultyDprController extends Controller
             startTime: $startTime,
             endTime: $endTime,
             taskType: $taskType,
+            batchDisplay: $data['batch_display'] ?? null,
         );
 
         $allowClash = (bool) ($data['allow_clash'] ?? false);
