@@ -60,7 +60,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   {
     href: "/ocs",
-    label: "7 OCS Grids",
+    label: "OCS Grids",
     mobileLabel: "OCS",
     group: "Planning",
     icon: <Grid3X3 className="w-4 h-4 shrink-0" strokeWidth={1.6} />,

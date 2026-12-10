@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "PCP Academic Ops — OCS, DPR & Faculty Monitoring",
   description:
-    "Unified Academic Operations platform for PCP – Prince Eduhub, Sikar: 7 OCS Matrix Grids, Teacher DPR PWA, Floor Incharge Monitoring, and Executive Audits.",
+    "Unified Academic Operations platform for PCP – Prince Eduhub, Sikar: OCS Matrix Grids, Teacher DPR PWA, Floor Incharge Monitoring, and Executive Audits.",
   manifest: "/manifest.json",
 };
 

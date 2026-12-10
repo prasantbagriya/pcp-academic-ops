@@ -1057,7 +1057,7 @@ export default function OcsMatrixPage() {
   return (
     <AppShell
       user={user}
-      title="7 OCS Excel-Matrix Grids"
+      title="OCS Excel-Matrix Grids"
       subtitle="Room-time timetable canvas synced live with Faculty DPR timelines"
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">

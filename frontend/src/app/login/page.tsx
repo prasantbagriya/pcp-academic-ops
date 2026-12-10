@@ -36,7 +36,7 @@ function normalizeIndiaPhone(raw: string): string {
 const QUICK_ACCOUNTS = [
   {
     label: "Academic Lead (RKR)",
-    sub: "7 OCS Grids & Audits",
+    sub: "OCS Grids & Audits",
     identifier: "rkr@pcp.edu",
     badge: "ADMIN",
   },
@@ -365,7 +365,7 @@ export default function LoginPage() {
             <div className="mt-8 space-y-3 text-xs text-[#CCD3D9]">
               <div className="flex items-center gap-2.5">
                 <CalendarRange className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
-                <span>7 OCS Timetable Matrix &amp; Clash Shield</span>
+                <span>OCS Timetable Matrix &amp; Clash Shield</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#4B71BF] shrink-0" strokeWidth={1.6} />
