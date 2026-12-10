@@ -62,6 +62,9 @@ return [
         'measurement_id' => env('FIREBASE_MEASUREMENT_ID'),
         'android_package_name' => env('FIREBASE_ANDROID_PACKAGE_NAME', 'scheduler.app'),
         'android_app_id' => env('FIREBASE_ANDROID_APP_ID', '1:1049460003770:android:0e9029b899d2ddc1c00383'),
+        'ios_bundle_id' => env('FIREBASE_IOS_BUNDLE_ID', 'scheduler.app'),
+        'ios_app_id' => env('FIREBASE_IOS_APP_ID', '1:1049460003770:ios:438ecb9817b521fbc00383'),
+        'ios_api_key' => env('FIREBASE_IOS_API_KEY'),
         'service_account_json' => env('FIREBASE_SERVICE_ACCOUNT_JSON'),
     ],
 
