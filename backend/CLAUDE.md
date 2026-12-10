@@ -45,3 +45,8 @@ php artisan boost:install
 
 Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
 </laravel-boost-guidelines>
+
+## Mandatory Database Protection Policy
+- **NEVER delete, truncate, drop, or wipe database tables or bulk operational/setup data.**
+- `DB::prohibitDestructiveCommands(! $this->app->environment('testing'))` is active in `AppServiceProvider`.
+- Do NOT introduce `->truncate()`, `TRUNCATE TABLE`, `DROP TABLE`, `Schema::disableForeignKeyConstraints()`, `FOREIGN_KEY_CHECKS`, `db:wipe`, `migrate:fresh`, `migrate:refresh`, or `migrate:reset` in `backend/app/` or `backend/database/`. Always use additive migrations and `is_active` archival flags.

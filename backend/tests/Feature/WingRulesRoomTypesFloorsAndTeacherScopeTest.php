@@ -15,7 +15,6 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
 use App\Models\OcsDivision;
-use App\Models\OcsSlot;
 use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\RoomType;
@@ -26,6 +25,7 @@ use App\Services\LegacyDprExcelImporter;
 use App\Services\PunctualityGovernanceService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -563,73 +563,53 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         $this->assertFalse((bool) RoomType::query()->findOrFail($customRtId)->is_active);
     }
 
-    public function test_reset_keep_topology_import_brainy_command_preserves_topology_and_imports_wing_scoped_faculty(): void
+    public function test_destructive_database_commands_and_truncation_apis_are_prohibited(): void
     {
-        $campusCountBefore = Campus::query()->count();
-        $divCountBefore = OcsDivision::query()->count();
-        $bldCountBefore = Building::query()->count();
-        $roomCountBefore = Room::query()->count();
+        $this->assertFileDoesNotExist(app_path('Console/Commands/FreshStartResetCommand.php'));
+        $this->assertFileDoesNotExist(app_path('Console/Commands/ResetKeepTopologyImportBrainyCommand.php'));
 
-        // Seed a dummy old slot and dummy old faculty
-        Sanctum::actingAs($this->superAdmin);
-        $oldFac = Faculty::query()->create(['faculty_code' => 'OLDX', 'name' => 'Old Dummy Teacher', 'home_campus_id' => $this->parc->id]);
-        $this->postJson('/api/v1/ocs/slots', [
-            'ocs_division_id' => $this->parcDiv->id,
-            'schedule_date' => '2026-12-10',
-            'campus_id' => $this->parc->id,
-            'building_id' => $this->parcBld->id,
-            'room_id' => $this->parcRoom->id,
-            'faculty_id' => $oldFac->id,
-            'task_type' => 'OFFLINE_CLASS',
-            'start_time' => '09:00',
-            'end_time' => '10:30',
-        ])->assertStatus(201);
+        $forbiddenPatterns = [
+            '->truncate(',
+            'disableForeignKeyConstraints(',
+            'FOREIGN_KEY_CHECKS',
+            'db:wipe',
+            'migrate:fresh',
+            'migrate:refresh',
+            'migrate:reset',
+            'TRUNCATE TABLE',
+        ];
 
-        // Build a minimal valid .xlsx workbook mimicking FLR Brainy format
-        $tmpXlsx = sys_get_temp_dir().DIRECTORY_SEPARATOR.'test_brainy_'.uniqid('', true).'.xlsx';
-        $zip = new \ZipArchive;
-        $this->assertTrue($zip->open($tmpXlsx, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
-        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
-        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>');
-        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
-        $sheetXml = '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
-            .'<row r="3"><c r="B3" t="inlineStr"><is><t>Department of Physics</t></is></c></row>'
-            .'<row r="6"><c r="B6"><v>1</v></c><c r="C6" t="inlineStr"><is><t>Mr. Brainy One</t></is></c><c r="D6" t="inlineStr"><is><t>BR1</t></is></c><c r="E6"><v>1001</v></c><c r="G6" t="inlineStr"><is><t>98765 43210</t></is></c><c r="K6" t="inlineStr"><is><t>PB</t></is></c></row>'
-            .'<row r="7"><c r="B7"><v>2</v></c><c r="C7" t="inlineStr"><is><t>Mr. Brainy Floreto</t></is></c><c r="D7" t="inlineStr"><is><t>BR2</t></is></c><c r="E7"><v>1002</v></c><c r="G7" t="inlineStr"><is><t>9123456789</t></is></c><c r="K7" t="inlineStr"><is><t>PB +FL</t></is></c></row>'
-            .'</sheetData></worksheet>';
-        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
-        $zip->close();
-
-        try {
-            $this->artisan('app:reset-keep-topology-import-brainy', [
-                '--file' => $tmpXlsx,
-                '--force' => true,
-            ])->assertExitCode(0);
-        } finally {
-            @unlink($tmpXlsx);
+        foreach ([app_path(), database_path()] as $dir) {
+            $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir));
+            /** @var \SplFileInfo $file */
+            foreach ($iterator as $file) {
+                if (! $file->isFile() || $file->getExtension() !== 'php') {
+                    continue;
+                }
+                $contents = (string) file_get_contents($file->getPathname());
+                foreach ($forbiddenPatterns as $pattern) {
+                    $this->assertStringNotContainsString(
+                        $pattern,
+                        $contents,
+                        "Forbidden destructive DB pattern '{$pattern}' found in {$file->getPathname()}",
+                    );
+                }
+            }
         }
 
-        // Topology preserved cleanly
-        $this->assertSame($campusCountBefore, Campus::query()->count());
-        $this->assertSame($divCountBefore, OcsDivision::query()->count());
-        $this->assertSame($bldCountBefore, Building::query()->count());
-        $this->assertSame($roomCountBefore, Room::query()->count());
+        $providerContents = (string) file_get_contents(app_path('Providers/AppServiceProvider.php'));
+        $this->assertStringContainsString(
+            "DB::prohibitDestructiveCommands(! \$this->app->environment('testing'));",
+            $providerContents,
+        );
 
-        // Old slot & dummy teacher wiped cleanly
-        $this->assertSame(0, OcsSlot::query()->count());
-        $this->assertNull(Faculty::query()->where('faculty_code', 'OLDX')->first());
-
-        // Brainy faculty imported & wing-scoped cleanly
-        $this->assertSame(2, Faculty::query()->count());
-        $br1 = Faculty::query()->where('faculty_code', 'BR1')->with('user')->firstOrFail();
-        $br2 = Faculty::query()->where('faculty_code', 'BR2')->with('campusAssignments')->firstOrFail();
-        $this->assertSame('WING_SCOPED', $br1->visibility_mode);
-        $this->assertSame('9876543210', $br1->phone);
-        $this->assertSame([$this->pb->id], $br1->visibleCampusIds());
-
-        $other = Campus::query()->where('code', 'OTHER')->firstOrFail();
-        $this->assertEqualsCanonicalizing([$this->pb->id, $other->id], $br2->visibleCampusIds());
-        $this->assertNotNull(User::query()->where('email', 'pandey@pcp.edu')->first());
+        DB::prohibitDestructiveCommands(true);
+        try {
+            $this->artisan('db:wipe')
+                ->expectsOutputToContain('This command is prohibited from running in this environment.')
+                ->assertExitCode(1);
+        } finally {
+            DB::prohibitDestructiveCommands(false);
+        }
     }
 }
