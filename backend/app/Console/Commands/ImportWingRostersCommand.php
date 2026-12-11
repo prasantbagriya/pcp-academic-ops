@@ -11,9 +11,10 @@ final class ImportWingRostersCommand extends Command
 {
     protected $signature = 'pcp:import-wing-rosters
         {--flr= : Path to FLR ALL CAMPUS.xlsx}
-        {--incharge= : Optional path to PTI Floor & Building Incharge .xlsx}
+        {--incharge= : Optional path to PTI Floor & Building Incharge .xlsx/.csv}
         {--campus=PB : Campus code for --incharge import (default: PB)}
         {--building=PB_MAIN : Building code for --incharge import (default: PB_MAIN)}
+        {--jpr-incharge= : Optional path to Jaipur (JPR) Supervisor & Floor Incharge CSV/XLSX}
         {--include-hidden : Also parse hidden sheets in the FLR workbook}
         {--keep-extra-wings : Preserve previously assigned extra wings not present in FLR ALL CAMPUS.xlsx}
         {--password= : Initial password for newly created accounts only (existing users keep their password)}';
@@ -24,23 +25,36 @@ final class ImportWingRostersCommand extends Command
     {
         $flrPath = trim((string) ($this->option('flr') ?? ''));
         $inchargePath = trim((string) ($this->option('incharge') ?? ''));
+        $jprInchargePath = trim((string) ($this->option('jpr-incharge') ?? ''));
         $password = trim((string) ($this->option('password') ?? '')) ?: null;
 
-        if ($flrPath === '' && $inchargePath === '') {
-            $this->error('Provide at least --flr=<path> or --incharge=<path>.');
+        if ($flrPath === '' && $inchargePath === '' && $jprInchargePath === '') {
+            $this->error('Provide at least --flr=<path>, --incharge=<path>, or --jpr-incharge=<path>.');
 
             return self::FAILURE;
         }
 
         if ($inchargePath !== '') {
+            $buildingOpt = trim((string) ($this->option('building') ?? ''));
             $res = $importer->importFloorAndBuildingIncharges(
                 $inchargePath,
                 (string) $this->option('campus'),
-                (string) $this->option('building'),
+                $buildingOpt !== '' ? $buildingOpt : null,
                 $password,
             );
 
             $this->info("Imported {$res['rows_processed']} incharge staff into {$res['campus_code']} / {$res['building_code']} (floors={$res['building_total_floors']}): created={$res['users_created']}, updated={$res['users_updated']} (Building Incharge={$res['building_incharges']}, Floor Incharge={$res['floor_incharges']}).");
+        }
+
+        if ($jprInchargePath !== '') {
+            $res = $importer->importFloorAndBuildingIncharges(
+                $jprInchargePath,
+                'JPR',
+                null,
+                $password,
+            );
+
+            $this->info("Imported {$res['rows_processed']} JPR incharge staff into {$res['campus_code']} / {$res['building_code']} (floors={$res['building_total_floors']}): created={$res['users_created']}, updated={$res['users_updated']} (Building Incharge={$res['building_incharges']}, Floor Incharge={$res['floor_incharges']}).");
         }
 
         if ($flrPath !== '') {

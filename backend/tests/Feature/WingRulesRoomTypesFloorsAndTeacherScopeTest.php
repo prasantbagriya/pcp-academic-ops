@@ -903,6 +903,89 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         }
     }
 
+    public function test_jpr_csv_incharge_import_routes_supervisors_to_buildings_and_floor_incharges_to_jpr_wing(): void
+    {
+        $jpr = Campus::query()->firstOrCreate(
+            ['code' => 'JPR'],
+            ['name' => 'Jaipur Gopalpura Bypass', 'short_name' => 'JPR', 'sort_order' => 4, 'is_active' => true],
+        );
+        $c1 = Building::query()->firstOrCreate(
+            ['campus_id' => $jpr->id, 'code' => 'C1'],
+            ['name' => 'Jaipur Campus-1 (JEE / Shared)', 'stream' => 'ALL', 'sort_order' => 1, 'is_active' => true],
+        );
+        $c2 = Building::query()->firstOrCreate(
+            ['campus_id' => $jpr->id, 'code' => 'C2'],
+            ['name' => 'Jaipur Campus-2 (NEET)', 'stream' => 'ALL', 'sort_order' => 2, 'is_active' => true],
+        );
+        Room::query()->firstOrCreate(
+            ['building_id' => $c1->id, 'room_no' => '401'],
+            ['campus_id' => $jpr->id, 'room_type' => 'CLASSROOM', 'floor_number' => 4, 'floor_label' => '4th Floor', 'capacity' => 120, 'is_active' => true],
+        );
+        Room::query()->firstOrCreate(
+            ['building_id' => $c2->id, 'room_no' => '301'],
+            ['campus_id' => $jpr->id, 'room_type' => 'CLASSROOM', 'floor_number' => 3, 'floor_label' => '3rd Floor', 'capacity' => 120, 'is_active' => true],
+        );
+
+        $csvPath = tempnam(sys_get_temp_dir(), 'jpr_inc_').'.csv';
+        file_put_contents($csvPath, implode("\n", [
+            'PCP-PRINCE JAIPUR,,,,,,,,,,,,,,',
+            'S. NO.,E Code,Name,Designation,Mobile No. 1, Mobile No. 2,,,,,,,,,',
+            '1,6681,Mr. Shakti Singh Shekhawat,Supervisor (Campus-1),7742181470,,,,,,,,,,',
+            '2,6680,Mr. Lokendra Singh,Supervisor (Campus-2),6378106812,,,,,,,,,,',
+            '3,4979,Mr. Deepak Budania,Floor Incharge,9636762991,,,,,,,,,,',
+            '4,7632,Mr. Pawan Purohit,Floor Incharge,9460021459,,,,,,,,,,',
+            '5,7862,Mr. Sandeep Bugalia,Floor Incharge,9783044777,,,,,,,,,,',
+            '6,9763,Mr. Ramkesh Gurjar,Floor Incharge,8279202948,,,,,,,,,,',
+            '"Gopalpura Bypass Rd, Near Riddhi-Siddhi Circle, Jaipur (Raj.) 302018               9610-81-3222",,,,,,,,,,,,,,',
+        ]));
+
+        try {
+            $this->artisan('pcp:import-wing-rosters', [
+                '--jpr-incharge' => $csvPath,
+            ])->assertExitCode(0);
+
+            $c1->refresh();
+            $c2->refresh();
+            $this->assertSame(4, $c1->total_floors);
+            $this->assertSame(3, $c2->total_floors);
+
+            $shakti = User::query()->where('employee_code', '6681')->firstOrFail();
+            $lokendra = User::query()->where('employee_code', '6680')->firstOrFail();
+            $deepak = User::query()->where('employee_code', '4979')->firstOrFail();
+
+            $this->assertSame(UserRole::BUILDING_INCHARGE, $shakti->role);
+            $this->assertSame($jpr->id, $shakti->campus_id);
+            $this->assertSame($c1->id, $shakti->assigned_building_id);
+            $this->assertSame([$c1->id], $shakti->assignedBuildingIds());
+            $this->assertSame('WING_SCOPED', $shakti->visibility_mode);
+            $this->assertSame([$jpr->id], $shakti->visibleCampusIds());
+
+            $this->assertSame(UserRole::BUILDING_INCHARGE, $lokendra->role);
+            $this->assertSame([$c2->id], $lokendra->assignedBuildingIds());
+            $this->assertSame('WING_SCOPED', $lokendra->visibility_mode);
+            $this->assertSame([$jpr->id], $lokendra->visibleCampusIds());
+
+            $this->assertSame(UserRole::FLOOR_INCHARGE, $deepak->role);
+            $this->assertSame($jpr->id, $deepak->campus_id);
+            $this->assertNull($deepak->assigned_building_id);
+            $this->assertNull($deepak->assigned_floor);
+            $this->assertSame('WING_SCOPED', $deepak->visibility_mode);
+            $this->assertSame([$jpr->id], $deepak->visibleCampusIds());
+            $this->assertTrue($deepak->isVisibleInCampus($jpr->id));
+            $this->assertFalse($deepak->isVisibleInCampus($this->parc->id));
+
+            // Idempotent re-run must not create duplicates
+            $res2 = app(WingRosterExcelImportService::class)->importFloorAndBuildingIncharges($csvPath, 'JPR', null);
+            $this->assertSame(6, $res2['rows_processed']);
+            $this->assertSame(0, $res2['users_created']);
+            $this->assertSame(6, $res2['users_updated']);
+            $this->assertSame(2, $res2['building_incharges']);
+            $this->assertSame(4, $res2['floor_incharges']);
+        } finally {
+            @unlink($csvPath);
+        }
+    }
+
     /**
      * @param  list<array{name: string, state: string, rows: array<int, array<string, string>>}>  $sheets
      */

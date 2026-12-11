@@ -9,6 +9,7 @@ use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyCampusAssignment;
+use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\User;
 use App\Support\RoomFloorResolver;
@@ -38,7 +39,8 @@ final class WingRosterExcelImportService
     ];
 
     /**
-     * Additive import of Building Incharge & P.T.I. Floor Incharges from a workbook like "pti floger incharge.xlsx".
+     * Additive import of Building Incharge & Floor Incharges from a workbook or CSV
+     * (e.g. "pti floger incharge.xlsx" for PB or "pcp_jaipur_incharge.csv" for JPR).
      *
      * @return array{
      *     campus_code: string,
@@ -55,16 +57,25 @@ final class WingRosterExcelImportService
     public function importFloorAndBuildingIncharges(
         string $xlsxPath,
         string $campusCode = 'PB',
-        string $buildingCode = 'PB_MAIN',
+        ?string $buildingCode = 'PB_MAIN',
         ?string $defaultPassword = null,
     ): array {
         $campus = $this->ensureCampus(strtoupper(trim($campusCode)));
-        $building = $this->ensureBuilding($campus, strtoupper(trim($buildingCode)));
-        $sheets = $this->readWorkbookSheets($xlsxPath, false);
+        $cleanDefaultBuilding = $buildingCode !== null && trim($buildingCode) !== ''
+            ? strtoupper(trim($buildingCode))
+            : null;
+        $defaultBuilding = $cleanDefaultBuilding !== null
+            ? $this->ensureBuilding($campus, $cleanDefaultBuilding)
+            : null;
+        $buildingsByCode = $defaultBuilding !== null
+            ? [$defaultBuilding->code => $defaultBuilding]
+            : [];
+
+        $sheets = $this->readInchargeSheets($xlsxPath);
         $passwordHash = $this->makePasswordHash($defaultPassword);
 
         $parsedStaff = [];
-        $maxFloorNumber = 0;
+        $maxFloorByBuildingCode = [];
 
         foreach ($sheets as $rows) {
             $colMap = [];
@@ -89,19 +100,34 @@ final class WingRosterExcelImportService
                 $dutyRaw = $this->extractByHeader($cells, $colMap, ['floor', 'duty']);
                 $designationRaw = $this->extractByHeader($cells, $colMap, ['designation']);
                 $phone = $this->cleanPhone($this->extractByHeader($cells, $colMap, ['mob', 'phone']));
-                $empCode = $this->cleanEmpCode($this->extractByHeader($cells, $colMap, ['emp']));
+                $empCode = $this->cleanEmpCode($this->extractByHeader($cells, $colMap, ['emp', 'e code']));
+                if ($designationRaw === '' && $empCode === null) {
+                    continue;
+                }
 
-                $isBuildingIncharge = str_contains(strtolower($designationRaw), 'building');
+                $desigLower = strtolower($designationRaw);
+                $isBuildingIncharge = str_contains($desigLower, 'building') || str_contains($desigLower, 'supervisor');
                 $role = $isBuildingIncharge ? UserRole::BUILDING_INCHARGE : UserRole::FLOOR_INCHARGE;
 
+                $rowBuildingCode = $this->resolveRowBuildingCode($dutyRaw, $designationRaw) ?? $cleanDefaultBuilding;
+                $targetBuilding = null;
+                if ($rowBuildingCode !== null) {
+                    $buildingsByCode[$rowBuildingCode] ??= $this->ensureBuilding($campus, $rowBuildingCode);
+                    $targetBuilding = $buildingsByCode[$rowBuildingCode];
+                }
+
                 $floorInfo = $this->resolveInchargeFloorAndDesignation($dutyRaw, $designationRaw, $isBuildingIncharge);
-                if ($floorInfo['floor_number'] !== null && $floorInfo['floor_number'] > $maxFloorNumber) {
-                    $maxFloorNumber = $floorInfo['floor_number'];
+                if ($targetBuilding !== null && $floorInfo['floor_number'] !== null) {
+                    $maxFloorByBuildingCode[$targetBuilding->code] = max(
+                        $maxFloorByBuildingCode[$targetBuilding->code] ?? 0,
+                        $floorInfo['floor_number'],
+                    );
                 }
 
                 $parsedStaff[] = [
                     'name' => $this->formatPersonName($nameRaw),
                     'role' => $role,
+                    'building' => $targetBuilding,
                     'assigned_floor' => $floorInfo['assigned_floor'],
                     'designation' => $floorInfo['designation'],
                     'department' => $isBuildingIncharge ? 'Building Oversight' : 'Floor Monitoring',
@@ -111,8 +137,15 @@ final class WingRosterExcelImportService
             }
         }
 
-        if ($parsedStaff !== [] && $maxFloorNumber > 0) {
-            $this->expandBuildingFloorsAdditively($building, $maxFloorNumber);
+        foreach ($buildingsByCode as $bCode => $bld) {
+            $roomMax = (int) (Room::query()
+                ->where('building_id', $bld->id)
+                ->where('floor_number', '<', 90)
+                ->max('floor_number') ?? 0);
+            $effectiveMax = max($maxFloorByBuildingCode[$bCode] ?? 0, $roomMax);
+            if ($effectiveMax > 0) {
+                $this->expandBuildingFloorsAdditively($bld, $effectiveMax);
+            }
         }
 
         $created = 0;
@@ -124,7 +157,6 @@ final class WingRosterExcelImportService
         DB::transaction(function () use (
             $parsedStaff,
             $campus,
-            $building,
             $passwordHash,
             &$created,
             &$updated,
@@ -133,6 +165,8 @@ final class WingRosterExcelImportService
             &$staffSummary,
         ): void {
             foreach ($parsedStaff as $row) {
+                /** @var Building|null $targetBuilding */
+                $targetBuilding = $row['building'];
                 $user = $this->findExistingStaffUser($row['emp_code'], $row['phone'], $row['name']);
                 $isNew = $user === null;
                 $preferredEmail = $this->buildStaffEmail($row['name'], $row['emp_code'], $campus->code, $user);
@@ -162,7 +196,7 @@ final class WingRosterExcelImportService
                 }
 
                 $user->campus_id = $campus->id;
-                $user->assigned_building_id = $building->id;
+                $user->assigned_building_id = $targetBuilding?->id;
                 $user->assigned_floor = $row['assigned_floor'];
                 $user->visibility_mode = 'WING_SCOPED';
                 $user->visible_campus_ids = [$campus->id];
@@ -173,7 +207,9 @@ final class WingRosterExcelImportService
                 $user->is_active = true;
                 $user->save();
 
-                $user->assignedBuildings()->syncWithoutDetaching([$building->id]);
+                if ($targetBuilding !== null) {
+                    $user->assignedBuildings()->syncWithoutDetaching([$targetBuilding->id]);
+                }
 
                 if ($row['role'] === UserRole::BUILDING_INCHARGE) {
                     $buildingIncharges++;
@@ -187,6 +223,7 @@ final class WingRosterExcelImportService
                     'email' => $user->email,
                     'role' => $user->role->value,
                     'emp_code' => $user->employee_code,
+                    'building_code' => $targetBuilding?->code,
                     'assigned_floor' => $user->assigned_floor,
                     'designation' => $user->designation,
                     'is_new' => $isNew,
@@ -194,10 +231,16 @@ final class WingRosterExcelImportService
             }
         });
 
+        $reportedBuildingCode = $defaultBuilding?->code
+            ?? ($buildingsByCode !== [] ? implode(', ', array_keys($buildingsByCode)) : 'ALL');
+        $reportedTotalFloors = $defaultBuilding !== null
+            ? (int) ($defaultBuilding->fresh()->total_floors ?? 0)
+            : (int) collect($buildingsByCode)->max(fn (Building $b): int => (int) ($b->fresh()->total_floors ?? 0));
+
         return [
             'campus_code' => $campus->code,
-            'building_code' => $building->code,
-            'building_total_floors' => (int) ($building->fresh()->total_floors ?? 0),
+            'building_code' => $reportedBuildingCode,
+            'building_total_floors' => $reportedTotalFloors,
             'rows_processed' => count($parsedStaff),
             'users_created' => $created,
             'users_updated' => $updated,
@@ -774,6 +817,22 @@ final class WingRosterExcelImportService
         ];
     }
 
+    private function resolveRowBuildingCode(string $dutyRaw, string $designationRaw): ?string
+    {
+        $combined = $dutyRaw.' '.$designationRaw;
+        if (preg_match('/\bcampus[\s\-]*1\b|\bc[\-\s]?1\b/i', $combined)) {
+            return 'C1';
+        }
+        if (preg_match('/\bcampus[\s\-]*2\b|\bc[\-\s]?2\b/i', $combined)) {
+            return 'C2';
+        }
+        if (preg_match('/\bpre[\s\-]*(?:fdn|foundation)\b/i', $combined)) {
+            return 'PRE_FDN';
+        }
+
+        return null;
+    }
+
     private function expandBuildingFloorsAdditively(Building $building, int $minFloors): void
     {
         $targetFloors = max((int) ($building->total_floors ?? 0), $minFloors);
@@ -969,6 +1028,56 @@ final class WingRosterExcelImportService
         $stripped = preg_replace('/[\x{200B}-\x{200F}\x{FEFF}\x{00A0}]+/u', ' ', $raw) ?? $raw;
 
         return trim((string) preg_replace('/\s+/u', ' ', $stripped));
+    }
+
+    /**
+     * Read either CSV or XLSX incharge sheet rows using lettered columns ('A', 'B', ...).
+     *
+     * @return array<string, array<int, array<string, string>>>
+     */
+    private function readInchargeSheets(string $path): array
+    {
+        if (strtolower((string) pathinfo($path, PATHINFO_EXTENSION)) === 'csv') {
+            if (! is_file($path)) {
+                throw new \InvalidArgumentException("CSV file not found: {$path}");
+            }
+            $handle = fopen($path, 'rb');
+            if ($handle === false) {
+                throw new \RuntimeException("Unable to open CSV file: {$path}");
+            }
+
+            try {
+                $rows = [];
+                $rowNum = 0;
+                while (($row = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
+                    $rowNum++;
+                    $cells = [];
+                    foreach ($row as $idx => $val) {
+                        $clean = $this->cleanText((string) $val);
+                        if ($clean === '') {
+                            continue;
+                        }
+                        $col = '';
+                        $n = ((int) $idx) + 1;
+                        while ($n > 0) {
+                            $rem = ($n - 1) % 26;
+                            $col = chr(65 + $rem).$col;
+                            $n = intdiv($n - 1, 26);
+                        }
+                        $cells[$col] = $clean;
+                    }
+                    if ($cells !== []) {
+                        $rows[$rowNum] = $cells;
+                    }
+                }
+
+                return ['CSV' => $rows];
+            } finally {
+                fclose($handle);
+            }
+        }
+
+        return $this->readWorkbookSheets($path, false);
     }
 
     /**
