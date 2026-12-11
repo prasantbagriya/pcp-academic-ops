@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('support-desk')->group(function (): void {
     Route::post('/public-tickets', [SupportTicketController::class, 'storePublic'])->middleware('throttle:otp');
 
-    Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
+    Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function (): void {
         Route::post('/tickets', [SupportTicketController::class, 'store']);
 
         Route::middleware('perm:support_owner_panel')->prefix('admin')->group(function (): void {
