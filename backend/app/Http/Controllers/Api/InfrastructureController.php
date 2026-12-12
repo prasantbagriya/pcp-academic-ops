@@ -15,6 +15,7 @@ use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Models\TaskTypeOption;
 use App\Models\User;
 use App\Support\ListPagination;
 use App\Support\RoomFloorResolver;
@@ -997,6 +998,28 @@ final class InfrastructureController extends Controller
             ->values()
             ->all();
 
+        TaskTypeOption::ensureDefaults();
+        $slotTaskCounts = OcsSlot::query()
+            ->selectRaw('task_type, COUNT(*) as cnt')
+            ->groupBy('task_type')
+            ->pluck('cnt', 'task_type');
+        $dprTaskCounts = FacultyDprTask::query()
+            ->selectRaw('task_type, COUNT(*) as cnt')
+            ->groupBy('task_type')
+            ->pluck('cnt', 'task_type');
+        $taskTypes = TaskTypeOption::query()
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (TaskTypeOption $tt): array => $this->serializeTaskType(
+                $tt,
+                (int) ($slotTaskCounts[$tt->code] ?? 0),
+                (int) ($dprTaskCounts[$tt->code] ?? 0),
+            ))
+            ->values()
+            ->all();
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -1004,6 +1027,7 @@ final class InfrastructureController extends Controller
                 'divisions' => $divisions,
                 'buildings' => $buildings,
                 'room_types' => $roomTypes,
+                'task_types' => $taskTypes,
                 'floor_options' => RoomFloorResolver::standardFloorOptions(),
                 'counts' => [
                     'campuses' => count($campuses),
@@ -1012,6 +1036,7 @@ final class InfrastructureController extends Controller
                     'rooms' => Room::query()->count(),
                     'batches' => Batch::query()->count(),
                     'room_types' => count($roomTypes),
+                    'task_types' => count($taskTypes),
                 ],
             ],
         ]);
@@ -1221,6 +1246,268 @@ final class InfrastructureController extends Controller
         ]);
     }
 
+    public function taskTypesIndex(Request $request): JsonResponse
+    {
+        TaskTypeOption::ensureDefaults();
+        $search = strtolower(trim((string) $request->query('search', '')));
+
+        $slotCounts = OcsSlot::query()
+            ->selectRaw('task_type, COUNT(*) as cnt')
+            ->groupBy('task_type')
+            ->pluck('cnt', 'task_type');
+        $dprCounts = FacultyDprTask::query()
+            ->selectRaw('task_type, COUNT(*) as cnt')
+            ->groupBy('task_type')
+            ->pluck('cnt', 'task_type');
+
+        $taskTypes = TaskTypeOption::query()
+            ->orderByDesc('is_active')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->filter(function (TaskTypeOption $tt) use ($search): bool {
+                if ($search === '') {
+                    return true;
+                }
+
+                return str_contains(
+                    strtolower("{$tt->code} {$tt->name} {$tt->description} {$tt->scope}"),
+                    $search,
+                );
+            })
+            ->map(fn (TaskTypeOption $tt): array => $this->serializeTaskType(
+                $tt,
+                (int) ($slotCounts[$tt->code] ?? 0),
+                (int) ($dprCounts[$tt->code] ?? 0),
+            ))
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'task_types' => $taskTypes,
+            ],
+        ]);
+    }
+
+    public function storeTaskType(Request $request): JsonResponse
+    {
+        if (! $request->user()->isAdminHead()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only Super Admin (Academic Head) can add or manage Task Types.',
+            ], 403);
+        }
+
+        TaskTypeOption::ensureDefaults();
+
+        $rawCode = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $request->input('code', '')))) ?: '';
+        $request->merge(['code' => trim($rawCode, '_')]);
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:32', Rule::unique('task_types', 'code')],
+            'name' => ['required', 'string', 'max:80'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'scope' => ['sometimes', Rule::in(['ALL', 'OCS', 'DPR'])],
+            'counts_toward_duty_hours' => ['sometimes', 'boolean'],
+            'occupies_room' => ['sometimes', 'boolean'],
+            'is_batch_conflict_eligible' => ['sometimes', 'boolean'],
+            'priority_rank' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'is_active' => ['sometimes', 'boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $taskType = DB::transaction(function () use ($request, $validated): TaskTypeOption {
+            $tt = TaskTypeOption::query()->create([
+                'code' => $validated['code'],
+                'name' => trim($validated['name']),
+                'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
+                'scope' => strtoupper((string) ($validated['scope'] ?? 'ALL')),
+                'counts_toward_duty_hours' => (bool) ($validated['counts_toward_duty_hours'] ?? true),
+                'occupies_room' => (bool) ($validated['occupies_room'] ?? true),
+                'is_batch_conflict_eligible' => (bool) ($validated['is_batch_conflict_eligible'] ?? false),
+                'priority_rank' => (int) ($validated['priority_rank'] ?? 70),
+                'is_system' => false,
+                'is_active' => (bool) ($validated['is_active'] ?? true),
+                'sort_order' => (int) ($validated['sort_order'] ?? 50),
+            ]);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'TaskType',
+                'entity_id' => $tt->id,
+                'action' => 'CREATE_TASK_TYPE',
+                'new_values' => $tt->toArray(),
+                'created_at' => now(),
+            ]);
+
+            return $tt;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Task type '{$taskType->name}' ({$taskType->code}) created cleanly.",
+            'data' => [
+                'task_type' => $this->serializeTaskType($taskType, 0, 0),
+            ],
+        ], 201);
+    }
+
+    public function updateTaskType(Request $request, TaskTypeOption $taskTypeOption): JsonResponse
+    {
+        if (! $request->user()->isAdminHead()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only Super Admin (Academic Head) can add or manage Task Types.',
+            ], 403);
+        }
+
+        TaskTypeOption::ensureDefaults();
+
+        if ($request->filled('code')) {
+            $rawCode = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $request->input('code')))) ?: '';
+            $request->merge(['code' => trim($rawCode, '_')]);
+        }
+
+        $validated = $request->validate([
+            'code' => ['sometimes', 'required', 'string', 'max:32', Rule::unique('task_types', 'code')->ignore($taskTypeOption->id)],
+            'name' => ['sometimes', 'required', 'string', 'max:80'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'scope' => ['sometimes', Rule::in(['ALL', 'OCS', 'DPR'])],
+            'counts_toward_duty_hours' => ['sometimes', 'boolean'],
+            'occupies_room' => ['sometimes', 'boolean'],
+            'is_batch_conflict_eligible' => ['sometimes', 'boolean'],
+            'priority_rank' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'is_active' => ['sometimes', 'boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $oldValues = $taskTypeOption->toArray();
+        $oldCode = strtoupper((string) $taskTypeOption->code);
+        $nextCode = isset($validated['code']) && ! $taskTypeOption->is_system
+            ? $validated['code']
+            : $oldCode;
+
+        DB::transaction(function () use ($request, $taskTypeOption, $validated, $oldValues, $oldCode, $nextCode): void {
+            $taskTypeOption->update([
+                'code' => $nextCode,
+                'name' => isset($validated['name']) ? trim($validated['name']) : $taskTypeOption->name,
+                'description' => array_key_exists('description', $validated)
+                    ? (isset($validated['description']) ? trim((string) $validated['description']) : null)
+                    : $taskTypeOption->description,
+                'scope' => array_key_exists('scope', $validated)
+                    ? strtoupper((string) $validated['scope'])
+                    : (string) ($taskTypeOption->scope ?: 'ALL'),
+                'counts_toward_duty_hours' => array_key_exists('counts_toward_duty_hours', $validated)
+                    ? (bool) $validated['counts_toward_duty_hours']
+                    : (bool) $taskTypeOption->counts_toward_duty_hours,
+                'occupies_room' => array_key_exists('occupies_room', $validated)
+                    ? (bool) $validated['occupies_room']
+                    : (bool) $taskTypeOption->occupies_room,
+                'is_batch_conflict_eligible' => array_key_exists('is_batch_conflict_eligible', $validated)
+                    ? (bool) $validated['is_batch_conflict_eligible']
+                    : (bool) $taskTypeOption->is_batch_conflict_eligible,
+                'priority_rank' => array_key_exists('priority_rank', $validated)
+                    ? (int) ($validated['priority_rank'] ?? 70)
+                    : (int) $taskTypeOption->priority_rank,
+                'is_active' => array_key_exists('is_active', $validated)
+                    ? (bool) $validated['is_active']
+                    : (bool) $taskTypeOption->is_active,
+                'sort_order' => array_key_exists('sort_order', $validated)
+                    ? (int) ($validated['sort_order'] ?? 0)
+                    : (int) $taskTypeOption->sort_order,
+            ]);
+
+            if ($nextCode !== $oldCode) {
+                OcsSlot::query()->where('task_type', $oldCode)->update(['task_type' => $nextCode]);
+                FacultyDprTask::query()->where('task_type', $oldCode)->update(['task_type' => $nextCode]);
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'TaskType',
+                'entity_id' => $taskTypeOption->id,
+                'action' => 'UPDATE_TASK_TYPE',
+                'old_values' => $oldValues,
+                'new_values' => $taskTypeOption->fresh()->toArray(),
+                'created_at' => now(),
+            ]);
+        });
+
+        $fresh = $taskTypeOption->fresh();
+        $slotsCount = OcsSlot::query()->where('task_type', $fresh->code)->count();
+        $dprCount = FacultyDprTask::query()->where('task_type', $fresh->code)->count();
+
+        return response()->json([
+            'success' => true,
+            'message' => "Task type '{$fresh->name}' updated cleanly.",
+            'data' => [
+                'task_type' => $this->serializeTaskType($fresh, $slotsCount, $dprCount),
+            ],
+        ]);
+    }
+
+    public function destroyTaskType(Request $request, TaskTypeOption $taskTypeOption): JsonResponse
+    {
+        if (! $request->user()->isAdminHead()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only Super Admin (Academic Head) can add or manage Task Types.',
+            ], 403);
+        }
+
+        if ($taskTypeOption->is_system) {
+            return response()->json([
+                'success' => false,
+                'message' => "Core task type '{$taskTypeOption->name}' cannot be deleted. You can rename or adjust its scope instead.",
+            ], 422);
+        }
+
+        $slotsCount = OcsSlot::query()->where('task_type', $taskTypeOption->code)->count();
+        $dprCount = FacultyDprTask::query()->where('task_type', $taskTypeOption->code)->count();
+        $usageCount = $slotsCount + $dprCount;
+        $oldValues = $taskTypeOption->toArray();
+
+        if ($usageCount > 0) {
+            $taskTypeOption->update(['is_active' => false]);
+            AuditTrail::query()->create([
+                'actor_user_id' => $request->user()->id,
+                'entity_type' => 'TaskType',
+                'entity_id' => $taskTypeOption->id,
+                'action' => 'ARCHIVE_TASK_TYPE',
+                'old_values' => $oldValues,
+                'new_values' => $taskTypeOption->fresh()->toArray(),
+                'created_at' => now(),
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'archived' => true,
+                'message' => "Task type '{$taskTypeOption->name}' is used in {$usageCount} schedule record(s) — archived cleanly.",
+            ]);
+        }
+
+        $name = $taskTypeOption->name;
+        $id = $taskTypeOption->id;
+        $taskTypeOption->delete();
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'TaskType',
+            'entity_id' => $id,
+            'action' => 'DELETE_TASK_TYPE',
+            'old_values' => $oldValues,
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'archived' => false,
+            'message' => "Task type '{$name}' removed cleanly.",
+        ]);
+    }
+
     /**
      * @return array{room_counts: Collection<int, int>, floor_counts: array<int, array<string, int>>}
      */
@@ -1322,6 +1609,30 @@ final class InfrastructureController extends Controller
             'is_active' => (bool) $rt->is_active,
             'sort_order' => (int) $rt->sort_order,
             'rooms_count' => $roomsCount,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeTaskType(TaskTypeOption $tt, int $slotsCount, int $dprTasksCount): array
+    {
+        return [
+            'id' => $tt->id,
+            'code' => $tt->code,
+            'name' => $tt->name,
+            'description' => $tt->description,
+            'scope' => strtoupper((string) ($tt->scope ?: 'ALL')),
+            'counts_toward_duty_hours' => (bool) $tt->counts_toward_duty_hours,
+            'occupies_room' => (bool) $tt->occupies_room,
+            'is_batch_conflict_eligible' => (bool) $tt->is_batch_conflict_eligible,
+            'priority_rank' => (int) $tt->priority_rank,
+            'is_system' => (bool) $tt->is_system,
+            'is_active' => (bool) $tt->is_active,
+            'sort_order' => (int) $tt->sort_order,
+            'slots_count' => $slotsCount,
+            'dpr_tasks_count' => $dprTasksCount,
+            'usage_count' => $slotsCount + $dprTasksCount,
         ];
     }
 }

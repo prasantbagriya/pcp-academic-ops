@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
+use App\Models\TaskTypeOption;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Support\DateFilter;
@@ -63,7 +63,7 @@ final class TeacherReportPdfService
             ->filter(fn (FacultyDprTask $t): bool => ! $teacherSelfView || $t->schedule_date->toDateString() <= $todayIst || $t->status === ScheduleStatus::PUBLISHED)
             ->values();
 
-        $reportablePeriodTasks = $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
+        $reportablePeriodTasks = $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
         $periodSummary = [
             'tasks_count' => $reportablePeriodTasks->count(),
             'held_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count(),
@@ -76,7 +76,7 @@ final class TeacherReportPdfService
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         if ($teacherSelfView && is_array($dailySummary)) {
             $pureMins = $resolvedTo > $todayIst
-                ? (int) $dailyTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())->sum('duration_minutes')
+                ? (int) $dailyTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))->sum('duration_minutes')
                 : (int) ($dailySummary['pure_class_minutes'] ?? $dailySummary['effective_duty_minutes'] ?? 0);
             $dailySummary['effective_duty_minutes'] = $pureMins;
             $dailySummary['effective_duty_hours'] = round($pureMins / 60, 2);
@@ -103,7 +103,7 @@ final class TeacherReportPdfService
         $cursor = Carbon::createFromFormat('Y-m-d', $window['week_start'], 'Asia/Kolkata');
         for ($i = 0; $i < 7; $i++) {
             $dayStr = $cursor->toDateString();
-            $dayTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $dayStr && $t->task_type !== TaskType::LUNCH_BREAK);
+            $dayTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $dayStr && $t->task_type !== 'LUNCH_BREAK');
             $heldCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
             $creditMins = $dayTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
             $scheduledMins = $dayTasks->sum('duration_minutes');

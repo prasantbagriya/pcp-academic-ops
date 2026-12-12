@@ -13,6 +13,7 @@ use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Models\TaskTypeOption;
 use App\Support\DateFilter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -39,7 +40,7 @@ final class ClashDetectionService
         ?int $roomId,
         string $startTime,
         string $endTime,
-        ?TaskType $taskType = null,
+        TaskType|string|null $taskType = null,
         ?int $ignoreOcsSlotId = null,
         ?int $ignoreDprTaskId = null,
         ?int $batchId = null,
@@ -47,6 +48,7 @@ final class ClashDetectionService
     ): array {
         $startHis = $this->normalizeHis($startTime);
         $endHis = $this->normalizeHis($endTime);
+        $taskCode = $taskType !== null ? TaskTypeOption::normalizeCode($taskType) : null;
 
         if ($startHis >= $endHis) {
             return [
@@ -61,13 +63,13 @@ final class ClashDetectionService
         $roomClashes = [];
         $batchClashes = [];
 
-        $skipFacClash = in_array($taskType, [TaskType::LUNCH_BREAK, TaskType::SELF_REPORTING], true);
+        $skipFacClash = in_array($taskCode, ['LUNCH_BREAK', 'SELF_REPORTING'], true);
 
         if ($facultyId !== null && ! $skipFacClash) {
             $facQuery = FacultyDprTask::query()
                 ->with(['campus', 'building', 'room', 'monitoringLog'])
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                ->whereNotIn('task_type', [TaskType::LUNCH_BREAK->value, TaskType::SELF_REPORTING->value])
+                ->whereNotIn('task_type', ['LUNCH_BREAK', 'SELF_REPORTING'])
                 ->where('start_time', '<', $endHis)
                 ->where('end_time', '>', $startHis)
                 ->where(function ($q) use ($facultyId): void {
@@ -104,7 +106,7 @@ final class ClashDetectionService
                     'campus_code' => $conflict->campus?->code,
                     'building_code' => $conflict->building?->code,
                     'room_no' => $conflict->room?->room_no,
-                    'task_type' => $conflict->task_type->value,
+                    'task_type' => $conflict->task_type,
                     'batch_display' => $conflict->batch_display,
                     'start_time' => $this->shortTime((string) $conflict->start_time),
                     'end_time' => $this->shortTime((string) $conflict->end_time),
@@ -115,8 +117,9 @@ final class ClashDetectionService
             }
         }
 
-        $occupiesExclusiveRoom = $this->taskOccupiesRoom($taskType) && $roomId !== null && $buildingId !== null;
+        $occupiesExclusiveRoom = $this->taskOccupiesRoom($taskCode) && $roomId !== null && $buildingId !== null;
         if ($occupiesExclusiveRoom) {
+            $nonOccupyingCodes = TaskTypeOption::nonOccupyingCodes();
             $room = Room::query()->find($roomId);
             if ($this->isExclusiveRoom($room)) {
                 $roomQuery = FacultyDprTask::query()
@@ -125,11 +128,7 @@ final class ClashDetectionService
                     ->where('building_id', $buildingId)
                     ->where('room_id', $roomId)
                     ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                    ->whereNotIn('task_type', [
-                        TaskType::LUNCH_BREAK->value,
-                        TaskType::SELF_REPORTING->value,
-                        TaskType::TRANSIT->value,
-                    ])
+                    ->whereNotIn('task_type', $nonOccupyingCodes)
                     ->where('start_time', '<', $endHis)
                     ->where('end_time', '>', $startHis);
 
@@ -174,11 +173,7 @@ final class ClashDetectionService
                     ->where('building_id', $buildingId)
                     ->where('room_id', $roomId)
                     ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                    ->whereNotIn('task_type', [
-                        TaskType::LUNCH_BREAK->value,
-                        TaskType::SELF_REPORTING->value,
-                        TaskType::TRANSIT->value,
-                    ])
+                    ->whereNotIn('task_type', $nonOccupyingCodes)
                     ->where('start_time', '<', $endHis)
                     ->where('end_time', '>', $startHis);
 
@@ -215,16 +210,13 @@ final class ClashDetectionService
         }
 
         $batchKey = $this->normalizeBatchMatchKey($campusId, $batchId, $batchDisplay);
-        if ($this->isBatchConflictEligible($taskType) && $batchKey !== null) {
+        if ($this->isBatchConflictEligible($taskCode) && $batchKey !== null) {
+            $batchEligibleCodes = TaskTypeOption::batchConflictEligibleCodes();
             $batchTasksQuery = FacultyDprTask::query()
                 ->with(['faculty', 'campus', 'building', 'room'])
                 ->where('campus_id', $campusId)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                ->whereIn('task_type', [
-                    TaskType::OFFLINE_CLASS->value,
-                    TaskType::DOUBT_CLEARING->value,
-                    TaskType::SMDP->value,
-                ])
+                ->whereIn('task_type', $batchEligibleCodes)
                 ->where('start_time', '<', $endHis)
                 ->where('end_time', '>', $startHis);
 
@@ -269,11 +261,7 @@ final class ClashDetectionService
                 ->whereNull('faculty_id')
                 ->where('campus_id', $campusId)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                ->whereIn('task_type', [
-                    TaskType::OFFLINE_CLASS->value,
-                    TaskType::DOUBT_CLEARING->value,
-                    TaskType::SMDP->value,
-                ])
+                ->whereIn('task_type', $batchEligibleCodes)
                 ->where('start_time', '<', $endHis)
                 ->where('end_time', '>', $startHis);
 
@@ -580,7 +568,7 @@ final class ClashDetectionService
         foreach ($plannedRows as $idx => $r) {
             $k = "plan:{$idx}";
             $plannedKeys[$k] = true;
-            $typeEnum = TaskType::tryFrom((string) $r['task_type']) ?? TaskType::OFFLINE_CLASS;
+            $typeCode = TaskTypeOption::normalizeCode((string) ($r['task_type'] ?? 'OFFLINE_CLASS'));
             $items[] = [
                 'key' => $k,
                 'kind' => 'plan',
@@ -595,7 +583,7 @@ final class ClashDetectionService
                 'room' => ($r['room_id'] ?? null) !== null ? $rooms->get((int) $r['room_id']) : null,
                 'batch_id' => $r['batch_id'] ?? null,
                 'batch_display' => $r['batch_display'] ?? null,
-                'task_type' => $typeEnum,
+                'task_type' => $typeCode,
                 'start_time' => $this->normalizeHis((string) $r['start_time']),
                 'end_time' => $this->normalizeHis((string) $r['end_time']),
                 'line' => $r['line'] ?? ($idx + 1),
@@ -664,9 +652,8 @@ final class ClashDetectionService
         $batchGroups = [];
 
         foreach ($items as $it) {
-            /** @var TaskType $type */
-            $type = $it['task_type'];
-            if ($it['faculty_id'] !== null && ! in_array($type, [TaskType::LUNCH_BREAK, TaskType::SELF_REPORTING], true)) {
+            $type = TaskTypeOption::normalizeCode($it['task_type'] ?? null);
+            if ($it['faculty_id'] !== null && ! in_array($type, ['LUNCH_BREAK', 'SELF_REPORTING'], true)) {
                 $facGroups[$it['faculty_id']][] = $it;
             }
             if ($this->taskOccupiesRoom($type) && $it['room_id'] !== null && $it['building_id'] !== null && $this->isExclusiveRoom($it['room'])) {
@@ -698,7 +685,7 @@ final class ClashDetectionService
                         $facAlerts[$a['key']][] = [
                             'with_task_id' => $b['id'],
                             'campus_code' => $b['campus_code'],
-                            'task_type' => $b['task_type']->value,
+                            'task_type' => TaskTypeOption::normalizeCode($b['task_type']),
                             'time' => $this->shortTime($b['start_time']).'-'.$this->shortTime($b['end_time']),
                             'overlap_minutes' => $mins,
                             'cross_campus' => $a['campus_id'] !== $b['campus_id'],
@@ -706,7 +693,7 @@ final class ClashDetectionService
                         $facAlerts[$b['key']][] = [
                             'with_task_id' => $a['id'],
                             'campus_code' => $a['campus_code'],
-                            'task_type' => $a['task_type']->value,
+                            'task_type' => TaskTypeOption::normalizeCode($a['task_type']),
                             'time' => $this->shortTime($a['start_time']).'-'.$this->shortTime($a['end_time']),
                             'overlap_minutes' => $mins,
                             'cross_campus' => $a['campus_id'] !== $b['campus_id'],
@@ -837,17 +824,13 @@ final class ClashDetectionService
         return $task->monitoringLog !== null && $task->monitoringLog->status === MonitoringStatus::CANCELLED;
     }
 
-    private function taskOccupiesRoom(?TaskType $taskType): bool
+    private function taskOccupiesRoom(?string $taskType): bool
     {
         if ($taskType === null) {
             return true;
         }
 
-        return ! in_array($taskType, [
-            TaskType::LUNCH_BREAK,
-            TaskType::SELF_REPORTING,
-            TaskType::TRANSIT,
-        ], true);
+        return TaskTypeOption::occupiesRoomFor($taskType);
     }
 
     private function isExclusiveRoom(?Room $room): bool
@@ -859,17 +842,13 @@ final class ClashDetectionService
         return in_array(strtoupper($room->room_type), RoomType::exclusiveCodes(), true);
     }
 
-    private function isBatchConflictEligible(?TaskType $taskType): bool
+    private function isBatchConflictEligible(?string $taskType): bool
     {
         if ($taskType === null) {
             return true;
         }
 
-        return in_array($taskType, [
-            TaskType::OFFLINE_CLASS,
-            TaskType::DOUBT_CLEARING,
-            TaskType::SMDP,
-        ], true);
+        return TaskTypeOption::isBatchConflictEligibleFor($taskType);
     }
 
     private function normalizeBatchToken(?string $batchDisplay): ?string

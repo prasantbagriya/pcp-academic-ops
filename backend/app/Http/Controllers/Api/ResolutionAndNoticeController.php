@@ -7,7 +7,6 @@ namespace App\Http\Controllers\Api;
 use App\Enums\HuiActivity;
 use App\Enums\MonitoringStatus;
 use App\Enums\ObjectionStatus;
-use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
 use App\Models\Faculty;
@@ -100,7 +99,7 @@ final class ResolutionAndNoticeController extends Controller
                         'campus_code' => $o->dprTask->campus?->code,
                         'room_no' => $o->dprTask->room?->room_no,
                         'batch_display' => $o->dprTask->batch_display,
-                        'task_type' => $o->dprTask->task_type->value,
+                        'task_type' => $o->dprTask->task_type,
                     ] : null,
                     'current_log' => $o->monitoringLog ? [
                         'status' => $o->monitoringLog->status->value,
@@ -374,7 +373,7 @@ final class ResolutionAndNoticeController extends Controller
             $dayTasksQuery = FacultyDprTask::query()
                 ->with('monitoringLog')
                 ->where('faculty_id', $faculty->id)
-                ->where('task_type', '!=', TaskType::LUNCH_BREAK->value);
+                ->where('task_type', '!=', 'LUNCH_BREAK');
             $dayTasks = DateFilter::eq($dayTasksQuery, 'schedule_date', $noticeDate)->get();
 
             if ($dayTasks->isNotEmpty()) {

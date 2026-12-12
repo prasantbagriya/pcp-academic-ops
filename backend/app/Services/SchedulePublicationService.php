@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Models\AuditTrail;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
@@ -111,7 +110,7 @@ final class SchedulePublicationService
             $facultySummaryQuery = DateFilter::eq(
                 FacultyDprTask::query()
                     ->where('status', ScheduleStatus::PUBLISHED->value)
-                    ->where('task_type', '!=', TaskType::LUNCH_BREAK->value),
+                    ->where('task_type', '!=', 'LUNCH_BREAK'),
                 'schedule_date',
                 $scheduleDate,
             );

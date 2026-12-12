@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Models\AuditTrail;
 use App\Models\Batch;
 use App\Models\Building;
@@ -15,6 +14,7 @@ use App\Models\Faculty;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\TaskTypeOption;
 use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -74,7 +74,7 @@ final class ScheduleTextSetService
             $bld = $slot->building?->code ?: '-';
             $room = $slot->room?->room_no ?: '-';
             $fac = $slot->faculty?->faculty_code ?: 'UNASSIGNED';
-            $task = $slot->task_type->value;
+            $task = TaskTypeOption::normalizeCode($slot->task_type);
             $batch = $this->sanitizeCell($slot->batch_display);
             $label = $this->sanitizeCell($slot->short_class_label);
             $subject = $this->sanitizeCell($slot->subject);
@@ -172,7 +172,7 @@ final class ScheduleTextSetService
                         $existing->faculty_id,
                         (string) $existing->start_time,
                         (string) $existing->end_time,
-                        $existing->task_type->value,
+                        TaskTypeOption::normalizeCode($existing->task_type),
                     )] = true;
                 }
             }
@@ -189,7 +189,7 @@ final class ScheduleTextSetService
                         $src->faculty_id,
                         (string) $src->start_time,
                         (string) $src->end_time,
-                        $src->task_type->value,
+                        TaskTypeOption::normalizeCode($src->task_type),
                     );
                     if (isset($existingKeys[$sig])) {
                         $skipped++;
@@ -211,7 +211,7 @@ final class ScheduleTextSetService
                     'short_class_label' => $src->short_class_label,
                     'faculty_id' => $src->faculty_id,
                     'subject' => $src->subject,
-                    'task_type' => $src->task_type->value,
+                    'task_type' => TaskTypeOption::normalizeCode($src->task_type),
                     'execution_campus_id' => $src->execution_campus_id ?? $src->campus_id,
                     'start_time' => $src->start_time,
                     'end_time' => $src->end_time,
@@ -799,7 +799,7 @@ final class ScheduleTextSetService
             if ($taskType === null) {
                 $errors[] = [
                     'line' => $lineNo,
-                    'message' => "Invalid TASK '{$parts[5]}'. Use OFFLINE_CLASS or VIDEO_RECORDING.",
+                    'message' => "Invalid TASK '{$parts[5]}'. Use an active Task Type code (e.g. OFFLINE_CLASS, VIDEO_RECORDING, SMTP, AJC, TPF).",
                 ];
 
                 continue;
@@ -859,7 +859,7 @@ final class ScheduleTextSetService
                 'room_id' => $roomId,
                 'faculty_id' => $facultyId,
                 'faculty_subject' => $facultySubject,
-                'task_type' => $taskType->value,
+                'task_type' => $taskType,
                 'batch_id' => $matchedBatch?->id,
                 'batch_display' => $matchedBatch ? $matchedBatch->name : ($batchDisplay ? mb_substr($batchDisplay, 0, 128) : null),
                 'short_class_label' => ($shortLabel ?: $matchedBatch?->short_class_label) ? mb_substr((string) ($shortLabel ?: $matchedBatch?->short_class_label), 0, 64) : null,
@@ -910,22 +910,47 @@ final class ScheduleTextSetService
         return sprintf('%02d:%02d:00', $h, $min);
     }
 
-    private function parseTaskType(string $raw): ?TaskType
+    private function parseTaskType(string $raw): ?string
     {
+        TaskTypeOption::ensureDefaults();
         $upper = strtoupper(trim($raw));
-        $exact = TaskType::tryFrom($upper);
-        if ($exact !== null) {
-            return $exact;
+        if ($upper === '') {
+            return null;
         }
 
-        return match ($upper) {
-            'CLASS', 'OFFLINE', 'OFFLINE CLASS' => TaskType::OFFLINE_CLASS,
-            'REC', 'RECORDING', 'VIDEO', 'VIDEO RECORDING', 'STUDIO' => TaskType::VIDEO_RECORDING,
-            'DC', 'DOUBT', 'DOUBT CLEARING' => TaskType::DOUBT_CLEARING,
-            'SMDP', 'SMTP' => TaskType::SMDP,
-            'OTHER', 'OTHER DUTY', 'AJC', 'TPF' => TaskType::OTHER_DUTY,
+        $catalog = TaskTypeOption::catalog();
+        $normalizedKey = trim(preg_replace('/[^A-Z0-9_]+/', '_', $upper) ?: '', '_');
+
+        if ($normalizedKey !== '' && isset($catalog[$normalizedKey]) && $catalog[$normalizedKey]['is_active']) {
+            return $normalizedKey;
+        }
+
+        foreach ($catalog as $code => $entry) {
+            if (! $entry['is_active']) {
+                continue;
+            }
+            if (strtoupper(trim((string) $entry['name'])) === $upper) {
+                return $code;
+            }
+        }
+
+        $alias = match ($upper) {
+            'CLASS', 'OFFLINE', 'OFFLINE CLASS' => 'OFFLINE_CLASS',
+            'REC', 'RECORDING', 'VIDEO', 'VIDEO RECORDING', 'STUDIO' => 'VIDEO_RECORDING',
+            'DC', 'DOUBT', 'DOUBT CLEARING' => 'DOUBT_CLEARING',
+            'SMTP' => 'SMTP',
+            'AJC' => 'AJC',
+            'TPF' => 'TPF',
+            'SMDP' => 'SMDP',
+            'OTHER', 'OTHER DUTY' => 'OTHER_DUTY',
             default => null,
         };
+
+        if ($alias !== null && ($catalog[$alias]['is_active'] ?? true)) {
+            return $alias;
+        }
+
+        return null;
     }
 
     private function sanitizeCell(?string $val): string

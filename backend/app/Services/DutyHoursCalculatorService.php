@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OperationalPolicy;
+use App\Models\TaskTypeOption;
 use App\Support\DateFilter;
 use Illuminate\Support\Collection;
 
@@ -50,15 +50,10 @@ final class DutyHoursCalculatorService
         $facultyAudits = [];
         $lowDutyList = [];
 
-        $taskBreakdownMinutes = [
-            TaskType::OFFLINE_CLASS->value => 0,
-            TaskType::DOUBT_CLEARING->value => 0,
-            TaskType::SMDP->value => 0,
-            TaskType::VIDEO_RECORDING->value => 0,
-            TaskType::OTHER_DUTY->value => 0,
-            TaskType::TRANSIT->value => 0,
-            TaskType::SELF_REPORTING->value => 0,
-        ];
+        $taskBreakdownMinutes = [];
+        foreach (TaskTypeOption::dutyHourCountingCodes() as $code) {
+            $taskBreakdownMinutes[$code] = 0;
+        }
         $totalGapMinutes = 0;
 
         /** @var Collection<int, Faculty> $allFaculty */
@@ -75,7 +70,7 @@ final class DutyHoursCalculatorService
                 continue;
             }
 
-            $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours());
+            $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type));
             $effective = $this->breakService->analyzeDayTasks($tasks, $policy);
 
             $campusCodes = $tasks->pluck('campus.code')->filter()->unique()->values()->all();
@@ -100,9 +95,7 @@ final class DutyHoursCalculatorService
 
             if ($auditedForNorm) {
                 foreach ($effective['by_type_minutes'] as $typeKey => $mins) {
-                    if (array_key_exists($typeKey, $taskBreakdownMinutes)) {
-                        $taskBreakdownMinutes[$typeKey] += $mins;
-                    }
+                    $taskBreakdownMinutes[$typeKey] = ($taskBreakdownMinutes[$typeKey] ?? 0) + $mins;
                 }
                 $totalGapMinutes += $effective['mid_break_working_minutes'];
             }
@@ -148,15 +141,15 @@ final class DutyHoursCalculatorService
         foreach ($campuses as $campus) {
             $scheduledTasks = $allTasks->where('campus_id', $campus->id);
             $creditedTasks = $allTasks->where('credit_campus_id', $campus->id)
-                ->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours());
+                ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type));
 
             $campusSummary[] = [
                 'campus_id' => $campus->id,
                 'campus_code' => $campus->code,
                 'campus_name' => $campus->name,
                 'scheduled_tasks' => $scheduledTasks->count(),
-                'offline_classes' => $scheduledTasks->where('task_type', TaskType::OFFLINE_CLASS)->count(),
-                'video_recordings' => $creditedTasks->where('task_type', TaskType::VIDEO_RECORDING)->count(),
+                'offline_classes' => $scheduledTasks->where('task_type', 'OFFLINE_CLASS')->count(),
+                'video_recordings' => $creditedTasks->where('task_type', 'VIDEO_RECORDING')->count(),
                 'credit_hours' => round($creditedTasks->sum('duration_minutes') / 60, 2),
                 'unique_faculty_count' => $creditedTasks->pluck('faculty_id')->unique()->count(),
                 'faculty_clash_count' => $scheduledTasks->where('has_fac_clash', true)->count(),
@@ -177,8 +170,8 @@ final class DutyHoursCalculatorService
                 'unique_human_faculty_scheduled' => count($facultyAudits),
                 'audited_faculty_count' => $auditedCount,
                 'total_tasks' => $allTasks->count(),
-                'total_offline_classes' => $allTasks->where('task_type', TaskType::OFFLINE_CLASS)->count(),
-                'total_video_recordings' => $allTasks->where('task_type', TaskType::VIDEO_RECORDING)->count(),
+                'total_offline_classes' => $allTasks->where('task_type', 'OFFLINE_CLASS')->count(),
+                'total_video_recordings' => $allTasks->where('task_type', 'VIDEO_RECORDING')->count(),
                 'average_duty_hours' => $auditedCount > 0 ? round(($totalAuditedMinutes / 60) / $auditedCount, 2) : 0,
                 'total_audited_duty_hours' => round($totalAuditedMinutes / 60, 2),
                 'low_duty_faculty_count' => count($lowDutyList),

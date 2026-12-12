@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Models\Campus;
 use App\Models\EodTeachingLog;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
+use App\Models\TaskTypeOption;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Support\DateFilter;
@@ -154,9 +154,9 @@ final class ReportBuilderService
             : 0;
         $substituteCount = count(array_filter($punctualityRows, fn (array $r): bool => $r['is_substitute']));
 
-        $reportableTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
+        $reportableTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
         $totalTasks = $reportableTasks->count();
-        $offlineClasses = $tasks->where('task_type', TaskType::OFFLINE_CLASS);
+        $offlineClasses = $tasks->where('task_type', 'OFFLINE_CLASS');
         $heldTasks = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
         $eodCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
         $reportableCount = $totalTasks;
@@ -359,7 +359,7 @@ final class ReportBuilderService
             $fObjs = $objByFac->get($f->id, collect());
             $fNotices = $noticesByFac->get($f->id, collect());
 
-            $reportableFacTasks = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
+            $reportableFacTasks = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
             $activeDays = max(1, $fTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->unique()->count());
             $schedMin = (int) $reportableFacTasks->sum('duration_minutes');
             $credMin = (int) $fTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
@@ -414,7 +414,7 @@ final class ReportBuilderService
             'faculty_name' => $t->faculty?->name,
             'campus_code' => $t->campus?->code,
             'room_no' => $t->room?->room_no ?? 'COMMON',
-            'task_type' => $t->task_type->label(),
+            'task_type' => TaskTypeOption::labelFor($t->task_type),
             'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
             'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
             'actual_in' => $t->monitoringLog?->effectiveTeacherInTime((string) $t->start_time),
@@ -511,7 +511,7 @@ final class ReportBuilderService
     private function buildEodCoverageRows(Collection $tasks): array
     {
         return $tasks
-            ->filter(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::OFFLINE_CLASS || $t->eodTeachingLog !== null)
+            ->filter(fn (FacultyDprTask $t): bool => $t->task_type === 'OFFLINE_CLASS' || $t->eodTeachingLog !== null)
             ->map(function (FacultyDprTask $t): array {
                 /** @var EodTeachingLog|null $eod */
                 $eod = $t->eodTeachingLog;
@@ -524,7 +524,7 @@ final class ReportBuilderService
                     'campus_code' => $t->campus?->code,
                     'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
                     'subject' => $t->subject ?? $t->faculty?->subject ?? '—',
-                    'task_type' => $t->task_type->label(),
+                    'task_type' => TaskTypeOption::labelFor($t->task_type),
                     'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
                     'eod_status' => $eod !== null ? ($eod->eod_status ?: 'COMPLETED') : 'NOT_SUBMITTED',
                     'topic_name' => $eod?->topic_name,
@@ -589,14 +589,13 @@ final class ReportBuilderService
     {
         $totalMinutes = max(1, (int) $tasks->sum('duration_minutes'));
 
-        return $tasks->groupBy(fn (FacultyDprTask $t): string => $t->task_type->value)
+        return $tasks->groupBy(fn (FacultyDprTask $t): string => TaskTypeOption::normalizeCode($t->task_type))
             ->map(function (Collection $group, string $type) use ($totalMinutes): array {
                 $minutes = (int) $group->sum('duration_minutes');
-                $first = $group->first();
 
                 return [
                     'task_type' => $type,
-                    'label' => $first?->task_type->label() ?? $type,
+                    'label' => TaskTypeOption::labelFor($type),
                     'count' => $group->count(),
                     'minutes' => $minutes,
                     'hours' => round($minutes / 60, 2),
@@ -818,14 +817,14 @@ final class ReportBuilderService
             ->groupBy(function (FacultyDprTask $t): string {
                 $subj = trim((string) ($t->subject ?: $t->faculty?->subject ?: ''));
 
-                return $subj !== '' ? $subj : $t->task_type->label();
+                return $subj !== '' ? $subj : TaskTypeOption::labelFor($t->task_type);
             })
             ->map(function (Collection $group, string $subject) use ($totalScheduled): array {
                 $schedMin = (int) $group->sum('duration_minutes');
                 $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
                 $heldCount = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
                 $eodCount = $group->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
-                $offlineCount = $group->where('task_type', TaskType::OFFLINE_CLASS)->count();
+                $offlineCount = $group->where('task_type', 'OFFLINE_CLASS')->count();
 
                 return [
                     'subject' => $subject,
@@ -858,7 +857,7 @@ final class ReportBuilderService
             ->groupBy(function (FacultyDprTask $t): string {
                 $label = trim((string) ($t->batch_display ?: $t->short_class_label ?: ''));
 
-                return $label !== '' ? $label : $t->task_type->label();
+                return $label !== '' ? $label : TaskTypeOption::labelFor($t->task_type);
             })
             ->map(function (Collection $group, string $batch): array {
                 $schedMin = (int) $group->sum('duration_minutes');
@@ -971,7 +970,7 @@ final class ReportBuilderService
                 'faculty_name' => $t->faculty?->name,
                 'campus_code' => $t->campus?->code,
                 'room_no' => $t->room?->room_no ?? 'COMMON',
-                'batch_display' => $t->batch_display ?: ($t->short_class_label ?: $t->task_type->label()),
+                'batch_display' => $t->batch_display ?: ($t->short_class_label ?: TaskTypeOption::labelFor($t->task_type)),
                 'scheduled_slot' => "{$schedStart}–{$schedEnd}",
                 'actual_in' => $actualIn,
                 'actual_out' => $actualOut,

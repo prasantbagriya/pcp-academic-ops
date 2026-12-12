@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ApplyOcsTextSetRequest;
@@ -22,6 +21,7 @@ use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\TaskTypeOption;
 use App\Models\User;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
@@ -248,7 +248,8 @@ final class OcsMatrixController extends Controller
                 'faculty_name' => $s->faculty?->name,
                 'emp_code' => $s->faculty?->emp_code,
                 'subject' => $s->subject,
-                'task_type' => $s->task_type->value,
+                'task_type' => $s->task_type,
+                'task_label' => TaskTypeOption::labelFor($s->task_type),
                 'execution_campus_id' => $s->execution_campus_id,
                 'execution_campus_code' => $s->executionCampus?->code,
                 'start_time' => substr((string) $s->start_time, 0, 5),
@@ -304,9 +305,9 @@ final class OcsMatrixController extends Controller
             'ignore_ocs_slot_id' => ['nullable', 'integer'],
         ]);
 
-        $taskType = isset($validated['task_type'])
-            ? TaskType::tryFrom($validated['task_type'])
-            : TaskType::OFFLINE_CLASS;
+        $taskType = isset($validated['task_type']) && trim((string) $validated['task_type']) !== ''
+            ? TaskTypeOption::normalizeCode($validated['task_type'])
+            : 'OFFLINE_CLASS';
 
         if ($denied = $this->enforceWingScope($request->user(), (int) $validated['campus_id'])) {
             return $denied;
@@ -367,7 +368,7 @@ final class OcsMatrixController extends Controller
 
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
-        $taskType = TaskType::from($data['task_type']);
+        $taskType = TaskTypeOption::normalizeCode($data['task_type']);
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
         $resolvedMeta = $this->resolveBatchAndSubject($data);
@@ -414,7 +415,7 @@ final class OcsMatrixController extends Controller
             'short_class_label' => $resolvedMeta['short_class_label'],
             'faculty_id' => $data['faculty_id'] ?? null,
             'subject' => $resolvedMeta['subject'],
-            'task_type' => $taskType->value,
+            'task_type' => $taskType,
             'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
             'start_time' => $startTime,
             'end_time' => $endTime,
@@ -442,11 +443,12 @@ final class OcsMatrixController extends Controller
 
         $locationLabel = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
         $timeRange = substr((string) $slot->start_time, 0, 5).'–'.substr((string) $slot->end_time, 0, 5);
+        $taskTypeLabel = TaskTypeOption::labelFor($taskType);
         $createChanges = [
             ['field' => 'Time', 'old' => '—', 'new' => $timeRange],
             ['field' => 'Room / Location', 'old' => '—', 'new' => $locationLabel],
-            ['field' => 'Batch & Subject', 'old' => '—', 'new' => trim(($slot->batch_display ?: '—').' · '.($slot->subject ?: $taskType->label()))],
-            ['field' => 'Task Type', 'old' => '—', 'new' => $taskType->label()],
+            ['field' => 'Batch & Subject', 'old' => '—', 'new' => trim(($slot->batch_display ?: '—').' · '.($slot->subject ?: $taskTypeLabel))],
+            ['field' => 'Task Type', 'old' => '—', 'new' => $taskTypeLabel],
         ];
         if ($allowClash && $clash['has_clash']) {
             $createChanges[] = ['field' => 'Clash Override', 'old' => 'None', 'new' => 'Allowed by Academic Head'];
@@ -509,7 +511,7 @@ final class OcsMatrixController extends Controller
 
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
-        $taskType = TaskType::from($data['task_type']);
+        $taskType = TaskTypeOption::normalizeCode($data['task_type']);
         $oldSlot = $ocsSlot->loadMissing(['faculty.user', 'campus', 'building', 'room', 'executionCampus']);
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
@@ -550,7 +552,7 @@ final class OcsMatrixController extends Controller
         $oldFaculty = $oldSlot->faculty;
         $oldLocation = trim(($oldSlot->campus?->code ?? '').' '.($oldSlot->building?->code ?? '').' '.($oldSlot->room?->room_no ?? 'COMMON'));
         $oldTime = substr((string) $oldSlot->start_time, 0, 5).'–'.substr((string) $oldSlot->end_time, 0, 5);
-        $oldTaskLabel = $oldSlot->task_type->label();
+        $oldTaskLabel = TaskTypeOption::labelFor($oldSlot->task_type);
         $oldBatch = (string) ($oldSlot->batch_display ?: '—');
         $oldSubject = (string) ($oldSlot->subject ?: '—');
         $oldExecCampus = (string) ($oldSlot->executionCampus?->code ?? $oldSlot->campus?->code ?? '—');
@@ -567,7 +569,7 @@ final class OcsMatrixController extends Controller
             'short_class_label' => $resolvedMeta['short_class_label'],
             'faculty_id' => $data['faculty_id'] ?? null,
             'subject' => $resolvedMeta['subject'],
-            'task_type' => $taskType->value,
+            'task_type' => $taskType,
             'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
             'start_time' => $startTime,
             'end_time' => $endTime,
@@ -607,8 +609,9 @@ final class OcsMatrixController extends Controller
         if ($oldFaculty?->id !== $newFaculty?->id) {
             $changes[] = ['field' => 'Faculty', 'old' => $oldFaculty?->faculty_code ?? 'Unassigned', 'new' => $newFaculty?->faculty_code ?? 'Unassigned'];
         }
-        if ($oldTaskLabel !== $taskType->label()) {
-            $changes[] = ['field' => 'Task Type', 'old' => $oldTaskLabel, 'new' => $taskType->label()];
+        $newTaskLabel = TaskTypeOption::labelFor($taskType);
+        if ($oldTaskLabel !== $newTaskLabel) {
+            $changes[] = ['field' => 'Task Type', 'old' => $oldTaskLabel, 'new' => $newTaskLabel];
         }
         if ($oldBatch !== (string) ($freshSlot?->batch_display ?: '—')) {
             $changes[] = ['field' => 'Batch', 'old' => $oldBatch, 'new' => (string) ($freshSlot?->batch_display ?: '—')];
@@ -1099,7 +1102,8 @@ final class OcsMatrixController extends Controller
                         'faculty_code' => $s->faculty?->faculty_code,
                         'faculty_name' => $s->faculty?->name,
                         'subject' => $s->subject,
-                        'task_type' => $s->task_type->value,
+                        'task_type' => $s->task_type,
+                        'task_label' => TaskTypeOption::labelFor($s->task_type),
                         'batch_display' => $s->batch_display,
                         'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label,
                         'status' => $s->status->value,
@@ -1220,10 +1224,10 @@ final class OcsMatrixController extends Controller
                     'room_id' => $room->id,
                     'room_no' => $room->room_no,
                     'room_type' => $room->room_type,
-                    'morning_status' => $mSlot ? ($mSlot->task_type === TaskType::VIDEO_RECORDING ? 'RECORDING' : 'CLASS') : 'SELF_STUDY',
+                    'morning_status' => $mSlot ? ($mSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($mSlot->task_type)) : 'SELF_STUDY',
                     'morning_batch' => $mSlot?->batch_display,
                     'morning_faculty' => $mSlot?->faculty?->faculty_code,
-                    'evening_status' => $eSlot ? ($eSlot->task_type === TaskType::VIDEO_RECORDING ? 'RECORDING' : 'CLASS') : 'SELF_STUDY',
+                    'evening_status' => $eSlot ? ($eSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($eSlot->task_type)) : 'SELF_STUDY',
                     'evening_batch' => $eSlot?->batch_display,
                     'evening_faculty' => $eSlot?->faculty?->faculty_code,
                 ];
@@ -1261,13 +1265,10 @@ final class OcsMatrixController extends Controller
             ->with(['faculty', 'campus', 'building', 'room'])
             ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->whereNotIn('task_type', [TaskType::LUNCH_BREAK->value, TaskType::SELF_REPORTING->value])
+            ->whereNotIn('task_type', ['LUNCH_BREAK', 'SELF_REPORTING'])
             ->where(function ($q): void {
-                $q->whereIn('task_type', [
-                    TaskType::OTHER_DUTY->value,
-                    TaskType::DOUBT_CLEARING->value,
-                    TaskType::SMDP->value,
-                ])->orWhereNull('ocs_slot_id');
+                $q->whereNotIn('task_type', ['OFFLINE_CLASS', 'VIDEO_RECORDING'])
+                    ->orWhereNull('ocs_slot_id');
             })
             ->when($campusIds !== [], fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->orderBy('start_time')
@@ -1289,8 +1290,8 @@ final class OcsMatrixController extends Controller
                 'room_no' => $t->room?->room_no,
                 'floor_label' => $floorInfo['floor_label'],
                 'batch_display' => $t->batch_display ?: $t->raw_task_label,
-                'task_type' => $t->task_type->value,
-                'task_label' => $t->task_type->label(),
+                'task_type' => $t->task_type,
+                'task_label' => TaskTypeOption::labelFor($t->task_type),
                 'start_time' => substr((string) $t->start_time, 0, 5),
                 'end_time' => substr((string) $t->end_time, 0, 5),
             ];

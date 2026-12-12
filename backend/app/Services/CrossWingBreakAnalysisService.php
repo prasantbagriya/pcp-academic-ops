@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\TaskType;
 use App\Models\Campus;
 use App\Models\FacultyDprTask;
 use App\Models\OperationalPolicy;
+use App\Models\TaskTypeOption;
 use Illuminate\Support\Collection;
 
 final class CrossWingBreakAnalysisService
@@ -22,7 +22,7 @@ final class CrossWingBreakAnalysisService
      */
     public function resolveWingCampusForTasks(Collection $dayTasks): ?Campus
     {
-        $explicitLunch = $dayTasks->first(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::LUNCH_BREAK);
+        $explicitLunch = $dayTasks->first(fn (FacultyDprTask $t): bool => $t->task_type === 'LUNCH_BREAK');
         if ($explicitLunch !== null) {
             $explicitLunch->loadMissing('campus');
             if ($explicitLunch->campus !== null) {
@@ -31,7 +31,7 @@ final class CrossWingBreakAnalysisService
         }
 
         $dutyTasks = $dayTasks
-            ->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())
+            ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))
             ->sortBy('start_time')
             ->values();
 
@@ -107,7 +107,7 @@ final class CrossWingBreakAnalysisService
         $policyEnd = $this->clashService->toMinutes($effective['lunch_window_end'].':00');
 
         $lunchTasks = $dayTasks
-            ->filter(fn (FacultyDprTask $t): bool => $t->task_type === TaskType::LUNCH_BREAK)
+            ->filter(fn (FacultyDprTask $t): bool => $t->task_type === 'LUNCH_BREAK')
             ->sortBy('start_time')
             ->values();
 
@@ -178,7 +178,7 @@ final class CrossWingBreakAnalysisService
         $lunchEnd = $resolvedLunch['end'];
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
         $dutyTasks = $dayTasks
-            ->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())
+            ->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))
             ->sortBy('start_time')
             ->values();
 
@@ -221,8 +221,8 @@ final class CrossWingBreakAnalysisService
             $segments[] = [
                 'start' => $s,
                 'end' => $e,
-                'type' => $task->task_type->value,
-                'priority' => $task->task_type->priorityRank(),
+                'type' => $task->task_type,
+                'priority' => TaskTypeOption::priorityRankFor($task->task_type),
                 'wing' => $wingCode,
             ];
             $wingsOrdered[] = $wingCode;
@@ -361,7 +361,7 @@ final class CrossWingBreakAnalysisService
         foreach ($dayTasks->sortBy('start_time') as $t) {
             $ts = $this->clashService->toMinutes((string) $t->start_time);
             $te = $this->clashService->toMinutes((string) $t->end_time);
-            $kind = $t->task_type === TaskType::LUNCH_BREAK
+            $kind = $t->task_type === 'LUNCH_BREAK'
                 ? ($ts >= ($lunchStart - 45) && $te <= ($lunchEnd + 60) ? 'LUNCH_WINDOW' : 'MORNING_BREAK')
                 : 'TASK';
             $patternBlocks[] = [
@@ -369,9 +369,9 @@ final class CrossWingBreakAnalysisService
                 'start' => substr((string) $t->start_time, 0, 5),
                 'end' => substr((string) $t->end_time, 0, 5),
                 'minutes' => max(0, $te - $ts),
-                'label' => $t->task_type === TaskType::LUNCH_BREAK
+                'label' => $t->task_type === 'LUNCH_BREAK'
                     ? ($t->batch_display ?: ($kind === 'LUNCH_WINDOW' ? 'Lunch Window' : 'Short Break'))
-                    : ($t->subject ?: $t->batch_display ?: $t->task_type->label()),
+                    : ($t->subject ?: $t->batch_display ?: TaskTypeOption::labelFor($t->task_type)),
                 'campus_code' => $t->campus?->code,
             ];
         }

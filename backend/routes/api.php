@@ -112,6 +112,11 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/room-types', [InfrastructureController::class, 'storeRoomType']);
             Route::put('/room-types/{roomType}', [InfrastructureController::class, 'updateRoomType']);
             Route::delete('/room-types/{roomType}', [InfrastructureController::class, 'destroyRoomType']);
+
+            Route::get('/task-types', [InfrastructureController::class, 'taskTypesIndex']);
+            Route::post('/task-types', [InfrastructureController::class, 'storeTaskType']);
+            Route::put('/task-types/{taskTypeOption}', [InfrastructureController::class, 'updateTaskType']);
+            Route::delete('/task-types/{taskTypeOption}', [InfrastructureController::class, 'destroyTaskType']);
         });
 
         // Faculty DPR Directory & Duty Management

@@ -15,12 +15,14 @@ import type {
   OcsDivisionManagedItem,
   RoomManagedItem,
   RoomTypeItem,
+  TaskTypeItem,
 } from "@/lib/types";
 import {
   Ban,
   Building2,
   Check,
   CheckCircle2,
+  ClipboardList,
   DoorOpen,
   Grid3X3,
   MapPin,
@@ -32,7 +34,14 @@ import {
   Users,
 } from "lucide-react";
 
-type SetupTab = "campuses" | "divisions" | "buildings" | "rooms" | "room_types" | "batches";
+type SetupTab =
+  | "campuses"
+  | "divisions"
+  | "buildings"
+  | "rooms"
+  | "room_types"
+  | "task_types"
+  | "batches";
 
 interface PageMeta {
   current_page: number;
@@ -134,12 +143,14 @@ export default function SetupMasterPage() {
   const [lookupDivisions, setLookupDivisions] = useState<OcsDivisionManagedItem[]>([]);
   const [lookupBuildings, setLookupBuildings] = useState<BuildingManagedItem[]>([]);
   const [lookupRoomTypes, setLookupRoomTypes] = useState<RoomTypeItem[]>([]);
+  const [lookupTaskTypes, setLookupTaskTypes] = useState<TaskTypeItem[]>([]);
   const [lookupCounts, setLookupCounts] = useState<Record<SetupTab, number>>({
     campuses: 0,
     divisions: 0,
     buildings: 0,
     rooms: 0,
     room_types: 0,
+    task_types: 0,
     batches: 0,
   });
 
@@ -149,6 +160,7 @@ export default function SetupMasterPage() {
     buildings: 1,
     rooms: 1,
     room_types: 1,
+    task_types: 1,
     batches: 1,
   });
   const [tabMeta, setTabMeta] = useState<Partial<Record<SetupTab, PageMeta>>>({});
@@ -205,6 +217,22 @@ export default function SetupMasterPage() {
   const [rtActive, setRtActive] = useState(true);
   const [rtSaving, setRtSaving] = useState(false);
 
+  // Task Types state (Super Admin controlled)
+  const [taskTypesList, setTaskTypesList] = useState<TaskTypeItem[]>([]);
+  const [ttSearch, setTtSearch] = useState("");
+  const [ttEditingId, setTtEditingId] = useState<number | null>(null);
+  const [ttCode, setTtCode] = useState("");
+  const [ttName, setTtName] = useState("");
+  const [ttDescription, setTtDescription] = useState("");
+  const [ttScope, setTtScope] = useState<string>("ALL");
+  const [ttCountsDuty, setTtCountsDuty] = useState(true);
+  const [ttOccupiesRoom, setTtOccupiesRoom] = useState(true);
+  const [ttBatchClash, setTtBatchClash] = useState(false);
+  const [ttPriorityRank, setTtPriorityRank] = useState("70");
+  const [ttSortOrder, setTtSortOrder] = useState("50");
+  const [ttActive, setTtActive] = useState(true);
+  const [ttSaving, setTtSaving] = useState(false);
+
   // Rooms & Floors state
   const [rooms, setRooms] = useState<RoomManagedItem[]>([]);
   const [floorOptions, setFloorOptions] = useState<string[]>(DEFAULT_FLOOR_OPTIONS);
@@ -245,6 +273,7 @@ export default function SetupMasterPage() {
           divisions: OcsDivisionManagedItem[];
           buildings: BuildingManagedItem[];
           room_types?: RoomTypeItem[];
+          task_types?: TaskTypeItem[];
           floor_options?: string[];
           counts?: Record<SetupTab, number>;
         };
@@ -254,12 +283,14 @@ export default function SetupMasterPage() {
       const loadedDivisions = res.data?.divisions || [];
       const loadedBuildings = res.data?.buildings || [];
       const loadedRoomTypes = res.data?.room_types || [];
+      const loadedTaskTypes = res.data?.task_types || [];
       const loadedFloors = res.data?.floor_options || [];
 
       setLookupCampuses(loadedCampuses);
       setLookupDivisions(loadedDivisions);
       setLookupBuildings(loadedBuildings);
       setLookupRoomTypes(loadedRoomTypes);
+      setLookupTaskTypes(loadedTaskTypes);
       if (loadedFloors.length > 0) {
         setFloorOptions(loadedFloors);
       }
@@ -362,6 +393,14 @@ export default function SetupMasterPage() {
           data: { room_types: RoomTypeItem[] };
         }>(`/ocs/room-types?${rtQs.toString()}`);
         setRoomTypesList(res.data?.room_types || []);
+      } else if (activeTab === "task_types") {
+        const ttQs = new URLSearchParams();
+        if (ttSearch.trim()) ttQs.set("search", ttSearch.trim());
+        const res = await apiRequest<{
+          success: boolean;
+          data: { task_types: TaskTypeItem[] };
+        }>(`/ocs/task-types?${ttQs.toString()}`);
+        setTaskTypesList(res.data?.task_types || []);
       } else if (activeTab === "batches") {
         if (batchSearch.trim()) qs.set("search", batchSearch.trim());
         if (batchCampusFilter !== "ALL") qs.set("campus_id", batchCampusFilter);
@@ -396,6 +435,7 @@ export default function SetupMasterPage() {
     roomBuildingFilter,
     roomFloorFilter,
     rtSearch,
+    ttSearch,
     batchSearch,
     batchCampusFilter,
     batchDivisionFilter,
@@ -553,6 +593,18 @@ export default function SetupMasterPage() {
       setRtIsExclusive(false);
       setRtSortOrder("50");
       setRtActive(true);
+    } else if (activeTab === "task_types") {
+      setTtEditingId(null);
+      setTtCode("");
+      setTtName("");
+      setTtDescription("");
+      setTtScope("ALL");
+      setTtCountsDuty(true);
+      setTtOccupiesRoom(true);
+      setTtBatchClash(false);
+      setTtPriorityRank("75");
+      setTtSortOrder("50");
+      setTtActive(true);
     } else if (activeTab === "batches") {
       setBatchEditingId(null);
       setBatchCampusId(defaultCampusStr);
@@ -1154,6 +1206,125 @@ export default function SetupMasterPage() {
     });
   }
 
+  // Task Type handlers (Super Admin)
+  function startEditTaskType(tt: TaskTypeItem) {
+    setDrawerErr(null);
+    setTtEditingId(tt.id);
+    setTtCode(tt.code);
+    setTtName(tt.name);
+    setTtDescription(tt.description || "");
+    setTtScope(tt.scope || "ALL");
+    setTtCountsDuty(tt.counts_toward_duty_hours !== false);
+    setTtOccupiesRoom(tt.occupies_room !== false);
+    setTtBatchClash(Boolean(tt.is_batch_conflict_eligible));
+    setTtPriorityRank(String(tt.priority_rank ?? 70));
+    setTtSortOrder(String(tt.sort_order ?? 50));
+    setTtActive(tt.is_active !== false);
+    setDrawerOpen(true);
+  }
+
+  async function handleSaveTaskType(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ttCode.trim() || !ttName.trim()) {
+      setDrawerErr("Enter Task Type Code and Display Name.");
+      return;
+    }
+    setTtSaving(true);
+    setDrawerErr(null);
+    try {
+      const payload = {
+        code: ttCode.trim().toUpperCase(),
+        name: ttName.trim(),
+        description: ttDescription.trim() || null,
+        scope: ttScope || "ALL",
+        counts_toward_duty_hours: ttCountsDuty,
+        occupies_room: ttOccupiesRoom,
+        is_batch_conflict_eligible: ttBatchClash,
+        priority_rank: Math.max(0, Math.min(100, Number(ttPriorityRank || "70") || 70)),
+        sort_order: Math.max(0, Math.min(999, Number(ttSortOrder || "50") || 50)),
+        is_active: ttActive,
+      };
+      if (ttEditingId) {
+        await apiRequest(`/ocs/task-types/${ttEditingId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "Task Type updated cleanly." });
+      } else {
+        await apiRequest("/ocs/task-types", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: "ok", text: "Custom Task Type created cleanly." });
+      }
+      setDrawerOpen(false);
+      await loadAll();
+    } catch (err) {
+      setDrawerErr(err instanceof ApiError ? err.message : "Failed to save task type.");
+    } finally {
+      setTtSaving(false);
+    }
+  }
+
+  function handleToggleTaskType(tt: TaskTypeItem) {
+    const nextActive = tt.is_active === false;
+    openEntityConfirm({
+      title: nextActive ? `Activate Task Type ${tt.name}?` : `Deactivate Task Type ${tt.name}?`,
+      description: nextActive
+        ? `Re-enable "${tt.name}" (${tt.code}) in OCS & Faculty DPR dropdowns?`
+        : `Hide "${tt.name}" (${tt.code}) from new scheduling dropdowns?`,
+      details: `${tt.name} (${tt.code})`,
+      safetyNote: "Existing schedules, DPR entries, and analytics reports stay intact.",
+      confirmLabel: nextActive ? "Activate Task Type" : "Deactivate Task Type",
+      tone: nextActive ? "primary" : "warning",
+      action: async () => {
+        setFeedback(null);
+        try {
+          await apiRequest(`/ocs/task-types/${tt.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: nextActive }),
+          });
+          setFeedback({
+            type: "ok",
+            text: `Task type '${tt.name}' ${nextActive ? "activated" : "deactivated"}.`,
+          });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to update task type.",
+          });
+        }
+      },
+    });
+  }
+
+  function handleDeleteTaskType(tt: TaskTypeItem) {
+    openEntityConfirm({
+      title: `Remove / Archive Task Type ${tt.name}?`,
+      description: `Confirm removal for "${tt.name}" (${tt.code}). If linked to any OCS or DPR records, it is safely archived instead of deleted.`,
+      details: `${tt.name} (${tt.code})`,
+      safetyNote: "Historical timetable slots and duty reports stay preserved.",
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      action: async () => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(`/ocs/task-types/${tt.id}`, {
+            method: "DELETE",
+          });
+          setFeedback({ type: "ok", text: res.message || "Task type updated." });
+          await loadAll();
+        } catch (err) {
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to remove task type.",
+          });
+        }
+      },
+    });
+  }
+
   // Batch handlers
   function startEditBatch(b: Batch) {
     setDrawerErr(null);
@@ -1273,6 +1444,8 @@ export default function SetupMasterPage() {
     return <LoadingState label="Loading Master Topology Setup..." />;
   }
 
+  const isSuperAdmin = user.role === "ADMIN_HEAD";
+
   const tabs: Array<{
     id: SetupTab;
     label: string;
@@ -1319,6 +1492,16 @@ export default function SetupMasterPage() {
       icon: <Tags className="w-3.5 h-3.5" />,
     },
     {
+      id: "task_types",
+      label: "Task Types",
+      addLabel: "Add Task Type",
+      count:
+        taskTypesList.length > 0
+          ? taskTypesList.length
+          : lookupTaskTypes.length || lookupCounts.task_types || 0,
+      icon: <ClipboardList className="w-3.5 h-3.5" />,
+    },
+    {
       id: "batches",
       label: "Batches",
       addLabel: "Add Batch",
@@ -1357,7 +1540,13 @@ export default function SetupMasterPage() {
     if (activeTab === "room_types") {
       return {
         title: rtEditingId ? "Edit Room Type Category" : "Create Room Type Category",
-        subtitle: "Configure Room Types (Class, Recording, SMTP, AJC, TPF, Custom)",
+        subtitle: "Configure physical room categories (Classroom, Studio, SMTP Workroom, AJC, TPF, Common)",
+      };
+    }
+    if (activeTab === "task_types") {
+      return {
+        title: ttEditingId ? "Edit Task Type" : "Create Task Type",
+        subtitle: "Super Admin control for Class, Recording, SMTP, AJC, TPF & custom Task Types",
       };
     }
     return {
@@ -1412,14 +1601,16 @@ export default function SetupMasterPage() {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={openCreateDrawer}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[36px] py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold whitespace-nowrap btn-tactile shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            {activeTabMeta.addLabel}
-          </button>
+          {!(activeTab === "task_types" && !isSuperAdmin) && (
+            <button
+              type="button"
+              onClick={openCreateDrawer}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[36px] py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold whitespace-nowrap btn-tactile shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {activeTabMeta.addLabel}
+            </button>
+          )}
         </div>
 
         {feedback && (
@@ -2152,6 +2343,166 @@ export default function SetupMasterPage() {
                                     </button>
                                   )}
                                 </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 4C: TASK TYPES (Super Admin) */}
+            {activeTab === "task_types" && (
+              <div className="card-clean rounded-md overflow-hidden bg-white">
+                <div className="px-4 py-3 border-b border-slate-200 bg-[#F6F8FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#010440]">
+                    Scheduling activities (Class, Recording, SMTP, AJC, TPF, Doubt Clearing, Custom).{" "}
+                    <span className="text-slate-500 font-normal">
+                      Room Types classify physical spaces; Task Types appear in OCS Grid &amp; Faculty DPR dropdowns.
+                    </span>
+                  </div>
+                  <div className="relative sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={ttSearch}
+                      onChange={(e) => setTtSearch(e.target.value)}
+                      placeholder="Search task type..."
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {taskTypesList.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    No task types found. Click &ldquo;Add Task Type&rdquo; to create one.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto ocs-scroll">
+                    <table className="w-full min-w-[960px] text-left text-xs tabular-nums">
+                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                        <tr>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Task Name &amp; Code</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Dropdown Scope</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Duty &amp; Clash Rules</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Used</th>
+                          <th className="px-3 py-2.5 text-center whitespace-nowrap">Status</th>
+                          <th className="px-3 py-2.5 text-right whitespace-nowrap">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#CCD3D9]/60">
+                        {taskTypesList.map((tt) => {
+                          const isActive = tt.is_active !== false;
+                          return (
+                            <tr
+                              key={tt.id}
+                              className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}
+                            >
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <div className="font-bold text-[#010440]">{tt.name}</div>
+                                <div className="text-[10px] font-mono text-slate-500">
+                                  {tt.code}
+                                  {tt.is_system ? " · Core" : " · Custom"}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <div className="max-w-[260px] text-[11px] text-slate-600 line-clamp-2">
+                                  {tt.description || "—"}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <span className="inline-flex px-2 py-0.5 rounded-[4px] border bg-[#3B4FBF]/10 border-[#3B4FBF]/30 text-[#010440] text-[10px] font-bold">
+                                  {tt.scope === "ALL"
+                                    ? "OCS & DPR (All)"
+                                    : tt.scope === "OCS"
+                                      ? "OCS Grid Only"
+                                      : "DPR Duty Only"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 whitespace-nowrap">
+                                <div className="flex flex-wrap gap-1 text-[10px] font-semibold">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded border ${
+                                      tt.counts_toward_duty_hours
+                                        ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                        : "bg-slate-100 border-slate-200 text-slate-600"
+                                    }`}
+                                  >
+                                    {tt.counts_toward_duty_hours ? "Duty Hours" : "Excluded"}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded border bg-[#F6F8FA] border-slate-200 text-slate-700">
+                                    {tt.occupies_room ? "Room Lock" : "No Room"}
+                                  </span>
+                                  {tt.is_batch_conflict_eligible && (
+                                    <span className="px-1.5 py-0.5 rounded border bg-amber-50 border-amber-200 text-amber-900">
+                                      Batch Clash
+                                    </span>
+                                  )}
+                                  <span className="px-1.5 py-0.5 rounded border bg-white border-slate-200 font-mono text-slate-500">
+                                    P{tt.priority_rank}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 text-center font-semibold text-[#010440] whitespace-nowrap">
+                                <div>{tt.usage_count ?? 0}</div>
+                                {(tt.slots_count || tt.dpr_tasks_count) ? (
+                                  <div className="text-[10px] font-normal text-slate-500">
+                                    OCS {tt.slots_count ?? 0} · DPR {tt.dpr_tasks_count ?? 0}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                <span
+                                  className={`inline-flex px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                    isActive
+                                      ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                      : "bg-rose-50 border-rose-300 text-rose-800"
+                                  }`}
+                                >
+                                  {isActive ? "ACTIVE" : "ARCHIVED"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                {isSuperAdmin ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditTaskType(tt)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold btn-tactile"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleTaskType(tt)}
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                        isActive
+                                          ? "bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800"
+                                          : "bg-[#99A637]/20 hover:bg-[#99A637]/35 border-[#99A637] text-[#010440]"
+                                      }`}
+                                    >
+                                      {isActive ? <Ban className="w-3 h-3" /> : <Check className="w-3 h-3" />}
+                                      {isActive ? "Deactivate" : "Activate"}
+                                    </button>
+                                    {!tt.is_system && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteTaskType(tt)}
+                                        className="p-1.5 rounded-[4px] border border-rose-200 hover:border-rose-400 bg-white text-rose-700 btn-tactile"
+                                        title="Archive (if used) or delete custom task type"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400">Super Admin only</span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -2910,6 +3261,140 @@ export default function SetupMasterPage() {
                   : rtEditingId
                     ? "Save Room Type"
                     : "Create Room Type"}
+              </button>
+            </form>
+          )}
+
+          {activeTab === "task_types" && (
+            <form onSubmit={handleSaveTaskType} className="card-clean rounded-md p-4 bg-white space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Task Code *</label>
+                  <input
+                    type="text"
+                    value={ttCode}
+                    disabled={Boolean(
+                      ttEditingId && taskTypesList.find((x) => x.id === ttEditingId)?.is_system
+                    )}
+                    onChange={(e) =>
+                      setTtCode(e.target.value.toUpperCase().replace(/[^A-Z0-9_]+/g, "_"))
+                    }
+                    placeholder="e.g. MENTORSHIP"
+                    className={`${inputCls} font-mono uppercase disabled:bg-[#F6F8FA]`}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Display Name *</label>
+                  <input
+                    type="text"
+                    value={ttName}
+                    onChange={(e) => setTtName(e.target.value)}
+                    placeholder="e.g. Mentorship Session"
+                    className={inputCls}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelCls}>Purpose / Notes</label>
+                <input
+                  type="text"
+                  value={ttDescription}
+                  onChange={(e) => setTtDescription(e.target.value)}
+                  placeholder="Optional description of how this activity is tracked"
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-3 sm:col-span-1">
+                  <label className={labelCls}>Dropdown Scope</label>
+                  <select
+                    value={ttScope}
+                    onChange={(e) => setTtScope(e.target.value)}
+                    className={selectCls}
+                  >
+                    <option value="ALL">OCS &amp; DPR (All)</option>
+                    <option value="OCS">OCS Grid Only</option>
+                    <option value="DPR">DPR Duty Only</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Priority (0–100)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={ttPriorityRank}
+                    onChange={(e) => setTtPriorityRank(e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Sort Order</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={999}
+                    value={ttSortOrder}
+                    onChange={(e) => setTtSortOrder(e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#010440]">
+                  <input
+                    type="checkbox"
+                    checked={ttCountsDuty}
+                    onChange={(e) => setTtCountsDuty(e.target.checked)}
+                    className="rounded border-slate-300 text-[#3B4FBF]"
+                  />
+                  Counts Toward Duty Hours
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#010440]">
+                  <input
+                    type="checkbox"
+                    checked={ttOccupiesRoom}
+                    onChange={(e) => setTtOccupiesRoom(e.target.checked)}
+                    className="rounded border-slate-300 text-[#3B4FBF]"
+                  />
+                  Occupies Room (Room Clash)
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#010440]">
+                  <input
+                    type="checkbox"
+                    checked={ttBatchClash}
+                    onChange={(e) => setTtBatchClash(e.target.checked)}
+                    className="rounded border-slate-300 text-[#3B4FBF]"
+                  />
+                  Check Batch Overlap Clash
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#010440]">
+                  <input
+                    type="checkbox"
+                    checked={ttActive}
+                    onChange={(e) => setTtActive(e.target.checked)}
+                    className="rounded border-slate-300 text-[#3B4FBF]"
+                  />
+                  Active in Dropdowns
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={ttSaving}
+                className="w-full py-2.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 btn-tactile disabled:opacity-60"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {ttSaving
+                  ? "Saving..."
+                  : ttEditingId
+                    ? "Save Task Type"
+                    : "Create Task Type"}
               </button>
             </form>
           )}

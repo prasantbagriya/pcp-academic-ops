@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\TaskType;
 use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
+use App\Models\TaskTypeOption;
 use Illuminate\Support\Facades\DB;
 
 final class OcsToDprSyncService
@@ -35,7 +35,8 @@ final class OcsToDprSyncService
             return null;
         }
 
-        $creditCampusId = $slot->task_type === TaskType::VIDEO_RECORDING
+        $taskCode = TaskTypeOption::normalizeCode($slot->task_type);
+        $creditCampusId = $taskCode === 'VIDEO_RECORDING'
             ? ($slot->execution_campus_id ?? $slot->campus_id)
             : $slot->campus_id;
 
@@ -52,7 +53,7 @@ final class OcsToDprSyncService
                 'batch_display' => $slot->batch_display,
                 'short_class_label' => $slot->short_class_label,
                 'subject' => $slot->subject,
-                'task_type' => $slot->task_type->value,
+                'task_type' => $taskCode,
                 'start_time' => $slot->start_time,
                 'end_time' => $slot->end_time,
                 'duration_minutes' => $slot->duration_minutes,

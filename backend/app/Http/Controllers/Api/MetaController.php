@@ -14,6 +14,7 @@ use App\Models\OcsDivision;
 use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Models\TaskTypeOption;
 use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,6 +96,23 @@ final class MetaController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get(['id', 'code', 'name', 'description', 'is_exclusive']);
+        TaskTypeOption::ensureDefaults();
+        $taskTypes = TaskTypeOption::query()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get([
+                'id',
+                'code',
+                'name',
+                'description',
+                'scope',
+                'counts_toward_duty_hours',
+                'occupies_room',
+                'is_batch_conflict_eligible',
+                'priority_rank',
+                'sort_order',
+            ]);
         // Batches and Teachers remain centralized across all wings for cross-wing scheduling,
         // while teachers marked WING_SCOPED stay restricted to their allowed wings for wing viewers.
         $batches = $canViewTopology
@@ -160,6 +178,7 @@ final class MetaController extends Controller
                 'buildings' => $buildings,
                 'rooms' => $rooms,
                 'room_types' => $roomTypes,
+                'task_types' => $taskTypes,
                 'ocs_divisions' => $divisions,
                 'batches' => $batches,
                 'faculty' => $faculty,

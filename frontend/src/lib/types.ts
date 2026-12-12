@@ -15,15 +15,7 @@ export interface AssignedBuildingSummary {
   campus_name?: string | null;
 }
 
-export type TaskType =
-  | "OFFLINE_CLASS"
-  | "DOUBT_CLEARING"
-  | "SMDP"
-  | "VIDEO_RECORDING"
-  | "OTHER_DUTY"
-  | "SELF_REPORTING"
-  | "TRANSIT"
-  | "LUNCH_BREAK";
+export type TaskType = string;
 
 export interface Campus {
   id: number;
@@ -58,6 +50,24 @@ export interface RoomTypeItem {
   is_active: boolean;
   sort_order: number;
   rooms_count?: number;
+}
+
+export interface TaskTypeItem {
+  id: number;
+  code: string;
+  name: string;
+  description?: string | null;
+  scope: "ALL" | "OCS" | "DPR" | string;
+  counts_toward_duty_hours: boolean;
+  occupies_room: boolean;
+  is_batch_conflict_eligible: boolean;
+  priority_rank: number;
+  is_system?: boolean;
+  is_active?: boolean;
+  sort_order: number;
+  slots_count?: number;
+  dpr_tasks_count?: number;
+  usage_count?: number;
 }
 
 export interface Room {
@@ -213,6 +223,7 @@ export interface BootstrapData {
   batches: Batch[];
   faculty: FacultySummary[];
   room_types?: RoomTypeItem[];
+  task_types?: TaskTypeItem[];
   available_dates: string[];
 }
 
@@ -280,6 +291,7 @@ export interface OcsSlotItem {
   emp_code: string | null;
   subject: string | null;
   task_type: TaskType;
+  task_label?: string;
   execution_campus_id: number | null;
   execution_campus_code: string | null;
   start_time: string;

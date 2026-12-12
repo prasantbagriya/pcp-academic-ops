@@ -7,7 +7,6 @@ namespace App\Http\Controllers\Api;
 use App\Enums\HuiActivity;
 use App\Enums\MonitoringStatus;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreFloorLogRequest;
@@ -91,7 +90,7 @@ final class FloorMonitoringController extends Controller
             ->whereDate('schedule_date', $date)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
-            ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
+            ->where('task_type', '!=', 'LUNCH_BREAK')
             ->orderBy('start_time');
 
         if ($campusId !== null) {
@@ -351,7 +350,7 @@ final class FloorMonitoringController extends Controller
                         'batch_display' => $t->batch_display,
                         'short_class_label' => $t->short_class_label,
                         'subject' => $t->subject,
-                        'task_type' => $t->task_type->value,
+                        'task_type' => $t->task_type,
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
                         'duration_minutes' => $t->duration_minutes,
@@ -603,7 +602,7 @@ final class FloorMonitoringController extends Controller
                 ->with(['building', 'room', 'monitoringLog'])
                 ->where('campus_id', $task->campus_id)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
+                ->where('task_type', '!=', 'LUNCH_BREAK')
                 ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
                 ->orderBy('start_time');
             $dayFloorTasks = DateFilter::eq($dayFloorQuery, 'schedule_date', $taskDate)->get();
@@ -1360,7 +1359,7 @@ final class FloorMonitoringController extends Controller
             ->when($task->building_id !== null, fn ($q) => $q->where('building_id', $task->building_id))
             ->where('id', '!=', $task->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
+            ->where('task_type', '!=', 'LUNCH_BREAK')
             ->where('start_time', '>=', $task->end_time)
             ->orderBy('start_time');
         $laterTasks = DateFilter::eq($laterQuery, 'schedule_date', $taskDate)

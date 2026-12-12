@@ -41,6 +41,24 @@ export default function FacultyDprPage() {
   const [dpr, setDpr] = useState<FacultyDprResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const dprTaskTypeOptions = useMemo(() => {
+    const fallback = [
+      { code: "DOUBT_CLEARING", name: "Doubt Clearing (DC)" },
+      { code: "SMDP", name: "SMDP" },
+      { code: "SMTP", name: "SMTP" },
+      { code: "AJC", name: "AJC" },
+      { code: "TPF", name: "TPF" },
+      { code: "OTHER_DUTY", name: "Other Duty (SSM)" },
+      { code: "TRANSIT", name: "Transit" },
+      { code: "LUNCH_BREAK", name: "Lunch / Break" },
+      { code: "SELF_REPORTING", name: "Biometric SR" },
+    ];
+    const items = (meta?.task_types || []).filter(
+      (t) => t.is_active !== false && (t.scope === "ALL" || t.scope === "DPR")
+    );
+    return items.length > 0 ? items : fallback;
+  }, [meta?.task_types]);
+
   const [taskType, setTaskType] = useState<TaskType>("DOUBT_CLEARING");
   const [campusId, setCampusId] = useState<number>(0);
   const [startTime, setStartTime] = useState("16:00");
@@ -716,7 +734,7 @@ export default function FacultyDprPage() {
 
               <form onSubmit={addManualTask} className="card-clean rounded-xl p-4 space-y-3">
                 <div className="text-xs font-bold text-[#010440]">
-                  Add Non-OCS Duty Slot (DC / SMDP / TPF / Lunch / Transit)
+                  Add Duty Slot (DC / SMDP / SMTP / AJC / TPF / Lunch / Transit / Custom)
                 </div>
                 <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
                   <select
@@ -724,12 +742,11 @@ export default function FacultyDprPage() {
                     onChange={(e) => setTaskType(e.target.value as TaskType)}
                     className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white min-w-0"
                   >
-                    <option value="DOUBT_CLEARING">Doubt Clearing (DC)</option>
-                    <option value="SMDP">SMDP</option>
-                    <option value="OTHER_DUTY">Other Duty (TPF/SSM)</option>
-                    <option value="TRANSIT">Transit</option>
-                    <option value="LUNCH_BREAK">Lunch / Break</option>
-                    <option value="SELF_REPORTING">Biometric SR</option>
+                    {dprTaskTypeOptions.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.name}
+                      </option>
+                    ))}
                   </select>
 
                   <select

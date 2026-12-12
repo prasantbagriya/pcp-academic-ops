@@ -82,6 +82,7 @@ interface PdfShiftCellItem {
   faculty_name: string | null;
   subject: string | null;
   task_type: TaskType;
+  task_label?: string;
   batch_display: string | null;
   short_class_label: string | null;
   status: string;
@@ -231,6 +232,52 @@ export default function OcsMatrixPage() {
   const [clashPreview, setClashPreview] = useState<ClashDetails | null>(null);
   const [slotFormErr, setSlotFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const ocsTaskTypeOptions = useMemo(() => {
+    const fallback = [
+      { code: "OFFLINE_CLASS", name: "Class", scope: "ALL" },
+      { code: "VIDEO_RECORDING", name: "Recording", scope: "ALL" },
+      { code: "SMTP", name: "SMTP", scope: "ALL" },
+      { code: "AJC", name: "AJC", scope: "ALL" },
+      { code: "TPF", name: "TPF", scope: "ALL" },
+    ];
+    const active = (meta?.task_types || []).filter(
+      (t) => t.is_active !== false && (t.scope === "ALL" || t.scope === "OCS")
+    );
+    const base = active.length > 0 ? active : fallback;
+    if (formTaskType && !base.some((t) => t.code === formTaskType)) {
+      const matched = (meta?.task_types || []).find((t) => t.code === formTaskType);
+      return [
+        ...base,
+        {
+          code: formTaskType,
+          name: matched?.name || formTaskType,
+          scope: matched?.scope || "ALL",
+        },
+      ];
+    }
+    return base;
+  }, [meta?.task_types, formTaskType]);
+
+  const taskTypeLabelMap = useMemo(() => {
+    const m = new Map<string, string>([
+      ["OFFLINE_CLASS", "Class"],
+      ["VIDEO_RECORDING", "Recording"],
+      ["SMTP", "SMTP"],
+      ["AJC", "AJC"],
+      ["TPF", "TPF"],
+      ["DOUBT_CLEARING", "Doubt Clearing (DC)"],
+      ["SMDP", "SMDP"],
+      ["OTHER_DUTY", "Other Duty (SSM)"],
+      ["SELF_REPORTING", "Biometric SR"],
+      ["TRANSIT", "Transit"],
+      ["LUNCH_BREAK", "Lunch / Break"],
+    ]);
+    for (const tt of meta?.task_types || []) {
+      m.set(tt.code, tt.name);
+    }
+    return m;
+  }, [meta?.task_types]);
 
   const [publishStage, setPublishStage] = useState("TARGET_5PM");
   const [publishing, setPublishing] = useState(false);
@@ -1677,6 +1724,8 @@ export default function OcsMatrixPage() {
                                                       >
                                                         <div className="font-semibold text-[11px] truncate">
                                                           {cell.subject ||
+                                                            cell.task_label ||
+                                                            taskTypeLabelMap.get(cell.task_type) ||
                                                             (isRec ? "Recording" : "Class")}
                                                         </div>
                                                         <div className="flex items-center justify-center gap-1 font-mono font-bold text-[11px] text-[#3B4FBF] truncate">
@@ -2079,13 +2128,20 @@ export default function OcsMatrixPage() {
                                         }`}
                                       >
                                         {isRec && <Video className="w-2.5 h-2.5 text-[#99A637] shrink-0" />}
-                                        {slot.subject || (isRec ? "Recording" : "Class")}
+                                        {slot.subject ||
+                                          slot.task_label ||
+                                          taskTypeLabelMap.get(slot.task_type) ||
+                                          (isRec ? "Recording" : "Class")}
                                       </span>
                                     </div>
 
                                     <div className="flex items-center justify-between gap-1 mt-1 text-[11px] font-medium text-slate-700">
                                       <span className="truncate">
-                                        {slot.batch_display || slot.short_class_label || slot.task_type}
+                                        {slot.batch_display ||
+                                          slot.short_class_label ||
+                                          slot.task_label ||
+                                          taskTypeLabelMap.get(slot.task_type) ||
+                                          slot.task_type}
                                       </span>
                                       {clash ? (
                                         <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
@@ -2182,9 +2238,21 @@ export default function OcsMatrixPage() {
                     onChange={(e) => setFormTaskType(e.target.value as TaskType)}
                     className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
                   >
-                    <option value="OFFLINE_CLASS">Offline Class</option>
-                    <option value="VIDEO_RECORDING">Video Recording (Studio)</option>
+                    {ocsTaskTypeOptions.map((tt) => (
+                      <option key={tt.code} value={tt.code}>
+                        {tt.name}
+                      </option>
+                    ))}
                   </select>
+                  {user?.role === "ADMIN_HEAD" && (
+                    <div className="text-[10px] text-slate-500 mt-1">
+                      Manage Class, Recording, SMTP, AJC, TPF &amp; custom types in{" "}
+                      <Link href="/setup" className="text-[#3B4FBF] underline font-semibold">
+                        Setup → Task Types
+                      </Link>
+                      .
+                    </div>
+                  )}
                 </div>
 
                 <div>

@@ -4,12 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Requests;
 
-use App\Enums\TaskType;
+use App\Models\OcsSlot;
+use App\Models\TaskTypeOption;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 final class StoreOcsSlotRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('task_type')) {
+            $raw = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $this->input('task_type')))) ?: '';
+            $this->merge(['task_type' => trim($raw, '_')]);
+        }
+    }
+
     public function authorize(): bool
     {
         return $this->user()?->hasPermission('ocs_scheduler') ?? false;
@@ -20,6 +29,13 @@ final class StoreOcsSlotRequest extends FormRequest
      */
     public function rules(): array
     {
+        TaskTypeOption::ensureDefaults();
+        $allowedCodes = TaskTypeOption::activeCodes();
+        $routeSlot = $this->route('ocsSlot');
+        if ($routeSlot instanceof OcsSlot && is_string($routeSlot->task_type) && $routeSlot->task_type !== '') {
+            $allowedCodes[] = TaskTypeOption::normalizeCode($routeSlot->task_type);
+        }
+
         return [
             'ocs_division_id' => ['nullable', 'integer', 'exists:ocs_divisions,id'],
             'schedule_date' => ['required', 'date_format:Y-m-d'],
@@ -31,7 +47,7 @@ final class StoreOcsSlotRequest extends FormRequest
             'short_class_label' => ['nullable', 'string', 'max:64'],
             'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'subject' => ['nullable', 'string', 'max:64'],
-            'task_type' => ['required', Rule::enum(TaskType::class)],
+            'task_type' => ['required', 'string', 'max:32', Rule::in(array_values(array_unique($allowedCodes)))],
             'execution_campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],

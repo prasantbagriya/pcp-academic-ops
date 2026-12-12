@@ -7,7 +7,6 @@ namespace App\Services;
 use App\Enums\MonitoringStatus;
 use App\Enums\ObjectionStatus;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Models\Building;
 use App\Models\FacultyDprTask;
@@ -108,7 +107,7 @@ final class FloorAccountabilityReportService
         $tasksQuery = FacultyDprTask::query()
             ->with(['campus', 'building', 'room', 'monitoringLog.logger', 'monitoringLog.corrector'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->where('task_type', '!=', TaskType::LUNCH_BREAK->value)
+            ->where('task_type', '!=', 'LUNCH_BREAK')
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderBy('schedule_date')
@@ -365,7 +364,7 @@ final class FloorAccountabilityReportService
                     'building_code' => $t->building?->code,
                     'floor_label' => $floorInfo,
                     'room_no' => $t->room?->room_no ?: 'COMMON',
-                    'batch_display' => $t->batch_display ?: $t->short_class_label ?: $t->task_type->value,
+                    'batch_display' => $t->batch_display ?: $t->short_class_label ?: $t->task_type,
                     'logged_by_user_id' => $log?->logged_by_user_id,
                     'logged_by_name' => $log?->logger?->name ?? 'Pending / Unlogged',
                     'status' => $log ? $log->status->value : 'UNLOGGED',
@@ -613,7 +612,7 @@ final class FloorAccountabilityReportService
                             'building_code' => $t->building?->code,
                             'floor_label' => $floorInfo,
                             'room_no' => $t->room?->room_no ?: 'COMMON',
-                            'batch_display' => $t->batch_display ?: ($t->short_class_label ?: $t->task_type->value),
+                            'batch_display' => $t->batch_display ?: ($t->short_class_label ?: $t->task_type),
                             'floor_default_type' => $log->floor_default_type ?: 'MISSED_WINDOW',
                             'floor_miss_reason' => $log->floor_miss_reason,
                             'logged_by_user_id' => $log->logged_by_user_id,
@@ -649,7 +648,7 @@ final class FloorAccountabilityReportService
                             'building_code' => $t->building?->code,
                             'floor_label' => $floorInfo,
                             'room_no' => $t->room?->room_no ?: 'COMMON',
-                            'batch_display' => $t->batch_display ?: ($t->short_class_label ?: $t->task_type->value),
+                            'batch_display' => $t->batch_display ?: ($t->short_class_label ?: $t->task_type),
                         ];
                     }
                 }

@@ -6,7 +6,7 @@ namespace App\Models;
 
 use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -49,7 +49,7 @@ final class FacultyDprTask extends Model
     {
         return [
             'schedule_date' => 'date',
-            'task_type' => TaskType::class,
+            'task_type' => 'string',
             'duration_minutes' => 'integer',
             'status' => ScheduleStatus::class,
             'published_at' => 'datetime',
@@ -114,5 +114,13 @@ final class FacultyDprTask extends Model
     public function objections(): HasMany
     {
         return $this->hasMany(PunctualityObjection::class, 'dpr_task_id')->orderByDesc('id');
+    }
+
+    protected function taskType(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (mixed $value): string => TaskTypeOption::normalizeCode(is_string($value) ? $value : null),
+            set: static fn (mixed $value): string => TaskTypeOption::normalizeCode($value),
+        );
     }
 }

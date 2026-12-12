@@ -1367,13 +1367,14 @@ export default function TeacherPortalPage() {
                             remarks: "",
                           };
                           const taskShort =
-                            t.task_type === "OFFLINE_CLASS"
+                            t.task_label ||
+                            (t.task_type === "OFFLINE_CLASS"
                               ? "Class"
                               : t.task_type === "DOUBT_CLEARING"
                               ? "DC"
                               : t.task_type === "VIDEO_RECORDING"
-                              ? "Video"
-                              : t.task_label || t.task_type;
+                              ? "Recording"
+                              : t.task_type);
                           const dayLabel = schedule?.window?.day_name || "—";
                           const isBlankFill =
                             !t.eod_teaching_log &&
@@ -1508,13 +1509,14 @@ export default function TeacherPortalPage() {
                       remarks: "",
                     };
                     const taskShort =
-                      t.task_type === "OFFLINE_CLASS"
+                      t.task_label ||
+                      (t.task_type === "OFFLINE_CLASS"
                         ? "Class"
                         : t.task_type === "DOUBT_CLEARING"
                         ? "DC"
                         : t.task_type === "VIDEO_RECORDING"
-                        ? "Video"
-                        : t.task_label || t.task_type;
+                        ? "Recording"
+                        : t.task_type);
                     const dayLabel = schedule?.window?.day_name || "—";
 
                     return (

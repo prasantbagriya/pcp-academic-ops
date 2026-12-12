@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDprTaskRequest;
 use App\Models\AuditTrail;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\TaskTypeOption;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
@@ -78,7 +78,7 @@ final class FacultyDprController extends Controller
 
         if ($isTeacherViewer && is_array($facultyAudit)) {
             $pureMins = $date === $tomorrowIst
-                ? (int) $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours())->sum('duration_minutes')
+                ? (int) $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))->sum('duration_minutes')
                 : (int) ($facultyAudit['pure_class_minutes'] ?? $facultyAudit['effective_duty_minutes'] ?? 0);
             $facultyAudit['effective_duty_minutes'] = $pureMins;
             $facultyAudit['effective_duty_hours'] = round($pureMins / 60, 2);
@@ -107,8 +107,8 @@ final class FacultyDprController extends Controller
                     'batch_display' => $t->batch_display,
                     'short_class_label' => $t->short_class_label,
                     'subject' => $t->subject,
-                    'task_type' => $t->task_type->value,
-                    'task_label' => $t->task_type->label(),
+                    'task_type' => $t->task_type,
+                    'task_label' => TaskTypeOption::labelFor($t->task_type),
                     'start_time' => substr((string) $t->start_time, 0, 5),
                     'end_time' => substr((string) $t->end_time, 0, 5),
                     'duration_minutes' => $t->duration_minutes,
@@ -145,7 +145,7 @@ final class FacultyDprController extends Controller
             ], 403);
         }
 
-        $taskType = TaskType::from($data['task_type']);
+        $taskType = TaskTypeOption::normalizeCode($data['task_type']);
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
 
@@ -171,7 +171,7 @@ final class FacultyDprController extends Controller
         }
 
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
-        $creditCampusId = $taskType === TaskType::VIDEO_RECORDING
+        $creditCampusId = $taskType === 'VIDEO_RECORDING'
             ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
             : (int) $data['campus_id'];
 
@@ -185,7 +185,7 @@ final class FacultyDprController extends Controller
             'batch_display' => $data['batch_display'] ?? null,
             'short_class_label' => $data['short_class_label'] ?? null,
             'subject' => $data['subject'] ?? $faculty->subject,
-            'task_type' => $taskType->value,
+            'task_type' => $taskType,
             'start_time' => $startTime,
             'end_time' => $endTime,
             'duration_minutes' => $duration,
@@ -217,7 +217,7 @@ final class FacultyDprController extends Controller
             reason: 'Manual duty/task added to your DPR timeline',
             changes: [
                 ['field' => 'Time', 'old' => '—', 'new' => $timeRange],
-                ['field' => 'Task Type', 'old' => '—', 'new' => $taskType->label()],
+                ['field' => 'Task Type', 'old' => '—', 'new' => TaskTypeOption::labelFor($taskType)],
                 ['field' => 'Campus', 'old' => '—', 'new' => $freshTask?->creditCampus?->code ?? $freshTask?->campus?->code ?? '—'],
                 ['field' => 'Batch / Label', 'old' => '—', 'new' => (string) ($task->batch_display ?: '—')],
             ],
@@ -265,7 +265,7 @@ final class FacultyDprController extends Controller
         $taskId = $task->id;
         $faculty = $task->faculty;
         $oldTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
-        $oldLabel = $task->task_type->label();
+        $oldLabel = TaskTypeOption::labelFor($task->task_type);
 
         $task->delete();
         $this->clashService->recomputeForDate($date);

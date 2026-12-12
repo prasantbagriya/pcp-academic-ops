@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -47,7 +47,7 @@ final class OcsSlot extends Model
         return [
             'schedule_date' => 'date',
             'weekday' => 'integer',
-            'task_type' => TaskType::class,
+            'task_type' => 'string',
             'duration_minutes' => 'integer',
             'slot_order' => 'integer',
             'status' => ScheduleStatus::class,
@@ -96,5 +96,13 @@ final class OcsSlot extends Model
     public function dprTask(): HasOne
     {
         return $this->hasOne(FacultyDprTask::class, 'ocs_slot_id');
+    }
+
+    protected function taskType(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (mixed $value): string => TaskTypeOption::normalizeCode(is_string($value) ? $value : null),
+            set: static fn (mixed $value): string => TaskTypeOption::normalizeCode($value),
+        );
     }
 }

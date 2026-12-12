@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\ObjectionStatus;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDailyEodReportRequest;
@@ -17,6 +16,7 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\NotificationLog;
 use App\Models\PunctualityObjection;
+use App\Models\TaskTypeOption;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\User;
@@ -131,7 +131,7 @@ final class TeacherPortalController extends Controller
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
             if ($isTeacherViewer && $isTomorrowPreview) {
-                $publishedOnly = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type->countsTowardDutyHours());
+                $publishedOnly = $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type));
                 $pureMins = (int) $publishedOnly->sum('duration_minutes');
             } else {
                 // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
@@ -151,7 +151,7 @@ final class TeacherPortalController extends Controller
         $teacherPattern = [
             'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
             'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,
-            'class_slots_count' => $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK)->count(),
+            'class_slots_count' => $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->count(),
             'pure_class_minutes' => (int) ($summary['effective_duty_minutes'] ?? $dayAnalysis['active_unique_minutes']),
             'lunch_window' => $dayAnalysis['lunch_window'],
             'morning_breaks' => $dayAnalysis['morning_breaks'] ?? [],
@@ -202,7 +202,7 @@ final class TeacherPortalController extends Controller
                         fn (PunctualityObjection $o): bool => $o->status === ObjectionStatus::PENDING_AH
                     );
                     $slotCompleted = $nowIst->greaterThanOrEqualTo($taskEndAt);
-                    $isBreakTask = $t->task_type === TaskType::LUNCH_BREAK;
+                    $isBreakTask = $t->task_type === 'LUNCH_BREAK';
                     $canRaiseResolution = $user->isTeacher()
                         && ! $window['is_finalized']
                         && ! $isBreakTask
@@ -226,8 +226,8 @@ final class TeacherPortalController extends Controller
                         'batch_display' => $t->batch_display,
                         'short_class_label' => $t->short_class_label,
                         'subject' => $t->subject,
-                        'task_type' => $t->task_type->value,
-                        'task_label' => $t->task_type->label(),
+                        'task_type' => $t->task_type,
+                        'task_label' => TaskTypeOption::labelFor($t->task_type),
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
                         'duration_minutes' => $t->duration_minutes,
@@ -309,7 +309,7 @@ final class TeacherPortalController extends Controller
 
         foreach ($allDates as $dateStr) {
             $dayTasks = $groupedTasks->get($dateStr, collect());
-            $reportableDayTasks = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== TaskType::LUNCH_BREAK);
+            $reportableDayTasks = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
             $window = $this->windowService->windowForDate($dateStr);
 
             $heldCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
@@ -450,7 +450,7 @@ final class TeacherPortalController extends Controller
             ], 423);
         }
 
-        if ($task->task_type === TaskType::LUNCH_BREAK) {
+        if ($task->task_type === 'LUNCH_BREAK') {
             return response()->json([
                 'success' => false,
                 'message' => 'Conditional lock: Break / lunch slots cannot have attendance or timing resolutions.',
@@ -980,7 +980,7 @@ final class TeacherPortalController extends Controller
                 'campus_code' => $o->dprTask->campus?->code,
                 'room_no' => $o->dprTask->room?->room_no,
                 'batch_display' => $o->dprTask->batch_display,
-                'task_type' => $o->dprTask->task_type->value,
+                'task_type' => $o->dprTask->task_type,
             ] : null,
         ];
     }

@@ -6,13 +6,13 @@ namespace App\Services;
 
 use App\Enums\MonitoringStatus;
 use App\Enums\ScheduleStatus;
-use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
 use App\Models\OperationalPolicy;
+use App\Models\TaskTypeOption;
 use App\Models\TeacherPunctualityFlag;
 use App\Models\User;
 use App\Support\DateFilter;
@@ -347,7 +347,7 @@ final class PunctualityGovernanceService
         ?Collection $preloadedDayTasks = null,
         ?Campus $wingCampus = null,
     ): bool {
-        if ($task->faculty_id === null || $task->task_type === TaskType::LUNCH_BREAK) {
+        if ($task->faculty_id === null || $task->task_type === 'LUNCH_BREAK') {
             return false;
         }
 
@@ -372,7 +372,7 @@ final class PunctualityGovernanceService
         $hasExplicitLunch = $resolvedLunch['has_explicit_lunch'];
 
         $dutyTasks = $dayTasks
-            ->filter(fn (FacultyDprTask $dt): bool => $dt->task_type->countsTowardDutyHours())
+            ->filter(fn (FacultyDprTask $dt): bool => TaskTypeOption::countsTowardDutyHoursFor($dt->task_type))
             ->sortBy('start_time')
             ->values();
 

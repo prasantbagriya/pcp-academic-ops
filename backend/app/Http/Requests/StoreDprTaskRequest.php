@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace App\Http\Requests;
 
-use App\Enums\TaskType;
+use App\Models\TaskTypeOption;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 final class StoreDprTaskRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('task_type')) {
+            $raw = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $this->input('task_type')))) ?: '';
+            $this->merge(['task_type' => trim($raw, '_')]);
+        }
+    }
+
     public function authorize(): bool
     {
         return $this->user()?->hasPermission('faculty_dpr', 'ocs_scheduler') ?? false;
@@ -20,6 +28,8 @@ final class StoreDprTaskRequest extends FormRequest
      */
     public function rules(): array
     {
+        TaskTypeOption::ensureDefaults();
+
         return [
             'schedule_date' => ['required', 'date_format:Y-m-d'],
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
@@ -29,7 +39,7 @@ final class StoreDprTaskRequest extends FormRequest
             'batch_display' => ['nullable', 'string', 'max:128'],
             'short_class_label' => ['nullable', 'string', 'max:64'],
             'subject' => ['nullable', 'string', 'max:64'],
-            'task_type' => ['required', Rule::enum(TaskType::class)],
+            'task_type' => ['required', 'string', 'max:32', Rule::in(TaskTypeOption::activeCodes())],
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'day_rule' => ['nullable', 'string', 'max:32'],

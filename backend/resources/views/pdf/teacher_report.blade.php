@@ -160,7 +160,7 @@
                 <tr>
                     <td>{{ substr((string) $task->start_time, 0, 5) }}–{{ substr((string) $task->end_time, 0, 5) }}<br />({{ $task->duration_minutes }}m)</td>
                     <td>{{ $task->campus?->code }} {{ $task->room?->room_no ? '· '.$task->room->room_no : '' }}</td>
-                    <td><strong>{{ $task->task_type->label() }}</strong><br />{{ $task->batch_display ?: ($task->short_class_label ?: '—') }}</td>
+                    <td><strong>{{ \App\Models\TaskTypeOption::labelFor($task->task_type) }}</strong><br />{{ $task->batch_display ?: ($task->short_class_label ?: '—') }}</td>
                     <td>
                         @if ($task->monitoringLog)
                             <span class="badge badge-ok">{{ $task->monitoringLog->status->value }}</span>
@@ -229,7 +229,7 @@
                     <tr>
                         <td>{{ $pt->schedule_date->toDateString() }}</td>
                         <td>{{ substr((string) $pt->start_time, 0, 5) }}–{{ substr((string) $pt->end_time, 0, 5) }}</td>
-                        <td>{{ $pt->campus?->code }} {{ $pt->room?->room_no ? '· '.$pt->room->room_no : '' }} — {{ $pt->batch_display ?: $pt->task_type->label() }}</td>
+                        <td>{{ $pt->campus?->code }} {{ $pt->room?->room_no ? '· '.$pt->room->room_no : '' }} — {{ $pt->batch_display ?: \App\Models\TaskTypeOption::labelFor($pt->task_type) }}</td>
                         <td>
                             @if ($pt->monitoringLog)
                                 {{ $pt->monitoringLog->status->value }} ({{ $pt->monitoringLog->credit_minutes }}m)
