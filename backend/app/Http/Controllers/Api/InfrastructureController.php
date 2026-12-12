@@ -1310,6 +1310,7 @@ final class InfrastructureController extends Controller
             'name' => ['required', 'string', 'max:80'],
             'description' => ['nullable', 'string', 'max:255'],
             'scope' => ['sometimes', Rule::in(['ALL', 'OCS', 'DPR'])],
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'counts_toward_duty_hours' => ['sometimes', 'boolean'],
             'occupies_room' => ['sometimes', 'boolean'],
             'is_batch_conflict_eligible' => ['sometimes', 'boolean'],
@@ -1324,6 +1325,8 @@ final class InfrastructureController extends Controller
                 'name' => trim($validated['name']),
                 'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
                 'scope' => strtoupper((string) ($validated['scope'] ?? 'ALL')),
+                'color' => TaskTypeOption::normalizeHexColor($validated['color'] ?? null)
+                    ?? TaskTypeOption::defaultColorFor($validated['code']),
                 'counts_toward_duty_hours' => (bool) ($validated['counts_toward_duty_hours'] ?? true),
                 'occupies_room' => (bool) ($validated['occupies_room'] ?? true),
                 'is_batch_conflict_eligible' => (bool) ($validated['is_batch_conflict_eligible'] ?? false),
@@ -1375,6 +1378,7 @@ final class InfrastructureController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:80'],
             'description' => ['nullable', 'string', 'max:255'],
             'scope' => ['sometimes', Rule::in(['ALL', 'OCS', 'DPR'])],
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'counts_toward_duty_hours' => ['sometimes', 'boolean'],
             'occupies_room' => ['sometimes', 'boolean'],
             'is_batch_conflict_eligible' => ['sometimes', 'boolean'],
@@ -1399,6 +1403,9 @@ final class InfrastructureController extends Controller
                 'scope' => array_key_exists('scope', $validated)
                     ? strtoupper((string) $validated['scope'])
                     : (string) ($taskTypeOption->scope ?: 'ALL'),
+                'color' => array_key_exists('color', $validated)
+                    ? (TaskTypeOption::normalizeHexColor($validated['color']) ?? TaskTypeOption::defaultColorFor($nextCode))
+                    : ($taskTypeOption->color ?: TaskTypeOption::defaultColorFor($nextCode)),
                 'counts_toward_duty_hours' => array_key_exists('counts_toward_duty_hours', $validated)
                     ? (bool) $validated['counts_toward_duty_hours']
                     : (bool) $taskTypeOption->counts_toward_duty_hours,
@@ -1623,6 +1630,7 @@ final class InfrastructureController extends Controller
             'name' => $tt->name,
             'description' => $tt->description,
             'scope' => strtoupper((string) ($tt->scope ?: 'ALL')),
+            'color' => TaskTypeOption::normalizeHexColor($tt->color) ?? TaskTypeOption::defaultColorFor($tt->code),
             'counts_toward_duty_hours' => (bool) $tt->counts_toward_duty_hours,
             'occupies_room' => (bool) $tt->occupies_room,
             'is_batch_conflict_eligible' => (bool) $tt->is_batch_conflict_eligible,

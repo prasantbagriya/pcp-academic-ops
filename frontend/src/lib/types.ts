@@ -58,6 +58,7 @@ export interface TaskTypeItem {
   name: string;
   description?: string | null;
   scope: "ALL" | "OCS" | "DPR" | string;
+  color?: string | null;
   counts_toward_duty_hours: boolean;
   occupies_room: boolean;
   is_batch_conflict_eligible: boolean;
@@ -292,6 +293,7 @@ export interface OcsSlotItem {
   subject: string | null;
   task_type: TaskType;
   task_label?: string;
+  task_color?: string | null;
   execution_campus_id: number | null;
   execution_campus_code: string | null;
   start_time: string;
@@ -319,6 +321,7 @@ export interface DprTaskItem {
   subject: string | null;
   task_type: TaskType;
   task_label?: string;
+  task_color?: string | null;
   start_time: string;
   end_time: string;
   duration_minutes: number;

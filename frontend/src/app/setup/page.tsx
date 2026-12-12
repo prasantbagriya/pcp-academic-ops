@@ -7,6 +7,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { PaginationFooter } from "@/components/PaginationFooter";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
+import { TASK_COLOR_PRESETS, resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
   Batch,
@@ -225,6 +226,7 @@ export default function SetupMasterPage() {
   const [ttName, setTtName] = useState("");
   const [ttDescription, setTtDescription] = useState("");
   const [ttScope, setTtScope] = useState<string>("ALL");
+  const [ttColor, setTtColor] = useState<string>("#DDF4FF");
   const [ttCountsDuty, setTtCountsDuty] = useState(true);
   const [ttOccupiesRoom, setTtOccupiesRoom] = useState(true);
   const [ttBatchClash, setTtBatchClash] = useState(false);
@@ -599,6 +601,7 @@ export default function SetupMasterPage() {
       setTtName("");
       setTtDescription("");
       setTtScope("ALL");
+      setTtColor("#DDF4FF");
       setTtCountsDuty(true);
       setTtOccupiesRoom(true);
       setTtBatchClash(false);
@@ -1214,6 +1217,7 @@ export default function SetupMasterPage() {
     setTtName(tt.name);
     setTtDescription(tt.description || "");
     setTtScope(tt.scope || "ALL");
+    setTtColor(resolveTaskColorTokens(tt.code, tt.color).hex);
     setTtCountsDuty(tt.counts_toward_duty_hours !== false);
     setTtOccupiesRoom(tt.occupies_room !== false);
     setTtBatchClash(Boolean(tt.is_batch_conflict_eligible));
@@ -1237,6 +1241,7 @@ export default function SetupMasterPage() {
         name: ttName.trim(),
         description: ttDescription.trim() || null,
         scope: ttScope || "ALL",
+        color: ttColor || "#DDF4FF",
         counts_toward_duty_hours: ttCountsDuty,
         occupies_room: ttOccupiesRoom,
         is_batch_conflict_eligible: ttBatchClash,
@@ -2397,16 +2402,29 @@ export default function SetupMasterPage() {
                       <tbody className="divide-y divide-[#CCD3D9]/60">
                         {taskTypesList.map((tt) => {
                           const isActive = tt.is_active !== false;
+                          const colorTokens = resolveTaskColorTokens(tt.code, tt.color);
                           return (
                             <tr
                               key={tt.id}
                               className={isActive ? "hover:bg-[#F6F8FA]" : "bg-[#F6F8FA] opacity-75"}
                             >
                               <td className="px-3 py-2.5 whitespace-nowrap">
-                                <div className="font-bold text-[#010440]">{tt.name}</div>
-                                <div className="text-[10px] font-mono text-slate-500">
-                                  {tt.code}
-                                  {tt.is_system ? " · Core" : " · Custom"}
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className="w-4 h-4 rounded-[3px] border shrink-0"
+                                    style={{
+                                      backgroundColor: colorTokens.cardBg,
+                                      borderColor: colorTokens.cardBorder,
+                                    }}
+                                    title={`Card Lite Color: ${colorTokens.hex}`}
+                                  />
+                                  <div>
+                                    <div className="font-bold text-[#010440]">{tt.name}</div>
+                                    <div className="text-[10px] font-mono text-slate-500">
+                                      {tt.code}
+                                      {tt.is_system ? " · Core" : " · Custom"}
+                                    </div>
+                                  </div>
                                 </div>
                               </td>
                               <td className="px-3 py-2.5">
@@ -3342,6 +3360,63 @@ export default function SetupMasterPage() {
                     onChange={(e) => setTtSortOrder(e.target.value)}
                     className={inputCls}
                   />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className={labelCls + " mb-0"}>Card &amp; Legend Lite Color</label>
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold text-[#010440]"
+                    style={{
+                      backgroundColor: resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).cardBg,
+                      borderColor: resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).cardBorder,
+                    }}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs border"
+                      style={{
+                        backgroundColor: resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).swatchBg,
+                        borderColor: resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).swatchBorder,
+                      }}
+                    />
+                    {ttName.trim() || "Preview Card"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                  {TASK_COLOR_PRESETS.map((preset) => {
+                    const selected =
+                      resolveTaskColorTokens(ttCode || "CUSTOM", ttColor).hex === preset.hex;
+                    return (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        onClick={() => setTtColor(preset.hex)}
+                        title={preset.label}
+                        className={`w-6 h-6 rounded-[4px] border transition-transform ${
+                          selected
+                            ? "ring-2 ring-[#3B4FBF] ring-offset-1 scale-105"
+                            : "hover:scale-105"
+                        }`}
+                        style={{
+                          backgroundColor: preset.hex,
+                          borderColor: preset.border,
+                        }}
+                      />
+                    );
+                  })}
+                  <label
+                    className="ml-auto inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#010440] cursor-pointer"
+                    title="Pick any custom color (automatically softened into a light readable tint)"
+                  >
+                    <input
+                      type="color"
+                      value={ttColor}
+                      onChange={(e) => setTtColor(e.target.value.toUpperCase())}
+                      className="w-6 h-6 p-0 border border-slate-300 rounded cursor-pointer bg-white"
+                    />
+                    <span className="font-mono text-[10px] text-slate-600">{ttColor}</span>
+                  </label>
                 </div>
               </div>
 

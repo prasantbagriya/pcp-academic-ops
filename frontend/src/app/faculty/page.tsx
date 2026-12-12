@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
+import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type { BootstrapData, DprTaskItem, FacultySummary, TaskType } from "@/lib/types";
 
@@ -606,20 +607,26 @@ export default function FacultyDprPage() {
                         Math.min(100 - leftPct, ((e - s) / rulerSpan) * 100)
                       );
                       const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
-                      const bg = clash
-                        ? "bg-rose-600/85 border-rose-800"
-                        : t.task_type === "OFFLINE_CLASS"
-                        ? "bg-[#3B4FBF] border-[#010440]"
-                        : t.task_type === "VIDEO_RECORDING"
-                        ? "bg-[#99A637] border-[#6d7723] text-[#010440]"
-                        : "bg-[#4B71BF] border-[#3B4FBF]";
+                      const typeColor = resolveTaskColorTokens(t.task_type, t.task_color);
 
                       return (
                         <div
                           key={`bar-${t.id}`}
                           title={`${t.start_time}-${t.end_time} ${t.campus_code} ${t.task_label || t.task_type}`}
-                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                          className={`absolute top-1.5 bottom-1.5 rounded border text-[9px] text-white font-bold px-1 flex items-center truncate ${bg}`}
+                          style={
+                            clash
+                              ? { left: `${leftPct}%`, width: `${widthPct}%` }
+                              : {
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                  backgroundColor: typeColor.barBg,
+                                  borderColor: typeColor.barBorder,
+                                  color: "#010440",
+                                }
+                          }
+                          className={`absolute top-1.5 bottom-1.5 rounded border text-[9px] font-bold px-1 flex items-center truncate ${
+                            clash ? "bg-rose-200 border-rose-500 text-rose-950" : ""
+                          }`}
                         >
                           {t.campus_code}
                         </div>
@@ -662,7 +669,13 @@ export default function FacultyDprPage() {
                             <span className="font-mono text-xs font-bold text-[#3B4FBF] tabular-nums">
                               {t.start_time} – {t.end_time}
                             </span>
-                            <span className="text-[11px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200/70 font-semibold text-[#010440]">
+                            <span
+                              className="text-[11px] px-2 py-0.5 rounded border font-semibold text-[#010440]"
+                              style={{
+                                backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
+                                borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
+                              }}
+                            >
                               {t.task_label || t.task_type}
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-[#4B71BF]/12 text-[#010440] font-semibold">

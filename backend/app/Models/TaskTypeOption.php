@@ -20,6 +20,7 @@ final class TaskTypeOption extends Model
         'name',
         'description',
         'scope',
+        'color',
         'counts_toward_duty_hours',
         'occupies_room',
         'is_batch_conflict_eligible',
@@ -66,6 +67,7 @@ final class TaskTypeOption extends Model
      *   name: string,
      *   description: string,
      *   scope: string,
+     *   color: string,
      *   counts_toward_duty_hours: bool,
      *   occupies_room: bool,
      *   is_batch_conflict_eligible: bool,
@@ -82,6 +84,7 @@ final class TaskTypeOption extends Model
                 'name' => 'Class',
                 'description' => 'Offline classroom lecture in OCS Grid and Faculty DPR.',
                 'scope' => 'ALL',
+                'color' => '#E0E7FF',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => true,
@@ -94,6 +97,7 @@ final class TaskTypeOption extends Model
                 'name' => 'Recording',
                 'description' => 'Studio video lecture recording; duty credit flows to execution wing.',
                 'scope' => 'ALL',
+                'color' => '#ECF2C8',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => false,
@@ -106,6 +110,7 @@ final class TaskTypeOption extends Model
                 'name' => 'SMTP',
                 'description' => 'Study Material / Test Preparation session.',
                 'scope' => 'ALL',
+                'color' => '#DDF4FF',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => false,
@@ -118,6 +123,7 @@ final class TaskTypeOption extends Model
                 'name' => 'AJC',
                 'description' => 'Academic Job Card / Academic Coordination duty.',
                 'scope' => 'ALL',
+                'color' => '#EFE4FF',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => false,
@@ -130,6 +136,7 @@ final class TaskTypeOption extends Model
                 'name' => 'TPF',
                 'description' => 'Test Paper Factory / paper preparation duty.',
                 'scope' => 'ALL',
+                'color' => '#DCFCE7',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => false,
@@ -142,6 +149,7 @@ final class TaskTypeOption extends Model
                 'name' => 'Doubt Clearing (DC)',
                 'description' => 'Student doubt counter / clearing duty.',
                 'scope' => 'DPR',
+                'color' => '#CCFBF1',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => true,
@@ -154,6 +162,7 @@ final class TaskTypeOption extends Model
                 'name' => 'SMDP',
                 'description' => 'Study Material Development Program / test supervision duty.',
                 'scope' => 'DPR',
+                'color' => '#E2E8F0',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => true,
@@ -166,6 +175,7 @@ final class TaskTypeOption extends Model
                 'name' => 'Other Duty (SSM)',
                 'description' => 'Self-study monitoring and general academic support duty.',
                 'scope' => 'DPR',
+                'color' => '#E8EEF7',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
                 'is_batch_conflict_eligible' => false,
@@ -178,6 +188,7 @@ final class TaskTypeOption extends Model
                 'name' => 'Biometric SR',
                 'description' => 'Biometric self reporting punch / check-in.',
                 'scope' => 'DPR',
+                'color' => '#E0F2FE',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => false,
                 'is_batch_conflict_eligible' => false,
@@ -190,6 +201,7 @@ final class TaskTypeOption extends Model
                 'name' => 'Transit',
                 'description' => 'Inter-wing travel / transit window (no room lock).',
                 'scope' => 'DPR',
+                'color' => '#ECEFF3',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => false,
                 'is_batch_conflict_eligible' => false,
@@ -202,6 +214,7 @@ final class TaskTypeOption extends Model
                 'name' => 'Lunch / Break',
                 'description' => 'Scheduled lunch / break slot (excluded from duty hours).',
                 'scope' => 'DPR',
+                'color' => '#F1F5F9',
                 'counts_toward_duty_hours' => false,
                 'occupies_room' => false,
                 'is_batch_conflict_eligible' => false,
@@ -222,25 +235,27 @@ final class TaskTypeOption extends Model
             return;
         }
 
+        $hasColor = Schema::hasColumn('task_types', 'color');
         $now = now();
         foreach (self::defaultRows() as $row) {
-            self::query()->updateOrCreate(
-                ['code' => $row['code']],
-                [
-                    'name' => $row['name'],
-                    'description' => $row['description'],
-                    'scope' => $row['scope'],
-                    'counts_toward_duty_hours' => $row['counts_toward_duty_hours'],
-                    'occupies_room' => $row['occupies_room'],
-                    'is_batch_conflict_eligible' => $row['is_batch_conflict_eligible'],
-                    'priority_rank' => $row['priority_rank'],
-                    'is_system' => $row['is_system'],
-                    'is_active' => true,
-                    'sort_order' => $row['sort_order'],
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ],
-            );
+            $attrs = [
+                'name' => $row['name'],
+                'description' => $row['description'],
+                'scope' => $row['scope'],
+                'counts_toward_duty_hours' => $row['counts_toward_duty_hours'],
+                'occupies_room' => $row['occupies_room'],
+                'is_batch_conflict_eligible' => $row['is_batch_conflict_eligible'],
+                'priority_rank' => $row['priority_rank'],
+                'is_system' => $row['is_system'],
+                'is_active' => true,
+                'sort_order' => $row['sort_order'],
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+            if ($hasColor) {
+                $attrs['color'] = $row['color'];
+            }
+            self::query()->updateOrCreate(['code' => $row['code']], $attrs);
         }
 
         self::flushCache();
@@ -291,6 +306,7 @@ final class TaskTypeOption extends Model
                 'name' => $row->name,
                 'description' => $row->description,
                 'scope' => strtoupper(trim((string) ($row->scope ?: 'ALL'))),
+                'color' => self::normalizeHexColor($row->color) ?? self::defaultColorFor($code),
                 'counts_toward_duty_hours' => (bool) $row->counts_toward_duty_hours,
                 'occupies_room' => (bool) $row->occupies_room,
                 'is_batch_conflict_eligible' => (bool) $row->is_batch_conflict_eligible,
@@ -320,6 +336,45 @@ final class TaskTypeOption extends Model
         }
 
         return ucwords(strtolower(str_replace('_', ' ', $code)));
+    }
+
+    public static function normalizeHexColor(?string $raw): ?string
+    {
+        $clean = strtoupper(trim((string) $raw));
+        if ($clean === '') {
+            return null;
+        }
+        if (preg_match('/^#[0-9A-F]{6}$/', $clean)) {
+            return $clean;
+        }
+
+        return null;
+    }
+
+    public static function defaultColorFor(string $code): string
+    {
+        $upper = strtoupper(trim($code));
+        foreach (self::defaultRows() as $row) {
+            if ($row['code'] === $upper) {
+                return $row['color'];
+            }
+        }
+
+        $palette = ['#E0E7FF', '#DDF4FF', '#EFE4FF', '#DCFCE7', '#CCFBF1', '#E8EEF7', '#EDE9FE', '#D1FAE5'];
+        $idx = abs(crc32($upper)) % count($palette);
+
+        return $palette[$idx];
+    }
+
+    public static function colorFor(TaskType|string|null $type): string
+    {
+        $code = self::normalizeCode($type);
+        $entry = self::catalog()[$code] ?? null;
+        if ($entry !== null && is_string($entry['color'] ?? null)) {
+            return $entry['color'];
+        }
+
+        return self::defaultColorFor($code);
     }
 
     public static function countsTowardDutyHoursFor(TaskType|string|null $type): bool

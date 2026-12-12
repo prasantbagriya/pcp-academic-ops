@@ -228,6 +228,7 @@ final class TeacherPortalController extends Controller
                         'subject' => $t->subject,
                         'task_type' => $t->task_type,
                         'task_label' => TaskTypeOption::labelFor($t->task_type),
+                        'task_color' => TaskTypeOption::colorFor($t->task_type),
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
                         'duration_minutes' => $t->duration_minutes,

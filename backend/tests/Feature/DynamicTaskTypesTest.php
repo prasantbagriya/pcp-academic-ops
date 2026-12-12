@@ -150,6 +150,7 @@ final class DynamicTaskTypesTest extends TestCase
             'name' => 'Mentorship Hour',
             'description' => 'Academic mentorship session',
             'scope' => 'ALL',
+            'color' => '#CCFBF1',
             'counts_toward_duty_hours' => true,
             'occupies_room' => true,
             'is_batch_conflict_eligible' => false,
@@ -157,6 +158,12 @@ final class DynamicTaskTypesTest extends TestCase
             'sort_order' => 12,
         ])->assertStatus(201);
         $customId = (int) $customRes->json('data.task_type.id');
+        $this->assertSame('#CCFBF1', $customRes->json('data.task_type.color'));
+
+        // Reject non-hex color formats cleanly
+        $this->putJson("/api/v1/ocs/task-types/{$customId}", [
+            'color' => 'not-a-hex',
+        ])->assertStatus(422);
 
         // 1. Schedule OCS Matrix slots using SMTP & AJC
         $smtpSlotRes = $this->postJson('/api/v1/ocs/slots', [
@@ -208,15 +215,20 @@ final class DynamicTaskTypesTest extends TestCase
         // 3. OCS Matrix & DPR views return cleanly with labels
         $matrix = $this->getJson("/api/v1/ocs/matrix?date=2026-12-10&division_id={$this->parcDiv->id}")->assertStatus(200);
         $slotTypes = collect($matrix->json('data.slots'))->pluck('task_type')->all();
+        $slotColorsByType = collect($matrix->json('data.slots'))->pluck('task_color', 'task_type')->all();
         $this->assertContains('SMTP', $slotTypes);
         $this->assertContains('AJC', $slotTypes);
+        $this->assertSame('#DDF4FF', $slotColorsByType['SMTP']);
+        $this->assertSame('#EFE4FF', $slotColorsByType['AJC']);
 
         $dpr = $this->getJson("/api/v1/faculty/{$this->faculty->id}/dpr?date=2026-12-10")->assertStatus(200);
         $dprLabels = collect($dpr->json('data.tasks'))->pluck('task_label', 'task_type')->all();
+        $dprColors = collect($dpr->json('data.tasks'))->pluck('task_color', 'task_type')->all();
         $this->assertSame('SMTP', $dprLabels['SMTP']);
         $this->assertSame('AJC', $dprLabels['AJC']);
         $this->assertSame('TPF', $dprLabels['TPF']);
         $this->assertSame('Mentorship Hour', $dprLabels['MENTOR_HOUR']);
+        $this->assertSame('#CCFBF1', $dprColors['MENTOR_HOUR']);
 
         // 4. Analytics daily tracks dynamic task_breakdown_hours keys cleanly
         $analytics = $this->getJson('/api/v1/analytics/daily?date=2026-12-10')->assertStatus(200);

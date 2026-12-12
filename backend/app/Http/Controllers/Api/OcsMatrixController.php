@@ -250,6 +250,7 @@ final class OcsMatrixController extends Controller
                 'subject' => $s->subject,
                 'task_type' => $s->task_type,
                 'task_label' => TaskTypeOption::labelFor($s->task_type),
+                'task_color' => TaskTypeOption::colorFor($s->task_type),
                 'execution_campus_id' => $s->execution_campus_id,
                 'execution_campus_code' => $s->executionCampus?->code,
                 'start_time' => substr((string) $s->start_time, 0, 5),
@@ -1104,6 +1105,7 @@ final class OcsMatrixController extends Controller
                         'subject' => $s->subject,
                         'task_type' => $s->task_type,
                         'task_label' => TaskTypeOption::labelFor($s->task_type),
+                        'task_color' => TaskTypeOption::colorFor($s->task_type),
                         'batch_display' => $s->batch_display,
                         'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label,
                         'status' => $s->status->value,
@@ -1292,6 +1294,7 @@ final class OcsMatrixController extends Controller
                 'batch_display' => $t->batch_display ?: $t->raw_task_label,
                 'task_type' => $t->task_type,
                 'task_label' => TaskTypeOption::labelFor($t->task_type),
+                'task_color' => TaskTypeOption::colorFor($t->task_type),
                 'start_time' => substr((string) $t->start_time, 0, 5),
                 'end_time' => substr((string) $t->end_time, 0, 5),
             ];

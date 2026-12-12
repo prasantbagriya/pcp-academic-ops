@@ -107,12 +107,27 @@ final class MetaController extends Controller
                 'name',
                 'description',
                 'scope',
+                'color',
                 'counts_toward_duty_hours',
                 'occupies_room',
                 'is_batch_conflict_eligible',
                 'priority_rank',
                 'sort_order',
-            ]);
+            ])
+            ->map(fn (TaskTypeOption $tt): array => [
+                'id' => $tt->id,
+                'code' => $tt->code,
+                'name' => $tt->name,
+                'description' => $tt->description,
+                'scope' => strtoupper((string) ($tt->scope ?: 'ALL')),
+                'color' => TaskTypeOption::normalizeHexColor($tt->color) ?? TaskTypeOption::defaultColorFor($tt->code),
+                'counts_toward_duty_hours' => (bool) $tt->counts_toward_duty_hours,
+                'occupies_room' => (bool) $tt->occupies_room,
+                'is_batch_conflict_eligible' => (bool) $tt->is_batch_conflict_eligible,
+                'priority_rank' => (int) $tt->priority_rank,
+                'sort_order' => (int) $tt->sort_order,
+            ])
+            ->values();
         // Batches and Teachers remain centralized across all wings for cross-wing scheduling,
         // while teachers marked WING_SCOPED stay restricted to their allowed wings for wing viewers.
         $batches = $canViewTopology

@@ -22,6 +22,7 @@ import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
+import { resolveTaskColorTokens } from "@/lib/taskColors";
 import {
   apiRequest,
   downloadTeacherReportPdf,
@@ -920,11 +921,18 @@ export default function TeacherPortalPage() {
                           </div>
                         </div>
 
-                        <div className="cell-2line text-xs text-[#010440]">
-                          <span className="font-bold">{t.task_label || t.task_type}</span>
+                        <div className="cell-2line text-xs text-[#010440] flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="inline-flex px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold text-[#010440]"
+                            style={{
+                              backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
+                              borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
+                            }}
+                          >
+                            {t.task_label || t.task_type}
+                          </span>
                           {t.batch_display || t.short_class_label ? (
                             <span className="text-slate-600">
-                              {" · "}
                               {t.batch_display || t.short_class_label}
                             </span>
                           ) : null}
@@ -1077,10 +1085,15 @@ export default function TeacherPortalPage() {
 
                             <td className="px-3 py-2">
                               <div className="cell-2line max-w-[230px]">
-                                <span className="font-semibold text-[#010440]">
+                                <span
+                                  className="inline-flex px-1.5 py-0.5 rounded-[4px] border text-[10px] font-semibold text-[#010440] mr-1"
+                                  style={{
+                                    backgroundColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBg,
+                                    borderColor: resolveTaskColorTokens(t.task_type, t.task_color).badgeBorder,
+                                  }}
+                                >
                                   {t.task_label || t.task_type}
                                 </span>
-                                {" · "}
                                 <span className="text-slate-600">
                                   {t.batch_display || t.short_class_label || "—"}
                                 </span>

@@ -32,6 +32,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
+import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
@@ -83,6 +84,7 @@ interface PdfShiftCellItem {
   subject: string | null;
   task_type: TaskType;
   task_label?: string;
+  task_color?: string | null;
   batch_display: string | null;
   short_class_label: string | null;
   status: string;
@@ -149,6 +151,7 @@ interface AuxiliaryDutyItem {
   batch_display: string | null;
   task_type: string;
   task_label: string;
+  task_color?: string | null;
   start_time: string;
   end_time: string;
 }
@@ -235,11 +238,11 @@ export default function OcsMatrixPage() {
 
   const ocsTaskTypeOptions = useMemo(() => {
     const fallback = [
-      { code: "OFFLINE_CLASS", name: "Class", scope: "ALL" },
-      { code: "VIDEO_RECORDING", name: "Recording", scope: "ALL" },
-      { code: "SMTP", name: "SMTP", scope: "ALL" },
-      { code: "AJC", name: "AJC", scope: "ALL" },
-      { code: "TPF", name: "TPF", scope: "ALL" },
+      { code: "OFFLINE_CLASS", name: "Class", scope: "ALL", color: "#E0E7FF" },
+      { code: "VIDEO_RECORDING", name: "Recording", scope: "ALL", color: "#ECF2C8" },
+      { code: "SMTP", name: "SMTP", scope: "ALL", color: "#DDF4FF" },
+      { code: "AJC", name: "AJC", scope: "ALL", color: "#EFE4FF" },
+      { code: "TPF", name: "TPF", scope: "ALL", color: "#DCFCE7" },
     ];
     const active = (meta?.task_types || []).filter(
       (t) => t.is_active !== false && (t.scope === "ALL" || t.scope === "OCS")
@@ -253,6 +256,7 @@ export default function OcsMatrixPage() {
           code: formTaskType,
           name: matched?.name || formTaskType,
           scope: matched?.scope || "ALL",
+          color: matched?.color || null,
         },
       ];
     }
@@ -275,6 +279,14 @@ export default function OcsMatrixPage() {
     ]);
     for (const tt of meta?.task_types || []) {
       m.set(tt.code, tt.name);
+    }
+    return m;
+  }, [meta?.task_types]);
+
+  const taskTypeColorMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const tt of meta?.task_types || []) {
+      if (tt.color) m.set(tt.code, tt.color);
     }
     return m;
   }, [meta?.task_types]);
@@ -1442,17 +1454,26 @@ export default function OcsMatrixPage() {
                     <InfoHint text="Click any cell to edit Faculty, Room, or Time, or click + to assign a slot. Edited / unpublished cells appear in soft amber." />
                   </span>
                   <div className="flex flex-wrap items-center gap-3">
+                    {ocsTaskTypeOptions.map((tt) => {
+                      const cTok = resolveTaskColorTokens(tt.code, tt.color);
+                      return (
+                        <span key={tt.code} className="inline-flex items-center gap-1">
+                          <span
+                            className="w-2.5 h-2.5 rounded-xs border"
+                            style={{
+                              backgroundColor: cTok.swatchBg,
+                              borderColor: cTok.swatchBorder,
+                            }}
+                          />{" "}
+                          {tt.name}
+                        </span>
+                      );
+                    })}
                     <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-white border border-slate-300" /> Published
+                      <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 border border-amber-300" /> Edited / Draft
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 border border-amber-400" /> Edited / Draft
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-[#99A637]/30 border border-[#99A637]" /> Recording / Studio
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-xs bg-rose-200 border border-rose-400" /> Clash
+                      <span className="w-2.5 h-2.5 rounded-xs bg-rose-100 border border-rose-400" /> Clash
                     </span>
                   </div>
                 </div>
@@ -1699,6 +1720,12 @@ export default function OcsMatrixPage() {
                                                         .toLowerCase()
                                                         .includes(normalizedSearch);
 
+                                                    const cellColors = resolveTaskColorTokens(
+                                                      cell.task_type,
+                                                      cell.task_color || taskTypeColorMap.get(cell.task_type)
+                                                    );
+                                                    const useTypeBg = !clash && !isChanged;
+
                                                     return (
                                                       <button
                                                         key={cell.id}
@@ -1710,6 +1737,14 @@ export default function OcsMatrixPage() {
                                                           if (full) openEditDrawer(full);
                                                         }}
                                                         title={cell.last_change_note || undefined}
+                                                        style={
+                                                          useTypeBg
+                                                            ? {
+                                                                backgroundColor: cellColors.cardBg,
+                                                                borderColor: cellColors.cardBorder,
+                                                              }
+                                                            : undefined
+                                                        }
                                                         className={`w-full text-center px-1.5 py-1 rounded-[4px] border transition-opacity ${
                                                           matchQuery ? "opacity-100" : "opacity-25"
                                                         } ${
@@ -1717,16 +1752,25 @@ export default function OcsMatrixPage() {
                                                             ? "bg-rose-50 border-rose-300 text-rose-950"
                                                             : isChanged
                                                             ? "bg-amber-50/95 border-amber-300 text-[#010440]"
-                                                            : isRec
-                                                            ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                                                            : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
+                                                            : "hover:brightness-95 text-[#010440]"
                                                         }`}
                                                       >
-                                                        <div className="font-semibold text-[11px] truncate">
-                                                          {cell.subject ||
-                                                            cell.task_label ||
-                                                            taskTypeLabelMap.get(cell.task_type) ||
-                                                            (isRec ? "Recording" : "Class")}
+                                                        <div className="font-semibold text-[11px] truncate flex items-center justify-center gap-1">
+                                                          {isChanged && (
+                                                            <span
+                                                              className="w-2 h-2 rounded-xs border shrink-0"
+                                                              style={{
+                                                                backgroundColor: cellColors.swatchBg,
+                                                                borderColor: cellColors.swatchBorder,
+                                                              }}
+                                                            />
+                                                          )}
+                                                          <span className="truncate">
+                                                            {cell.subject ||
+                                                              cell.task_label ||
+                                                              taskTypeLabelMap.get(cell.task_type) ||
+                                                              (isRec ? "Recording" : "Class")}
+                                                          </span>
                                                         </div>
                                                         <div className="flex items-center justify-center gap-1 font-mono font-bold text-[11px] text-[#3B4FBF] truncate">
                                                           <span className="truncate">{cell.faculty_code || "UNASSIGNED"}</span>
@@ -1914,7 +1958,19 @@ export default function OcsMatrixPage() {
                               </div>
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
-                              <span className="px-1.5 py-0.5 rounded bg-[#99A637]/15 text-[#495113] text-[10px] font-semibold whitespace-nowrap">
+                              <span
+                                className="px-1.5 py-0.5 rounded border text-[#010440] text-[10px] font-semibold whitespace-nowrap"
+                                style={{
+                                  backgroundColor: resolveTaskColorTokens(
+                                    d.task_type,
+                                    d.task_color || taskTypeColorMap.get(d.task_type)
+                                  ).badgeBg,
+                                  borderColor: resolveTaskColorTokens(
+                                    d.task_type,
+                                    d.task_color || taskTypeColorMap.get(d.task_type)
+                                  ).badgeBorder,
+                                }}
+                              >
                                 {d.task_label}
                               </span>
                             </td>
@@ -1964,18 +2020,27 @@ export default function OcsMatrixPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+              {ocsTaskTypeOptions.map((tt) => {
+                const cTok = resolveTaskColorTokens(tt.code, tt.color);
+                return (
+                  <span key={tt.code} className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs border"
+                      style={{
+                        backgroundColor: cTok.swatchBg,
+                        borderColor: cTok.swatchBorder,
+                      }}
+                    />{" "}
+                    {tt.name}
+                  </span>
+                );
+              })}
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#4B71BF]" /> Class
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 border border-amber-300" /> Edited / Draft
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#99A637]" /> Recording
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-amber-300" /> Edited / Draft
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" /> Clash
+                <span className="w-2.5 h-2.5 rounded-xs bg-rose-100 border border-rose-400" /> Clash
               </span>
             </div>
           </div>
@@ -2092,13 +2157,27 @@ export default function OcsMatrixPage() {
                                 const isMatch =
                                   !normalizedSearch || haystack.includes(normalizedSearch);
 
+                                const slotColors = resolveTaskColorTokens(
+                                  slot.task_type,
+                                  slot.task_color || taskTypeColorMap.get(slot.task_type)
+                                );
+                                const useSlotTypeBg = !clash && !isChanged;
+
                                 return (
                                   <button
                                     key={slot.id}
                                     type="button"
                                     onClick={() => openEditDrawer(slot)}
                                     title={slot.last_change_note || undefined}
-                                    className={`w-full text-left p-2 rounded-lg border btn-tactile transition-opacity ${
+                                    style={
+                                      useSlotTypeBg
+                                        ? {
+                                            backgroundColor: slotColors.cardBg,
+                                            borderColor: slotColors.cardBorder,
+                                          }
+                                        : undefined
+                                    }
+                                    className={`w-full text-left p-2 rounded-lg border btn-tactile transition-all ${
                                       isMatch ? "opacity-100" : "opacity-25"
                                     } ${
                                       normalizedSearch && isMatch
@@ -2106,14 +2185,10 @@ export default function OcsMatrixPage() {
                                         : ""
                                     } ${
                                       clash
-                                        ? "bg-rose-50/85 border-rose-300 hover:border-rose-400 text-rose-950"
+                                        ? "bg-rose-50/90 border-rose-300 hover:border-rose-400 text-rose-950"
                                         : isChanged
-                                        ? slot.status === "DRAFT"
-                                          ? "bg-amber-50/90 border-amber-300 hover:border-amber-400 text-[#010440]"
-                                          : "bg-sky-50/90 border-sky-300 hover:border-sky-400 text-[#010440]"
-                                        : isRec
-                                        ? "bg-white border-[#99A637]/60 hover:border-[#99A637] text-[#010440]"
-                                        : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
+                                        ? "bg-amber-50/95 border-amber-300 hover:border-amber-400 text-[#010440]"
+                                        : "hover:brightness-95 text-[#010440]"
                                     }`}
                                   >
                                     <div className="flex items-center justify-between gap-1.5">
@@ -2121,10 +2196,18 @@ export default function OcsMatrixPage() {
                                         {slot.faculty_code || "UNASSIGNED"}
                                       </span>
                                       <span
-                                        className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[92px] ${
+                                        style={
                                           isChanged
-                                            ? "bg-amber-200/75 text-amber-950"
-                                            : "bg-[#99A637]/15 text-[#495113]"
+                                            ? {
+                                                backgroundColor: slotColors.badgeBg,
+                                                borderColor: slotColors.badgeBorder,
+                                              }
+                                            : undefined
+                                        }
+                                        className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[96px] ${
+                                          isChanged
+                                            ? "border text-[#010440]"
+                                            : "bg-white/75 border border-slate-300/60 text-[#010440]"
                                         }`}
                                       >
                                         {isRec && <Video className="w-2.5 h-2.5 text-[#99A637] shrink-0" />}
@@ -3079,19 +3162,28 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
 
-              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2">
+              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2.5">
                 <div className="text-[10px] uppercase font-bold text-[#4B71BF]">
-                  Cell Highlight Guide
+                  Task Type Lite Colors &amp; Status Guide
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  {ocsTaskTypeOptions.map((tt) => {
+                    const cTok = resolveTaskColorTokens(tt.code, tt.color);
+                    return (
+                      <span key={tt.code} className="inline-flex items-center gap-1.5">
+                        <span
+                          className="w-3 h-3 rounded border shrink-0"
+                          style={{
+                            backgroundColor: cTok.swatchBg,
+                            borderColor: cTok.swatchBorder,
+                          }}
+                        />
+                        {tt.name}
+                      </span>
+                    );
+                  })}
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-white border border-slate-300" /> Published Slot
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300" /> Draft Slot
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded bg-sky-100 border border-sky-300" /> Edited Slot
+                    <span className="w-3 h-3 rounded bg-amber-100 border border-amber-300" /> Draft / Edited Slot
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-3 h-3 rounded bg-rose-100 border border-rose-300" /> Conflict / Clash
