@@ -68,6 +68,7 @@ export default function FacultyDprPage() {
   const [batchDisplay, setBatchDisplay] = useState("Offline Doubt Clearing");
   const [allowClash, setAllowClash] = useState(false);
   const [clashWarning, setClashWarning] = useState<string | null>(null);
+  const [hasFacultyOverlap, setHasFacultyOverlap] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
@@ -152,7 +153,10 @@ export default function FacultyDprPage() {
 
   useEffect(() => {
     if (!user || !selectedFacultyId || !campusId || !startTime || !endTime || startTime >= endTime) {
-      const clearTimer = setTimeout(() => setClashWarning(null), 0);
+      const clearTimer = setTimeout(() => {
+        setClashWarning(null);
+        setHasFacultyOverlap(false);
+      }, 0);
       return () => clearTimeout(clearTimer);
     }
     const timer = setTimeout(() => {
@@ -160,7 +164,7 @@ export default function FacultyDprPage() {
         success: boolean;
         data: {
           has_clash?: boolean;
-          faculty_clashes?: Array<{ start_time?: string; end_time?: string; campus_code?: string | null }>;
+          faculty_clashes?: Array<{ start_time?: string; end_time?: string; campus_code?: string | null; cross_campus?: boolean }>;
           batch_clashes?: Array<{ start_time?: string; end_time?: string; batch_display?: string | null }>;
         };
       }>("/ocs/slots/check-clash", {
@@ -178,11 +182,20 @@ export default function FacultyDprPage() {
         .then((res) => {
           if (!res.data?.has_clash) {
             setClashWarning(null);
+            setHasFacultyOverlap(false);
             return;
           }
+          const facList = res.data.faculty_clashes || [];
+          const hasFac = facList.length > 0;
+          setHasFacultyOverlap(hasFac);
+          if (hasFac) setAllowClash(false);
           const parts: string[] = [];
-          (res.data.faculty_clashes || []).forEach((c) => {
-            parts.push(`Faculty overlap ${c.start_time || ""}-${c.end_time || ""} at ${c.campus_code || "campus"}`);
+          facList.forEach((c) => {
+            parts.push(
+              c.cross_campus && c.campus_code === "OTHER_WING"
+                ? `Faculty overlap ${c.start_time || ""}-${c.end_time || ""} (Busy in another wing)`
+                : `Faculty overlap ${c.start_time || ""}-${c.end_time || ""} at ${c.campus_code || "campus"}`
+            );
           });
           (res.data.batch_clashes || []).forEach((b) => {
             parts.push(`Batch ${b.batch_display || ""} overlap ${b.start_time || ""}-${b.end_time || ""}`);
@@ -462,33 +475,70 @@ export default function FacultyDprPage() {
                               meta?.faculty.find((f) => f.id === dpr.faculty.id)
                                 ?.visible_campus_ids || []
                             )
-                              .map((cid) => meta?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
+                              .map(
+                                (cid) =>
+                                  (meta?.shareable_campuses || meta?.campuses || []).find(
+                                    (c) => c.id === cid
+                                  )?.code || `#${cid}`
+                              )
                               .join(", ") || dpr.faculty.home_campus_code || "Scoped"}`
                           : "Global (All Wings)"}
                       </span>
                       <InfoHint
                         label="Explain Wing-Scoped vs Global"
-                        text="Global (All Wings): Teacher sabhi campuses/wings me schedule aur reports ke liye dikhte hain. Wing-Scoped: Teacher sirf listed wing(s) (jaise PARC) me hi visible aur schedulable honge — jab tak Edit Wing Access se Global na karein."
+                        text="Global (All Wings): Teacher sabhi campuses/wings me schedule aur reports ke liye dikhte hain. Wing-Scoped: Teacher sirf listed wing(s) me hi visible aur schedulable honge — Primary Branch apne teacher ko dusre wing ke saath share/assign kar sakta hai."
                       />
-                      {(user.is_super_admin || user.role === "ADMIN_HEAD") && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const matched = meta?.faculty.find((f) => f.id === dpr.faculty.id);
-                            setVisMode(
-                              matched?.visibility_mode === "WING_SCOPED" ? "WING_SCOPED" : "GLOBAL"
-                            );
-                            setVisCampusIds(
-                              matched?.visible_campus_ids ||
-                                (dpr.faculty.home_campus_id ? [dpr.faculty.home_campus_id] : [])
-                            );
-                            setVisEditing((v) => !v);
-                          }}
-                          className="text-[11px] font-semibold text-[#3B4FBF] hover:underline bg-transparent border-0"
-                        >
-                          {visEditing ? "Close Wing Access" : "Edit Wing Access"}
-                        </button>
-                      )}
+                      {(() => {
+                        const matched = meta?.faculty.find((f) => f.id === dpr.faculty.id);
+                        const isSuper = Boolean(user.is_super_admin || user.role === "ADMIN_HEAD");
+                        const isPrimaryBranchAdmin = Boolean(
+                          !isSuper &&
+                            user.wing_restricted_campus_id &&
+                            dpr.faculty.home_campus_id &&
+                            user.wing_restricted_campus_id === dpr.faculty.home_campus_id
+                        );
+                        if (isSuper || isPrimaryBranchAdmin) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisMode(
+                                  !isSuper || matched?.visibility_mode === "WING_SCOPED"
+                                    ? "WING_SCOPED"
+                                    : "GLOBAL"
+                                );
+                                setVisCampusIds(
+                                  matched?.visible_campus_ids && matched.visible_campus_ids.length > 0
+                                    ? matched.visible_campus_ids
+                                    : dpr.faculty.home_campus_id
+                                      ? [dpr.faculty.home_campus_id]
+                                      : []
+                                );
+                                setVisEditing((v) => !v);
+                              }}
+                              className="text-[11px] font-semibold text-[#3B4FBF] hover:underline bg-transparent border-0"
+                            >
+                              {visEditing
+                                ? "Close Wing Access"
+                                : isSuper
+                                  ? "Edit Wing Access"
+                                  : "Assign / Share to Other Branch"}
+                            </button>
+                          );
+                        }
+                        if (
+                          !isSuper &&
+                          matched?.visibility_mode === "WING_SCOPED" &&
+                          dpr.faculty.home_campus_code
+                        ) {
+                          return (
+                            <span className="text-[11px] text-amber-800 font-medium">
+                              · Shared by Primary Branch ({dpr.faculty.home_campus_code})
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                       {dpr.faculty.legacy_name_variants &&
                         dpr.faculty.legacy_name_variants.length > 1 && (
                           <span className="text-[#4B71BF]">
@@ -498,55 +548,76 @@ export default function FacultyDprPage() {
                     </div>
                     {visEditing && (
                       <div className="mt-2.5 p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-[#010440]">Teacher Wing Scope</span>
-                          <div className="flex items-center gap-1.5">
-                            {(["GLOBAL", "WING_SCOPED"] as const).map((m) => (
-                              <button
-                                key={m}
-                                type="button"
-                                onClick={() => setVisMode(m)}
-                                className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
-                                  visMode === m
-                                    ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
-                                    : "bg-white text-[#010440] border-slate-200"
-                                }`}
-                              >
-                                {m === "GLOBAL" ? "All Wings (Global)" : "Specific Wing(s)"}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        {visMode === "WING_SCOPED" && (
-                          <div className="flex flex-wrap gap-2">
-                            {(meta?.campuses || []).map((c) => {
-                              const checked = visCampusIds.includes(c.id);
-                              return (
-                                <label
-                                  key={c.id}
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border text-[11px] cursor-pointer ${
-                                    checked
-                                      ? "bg-white border-[#3B4FBF] font-semibold text-[#010440]"
-                                      : "bg-white/70 border-slate-200 text-slate-600"
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() =>
-                                      setVisCampusIds((prev) =>
-                                        prev.includes(c.id)
-                                          ? prev.filter((id) => id !== c.id)
-                                          : [...prev, c.id]
-                                      )
-                                    }
-                                  />
-                                  {c.code}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        )}
+                        {(() => {
+                          const isSuper = Boolean(user.is_super_admin || user.role === "ADMIN_HEAD");
+                          const campusChoices = meta?.shareable_campuses || meta?.campuses || [];
+                          const homeId = dpr.faculty.home_campus_id;
+                          return (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-bold text-[#010440]">
+                                  {isSuper
+                                    ? "Teacher Wing Scope"
+                                    : `Primary Branch Sharing (${dpr.faculty.home_campus_code || "Home Wing"})`}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {(["GLOBAL", "WING_SCOPED"] as const)
+                                    .filter((m) => m === "WING_SCOPED" || isSuper)
+                                    .map((m) => (
+                                      <button
+                                        key={m}
+                                        type="button"
+                                        onClick={() => setVisMode(m)}
+                                        className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold btn-tactile ${
+                                          visMode === m
+                                            ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                                            : "bg-white text-[#010440] border-slate-200"
+                                        }`}
+                                      >
+                                        {m === "GLOBAL" ? "All Wings (Global)" : "Specific Wing(s)"}
+                                      </button>
+                                    ))}
+                                </div>
+                              </div>
+                              {visMode === "WING_SCOPED" && (
+                                <div className="flex flex-wrap gap-2">
+                                  {campusChoices.map((c) => {
+                                    const checked = visCampusIds.includes(c.id);
+                                    const isLockedPrimary = !isSuper && homeId === c.id;
+                                    return (
+                                      <label
+                                        key={c.id}
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border text-[11px] ${
+                                          isLockedPrimary ? "cursor-default" : "cursor-pointer"
+                                        } ${
+                                          checked
+                                            ? "bg-white border-[#3B4FBF] font-semibold text-[#010440]"
+                                            : "bg-white/70 border-slate-200 text-slate-600"
+                                        }`}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          disabled={isLockedPrimary}
+                                          onChange={() => {
+                                            if (isLockedPrimary) return;
+                                            setVisCampusIds((prev) =>
+                                              prev.includes(c.id)
+                                                ? prev.filter((id) => id !== c.id)
+                                                : [...prev, c.id]
+                                            );
+                                          }}
+                                        />
+                                        {c.code}
+                                        {homeId === c.id ? " (Primary)" : ""}
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                         <div className="flex justify-end">
                           <button
                             type="button"
@@ -886,7 +957,8 @@ export default function FacultyDprPage() {
 
                   <button
                     type="submit"
-                    className="col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                    disabled={hasFacultyOverlap}
+                    className="col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Task
@@ -902,14 +974,20 @@ export default function FacultyDprPage() {
                 {clashWarning && (
                   <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1.5">
                     <div className="font-semibold">⚠ {clashWarning}</div>
-                    <label className="inline-flex items-center gap-2 font-semibold text-[#010440]">
-                      <input
-                        type="checkbox"
-                        checked={allowClash}
-                        onChange={(e) => setAllowClash(e.target.checked)}
-                      />
-                      Admin Override (Allow overlap &amp; deduct double credit)
-                    </label>
+                    {hasFacultyOverlap ? (
+                      <div className="text-[11px] font-semibold text-rose-900">
+                        Blocked: a teacher cannot be assigned to two overlapping slots at the same time.
+                      </div>
+                    ) : (
+                      <label className="inline-flex items-center gap-2 font-semibold text-[#010440]">
+                        <input
+                          type="checkbox"
+                          checked={allowClash}
+                          onChange={(e) => setAllowClash(e.target.checked)}
+                        />
+                        Admin Override (Allow batch/room overlap)
+                      </label>
+                    )}
                   </div>
                 )}
                 {formMsg && <p className="text-xs text-[#3B4FBF] font-medium">{formMsg}</p>}

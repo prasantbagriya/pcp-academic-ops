@@ -40,7 +40,53 @@ import { dismissRuntimeBug } from "@/support-desk/bugBus";
 import { defaultRouteForUser, userHasPermission } from "@/lib/useAuthGuard";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
 import type { AuthUser, BootstrapData, NotificationLogItem } from "@/lib/types";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+interface LocalNotifState {
+  seenBeforeId: number;
+  clearedBeforeId: number;
+  dismissedIds: number[];
+}
+
+const EMPTY_LOCAL_NOTIF_STATE: LocalNotifState = {
+  seenBeforeId: 0,
+  clearedBeforeId: 0,
+  dismissedIds: [],
+};
+
+function readLocalNotifState(userId: number): LocalNotifState {
+  if (typeof window === "undefined") return EMPTY_LOCAL_NOTIF_STATE;
+  try {
+    const raw = window.localStorage.getItem(`pcp_notif_state_v1_${userId}`);
+    if (!raw) return EMPTY_LOCAL_NOTIF_STATE;
+    const parsed = JSON.parse(raw) as Partial<LocalNotifState>;
+    return {
+      seenBeforeId: typeof parsed.seenBeforeId === "number" ? parsed.seenBeforeId : 0,
+      clearedBeforeId: typeof parsed.clearedBeforeId === "number" ? parsed.clearedBeforeId : 0,
+      dismissedIds: Array.isArray(parsed.dismissedIds)
+        ? parsed.dismissedIds.filter((x): x is number => typeof x === "number").slice(-300)
+        : [],
+    };
+  } catch {
+    return EMPTY_LOCAL_NOTIF_STATE;
+  }
+}
+
+function writeLocalNotifState(userId: number, state: LocalNotifState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      `pcp_notif_state_v1_${userId}`,
+      JSON.stringify({
+        seenBeforeId: state.seenBeforeId,
+        clearedBeforeId: state.clearedBeforeId,
+        dismissedIds: state.dismissedIds.slice(-300),
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface NavItem {
   href: string;
@@ -172,6 +218,13 @@ export function AppShell({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLogs, setNotifLogs] = useState<NotificationLogItem[]>([]);
+  const [notifSeenBeforeId, setNotifSeenBeforeId] = useState(0);
+  const [notifClearingAll, setNotifClearingAll] = useState(false);
+  const lastNotifFetchAtRef = useRef(0);
+  const notifOpenRef = useRef(false);
+  useEffect(() => {
+    notifOpenRef.current = notifOpen;
+  }, [notifOpen]);
   const [notifPubStatus, setNotifPubStatus] = useState<{
     recommended_stage: string;
     auto_stage_reason: string;
@@ -207,46 +260,172 @@ export function AppShell({
   const [cmdQuery, setCmdQuery] = useState("");
   const [quickMeta, setQuickMeta] = useState<BootstrapData | null>(null);
 
-  const loadNotifications = useCallback(async () => {
-    setNotifLoading(true);
-    try {
-      const res = await apiRequest<{
-        success: boolean;
-        data: {
-          publication_status?: {
-            recommended_stage: string;
-            auto_stage_reason: string;
-            is_evening_window: boolean;
-            unpublished_changes_count: number;
-            latest_publication: {
+  const markNotificationsSeen = useCallback(
+    async (maxId: number) => {
+      if (maxId <= 0) return;
+      const local = readLocalNotifState(user.id);
+      if (maxId > local.seenBeforeId) {
+        writeLocalNotifState(user.id, { ...local, seenBeforeId: maxId });
+      }
+      setNotifSeenBeforeId((prev) => Math.max(prev, maxId));
+      try {
+        await apiRequest("/notifications/seen", {
+          method: "POST",
+          body: JSON.stringify({ up_to_id: maxId }),
+        });
+      } catch {
+        // local state already preserves seen status
+      }
+    },
+    [user.id]
+  );
+
+  const loadNotifications = useCallback(
+    async (options?: { markSeen?: boolean }) => {
+      setNotifLoading(true);
+      try {
+        const res = await apiRequest<{
+          success: boolean;
+          data: {
+            publication_status?: {
+              recommended_stage: string;
+              auto_stage_reason: string;
+              is_evening_window: boolean;
+              unpublished_changes_count: number;
+              latest_publication: {
+                stage: string;
+                slots_count: number;
+                notified_teachers_count: number;
+                published_by_name: string | null;
+                published_at: string | null;
+              } | null;
+            } | null;
+            publications?: Array<{
+              id: number;
+              schedule_date: string;
               stage: string;
               slots_count: number;
               notified_teachers_count: number;
-              published_by_name: string | null;
-              published_at: string | null;
-            } | null;
-          } | null;
-          publications?: Array<{
-            id: number;
-            schedule_date: string;
-            stage: string;
-            slots_count: number;
-            notified_teachers_count: number;
-            published_at: string;
-            campus?: { code: string } | null;
-          }>;
-          notification_logs: NotificationLogItem[];
-        };
-      }>("/notifications");
-      setNotifPubStatus(res.data.publication_status ?? null);
-      setNotifRecentPubs(res.data.publications || []);
-      setNotifLogs(res.data.notification_logs || []);
+              published_at: string;
+              campus?: { code: string } | null;
+            }>;
+            notification_logs: NotificationLogItem[];
+            seen_before_id?: number;
+            cleared_before_id?: number;
+          };
+        }>("/notifications?exclude_dismissed=1");
+        lastNotifFetchAtRef.current = Date.now();
+
+        const local = readLocalNotifState(user.id);
+        const mergedCleared = Math.max(local.clearedBeforeId, res.data.cleared_before_id ?? 0);
+        let mergedSeen = Math.max(
+          local.seenBeforeId,
+          res.data.seen_before_id ?? 0,
+          mergedCleared
+        );
+        const dismissedSet = new Set(local.dismissedIds);
+        const visibleLogs = (res.data.notification_logs || []).filter(
+          (item) => item.id > mergedCleared && !dismissedSet.has(item.id)
+        );
+        const maxLoadedId = visibleLogs.reduce((mx, item) => Math.max(mx, item.id), 0);
+
+        if ((options?.markSeen || notifOpenRef.current) && maxLoadedId > mergedSeen) {
+          mergedSeen = maxLoadedId;
+          writeLocalNotifState(user.id, {
+            ...local,
+            clearedBeforeId: mergedCleared,
+            seenBeforeId: mergedSeen,
+          });
+          void apiRequest("/notifications/seen", {
+            method: "POST",
+            body: JSON.stringify({ up_to_id: maxLoadedId }),
+          }).catch(() => {});
+        } else if (
+          mergedCleared > local.clearedBeforeId ||
+          mergedSeen > local.seenBeforeId
+        ) {
+          writeLocalNotifState(user.id, {
+            ...local,
+            clearedBeforeId: mergedCleared,
+            seenBeforeId: mergedSeen,
+          });
+        }
+
+        setNotifPubStatus(res.data.publication_status ?? null);
+        setNotifRecentPubs(res.data.publications || []);
+        setNotifLogs(visibleLogs);
+        setNotifSeenBeforeId(mergedSeen);
+      } catch {
+        // ignore background notification fetch failure
+      } finally {
+        setNotifLoading(false);
+      }
+    },
+    [user.id]
+  );
+
+  const dismissSingleNotification = useCallback(
+    async (notificationId: number) => {
+      const local = readLocalNotifState(user.id);
+      const nextDismissed = local.dismissedIds.includes(notificationId)
+        ? local.dismissedIds
+        : [...local.dismissedIds, notificationId];
+      writeLocalNotifState(user.id, {
+        ...local,
+        seenBeforeId: Math.max(local.seenBeforeId, notificationId),
+        dismissedIds: nextDismissed,
+      });
+      setNotifLogs((prev) => prev.filter((item) => item.id !== notificationId));
+      setNotifSeenBeforeId((prev) => Math.max(prev, notificationId));
+
+      try {
+        await apiRequest("/notifications/dismiss", {
+          method: "POST",
+          body: JSON.stringify({ notification_id: notificationId }),
+        });
+      } catch {
+        // local state already dismissed this notification
+      }
+    },
+    [user.id]
+  );
+
+  const clearAllNotifications = useCallback(async () => {
+    if (notifClearingAll) return;
+    setNotifClearingAll(true);
+    const maxId = notifLogs.reduce((mx, item) => Math.max(mx, item.id), 0);
+    const local = readLocalNotifState(user.id);
+    const nextCleared = Math.max(local.clearedBeforeId, maxId);
+    const nextSeen = Math.max(local.seenBeforeId, nextCleared);
+    writeLocalNotifState(user.id, {
+      seenBeforeId: nextSeen,
+      clearedBeforeId: nextCleared,
+      dismissedIds: [],
+    });
+    setNotifLogs([]);
+    setNotifSeenBeforeId(nextSeen);
+    try {
+      await apiRequest("/notifications/dismiss", {
+        method: "POST",
+        body: JSON.stringify(maxId > 0 ? { clear_all: true, up_to_id: maxId } : { clear_all: true }),
+      });
     } catch {
-      // ignore background notification fetch failure
+      // local state already cleared notifications
     } finally {
-      setNotifLoading(false);
+      setNotifClearingAll(false);
     }
-  }, []);
+  }, [notifClearingAll, notifLogs, user.id]);
+
+  const unreadNotifCount = useMemo(
+    () => notifLogs.filter((item) => item.id > notifSeenBeforeId).length,
+    [notifLogs, notifSeenBeforeId]
+  );
+
+  useEffect(() => {
+    if (!pushMsg) return;
+    const timer = setTimeout(() => setPushMsg(null), 5000);
+    return () => clearTimeout(timer);
+  }, [pushMsg]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -262,10 +441,28 @@ export function AppShell({
     const unsub = listenForegroundFcmMessages((msgTitle, reason) => {
       setPushMsg(`${msgTitle}: ${reason}`);
       void loadNotifications();
-      setTimeout(() => setPushMsg(null), 5000);
     });
 
-    return () => unsub();
+    const handleRefreshEvent = () => {
+      void loadNotifications();
+    };
+    const handleVisibilityRefresh = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastNotifFetchAtRef.current > 30_000
+      ) {
+        void loadNotifications();
+      }
+    };
+
+    window.addEventListener("pcp:notifications-refresh", handleRefreshEvent);
+    document.addEventListener("visibilitychange", handleVisibilityRefresh);
+
+    return () => {
+      unsub();
+      window.removeEventListener("pcp:notifications-refresh", handleRefreshEvent);
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh);
+    };
   }, [loadNotifications]);
 
   const canQuickJump = userHasPermission(user, "faculty_dpr", "ocs_scheduler");
@@ -315,10 +512,8 @@ export function AppShell({
       setPushReady(true);
       setPushMsg(res.message);
       void loadNotifications();
-      setTimeout(() => setPushMsg(null), 4000);
     } catch (err) {
       setPushMsg(err instanceof Error ? err.message : "Unable to register push device.");
-      setTimeout(() => setPushMsg(null), 4000);
     } finally {
       setPushBusy(false);
     }
@@ -623,16 +818,22 @@ export function AppShell({
                 type="button"
                 onClick={() => {
                   setNotifOpen(true);
-                  void loadNotifications();
+                  const maxId = notifLogs.reduce((mx, item) => Math.max(mx, item.id), 0);
+                  if (maxId > notifSeenBeforeId) {
+                    void markNotificationsSeen(maxId);
+                  }
+                  void loadNotifications({ markSeen: true });
                 }}
                 aria-label="Notifications & Change Audit"
                 className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-md bg-[#F6F8FA] hover:bg-white border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-medium text-[#010440] btn-tactile"
               >
                 <Bell className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
                 <span className="hidden sm:inline">Alerts</span>
-                <span className="px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white font-mono text-[10px] font-semibold tabular-nums">
-                  {notifLogs.length}
-                </span>
+                {unreadNotifCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white font-mono text-[10px] font-semibold tabular-nums">
+                    {unreadNotifCount}
+                  </span>
+                )}
               </button>
 
               {canQuickJump && (
@@ -681,8 +882,16 @@ export function AppShell({
           )}
 
           {pushMsg && (
-            <div className="bg-[#99A637] text-[#010440] text-xs text-center py-1.5 px-4 font-semibold">
-              {pushMsg}
+            <div className="bg-[#99A637] text-[#010440] text-xs py-1.5 px-4 font-semibold flex items-center justify-center gap-2">
+              <span>{pushMsg}</span>
+              <button
+                type="button"
+                aria-label="Dismiss alert banner"
+                onClick={() => setPushMsg(null)}
+                className="p-0.5 rounded hover:bg-black/10 text-[#010440]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
         </header>
@@ -748,7 +957,7 @@ export function AppShell({
               </button>
             </div>
 
-            <div className="px-5 py-3 border-b border-slate-200/70 bg-white flex flex-wrap items-center gap-2">
+            <div className="px-5 py-3 border-b border-slate-200/70 bg-white flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 disabled={pushBusy}
@@ -757,6 +966,17 @@ export function AppShell({
               >
                 {pushBusy ? "Enabling Push" : pushReady ? "Device Push Active" : "Enable Device Push"}
               </button>
+              {notifLogs.length > 0 && (
+                <button
+                  type="button"
+                  disabled={notifClearingAll}
+                  onClick={() => void clearAllNotifications()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 hover:border-rose-300 bg-white text-xs font-semibold text-slate-700 hover:text-rose-700 btn-tactile disabled:opacity-50"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  {notifClearingAll ? "Clearing..." : `Clear All (${notifLogs.length})`}
+                </button>
+              )}
             </div>
 
             <div className="flex-1 overflow-y-auto ocs-scroll p-4 bg-[#F6F8FA] space-y-3">
@@ -817,7 +1037,8 @@ export function AppShell({
               ) : (
                 <NotificationFeedList
                   items={notifLogs}
-                  emptyText="No push notifications or schedule change logs recorded yet."
+                  emptyText="All caught up — no active notifications."
+                  onDismiss={(id) => void dismissSingleNotification(id)}
                 />
               )}
             </div>

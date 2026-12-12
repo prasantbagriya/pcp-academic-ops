@@ -11,6 +11,7 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OperationalPolicy;
 use App\Models\TeacherPunctualityFlag;
+use App\Models\WingTimeSlot;
 use App\Services\DualNotificationService;
 use App\Services\PunctualityGovernanceService;
 use App\Services\ResolutionWindowService;
@@ -18,6 +19,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class SettingsAndGovernanceController extends Controller
 {
@@ -322,6 +324,232 @@ final class SettingsAndGovernanceController extends Controller
                 'name' => $policy->updatedBy->name,
             ] : null,
             'wing_policies' => $wingPolicies,
+        ]);
+    }
+
+    public function wingConfig(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if ($user->isSupportOwner()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can view configuration only for their assigned wing.',
+            ], 403);
+        }
+
+        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $globalPolicy = OperationalPolicy::current();
+        $hasSlotsTable = Schema::hasTable('wing_time_slots');
+
+        $campuses = Campus::query()
+            ->where('is_active', true)
+            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('id', $effectiveCampusId))
+            ->when($hasSlotsTable, fn ($q) => $q->with(['wingTimeSlots' => fn ($sq) => $sq->where('is_active', true)]))
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(function (Campus $c) use ($globalPolicy, $hasSlotsTable): array {
+                $eff = $c->effectiveBreakPolicy($globalPolicy);
+                $slots = $hasSlotsTable
+                    ? $c->wingTimeSlots->map(function (WingTimeSlot $s): array {
+                        $start = substr((string) $s->start_time, 0, 5);
+                        $end = substr((string) $s->end_time, 0, 5);
+
+                        return [
+                            'id' => $s->id,
+                            'campus_id' => $s->campus_id,
+                            'label' => $s->label,
+                            'start_time' => $start,
+                            'end_time' => $end,
+                            'time_key' => "{$start}-{$end}",
+                            'sort_order' => (int) $s->sort_order,
+                            'is_active' => (bool) $s->is_active,
+                        ];
+                    })->values()->all()
+                    : [];
+
+                return [
+                    'campus_id' => $c->id,
+                    'code' => $c->code,
+                    'name' => $c->name,
+                    'short_name' => $c->short_name ?: $c->code,
+                    'lunch_window_start' => $c->lunch_window_start,
+                    'lunch_window_end' => $c->lunch_window_end,
+                    'effective_lunch_window_start' => $eff['lunch_window_start'],
+                    'effective_lunch_window_end' => $eff['lunch_window_end'],
+                    'global_lunch_window_start' => $globalPolicy->lunch_window_start,
+                    'global_lunch_window_end' => $globalPolicy->lunch_window_end,
+                    'is_wing_override' => $eff['is_wing_override'],
+                    'time_slots' => $slots,
+                ];
+            })
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'campuses' => $campuses,
+            ],
+        ]);
+    }
+
+    public function storeWingTimeSlot(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $validated = $request->validate([
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+            'label' => ['nullable', 'string', 'max:64'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $campusId = (int) $validated['campus_id'];
+        if ($wingCampusId !== null && $campusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can add slots only for their assigned wing.',
+            ], 403);
+        }
+
+        $label = isset($validated['label']) && trim((string) $validated['label']) !== ''
+            ? trim((string) $validated['label'])
+            : null;
+
+        $slot = WingTimeSlot::query()->updateOrCreate(
+            [
+                'campus_id' => $campusId,
+                'start_time' => $validated['start_time'],
+                'end_time' => $validated['end_time'],
+            ],
+            [
+                'label' => $label,
+                'sort_order' => (int) ($validated['sort_order'] ?? 50),
+                'is_active' => true,
+            ],
+        );
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'WingTimeSlot',
+            'entity_id' => $slot->id,
+            'action' => 'UPSERT_WING_TIME_SLOT',
+            'new_values' => $slot->toArray(),
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Wing time slot {$slot->start_time}–{$slot->end_time} saved.",
+            'data' => $slot,
+        ], 201);
+    }
+
+    public function destroyWingTimeSlot(Request $request, WingTimeSlot $wingTimeSlot): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $wingTimeSlot->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can remove slots only from their assigned wing.',
+            ], 403);
+        }
+
+        $oldValues = $wingTimeSlot->toArray();
+        $slotId = $wingTimeSlot->id;
+        $windowText = "{$wingTimeSlot->start_time}–{$wingTimeSlot->end_time}";
+        $wingTimeSlot->delete();
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'WingTimeSlot',
+            'entity_id' => $slotId,
+            'action' => 'DELETE_WING_TIME_SLOT',
+            'old_values' => $oldValues,
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Wing time slot {$windowText} removed.",
+        ]);
+    }
+
+    public function updateWingLunch(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $validated = $request->validate([
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'lunch_window_start' => ['nullable', 'date_format:H:i'],
+            'lunch_window_end' => ['nullable', 'date_format:H:i'],
+        ]);
+
+        $campusId = (int) $validated['campus_id'];
+        if ($wingCampusId !== null && $campusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can configure lunch break only for their assigned wing.',
+            ], 403);
+        }
+
+        $ws = $validated['lunch_window_start'] ?? null;
+        $we = $validated['lunch_window_end'] ?? null;
+        if (($ws !== null && $we === null) || ($ws === null && $we !== null)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Provide both Lunch Start and Lunch End (or clear both to inherit Global Policy).',
+            ], 422);
+        }
+        if ($ws !== null && $we !== null && $we <= $ws) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Lunch End must be strictly after Lunch Start.',
+            ], 422);
+        }
+
+        $campus = Campus::query()->findOrFail($campusId);
+        $oldValues = $campus->only(['lunch_window_start', 'lunch_window_end']);
+        $campus->update([
+            'lunch_window_start' => $ws ?: null,
+            'lunch_window_end' => $we ?: null,
+        ]);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'Campus',
+            'entity_id' => $campus->id,
+            'action' => 'UPDATE_WING_LUNCH',
+            'old_values' => $oldValues,
+            'new_values' => $campus->only(['lunch_window_start', 'lunch_window_end']),
+            'created_at' => now(),
+        ]);
+
+        $eff = $campus->fresh()->effectiveBreakPolicy(OperationalPolicy::current());
+
+        return response()->json([
+            'success' => true,
+            'message' => $ws
+                ? "{$campus->code} lunch break updated to {$ws}–{$we}."
+                : "{$campus->code} lunch break reset to Global Policy ({$eff['lunch_window_start']}–{$eff['lunch_window_end']}).",
+            'data' => [
+                'campus_id' => $campus->id,
+                'code' => $campus->code,
+                'lunch_window_start' => $campus->lunch_window_start,
+                'lunch_window_end' => $campus->lunch_window_end,
+                'effective_lunch_window_start' => $eff['lunch_window_start'],
+                'effective_lunch_window_end' => $eff['lunch_window_end'],
+                'is_wing_override' => $eff['is_wing_override'],
+            ],
         ]);
     }
 }

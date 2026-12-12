@@ -593,9 +593,11 @@ final class ClashDetectionService
         $swept = $this->sweepItems($items);
 
         $facCount = 0;
+        $plannedFacCount = 0;
         $roomCount = 0;
         $batchCount = 0;
         $preview = [];
+        $plannedFacPreview = [];
 
         foreach ($items as $it) {
             $k = $it['key'];
@@ -604,6 +606,15 @@ final class ClashDetectionService
             $b = $swept['batch'][$k] ?? [];
             if ($f !== []) {
                 $facCount++;
+                if (isset($plannedKeys[$k])) {
+                    $plannedFacCount++;
+                    if (count($plannedFacPreview) < 8) {
+                        $lineTag = isset($it['line']) ? "Line {$it['line']} " : '';
+                        $tRange = $this->shortTime($it['start_time']).'-'.$this->shortTime($it['end_time']);
+                        $where = ! empty($f[0]['cross_campus']) ? 'another wing' : (string) ($f[0]['campus_code'] ?? 'same wing');
+                        $plannedFacPreview[] = "{$lineTag}({$tRange} · {$it['faculty_code']}): Busy at {$f[0]['time']} ({$where})";
+                    }
+                }
             }
             if ($rm !== []) {
                 $roomCount++;
@@ -629,6 +640,8 @@ final class ClashDetectionService
         return [
             'has_clash' => $facCount > 0 || $roomCount > 0 || $batchCount > 0,
             'fac_clash_tasks' => $facCount,
+            'planned_fac_clash_tasks' => $plannedFacCount,
+            'planned_fac_preview' => array_slice($plannedFacPreview, 0, 8),
             'room_clash_tasks' => $roomCount,
             'batch_clash_tasks' => $batchCount,
             'conflicts_preview' => array_slice($preview, 0, 8),

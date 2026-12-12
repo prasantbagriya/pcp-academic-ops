@@ -11,14 +11,18 @@ use App\Models\FacultyDprTask;
 use App\Models\ImportRun;
 use App\Models\NotificationLog;
 use App\Models\SchedulePublication;
+use App\Models\User;
 use App\Services\DutyHoursCalculatorService;
 use App\Services\FloorAccountabilityReportService;
 use App\Services\LegacyDprExcelImporter;
 use App\Services\ReportBuilderService;
 use App\Services\SchedulePublicationService;
 use App\Support\DateFilter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -98,25 +102,21 @@ final class AnalyticsController extends Controller
             ], 403);
         }
 
-        $date = $request->query('date');
+        $rawDate = $request->query('date');
+        $date = is_string($rawDate) && $rawDate !== '' ? $rawDate : null;
+        $excludeDismissed = $request->boolean('exclude_dismissed');
 
         $pubQuery = SchedulePublication::query()->with(['campus', 'publisher'])->orderByDesc('published_at');
-        $logQuery = NotificationLog::query()->with(['faculty', 'user'])->orderByDesc('sent_at')->orderByDesc('id');
+        $logQuery = $this->scopedNotificationLogQuery($user, $date)
+            ->with(['faculty', 'user'])
+            ->orderByDesc('sent_at')
+            ->orderByDesc('id');
 
-        if (is_string($date) && $date !== '') {
+        if ($date !== null) {
             DateFilter::eq($pubQuery, 'schedule_date', $date);
-            DateFilter::eq($logQuery, 'schedule_date', $date);
         }
 
         if (! $user->hasPermission('audit_alerts') && ! $user->hasPermission('floor_manager')) {
-            $user->loadMissing('faculty');
-            $facultyId = $user->faculty?->id;
-            $logQuery->where(function ($q) use ($user, $facultyId): void {
-                $q->where('user_id', $user->id);
-                if ($facultyId !== null) {
-                    $q->orWhere('faculty_id', $facultyId);
-                }
-            });
             if ($user->campus_id === null) {
                 $pubQuery->whereRaw('1 = 0');
             } else {
@@ -126,22 +126,23 @@ final class AnalyticsController extends Controller
             $pubQuery->where(function ($q) use ($user): void {
                 $q->whereNull('campus_id')->orWhere('campus_id', $user->campus_id);
             });
-            $logQuery->where(function ($q) use ($user): void {
-                $q->where('user_id', $user->id)
-                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $user->campus_id));
-            });
         } elseif ($user->wingRestrictedCampusId() !== null) {
-            $wingCampusId = $user->wingRestrictedCampusId();
-            $pubQuery->where('campus_id', $wingCampusId);
-            $logQuery->where(function ($q) use ($user, $wingCampusId): void {
-                $q->where('user_id', $user->id)
-                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
-            });
+            $pubQuery->where('campus_id', $user->wingRestrictedCampusId());
         }
 
-        $statusDate = (is_string($date) && $date !== '')
-            ? $date
-            : now('Asia/Kolkata')->toDateString();
+        $state = $this->resolveUserNotificationState($user);
+        $unreadCount = $this->countUnreadNotifications($user, $state);
+
+        if ($excludeDismissed) {
+            if ($state['cleared_before_id'] > 0) {
+                $logQuery->where('id', '>', $state['cleared_before_id']);
+            }
+            if ($state['dismissed_ids'] !== []) {
+                $logQuery->whereNotIn('id', $state['dismissed_ids']);
+            }
+        }
+
+        $statusDate = $date ?? now('Asia/Kolkata')->toDateString();
 
         $wingCampusId = $user->wingRestrictedCampusId();
         $publicationStatus = $user->hasPermission('ocs_scheduler', 'audit_alerts')
@@ -154,8 +155,199 @@ final class AnalyticsController extends Controller
                 'publication_status' => $publicationStatus,
                 'publications' => $pubQuery->limit(25)->get(),
                 'notification_logs' => $logQuery->limit(100)->get(),
+                'unread_count' => $unreadCount,
+                'seen_before_id' => $state['seen_before_id'],
+                'cleared_before_id' => $state['cleared_before_id'],
             ],
         ]);
+    }
+
+    public function markNotificationsSeen(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if ($user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner operates isolated from institutional notifications.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'up_to_id' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
+        $state = $this->resolveUserNotificationState($user);
+        if ($state['has_state_columns']) {
+            $maxScopedId = (int) ($this->scopedNotificationLogQuery($user)->max('id') ?? 0);
+            $targetId = isset($validated['up_to_id'])
+                ? min((int) $validated['up_to_id'], $maxScopedId)
+                : $maxScopedId;
+
+            if ($targetId > $state['seen_before_id']) {
+                $user->notifications_seen_before_id = $targetId;
+                $user->save();
+                $state['seen_before_id'] = $targetId;
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'unread_count' => $this->countUnreadNotifications($user, $state),
+                'seen_before_id' => $state['seen_before_id'],
+                'cleared_before_id' => $state['cleared_before_id'],
+            ],
+        ]);
+    }
+
+    public function dismissNotifications(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if ($user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Support Owner operates isolated from institutional notifications.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'clear_all' => ['sometimes', 'boolean'],
+            'notification_id' => ['sometimes', 'integer', 'min:1'],
+            'up_to_id' => ['sometimes', 'integer', 'min:1'],
+        ]);
+
+        $state = $this->resolveUserNotificationState($user);
+
+        if (! empty($validated['clear_all'])) {
+            if ($state['has_state_columns']) {
+                $maxScopedId = (int) ($this->scopedNotificationLogQuery($user)->max('id') ?? 0);
+                $targetId = isset($validated['up_to_id'])
+                    ? min((int) $validated['up_to_id'], $maxScopedId)
+                    : $maxScopedId;
+
+                $dirty = false;
+                if ($targetId > $state['cleared_before_id']) {
+                    $user->notifications_cleared_before_id = $targetId;
+                    $state['cleared_before_id'] = $targetId;
+                    $dirty = true;
+                }
+                if ($targetId > $state['seen_before_id']) {
+                    $user->notifications_seen_before_id = $targetId;
+                    $state['seen_before_id'] = $targetId;
+                    $dirty = true;
+                }
+                if ($dirty) {
+                    $user->save();
+                }
+            }
+        } elseif (isset($validated['notification_id'])) {
+            $nid = (int) $validated['notification_id'];
+            if ($state['has_dismissal_table']) {
+                $isAccessible = $this->scopedNotificationLogQuery($user)->where('id', $nid)->exists();
+                if ($isAccessible) {
+                    DB::table('notification_dismissals')->insertOrIgnore([
+                        'user_id' => $user->id,
+                        'notification_log_id' => $nid,
+                        'created_at' => now(),
+                    ]);
+                    if (! in_array($nid, $state['dismissed_ids'], true)) {
+                        $state['dismissed_ids'][] = $nid;
+                    }
+                }
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'unread_count' => $this->countUnreadNotifications($user, $state),
+                'seen_before_id' => $state['seen_before_id'],
+                'cleared_before_id' => $state['cleared_before_id'],
+            ],
+        ]);
+    }
+
+    /**
+     * @return Builder<NotificationLog>
+     */
+    private function scopedNotificationLogQuery(User $user, ?string $date = null): Builder
+    {
+        $logQuery = NotificationLog::query();
+
+        if ($date !== null) {
+            DateFilter::eq($logQuery, 'schedule_date', $date);
+        }
+
+        if (! $user->hasPermission('audit_alerts') && ! $user->hasPermission('floor_manager')) {
+            $user->loadMissing('faculty');
+            $facultyId = $user->faculty?->id;
+            $logQuery->where(function ($q) use ($user, $facultyId): void {
+                $q->where('user_id', $user->id);
+                if ($facultyId !== null) {
+                    $q->orWhere('faculty_id', $facultyId);
+                }
+            });
+        } elseif ($user->isFloorIncharge() && $user->campus_id !== null && ! $user->hasPermission('audit_alerts')) {
+            $logQuery->where(function ($q) use ($user): void {
+                $q->where('user_id', $user->id)
+                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $user->campus_id));
+            });
+        } elseif ($user->wingRestrictedCampusId() !== null) {
+            $wingCampusId = $user->wingRestrictedCampusId();
+            $logQuery->where(function ($q) use ($user, $wingCampusId): void {
+                $q->where('user_id', $user->id)
+                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
+            });
+        }
+
+        return $logQuery;
+    }
+
+    /**
+     * @return array{has_state_columns: bool, has_dismissal_table: bool, seen_before_id: int, cleared_before_id: int, dismissed_ids: list<int>}
+     */
+    private function resolveUserNotificationState(User $user): array
+    {
+        $hasStateCols = Schema::hasColumn('users', 'notifications_cleared_before_id')
+            && Schema::hasColumn('users', 'notifications_seen_before_id');
+        $hasDismissTable = Schema::hasTable('notification_dismissals');
+
+        $clearedBeforeId = $hasStateCols ? (int) ($user->notifications_cleared_before_id ?? 0) : 0;
+        $seenBeforeId = $hasStateCols
+            ? max($clearedBeforeId, (int) ($user->notifications_seen_before_id ?? 0))
+            : 0;
+        $dismissedIds = $hasDismissTable
+            ? DB::table('notification_dismissals')
+                ->where('user_id', $user->id)
+                ->pluck('notification_log_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all()
+            : [];
+
+        return [
+            'has_state_columns' => $hasStateCols,
+            'has_dismissal_table' => $hasDismissTable,
+            'seen_before_id' => $seenBeforeId,
+            'cleared_before_id' => $clearedBeforeId,
+            'dismissed_ids' => $dismissedIds,
+        ];
+    }
+
+    /**
+     * @param  array{seen_before_id: int, cleared_before_id: int, dismissed_ids: list<int>}  $state
+     */
+    private function countUnreadNotifications(User $user, array $state): int
+    {
+        $floorId = max($state['seen_before_id'], $state['cleared_before_id']);
+        $q = $this->scopedNotificationLogQuery($user);
+        if ($floorId > 0) {
+            $q->where('id', '>', $floorId);
+        }
+        if ($state['dismissed_ids'] !== []) {
+            $q->whereNotIn('id', $state['dismissed_ids']);
+        }
+
+        return $q->count();
     }
 
     public function imports(): JsonResponse

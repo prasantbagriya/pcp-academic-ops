@@ -1,15 +1,18 @@
 "use client";
 
+import { X } from "lucide-react";
 import type { NotificationLogItem } from "@/lib/types";
 
 export function NotificationFeedList({
   items,
   emptyText = "No notifications recorded yet.",
   compact = false,
+  onDismiss,
 }: {
   items: NotificationLogItem[];
   emptyText?: string;
   compact?: boolean;
+  onDismiss?: (id: number) => void;
 }) {
   if (items.length === 0) {
     return (
@@ -54,9 +57,22 @@ export function NotificationFeedList({
                 )}
               </div>
 
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-slate-600">
-                {n.status}
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-slate-600">
+                  {n.status}
+                </span>
+                {onDismiss && (
+                  <button
+                    type="button"
+                    onClick={() => onDismiss(n.id)}
+                    aria-label="Dismiss notification"
+                    title="Dismiss notification"
+                    className="p-1 rounded border border-slate-200 hover:border-rose-300 bg-white text-slate-400 hover:text-rose-600 transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div>

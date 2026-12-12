@@ -1,16 +1,31 @@
 const IST_TIMEZONE = "Asia/Kolkata";
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export function getTodayIstYmd(): string {
   try {
-    return new Intl.DateTimeFormat("en-CA", {
+    const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: IST_TIMEZONE,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    }).format(new Date());
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === "year")?.value;
+    const m = parts.find((p) => p.type === "month")?.value;
+    const d = parts.find((p) => p.type === "day")?.value;
+    if (y && m && d) {
+      return `${y}-${m}-${d}`;
+    }
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    // Fall back to fixed +05:30 IST offset calculation below.
   }
+  return new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function getMsUntilNextIstMidnight(nowMs = Date.now()): number {
+  const istMs = nowMs + IST_OFFSET_MS;
+  const msIntoDay = ((istMs % MS_PER_DAY) + MS_PER_DAY) % MS_PER_DAY;
+  return MS_PER_DAY - msIntoDay + 500;
 }
 
 export function getIstHour(): number {

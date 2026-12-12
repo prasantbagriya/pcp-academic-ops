@@ -150,6 +150,21 @@ final class FacultyDprController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
 
+        $creditCampusId = $taskType === 'VIDEO_RECORDING'
+            ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
+            : (int) $data['campus_id'];
+
+        $faculty->loadMissing('campusAssignments');
+        if (
+            ! $faculty->isVisibleInCampus((int) $data['campus_id'])
+            || ($creditCampusId !== (int) $data['campus_id'] && ! $faculty->isVisibleInCampus($creditCampusId))
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => "Faculty member {$faculty->faculty_code} ({$faculty->name}) is scoped to their Primary Branch and is not assigned/shared to this wing.",
+            ], 422);
+        }
+
         $clash = $this->clashService->detectForCandidate(
             scheduleDate: $data['schedule_date'],
             facultyId: $faculty->id,
@@ -162,6 +177,29 @@ final class FacultyDprController extends Controller
             batchDisplay: $data['batch_display'] ?? null,
         );
 
+        if ($wingCampusId !== null && ! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
+            $clash['faculty_clashes'] = array_map(static function (array $item): array {
+                if (empty($item['cross_campus'])) {
+                    return $item;
+                }
+
+                return array_merge($item, [
+                    'campus_code' => 'OTHER_WING',
+                    'building_code' => null,
+                    'room_no' => null,
+                    'batch_display' => 'Busy in another wing',
+                ]);
+            }, $clash['faculty_clashes']);
+        }
+
+        if (! empty($clash['faculty_clashes'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                'data' => $clash,
+            ], 409);
+        }
+
         $allowClash = (bool) ($data['allow_clash'] ?? false);
         if ($clash['has_clash'] && ! $allowClash) {
             return response()->json([
@@ -172,9 +210,6 @@ final class FacultyDprController extends Controller
         }
 
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
-        $creditCampusId = $taskType === 'VIDEO_RECORDING'
-            ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
-            : (int) $data['campus_id'];
 
         $task = FacultyDprTask::query()->create([
             'schedule_date' => $data['schedule_date'],
@@ -252,7 +287,7 @@ final class FacultyDprController extends Controller
         if (
             $task->monitoringLog()->exists()
             || $task->eodTeachingLog()->exists()
-            || $task->objection()->exists()
+            || $task->objections()->exists()
         ) {
             return response()->json([
                 'success' => false,

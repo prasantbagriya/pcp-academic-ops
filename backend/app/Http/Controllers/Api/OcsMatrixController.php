@@ -24,6 +24,7 @@ use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\TaskTypeOption;
 use App\Models\User;
+use App\Models\WingTimeSlot;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\OcsToDprSyncService;
@@ -37,6 +38,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -113,13 +115,36 @@ final class OcsMatrixController extends Controller
             }
 
             if ($division === null) {
+                $emptyCampusId = $wingCampusId ?? ($campusId > 0 ? $campusId : null);
+                $emptyWingTimeSlots = $this->loadWingTimeSlotsForCampus($emptyCampusId);
+                $globalPolicy = OperationalPolicy::current();
+                $emptyLunchPolicies = $emptyCampusId !== null
+                    ? Campus::query()->whereKey($emptyCampusId)->get()->map(function (Campus $c) use ($globalPolicy): array {
+                        $eff = $c->effectiveBreakPolicy($globalPolicy);
+
+                        return [
+                            'campus_id' => $c->id,
+                            'campus_code' => $c->code,
+                            'campus_name' => $c->name,
+                            'short_name' => $c->short_name ?: $c->code,
+                            'lunch_window_start' => $eff['lunch_window_start'],
+                            'lunch_window_end' => $eff['lunch_window_end'],
+                            'lunch_window' => "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}",
+                            'mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                            'cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
+                            'is_wing_override' => $eff['is_wing_override'],
+                        ];
+                    })->values()->all()
+                    : [];
+
                 return [
                     'division' => null,
                     'schedule_date' => $date,
                     'columns' => [],
-                    'time_rows' => [],
+                    'time_rows' => collect($emptyWingTimeSlots)->pluck('time_key')->unique()->sort()->values()->all(),
+                    'wing_time_slots' => $emptyWingTimeSlots,
                     'slots' => [],
-                    'wing_lunch_policies' => [],
+                    'wing_lunch_policies' => $emptyLunchPolicies,
                     'lunch_breaks' => [],
                 ];
             }
@@ -299,17 +324,26 @@ final class OcsMatrixController extends Controller
             (string) ($b['room_no'] ?? ''),
         ]);
 
-        $timeRows = $slots
+        $scopedWingCampusId = $wingCampusId ?? ($division?->campus_id ?? ($campusId > 0 ? $campusId : null));
+        $wingTimeSlots = $this->loadWingTimeSlotsForCampus($scopedWingCampusId);
+
+        $timeRows = collect($slots->all())
             ->map(fn (OcsSlot $s): string => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5))
+            ->concat(collect($wingTimeSlots)->pluck('time_key'))
             ->unique()
             ->sort()
             ->values()
             ->all();
 
-        $serializedSlots = $slots->map(function (OcsSlot $s): array {
+        $serializedSlots = $slots->map(function (OcsSlot $s) use ($wingCampusId): array {
             $floorInfo = $s->room?->floor_label !== null
                 ? ['floor_number' => (int) ($s->room->floor_number ?? 99), 'floor_label' => $s->room->floor_label]
                 : RoomFloorResolver::resolve($s->building?->code, $s->room?->room_no);
+
+            $rawClashDetails = $s->dprTask?->clash_details ?? $s->clash_summary;
+            $safeClashDetails = is_array($rawClashDetails)
+                ? $this->redactClashForWing($rawClashDetails, $wingCampusId)
+                : $rawClashDetails;
 
             return [
                 'id' => $s->id,
@@ -348,7 +382,7 @@ final class OcsMatrixController extends Controller
                 'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? ($s->clash_summary['has_fac_clash'] ?? false)),
                 'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? ($s->clash_summary['has_room_clash'] ?? false)),
                 'has_batch_clash' => (bool) ($s->dprTask?->has_batch_clash ?? ($s->clash_summary['has_batch_clash'] ?? false)),
-                'clash_details' => $s->dprTask?->clash_details ?? $s->clash_summary,
+                'clash_details' => $safeClashDetails,
             ];
         })->values()->all();
 
@@ -357,11 +391,13 @@ final class OcsMatrixController extends Controller
         $publicationMeta = $this->publicationService->recommendedStageForDate($date, $publicationCampusId);
         $globalPolicy = OperationalPolicy::current();
 
-        $activeCampusIds = collect([
-            $publicationCampusId,
-            ...$matchingDivisions->pluck('campus_id')->all(),
-            ...$slots->pluck('campus_id')->all(),
-        ])->filter(static fn ($id): bool => (int) $id > 0)->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        $activeCampusIds = $scopedWingCampusId !== null
+            ? [$scopedWingCampusId]
+            : collect([
+                $publicationCampusId,
+                ...$matchingDivisions->pluck('campus_id')->all(),
+                ...$slots->pluck('campus_id')->all(),
+            ])->filter(static fn ($id): bool => (int) $id > 0)->map(static fn ($id): int => (int) $id)->unique()->values()->all();
 
         $wingCampuses = $activeCampusIds !== []
             ? Campus::query()->whereIn('id', $activeCampusIds)->orderBy('sort_order')->get()
@@ -415,13 +451,14 @@ final class OcsMatrixController extends Controller
 
         $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots, $globalPolicy);
         $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $date, $globalPolicy);
-        $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId);
+        $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId, $wingCampusId);
 
         return [
             'division' => $division,
             'schedule_date' => $date,
             'columns' => $columns,
             'time_rows' => $timeRows,
+            'wing_time_slots' => $wingTimeSlots,
             'slots' => $serializedSlots,
             'publication_meta' => $publicationMeta,
             'wing_lunch_policies' => $wingLunchPolicies,
@@ -476,6 +513,11 @@ final class OcsMatrixController extends Controller
             ignoreOcsSlotId: isset($validated['ignore_ocs_slot_id']) ? (int) $validated['ignore_ocs_slot_id'] : null,
             batchId: $resolvedBatchId,
             batchDisplay: $resolvedBatchDisplay,
+        );
+
+        $result = $this->redactClashForWing(
+            $result,
+            $request->user()->wingRestrictedCampusId(),
         );
 
         return response()->json([
@@ -537,12 +579,23 @@ final class OcsMatrixController extends Controller
             batchDisplay: $resolvedMeta['batch_display'],
         );
 
+        $viewerWingId = $request->user()->wingRestrictedCampusId();
+        $redactedClash = $this->redactClashForWing($clash, $viewerWingId);
+
+        if (! empty($clash['faculty_clashes'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                'data' => $redactedClash,
+            ], 409);
+        }
+
         $allowClash = (bool) ($data['allow_clash'] ?? false);
         if ($clash['has_clash'] && ! $allowClash) {
             return response()->json([
                 'success' => false,
                 'message' => 'Schedule clash detected across faculty, room, or batch.',
-                'data' => $clash,
+                'data' => $redactedClash,
             ], 409);
         }
 
@@ -617,7 +670,7 @@ final class OcsMatrixController extends Controller
             'data' => [
                 'slot' => $freshSlot,
                 'dpr_task' => $dprTask,
-                'clash_check' => $clash,
+                'clash_check' => $redactedClash,
             ],
         ], 201);
     }
@@ -682,12 +735,23 @@ final class OcsMatrixController extends Controller
             batchDisplay: $resolvedMeta['batch_display'],
         );
 
+        $viewerWingId = $request->user()->wingRestrictedCampusId();
+        $redactedClash = $this->redactClashForWing($clash, $viewerWingId);
+
+        if (! empty($clash['faculty_clashes'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                'data' => $redactedClash,
+            ], 409);
+        }
+
         $allowClash = (bool) ($data['allow_clash'] ?? false);
         if ($clash['has_clash'] && ! $allowClash) {
             return response()->json([
                 'success' => false,
                 'message' => 'Schedule clash detected across faculty, room, or batch.',
-                'data' => $clash,
+                'data' => $redactedClash,
             ], 409);
         }
 
@@ -811,7 +875,7 @@ final class OcsMatrixController extends Controller
             'data' => [
                 'slot' => $freshSlot,
                 'dpr_task' => $dprTask,
-                'clash_check' => $clash,
+                'clash_check' => $redactedClash,
             ],
         ]);
     }
@@ -829,7 +893,7 @@ final class OcsMatrixController extends Controller
             && (
                 $linkedTask->monitoringLog()->exists()
                 || $linkedTask->eodTeachingLog()->exists()
-                || $linkedTask->objection()->exists()
+                || $linkedTask->objections()->exists()
             )
         ) {
             return response()->json([
@@ -991,6 +1055,11 @@ final class OcsMatrixController extends Controller
             dryRun: (bool) ($data['dry_run'] ?? false),
             forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
             publishStage: $publishStage,
+        );
+
+        $result = $this->redactClashForWing(
+            $result,
+            $request->user()->wingRestrictedCampusId(),
         );
 
         return response()->json([
@@ -1490,11 +1559,17 @@ final class OcsMatrixController extends Controller
      * @param  Collection<int, OcsDivision>  $matchingDivisions
      * @return list<array<string, mixed>>
      */
-    private function buildAuxiliaryAndSsmDuties(string $date, Collection $matchingDivisions, int $campusId): array
-    {
-        $campusIds = $campusId > 0
-            ? [$campusId]
-            : $matchingDivisions->pluck('campus_id')->unique()->values()->all();
+    private function buildAuxiliaryAndSsmDuties(
+        string $date,
+        Collection $matchingDivisions,
+        int $campusId,
+        ?int $wingCampusId = null,
+    ): array {
+        $campusIds = $wingCampusId !== null
+            ? [$wingCampusId]
+            : ($campusId > 0
+                ? [$campusId]
+                : $matchingDivisions->pluck('campus_id')->unique()->values()->all());
 
         $tasks = FacultyDprTask::query()
             ->with(['faculty', 'campus', 'building', 'room'])
@@ -1841,5 +1916,70 @@ final class OcsMatrixController extends Controller
             'buildings_floor_view' => $bldView,
             'auxiliary_and_ssm_duties' => $payload['auxiliary_and_ssm_duties'] ?? [],
         ];
+    }
+
+    /**
+     * Load active per-wing time slot definitions strictly for the resolved campus/wing (never global).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function loadWingTimeSlotsForCampus(?int $campusId): array
+    {
+        if ($campusId === null || $campusId <= 0 || ! Schema::hasTable('wing_time_slots')) {
+            return [];
+        }
+
+        return WingTimeSlot::query()
+            ->where('campus_id', $campusId)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('start_time')
+            ->orderBy('end_time')
+            ->get()
+            ->map(static function (WingTimeSlot $wts): array {
+                $start = substr((string) $wts->start_time, 0, 5);
+                $end = substr((string) $wts->end_time, 0, 5);
+
+                return [
+                    'id' => $wts->id,
+                    'campus_id' => $wts->campus_id,
+                    'label' => $wts->label,
+                    'start_time' => $start,
+                    'end_time' => $end,
+                    'time_key' => "{$start}-{$end}",
+                    'sort_order' => $wts->sort_order,
+                    'is_active' => (bool) $wts->is_active,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Hide cross-wing venue/batch details from Wing Admins while keeping clash timings & non-overridable block intact.
+     *
+     * @param  array<string, mixed>  $clash
+     * @return array<string, mixed>
+     */
+    private function redactClashForWing(array $clash, ?int $wingCampusId): array
+    {
+        if ($wingCampusId === null || empty($clash['faculty_clashes']) || ! is_array($clash['faculty_clashes'])) {
+            return $clash;
+        }
+
+        $clash['faculty_clashes'] = array_map(static function (array $item): array {
+            if (empty($item['cross_campus'])) {
+                return $item;
+            }
+
+            return array_merge($item, [
+                'campus_code' => 'OTHER_WING',
+                'building_code' => null,
+                'room_no' => null,
+                'batch_display' => 'Busy in another wing',
+            ]);
+        }, $clash['faculty_clashes']);
+
+        return $clash;
     }
 }

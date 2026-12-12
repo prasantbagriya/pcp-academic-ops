@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Enums\NotificationChannel;
 use App\Enums\PublicationStage;
 use App\Enums\TaskType;
 use App\Enums\UserRole;
@@ -365,5 +366,111 @@ final class PushAuditAndPasswordResetTest extends TestCase
             0,
             NotificationLog::query()->where('id', '>', $maxBefore)->where('user_id', $fac2->user_id)->count(),
         );
+    }
+
+    public function test_users_can_mark_seen_dismiss_single_and_clear_all_notifications_without_deleting_audit_logs(): void
+    {
+        $teacherUser = $this->rsz->user;
+        $this->assertNotNull($teacherUser);
+
+        $log1 = NotificationLog::query()->create([
+            'user_id' => $teacherUser->id,
+            'faculty_id' => $this->rsz->id,
+            'channel' => NotificationChannel::WEB_PUSH->value,
+            'event_type' => 'SCHEDULE_UPDATED',
+            'schedule_date' => '2026-12-12',
+            'recipient' => $teacherUser->email,
+            'title' => 'First Update',
+            'body' => 'Room changed to B5-305',
+            'status' => 'SENT',
+            'sent_at' => now()->subMinutes(10),
+        ]);
+        $log2 = NotificationLog::query()->create([
+            'user_id' => $teacherUser->id,
+            'faculty_id' => $this->rsz->id,
+            'channel' => NotificationChannel::WEB_PUSH->value,
+            'event_type' => 'SLOT_UPDATED',
+            'schedule_date' => '2026-12-12',
+            'recipient' => $teacherUser->email,
+            'title' => 'Second Update',
+            'body' => 'Time shifted to 10:00',
+            'status' => 'SENT',
+            'sent_at' => now()->subMinutes(5),
+        ]);
+
+        Sanctum::actingAs($teacherUser, [UserRole::TEACHER->value]);
+
+        // Unread count reflects both alerts initially
+        $initial = $this->getJson('/api/v1/notifications?exclude_dismissed=1')
+            ->assertOk()
+            ->assertJsonPath('data.unread_count', 2);
+        $this->assertCount(2, $initial->json('data.notification_logs'));
+
+        // Opening the drawer marks alerts seen (unread_count -> 0) while leaving items readable
+        $this->postJson('/api/v1/notifications/seen', ['up_to_id' => $log2->id])
+            ->assertOk()
+            ->assertJsonPath('data.unread_count', 0);
+
+        $afterSeen = $this->getJson('/api/v1/notifications?exclude_dismissed=1')
+            ->assertOk()
+            ->assertJsonPath('data.unread_count', 0);
+        $this->assertCount(2, $afterSeen->json('data.notification_logs'));
+
+        // Dismissing a single alert removes only that alert from the user's bell feed
+        $this->postJson('/api/v1/notifications/dismiss', ['notification_id' => $log1->id])
+            ->assertOk();
+
+        $afterSingle = $this->getJson('/api/v1/notifications?exclude_dismissed=1')->assertOk();
+        $visibleIds = collect($afterSingle->json('data.notification_logs'))->pluck('id')->all();
+        $this->assertSame([$log2->id], $visibleIds);
+
+        // Admin audit view (without exclude_dismissed) and DB rows remain completely preserved
+        Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
+        $auditIds = collect($this->getJson('/api/v1/notifications')->assertOk()->json('data.notification_logs'))
+            ->pluck('id')
+            ->all();
+        $this->assertContains($log1->id, $auditIds);
+        $this->assertContains($log2->id, $auditIds);
+
+        // Teacher clears all remaining alerts
+        Sanctum::actingAs($teacherUser, [UserRole::TEACHER->value]);
+        $this->postJson('/api/v1/notifications/dismiss', ['clear_all' => true, 'up_to_id' => $log2->id])
+            ->assertOk()
+            ->assertJsonPath('data.unread_count', 0);
+
+        $afterClear = $this->getJson('/api/v1/notifications?exclude_dismissed=1')->assertOk();
+        $this->assertCount(0, $afterClear->json('data.notification_logs'));
+
+        // A subsequent new alert still arrives and surfaces as unread (1)
+        $log3 = NotificationLog::query()->create([
+            'user_id' => $teacherUser->id,
+            'faculty_id' => $this->rsz->id,
+            'channel' => NotificationChannel::WEB_PUSH->value,
+            'event_type' => 'SLOT_ADDED',
+            'schedule_date' => '2026-12-12',
+            'recipient' => $teacherUser->email,
+            'title' => 'Third Update',
+            'body' => 'Extra class added',
+            'status' => 'SENT',
+            'sent_at' => now(),
+        ]);
+
+        $afterNew = $this->getJson('/api/v1/notifications?exclude_dismissed=1')
+            ->assertOk()
+            ->assertJsonPath('data.unread_count', 1);
+        $this->assertSame([$log3->id], collect($afterNew->json('data.notification_logs'))->pluck('id')->all());
+
+        // Support owner remains blocked (403) from notification endpoints
+        $supportOwner = new User([
+            'name' => 'Support Owner',
+            'email' => 'owner.notif@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $supportOwner->role = UserRole::PLATFORM_OWNER;
+        $supportOwner->save();
+
+        Sanctum::actingAs($supportOwner, [UserRole::PLATFORM_OWNER->value]);
+        $this->postJson('/api/v1/notifications/seen')->assertStatus(403);
+        $this->postJson('/api/v1/notifications/dismiss', ['clear_all' => true])->assertStatus(403);
     }
 }

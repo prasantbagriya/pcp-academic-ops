@@ -39,6 +39,8 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/meta/bootstrap', [MetaController::class, 'bootstrap']);
         Route::get('/meta/policies', [SettingsAndGovernanceController::class, 'showSettings']);
         Route::get('/notifications', [AnalyticsController::class, 'notifications']);
+        Route::post('/notifications/seen', [AnalyticsController::class, 'markNotificationsSeen']);
+        Route::post('/notifications/dismiss', [AnalyticsController::class, 'dismissNotifications']);
 
         // Personal Bio-Data Profile (Own data for all users; directory & peer edit strictly gated by permission)
         Route::get('/profile', [ProfileController::class, 'me']);
@@ -85,6 +87,14 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/ocs/publish', [OcsMatrixController::class, 'publish']);
         });
 
+        // Per-Wing Time Slots & Lunch Config (Wing Admin for own wing, Super Admin for any wing)
+        Route::middleware('perm:ocs_scheduler,user_access_management')->prefix('ocs')->group(function (): void {
+            Route::get('/wing-config', [SettingsAndGovernanceController::class, 'wingConfig']);
+            Route::post('/wing-time-slots', [SettingsAndGovernanceController::class, 'storeWingTimeSlot']);
+            Route::delete('/wing-time-slots/{wingTimeSlot}', [SettingsAndGovernanceController::class, 'destroyWingTimeSlot']);
+            Route::put('/wing-lunch', [SettingsAndGovernanceController::class, 'updateWingLunch']);
+        });
+
         // Campus Infrastructure & Batch Setup (Head / Super Admin only)
         Route::middleware('perm:user_access_management')->prefix('ocs')->group(function (): void {
             Route::get('/setup-lookups', [InfrastructureController::class, 'setupLookups']);
@@ -128,7 +138,7 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/faculty/{faculty}/dpr', [FacultyDprController::class, 'show'])
             ->middleware('perm:faculty_dpr,ocs_scheduler,reports_all_faculty,teacher_portal');
         Route::put('/faculty/{faculty}/visibility', [AdminUserController::class, 'updateFacultyVisibility'])
-            ->middleware('perm:user_access_management,profile_directory');
+            ->middleware('perm:user_access_management,profile_directory,ocs_scheduler,faculty_dpr');
         Route::middleware('perm:faculty_dpr,ocs_scheduler')->group(function (): void {
             Route::post('/faculty/{faculty}/dpr-tasks', [FacultyDprController::class, 'storeTask']);
             Route::delete('/dpr-tasks/{task}', [FacultyDprController::class, 'destroyTask']);

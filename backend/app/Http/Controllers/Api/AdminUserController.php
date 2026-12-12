@@ -311,6 +311,8 @@ final class AdminUserController extends Controller
                     );
                 }
             } elseif (! empty($validated['create_faculty_code'])) {
+                $defaultFacMode = $validated['faculty_visibility_mode']
+                    ?? ($user->campus_id !== null ? 'WING_SCOPED' : 'GLOBAL');
                 $createdFac = Faculty::query()->create([
                     'user_id' => $user->id,
                     'emp_code' => $validated['employee_code'] ?? null,
@@ -322,11 +324,11 @@ final class AdminUserController extends Controller
                     'email' => $user->email,
                     'home_campus_id' => $user->campus_id,
                     'designation' => $user->designation ?? 'FACULTY',
-                    'visibility_mode' => strtoupper((string) ($validated['faculty_visibility_mode'] ?? 'GLOBAL')),
+                    'visibility_mode' => strtoupper((string) $defaultFacMode),
                 ]);
                 $this->syncFacultyVisibility(
                     $createdFac,
-                    $validated['faculty_visibility_mode'] ?? 'GLOBAL',
+                    $defaultFacMode,
                     $validated['faculty_visible_campus_ids'] ?? [],
                     $user->campus_id,
                 );
@@ -625,10 +627,16 @@ final class AdminUserController extends Controller
 
     public function updateFacultyVisibility(Request $request, Faculty $faculty): JsonResponse
     {
-        if (! $request->user()->isSuperAdmin()) {
+        $actor = $request->user();
+        $actorWingId = $actor->wingRestrictedCampusId();
+        $isPrimaryBranchAdmin = $actorWingId !== null
+            && $faculty->home_campus_id !== null
+            && (int) $faculty->home_campus_id === $actorWingId;
+
+        if (! $actor->isSuperAdmin() && ! $isPrimaryBranchAdmin) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: only Super Admin controls Central (Global) vs Wing-Scoped teacher availability.',
+                'message' => 'Forbidden: only the teacher\'s Primary Branch or Super Admin can assign/share this teacher to other wings.',
             ], 403);
         }
 
@@ -639,10 +647,21 @@ final class AdminUserController extends Controller
         ]);
 
         $mode = strtoupper(trim($validated['visibility_mode']));
+        if ($actorWingId !== null && $mode === 'GLOBAL') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Primary Branch can only share a teacher with selected wings; only Super Admin can grant Global visibility.',
+            ], 403);
+        }
+
         $campusIds = array_values(array_unique(array_filter(
             array_map('intval', $validated['visible_campus_ids'] ?? []),
             static fn (int $id): bool => $id > 0,
         )));
+
+        if ($actorWingId !== null && $mode === 'WING_SCOPED') {
+            $campusIds = array_values(array_unique([$actorWingId, ...$campusIds]));
+        }
 
         if ($mode === 'WING_SCOPED' && $campusIds === [] && $faculty->home_campus_id === null) {
             return response()->json([

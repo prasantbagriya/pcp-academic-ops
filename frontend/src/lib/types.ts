@@ -216,13 +216,31 @@ export interface ClientConfigResponse {
   email_otp_ready: boolean;
 }
 
+export interface WingTimeSlotItem {
+  id: number;
+  campus_id: number;
+  label: string | null;
+  start_time: string;
+  end_time: string;
+  time_key: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
 export interface BootstrapData {
   campuses: Campus[];
+  shareable_campuses?: Array<{
+    id: number;
+    code: string;
+    name: string;
+    short_name: string | null;
+  }>;
   buildings: Building[];
   rooms: Room[];
   ocs_divisions: OcsDivision[];
   batches: Batch[];
   faculty: FacultySummary[];
+  wing_time_slots?: WingTimeSlotItem[];
   room_types?: RoomTypeItem[];
   task_types?: TaskTypeItem[];
   available_dates: string[];

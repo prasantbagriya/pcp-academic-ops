@@ -15,9 +15,11 @@ use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\TaskTypeOption;
+use App\Models\WingTimeSlot;
 use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 final class MetaController extends Controller
 {
@@ -188,10 +190,47 @@ final class MetaController extends Controller
             ->values()
             ->all();
 
+        $shareableCampuses = ($canViewDirectoryData || $canViewTopology)
+            ? Campus::query()
+                ->where('is_active', true)
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'code', 'name', 'short_name'])
+            : [];
+
+        $wingTimeSlots = ($canViewTopology && Schema::hasTable('wing_time_slots'))
+            ? WingTimeSlot::query()
+                ->where('is_active', true)
+                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->orderBy('sort_order')
+                ->orderBy('start_time')
+                ->orderBy('end_time')
+                ->get(['id', 'campus_id', 'label', 'start_time', 'end_time', 'sort_order', 'is_active'])
+                ->map(static function (WingTimeSlot $wts): array {
+                    $start = substr((string) $wts->start_time, 0, 5);
+                    $end = substr((string) $wts->end_time, 0, 5);
+
+                    return [
+                        'id' => $wts->id,
+                        'campus_id' => $wts->campus_id,
+                        'label' => $wts->label,
+                        'start_time' => $start,
+                        'end_time' => $end,
+                        'time_key' => "{$start}-{$end}",
+                        'sort_order' => (int) $wts->sort_order,
+                        'is_active' => (bool) $wts->is_active,
+                    ];
+                })
+                ->values()
+                ->all()
+            : [];
+
         return response()->json([
             'success' => true,
             'data' => [
                 'campuses' => $campuses,
+                'shareable_campuses' => $shareableCampuses,
+                'wing_time_slots' => $wingTimeSlots,
                 'buildings' => $buildings,
                 'rooms' => $rooms,
                 'room_types' => $roomTypes,

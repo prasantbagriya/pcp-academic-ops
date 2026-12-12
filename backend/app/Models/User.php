@@ -76,6 +76,8 @@ final class User extends Authenticatable
             'experience_years' => 'integer',
             'date_of_birth' => 'date',
             'joining_date' => 'date',
+            'notifications_seen_before_id' => 'integer',
+            'notifications_cleared_before_id' => 'integer',
         ];
     }
 

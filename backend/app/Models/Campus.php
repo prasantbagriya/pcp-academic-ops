@@ -94,4 +94,12 @@ final class Campus extends Model
     {
         return $this->hasMany(Batch::class);
     }
+
+    public function wingTimeSlots(): HasMany
+    {
+        return $this->hasMany(WingTimeSlot::class)
+            ->orderBy('sort_order')
+            ->orderBy('start_time')
+            ->orderBy('end_time');
+    }
 }

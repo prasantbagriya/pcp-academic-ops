@@ -351,11 +351,11 @@ final class ScheduleTextSetService
             $this->assertNoLoggedTasks($unmatchedExisting, 'Remove unmatched slots on target date');
         }
 
-        if ($dryRun) {
-            $replacedSlotIds = $mode === 'REPLACE_SCOPE'
-                ? $existingSlots->keys()->map(fn ($id): int => (int) $id)->values()->all()
-                : array_keys($matchedExistingIds);
+        $replacedSlotIds = $mode === 'REPLACE_SCOPE'
+            ? $existingSlots->keys()->map(fn ($id): int => (int) $id)->values()->all()
+            : array_keys($matchedExistingIds);
 
+        if ($dryRun) {
             return [
                 'dry_run' => true,
                 'target_date' => $targetDate,
@@ -368,6 +368,17 @@ final class ScheduleTextSetService
                 'clash_summary' => $this->clashService->predictDryRunOverlaps($targetDate, $rows, $replacedSlotIds),
                 'errors' => [],
             ];
+        }
+
+        $applyClash = $this->clashService->predictDryRunOverlaps($targetDate, $rows, $replacedSlotIds);
+        if ((int) ($applyClash['planned_fac_clash_tasks'] ?? 0) > 0) {
+            $sample = implode(' | ', array_slice($applyClash['planned_fac_preview'] ?? [], 0, 3));
+            throw ValidationException::withMessages([
+                'raw_text' => [
+                    'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.'
+                    .($sample !== '' ? " ({$sample})" : ''),
+                ],
+            ]);
         }
 
         $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);

@@ -109,7 +109,7 @@ export default function UsersAccessControlPage() {
   const [linkFacultyId, setLinkFacultyId] = useState<string>("");
   const [createFacultyCode, setCreateFacultyCode] = useState("");
   const [facultySubject, setFacultySubject] = useState("");
-  const [formFacVisibilityMode, setFormFacVisibilityMode] = useState<"GLOBAL" | "WING_SCOPED">("GLOBAL");
+  const [formFacVisibilityMode, setFormFacVisibilityMode] = useState<"GLOBAL" | "WING_SCOPED">("WING_SCOPED");
   const [formFacVisibleCampusIds, setFormFacVisibleCampusIds] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
@@ -171,7 +171,7 @@ export default function UsersAccessControlPage() {
     setLinkFacultyId("");
     setCreateFacultyCode("");
     setFacultySubject("");
-    setFormFacVisibilityMode("GLOBAL");
+    setFormFacVisibilityMode(payload?.campuses[0] ? "WING_SCOPED" : "GLOBAL");
     setFormFacVisibleCampusIds(payload?.campuses[0] ? [payload.campuses[0].id] : []);
     setFormErr(null);
     setDrawerOpen(true);
@@ -995,7 +995,9 @@ export default function UsersAccessControlPage() {
                       Wing Visibility (Selected Wings Only vs Global All Wings)
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {(["GLOBAL", "WING_SCOPED"] as const).map((mode) => (
+                      {(["GLOBAL", "WING_SCOPED"] as const)
+                        .filter((mode) => mode === "WING_SCOPED" || Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD"))
+                        .map((mode) => (
                         <button
                           key={mode}
                           type="button"

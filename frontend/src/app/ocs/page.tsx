@@ -7,6 +7,7 @@ import {
   BellRing,
   Building2,
   Check,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -19,6 +20,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  SlidersHorizontal,
   Table2,
   Trash2,
   UserCheck,
@@ -39,7 +41,11 @@ import {
   IS_STATIC_EXPORT,
   navigateClientHref,
 } from "@/lib/api";
-import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
+import {
+  getMsUntilNextIstMidnight,
+  getTodayIstYmd,
+  shiftDateYmd,
+} from "@/lib/dateIst";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
@@ -48,6 +54,7 @@ import type {
   OcsDivision,
   OcsSlotItem,
   TaskType,
+  WingTimeSlotItem,
 } from "@/lib/types";
 
 interface MatrixColumn {
@@ -211,6 +218,7 @@ interface MatrixResponse {
   schedule_date: string;
   columns: MatrixColumn[];
   time_rows: string[];
+  wing_time_slots?: WingTimeSlotItem[];
   slots: OcsSlotItem[];
   publication_meta?: PublicationMeta;
   wing_lunch_policies?: WingLunchPolicyItem[];
@@ -229,7 +237,24 @@ export default function OcsMatrixPage() {
   const divInitializedRef = useRef(false);
   const [selectedDivId, setSelectedDivId] = useState<string>("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [scheduleDate, setScheduleDate] = useState(() => getTodayIstYmd());
+  const [quickDeleteSlot, setQuickDeleteSlot] = useState<OcsSlotItem | null>(null);
+  const [wingCfgOpen, setWingCfgOpen] = useState(false);
+  const [wingCfgCampusId, setWingCfgCampusId] = useState<number>(0);
+  const [wingCfgLoading, setWingCfgLoading] = useState(false);
+  const [wingCfgBusy, setWingCfgBusy] = useState(false);
+  const [wingCfgSlots, setWingCfgSlots] = useState<WingTimeSlotItem[]>([]);
+  const [wingCfgLunchStart, setWingCfgLunchStart] = useState("13:15");
+  const [wingCfgLunchEnd, setWingCfgLunchEnd] = useState("14:00");
+  const [wingCfgIsOverride, setWingCfgIsOverride] = useState(false);
+  const [newSlotStart, setNewSlotStart] = useState("08:00");
+  const [newSlotEnd, setNewSlotEnd] = useState("09:20");
+  const [newSlotLabel, setNewSlotLabel] = useState("");
+  const [wingCfgMsg, setWingCfgMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [todayIst, setTodayIst] = useState(() => getTodayIstYmd());
+  const autoTodayRef = useRef(todayIst);
+  const [scheduleDate, setScheduleDate] = useState(() => todayIst);
+  const scheduleDateRef = useRef(scheduleDate);
+  const matrixRequestSeqRef = useRef(0);
   const [matrix, setMatrix] = useState<MatrixResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -276,6 +301,12 @@ export default function OcsMatrixPage() {
     type: "ok" | "err";
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!statusBanner || statusBanner.type !== "ok") return;
+    const t = setTimeout(() => setStatusBanner(null), 5500);
+    return () => clearTimeout(t);
+  }, [statusBanner]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<OcsSlotItem | null>(null);
@@ -381,6 +412,67 @@ export default function OcsMatrixPage() {
   const [cloning, setCloning] = useState(false);
 
   useEffect(() => {
+    scheduleDateRef.current = scheduleDate;
+  }, [scheduleDate]);
+
+  const syncTodayRollover = useCallback(() => {
+    const currentToday = getTodayIstYmd();
+    const prevToday = autoTodayRef.current;
+    if (currentToday === prevToday) return;
+
+    autoTodayRef.current = currentToday;
+    setTodayIst(currentToday);
+
+    // Advance automatically when the grid was tracking the prior current day.
+    const activeDate = scheduleDateRef.current;
+    if (!activeDate || activeDate === prevToday) {
+      setScheduleDate(currentToday);
+      setStageManuallyChosen(false);
+    }
+
+    if (!textSetDrawerOpen) {
+      setTextTargetDate((prev) => (!prev || prev === prevToday ? currentToday : prev));
+      setCloneSourceDate((prev) => (!prev || prev === prevToday ? currentToday : prev));
+      setCloneTargetDate((prev) =>
+        !prev || prev === shiftDateYmd(prevToday, 1) ? shiftDateYmd(currentToday, 1) : prev
+      );
+    }
+  }, [textSetDrawerOpen]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleMidnightCheck = () => {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      midnightTimer = setTimeout(() => {
+        syncTodayRollover();
+        scheduleMidnightCheck();
+      }, getMsUntilNextIstMidnight());
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== "hidden") {
+        syncTodayRollover();
+      }
+    };
+
+    const initialCheck = setTimeout(syncTodayRollover, 0);
+    scheduleMidnightCheck();
+    const pollInterval = setInterval(syncTodayRollover, 60_000);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    return () => {
+      clearTimeout(initialCheck);
+      if (midnightTimer) clearTimeout(midnightTimer);
+      clearInterval(pollInterval);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
+  }, [syncTodayRollover]);
+
+  useEffect(() => {
     if (!user) return;
     let cancelled = false;
     if (user.wing_restricted_campus_id) {
@@ -399,14 +491,6 @@ export default function OcsMatrixPage() {
             res.data.ocs_divisions?.[0];
           setSelectedDivId(firstDiv ? String(firstDiv.id) : "ALL");
         }
-        const todayIst = getTodayIstYmd();
-        if (
-          res.data.available_dates.length > 0 &&
-          !res.data.available_dates.includes(todayIst)
-        ) {
-          const latestNonFuture = res.data.available_dates.find((d) => d <= todayIst);
-          setScheduleDate(latestNonFuture || res.data.available_dates[0]);
-        }
       })
       .catch(() => {});
     return () => {
@@ -415,7 +499,8 @@ export default function OcsMatrixPage() {
   }, [user]);
 
   const loadMatrix = useCallback(async () => {
-    if (!scheduleDate || !selectedDivId) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(scheduleDate) || !selectedDivId) return;
+    const reqSeq = ++matrixRequestSeqRef.current;
     setBusy(true);
     try {
       const qs = new URLSearchParams();
@@ -427,18 +512,22 @@ export default function OcsMatrixPage() {
       const res = await apiRequest<{ success: boolean; data: MatrixResponse }>(
         `/ocs/matrix?${qs.toString()}`
       );
+      if (reqSeq !== matrixRequestSeqRef.current) return;
       setMatrix(res.data);
       if (res.data.publication_meta?.recommended_stage && !stageManuallyChosen) {
         setPublishStage(res.data.publication_meta.recommended_stage);
         setTextPublishStage(res.data.publication_meta.recommended_stage);
       }
     } catch (err) {
+      if (reqSeq !== matrixRequestSeqRef.current) return;
       setStatusBanner({
         type: "err",
         text: err instanceof Error ? err.message : "Failed to load OCS matrix.",
       });
     } finally {
-      setBusy(false);
+      if (reqSeq === matrixRequestSeqRef.current) {
+        setBusy(false);
+      }
     }
   }, [selectedDivId, selectedCampusFilter, scheduleDate, stageManuallyChosen, viewMode]);
 
@@ -467,6 +556,23 @@ export default function OcsMatrixPage() {
     if (division) return division;
     return filteredDivisions[0] || meta?.ocs_divisions[0] || null;
   }, [formDivisionId, meta, division, filteredDivisions]);
+
+  const currentWingId = useMemo(() => {
+    if (user?.wing_restricted_campus_id) return user.wing_restricted_campus_id;
+    if (selectedCampusFilter !== "ALL" && Number(selectedCampusFilter) > 0) {
+      return Number(selectedCampusFilter);
+    }
+    if (division?.campus_id) return division.campus_id;
+    return meta?.campuses[0]?.id || 0;
+  }, [user, selectedCampusFilter, division, meta]);
+
+  const drawerWingTimeSlots = useMemo(() => {
+    const cid = activeDrawerDivision?.campus_id;
+    if (!cid) return [];
+    const fromMatrix = (matrix?.wing_time_slots || []).filter((w) => w.campus_id === cid);
+    const fromMeta = (meta?.wing_time_slots || []).filter((w) => w.campus_id === cid);
+    return fromMatrix.length > 0 ? fromMatrix : fromMeta;
+  }, [activeDrawerDivision, matrix, meta]);
 
   const divisionCampusRooms = useMemo(() => {
     if (!meta || !activeDrawerDivision) return [];
@@ -666,7 +772,12 @@ export default function OcsMatrixPage() {
           ignore_ocs_slot_id: editingSlot?.id ?? null,
         }),
       })
-        .then((res) => setClashPreview(res.data))
+        .then((res) => {
+          setClashPreview(res.data);
+          if ((res.data.faculty_clashes?.length || 0) > 0) {
+            setAllowClash(false);
+          }
+        })
         .catch(() => {});
     }, 200);
 
@@ -707,6 +818,7 @@ export default function OcsMatrixPage() {
     const defaultRoom = roomObj || divRooms[0];
 
     setEditingSlot(null);
+    setQuickDeleteSlot(null);
     setFormDivisionId(matchedDiv.id);
     setFormBuildingId(presetBuildingId || defaultRoom?.building_id || divBuildings[0]?.id || 0);
     setFormRoomId(presetRoomId || defaultRoom?.id || 0);
@@ -739,6 +851,7 @@ export default function OcsMatrixPage() {
 
   function openEditDrawer(slot: OcsSlotItem) {
     setEditingSlot(slot);
+    setQuickDeleteSlot(null);
     setFormDivisionId(slot.ocs_division_id || 0);
     setFormBuildingId(slot.building_id);
     setFormRoomId(slot.room_id || 0);
@@ -806,12 +919,22 @@ export default function OcsMatrixPage() {
         type: "ok",
         text: "OCS slot saved and synced to Faculty DPR.",
       });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("pcp:notifications-refresh"));
+      }
       await loadMatrix();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         const clashData = (err.data as { data?: ClashDetails })?.data;
         if (clashData) setClashPreview(clashData);
-        setSlotFormErr("Clash detected — inspect conflict details above or tick Override Clash to proceed.");
+        if (clashData?.faculty_clashes && clashData.faculty_clashes.length > 0) {
+          setAllowClash(false);
+          setSlotFormErr(
+            "Teacher time overlap blocked: a faculty member cannot be assigned to two overlapping slots at the same time."
+          );
+        } else {
+          setSlotFormErr("Clash detected — inspect conflict details above or tick Override Clash to proceed.");
+        }
       } else {
         setSlotFormErr(err instanceof Error ? err.message : "Failed to save OCS slot.");
       }
@@ -820,19 +943,175 @@ export default function OcsMatrixPage() {
     }
   }
 
-  async function deleteSlot() {
-    if (!editingSlot || saving) return;
+  async function deleteSlot(explicitSlot?: OcsSlotItem | null) {
+    const target = explicitSlot || quickDeleteSlot || editingSlot;
+    if (!target || saving) return;
     setSaving(true);
     setSlotFormErr(null);
     try {
-      await apiRequest(`/ocs/slots/${editingSlot.id}`, { method: "DELETE" });
-      setDrawerOpen(false);
+      await apiRequest(`/ocs/slots/${target.id}`, { method: "DELETE" });
+      if (editingSlot?.id === target.id) {
+        setDrawerOpen(false);
+      }
+      setQuickDeleteSlot(null);
       setStatusBanner({ type: "ok", text: "Slot removed & Faculty DPR updated." });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("pcp:notifications-refresh"));
+      }
       await loadMatrix();
     } catch (err) {
-      setSlotFormErr(err instanceof Error ? err.message : "Failed to delete slot.");
+      const msg = err instanceof Error ? err.message : "Failed to delete slot.";
+      if (quickDeleteSlot) {
+        setQuickDeleteSlot(null);
+        setStatusBanner({ type: "err", text: msg });
+      } else {
+        setSlotFormErr(msg);
+      }
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function loadWingConfig(targetCampusId?: number) {
+    setWingCfgLoading(true);
+    setWingCfgMsg(null);
+    try {
+      const qs = targetCampusId ? `?campus_id=${targetCampusId}` : "";
+      const res = await apiRequest<{
+        success: boolean;
+        data: {
+          campuses: Array<{
+            campus_id: number;
+            code: string;
+            name: string;
+            short_name: string;
+            effective_lunch_window_start: string;
+            effective_lunch_window_end: string;
+            is_wing_override: boolean;
+            time_slots: WingTimeSlotItem[];
+          }>;
+        };
+      }>(`/ocs/wing-config${qs}`);
+      const list = res.data.campuses || [];
+      const matched =
+        (targetCampusId ? list.find((c) => c.campus_id === targetCampusId) : undefined) || list[0];
+      if (!matched) {
+        setWingCfgCampusId(0);
+        setWingCfgSlots([]);
+        return;
+      }
+      setWingCfgCampusId(matched.campus_id);
+      setWingCfgSlots(
+        (matched.time_slots || []).map((s) => ({
+          ...s,
+          time_key: s.time_key || `${s.start_time}-${s.end_time}`,
+        }))
+      );
+      setWingCfgLunchStart(matched.effective_lunch_window_start || "13:15");
+      setWingCfgLunchEnd(matched.effective_lunch_window_end || "14:00");
+      setWingCfgIsOverride(Boolean(matched.is_wing_override));
+    } catch (err) {
+      setWingCfgMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to load wing slot & lunch config.",
+      });
+    } finally {
+      setWingCfgLoading(false);
+    }
+  }
+
+  async function openWingConfigDrawer(explicitCampusId?: number) {
+    setWingCfgOpen(true);
+    const targetId = explicitCampusId && explicitCampusId > 0 ? explicitCampusId : currentWingId;
+    await loadWingConfig(targetId > 0 ? targetId : undefined);
+  }
+
+  async function handleAddWingTimeSlot(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wingCfgCampusId || wingCfgBusy) return;
+    if (newSlotEnd <= newSlotStart) {
+      setWingCfgMsg({ type: "err", text: "End time must be strictly after Start time." });
+      return;
+    }
+    setWingCfgBusy(true);
+    setWingCfgMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>("/ocs/wing-time-slots", {
+        method: "POST",
+        body: JSON.stringify({
+          campus_id: wingCfgCampusId,
+          label: newSlotLabel.trim() || null,
+          start_time: newSlotStart,
+          end_time: newSlotEnd,
+        }),
+      });
+      setNewSlotLabel("");
+      setWingCfgMsg({ type: "ok", text: res.message || "Wing time slot added." });
+      await loadWingConfig(wingCfgCampusId);
+      const boot = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
+      setMeta(boot.data);
+      await loadMatrix();
+    } catch (err) {
+      setWingCfgMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not add wing time slot.",
+      });
+    } finally {
+      setWingCfgBusy(false);
+    }
+  }
+
+  async function handleDeleteWingTimeSlot(slotId: number) {
+    if (wingCfgBusy) return;
+    setWingCfgBusy(true);
+    setWingCfgMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/ocs/wing-time-slots/${slotId}`,
+        { method: "DELETE" }
+      );
+      setWingCfgMsg({ type: "ok", text: res.message || "Wing time slot removed." });
+      await loadWingConfig(wingCfgCampusId);
+      const boot = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
+      setMeta(boot.data);
+      await loadMatrix();
+    } catch (err) {
+      setWingCfgMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not remove wing time slot.",
+      });
+    } finally {
+      setWingCfgBusy(false);
+    }
+  }
+
+  async function handleSaveWingLunch(useGlobalDefault = false) {
+    if (!wingCfgCampusId || wingCfgBusy) return;
+    if (!useGlobalDefault && wingCfgLunchEnd <= wingCfgLunchStart) {
+      setWingCfgMsg({ type: "err", text: "Lunch End time must be strictly after Start time." });
+      return;
+    }
+    setWingCfgBusy(true);
+    setWingCfgMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>("/ocs/wing-lunch", {
+        method: "PUT",
+        body: JSON.stringify({
+          campus_id: wingCfgCampusId,
+          lunch_window_start: useGlobalDefault ? null : wingCfgLunchStart,
+          lunch_window_end: useGlobalDefault ? null : wingCfgLunchEnd,
+        }),
+      });
+      setWingCfgMsg({ type: "ok", text: res.message || "Wing lunch break updated." });
+      await loadWingConfig(wingCfgCampusId);
+      await loadMatrix();
+    } catch (err) {
+      setWingCfgMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to save wing lunch policy.",
+      });
+    } finally {
+      setWingCfgBusy(false);
     }
   }
 
@@ -855,6 +1134,9 @@ export default function OcsMatrixPage() {
         type: "ok",
         text: `Published (${publishStage}): ${res.data.slots_count} OCS slots / ${res.data.tasks_count} DPR tasks. Web Push + WhatsApp queued for ${res.data.notified_teachers_count} teachers.`,
       });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("pcp:notifications-refresh"));
+      }
       await loadMatrix();
     } catch (err) {
       setStatusBanner({
@@ -864,13 +1146,6 @@ export default function OcsMatrixPage() {
     } finally {
       setPublishing(false);
     }
-  }
-
-  function nextDayYmd(ymd: string): string {
-    const dt = new Date(`${ymd}T12:00:00Z`);
-    if (Number.isNaN(dt.getTime())) return ymd;
-    dt.setUTCDate(dt.getUTCDate() + 1);
-    return dt.toISOString().slice(0, 10);
   }
 
   function currentScopeParams() {
@@ -935,7 +1210,7 @@ export default function OcsMatrixPage() {
     setSetDrawerTab(initialTab);
     setTextTargetDate(srcDate);
     setCloneSourceDate(srcDate);
-    setCloneTargetDate(nextDayYmd(srcDate));
+    setCloneTargetDate(shiftDateYmd(srcDate, 1));
     setTextFeedback(null);
     setTextSetDrawerOpen(true);
     setSetLoadingText(true);
@@ -1098,6 +1373,9 @@ export default function OcsMatrixPage() {
           type: "ok",
           text: `Saved & Published (${res.data.publication.stage}) for ${res.data.target_date}: ${res.data.created_count ?? 0} added, ${res.data.updated_count ?? 0} updated, ${res.data.removed_count ?? 0} removed. Alerts sent to ${res.data.publication.notified_teachers_count} teachers.`,
         });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("pcp:notifications-refresh"));
+        }
         setTextSetDrawerOpen(false);
       } else {
         setTextFeedback({
@@ -1210,6 +1488,18 @@ export default function OcsMatrixPage() {
             }}
             className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
+          {scheduleDate !== todayIst && (
+            <button
+              type="button"
+              onClick={() => {
+                setScheduleDate(todayIst);
+                setStageManuallyChosen(false);
+              }}
+              className="px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
+            >
+              Today
+            </button>
+          )}
           <button
             type="button"
             onClick={() => openCreateDrawer()}
@@ -1446,6 +1736,25 @@ export default function OcsMatrixPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => openCreateDrawer()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Add Slot
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void openWingConfigDrawer()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                title="Add/Remove per-wing standard time slots and wing lunch break"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Wing Slots &amp; Lunch
+              </button>
+
               <button
                 type="button"
                 onClick={handleQuickCopySet}
@@ -1874,63 +2183,97 @@ export default function OcsMatrixPage() {
                                                     );
                                                     const useTypeBg = !clash && !isChanged;
 
+                                                    const fullSlotObj = matrix?.slots.find(
+                                                      (s) => s.id === cell.id
+                                                    );
+
                                                     return (
-                                                      <button
-                                                        key={cell.id}
-                                                        type="button"
-                                                        onClick={() => {
-                                                          const full = matrix?.slots.find(
-                                                            (s) => s.id === cell.id
-                                                          );
-                                                          if (full) openEditDrawer(full);
-                                                        }}
-                                                        title={cell.last_change_note || undefined}
-                                                        style={
-                                                          useTypeBg
-                                                            ? {
-                                                                backgroundColor: cellColors.cardBg,
-                                                                borderColor: cellColors.cardBorder,
-                                                              }
-                                                            : undefined
-                                                        }
-                                                        className={`w-full text-center px-1.5 py-1 rounded-[4px] border transition-opacity ${
-                                                          matchQuery ? "opacity-100" : "opacity-25"
-                                                        } ${
-                                                          clash
-                                                            ? "bg-rose-50 border-rose-300 text-rose-950"
-                                                            : isChanged
-                                                            ? "bg-amber-50/95 border-amber-300 text-[#010440]"
-                                                            : "hover:brightness-95 text-[#010440]"
-                                                        }`}
-                                                      >
-                                                        <div className="font-semibold text-[11px] truncate flex items-center justify-center gap-1">
-                                                          {isChanged && (
-                                                            <span
-                                                              className="w-2 h-2 rounded-xs border shrink-0"
-                                                              style={{
-                                                                backgroundColor: cellColors.swatchBg,
-                                                                borderColor: cellColors.swatchBorder,
-                                                              }}
-                                                            />
-                                                          )}
-                                                          <span className="truncate">
-                                                            {cell.subject ||
-                                                              cell.task_label ||
-                                                              taskTypeLabelMap.get(cell.task_type) ||
-                                                              (isRec ? "Recording" : "Class")}
-                                                          </span>
-                                                        </div>
-                                                        <div className="flex items-center justify-center gap-1 font-mono font-bold text-[11px] text-[#3B4FBF] truncate">
-                                                          <span className="truncate">{cell.faculty_code || "UNASSIGNED"}</span>
-                                                          {isChanged && (
-                                                            <span className="text-[9px] font-sans font-bold text-amber-800 uppercase shrink-0">
-                                                              · {cell.status === "DRAFT" ? "Draft" : "Edited"}
+                                                      <div key={cell.id} className="relative group">
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => {
+                                                            if (fullSlotObj) openEditDrawer(fullSlotObj);
+                                                          }}
+                                                          title={cell.last_change_note || undefined}
+                                                          style={
+                                                            useTypeBg
+                                                              ? {
+                                                                  backgroundColor: cellColors.cardBg,
+                                                                  borderColor: cellColors.cardBorder,
+                                                                }
+                                                              : undefined
+                                                          }
+                                                          className={`w-full text-center px-1.5 py-1 rounded-[4px] border transition-opacity ${
+                                                            matchQuery ? "opacity-100" : "opacity-25"
+                                                          } ${
+                                                            clash
+                                                              ? "bg-rose-50 border-rose-300 text-rose-950"
+                                                              : isChanged
+                                                              ? "bg-amber-50/95 border-amber-300 text-[#010440]"
+                                                              : "hover:brightness-95 text-[#010440]"
+                                                          }`}
+                                                        >
+                                                          <div className="font-semibold text-[11px] truncate flex items-center justify-center gap-1 pr-3">
+                                                            {isChanged && (
+                                                              <span
+                                                                className="w-2 h-2 rounded-xs border shrink-0"
+                                                                style={{
+                                                                  backgroundColor: cellColors.swatchBg,
+                                                                  borderColor: cellColors.swatchBorder,
+                                                                }}
+                                                              />
+                                                            )}
+                                                            <span className="truncate">
+                                                              {cell.subject ||
+                                                                cell.task_label ||
+                                                                taskTypeLabelMap.get(cell.task_type) ||
+                                                                (isRec ? "Recording" : "Class")}
                                                             </span>
-                                                          )}
-                                                        </div>
-                                                      </button>
+                                                          </div>
+                                                          <div className="flex items-center justify-center gap-1 font-mono font-bold text-[11px] text-[#3B4FBF] truncate">
+                                                            <span className="truncate">{cell.faculty_code || "UNASSIGNED"}</span>
+                                                            {isChanged && (
+                                                              <span className="text-[9px] font-sans font-bold text-amber-800 uppercase shrink-0">
+                                                                · {cell.status === "DRAFT" ? "Draft" : "Edited"}
+                                                              </span>
+                                                            )}
+                                                          </div>
+                                                        </button>
+                                                        {fullSlotObj && (
+                                                          <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                              e.stopPropagation();
+                                                              setQuickDeleteSlot(fullSlotObj);
+                                                              setDeleteConfirmOpen(true);
+                                                            }}
+                                                            title="Remove slot"
+                                                            className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-400 hover:text-rose-700 border border-slate-200/80"
+                                                          >
+                                                            <Trash2 className="w-2.5 h-2.5" />
+                                                          </button>
+                                                        )}
+                                                      </div>
                                                     );
                                                   })}
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      openCreateDrawer(
+                                                        timeKey,
+                                                        col.room_id || undefined,
+                                                        col.building_id || undefined,
+                                                        divBlock.division_id || undefined,
+                                                        col.batch_display && col.batch_display !== "—"
+                                                          ? col.batch_display.split(" / ")[0]
+                                                          : undefined
+                                                      )
+                                                    }
+                                                    className="no-print w-full py-0.5 rounded text-[10px] text-slate-400 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center border border-dashed border-transparent hover:border-slate-200"
+                                                    title="Add another slot in this time window"
+                                                  >
+                                                    <Plus className="w-2.5 h-2.5" />
+                                                  </button>
                                                 </div>
                                               </td>
                                             );
@@ -2211,17 +2554,28 @@ export default function OcsMatrixPage() {
             {busy ? (
               <LoadingState label="Loading OCS matrix..." compact />
             ) : !matrix || visibleColumns.length === 0 ? (
-              <div className="p-12 text-center space-y-2">
+              <div className="p-12 text-center space-y-3">
                 <p className="text-sm font-medium text-slate-600">
                   No populated rooms match the current filter on {scheduleDate}.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setShowEmptyRooms(true)}
-                  className="text-xs font-semibold text-[#3B4FBF] hover:underline"
-                >
-                  Show empty rooms to assign new slots
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowEmptyRooms(true)}
+                    className="text-xs font-semibold text-[#3B4FBF] hover:underline"
+                  >
+                    Show empty rooms to assign new slots
+                  </button>
+                  <span className="text-slate-300">·</span>
+                  <button
+                    type="button"
+                    onClick={() => openCreateDrawer()}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#010440] hover:text-[#3B4FBF]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add First Slot
+                  </button>
+                </div>
               </div>
             ) : (
               <table className="w-full border-collapse text-xs">
@@ -2355,95 +2709,109 @@ export default function OcsMatrixPage() {
                                 const useSlotTypeBg = !clash && !isChanged;
 
                                 return (
-                                  <button
-                                    key={slot.id}
-                                    type="button"
-                                    onClick={() => openEditDrawer(slot)}
-                                    title={slot.last_change_note || undefined}
-                                    style={
-                                      useSlotTypeBg
-                                        ? {
-                                            backgroundColor: slotColors.cardBg,
-                                            borderColor: slotColors.cardBorder,
+                                  <div key={slot.id} className="relative group">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditDrawer(slot)}
+                                      title={slot.last_change_note || undefined}
+                                      style={
+                                        useSlotTypeBg
+                                          ? {
+                                              backgroundColor: slotColors.cardBg,
+                                              borderColor: slotColors.cardBorder,
+                                            }
+                                          : undefined
+                                      }
+                                      className={`w-full text-left p-2 rounded-lg border btn-tactile transition-all ${
+                                        isMatch ? "opacity-100" : "opacity-25"
+                                      } ${
+                                        normalizedSearch && isMatch
+                                          ? "border-[#3B4FBF] shadow-none"
+                                          : ""
+                                      } ${
+                                        clash
+                                          ? "bg-rose-50/90 border-rose-300 hover:border-rose-400 text-rose-950"
+                                          : isChanged
+                                          ? "bg-amber-50/95 border-amber-300 hover:border-amber-400 text-[#010440]"
+                                          : "hover:brightness-95 text-[#010440]"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-1.5 pr-4">
+                                        <span className="font-mono font-bold text-xs text-[#010440] truncate">
+                                          {slot.faculty_code || "UNASSIGNED"}
+                                        </span>
+                                        <span
+                                          style={
+                                            isChanged
+                                              ? {
+                                                  backgroundColor: slotColors.badgeBg,
+                                                  borderColor: slotColors.badgeBorder,
+                                                }
+                                              : undefined
                                           }
-                                        : undefined
-                                    }
-                                    className={`w-full text-left p-2 rounded-lg border btn-tactile transition-all ${
-                                      isMatch ? "opacity-100" : "opacity-25"
-                                    } ${
-                                      normalizedSearch && isMatch
-                                        ? "border-[#3B4FBF] shadow-none"
-                                        : ""
-                                    } ${
-                                      clash
-                                        ? "bg-rose-50/90 border-rose-300 hover:border-rose-400 text-rose-950"
-                                        : isChanged
-                                        ? "bg-amber-50/95 border-amber-300 hover:border-amber-400 text-[#010440]"
-                                        : "hover:brightness-95 text-[#010440]"
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between gap-1.5">
-                                      <span className="font-mono font-bold text-xs text-[#010440] truncate">
-                                        {slot.faculty_code || "UNASSIGNED"}
-                                      </span>
-                                      <span
-                                        style={
-                                          isChanged
-                                            ? {
-                                                backgroundColor: slotColors.badgeBg,
-                                                borderColor: slotColors.badgeBorder,
-                                              }
-                                            : undefined
-                                        }
-                                        className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[96px] ${
-                                          isChanged
-                                            ? "border text-[#010440]"
-                                            : "bg-white/75 border border-slate-300/60 text-[#010440]"
-                                        }`}
-                                      >
-                                        {isRec && <Video className="w-2.5 h-2.5 text-[#99A637] shrink-0" />}
-                                        {slot.subject ||
-                                          slot.task_label ||
-                                          taskTypeLabelMap.get(slot.task_type) ||
-                                          (isRec ? "Recording" : "Class")}
-                                      </span>
-                                    </div>
+                                          className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-semibold truncate max-w-[96px] ${
+                                            isChanged
+                                              ? "border text-[#010440]"
+                                              : "bg-white/75 border border-slate-300/60 text-[#010440]"
+                                          }`}
+                                        >
+                                          {isRec && <Video className="w-2.5 h-2.5 text-[#99A637] shrink-0" />}
+                                          {slot.subject ||
+                                            slot.task_label ||
+                                            taskTypeLabelMap.get(slot.task_type) ||
+                                            (isRec ? "Recording" : "Class")}
+                                        </span>
+                                      </div>
 
-                                    <div className="flex items-center justify-between gap-1 mt-1 text-[11px] font-medium text-slate-700">
-                                      <span className="truncate">
-                                        {slot.batch_display ||
-                                          slot.short_class_label ||
-                                          slot.task_label ||
-                                          taskTypeLabelMap.get(slot.task_type) ||
-                                          slot.task_type}
-                                      </span>
-                                      {clash ? (
-                                        <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
-                                          <AlertTriangle className="w-2.5 h-2.5" />
-                                          CLASH
+                                      <div className="flex items-center justify-between gap-1 mt-1 text-[11px] font-medium text-slate-700">
+                                        <span className="truncate">
+                                          {slot.batch_display ||
+                                            slot.short_class_label ||
+                                            slot.task_label ||
+                                            taskTypeLabelMap.get(slot.task_type) ||
+                                            slot.task_type}
                                         </span>
-                                      ) : isChanged ? (
-                                        <span className="font-mono font-bold text-[9px] text-amber-900 shrink-0">
-                                          {slot.status === "DRAFT" ? "DRAFT" : "EDITED"}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                  </button>
+                                        {clash ? (
+                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
+                                            <AlertTriangle className="w-2.5 h-2.5" />
+                                            CLASH
+                                          </span>
+                                        ) : isChanged ? (
+                                          <span className="font-mono font-bold text-[9px] text-amber-900 shrink-0">
+                                            {slot.status === "DRAFT" ? "DRAFT" : "EDITED"}
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setQuickDeleteSlot(slot);
+                                        setDeleteConfirmOpen(true);
+                                      }}
+                                      title="Remove this slot"
+                                      className="no-print opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1.5 right-1.5 p-0.5 rounded bg-white/90 hover:bg-rose-50 text-slate-400 hover:text-rose-700 border border-slate-200/80"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
                                 );
                               })}
 
-                              {cellSlots.length === 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openCreateDrawer(timeKey, col.room_id, col.building_id)
-                                  }
-                                  className="no-print w-full h-11 rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-[#CCD3D9] hover:text-[#3B4FBF] flex items-center justify-center btn-tactile"
-                                  title="Assign class in this cell"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openCreateDrawer(timeKey, col.room_id, col.building_id)
+                                }
+                                className={`no-print w-full rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-[#94A3B8] hover:text-[#3B4FBF] flex items-center justify-center gap-1 btn-tactile ${
+                                  cellSlots.length === 0 ? "h-11" : "py-1 text-[10px] font-semibold"
+                                }`}
+                                title="Assign class in this cell"
+                              >
+                                <Plus className={cellSlots.length === 0 ? "w-3.5 h-3.5" : "w-3 h-3"} />
+                                {cellSlots.length > 0 && <span>Add</span>}
+                              </button>
                             </div>
                           </td>
                         );
@@ -2579,6 +2947,49 @@ export default function OcsMatrixPage() {
                   </select>
                 </div>
               </div>
+
+              {drawerWingTimeSlots.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-[#4B71BF]">
+                      Wing Standard Slots (
+                      {meta?.campuses.find((c) => c.id === activeDrawerDivision.campus_id)?.code ||
+                        "Wing"}
+                      )
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openWingConfigDrawer(activeDrawerDivision?.campus_id)}
+                      className="text-[11px] font-semibold text-[#3B4FBF] hover:underline bg-transparent border-0"
+                    >
+                      Manage Slots
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {drawerWingTimeSlots.map((wts) => {
+                      const active = formStartTime === wts.start_time && formEndTime === wts.end_time;
+                      return (
+                        <button
+                          key={wts.id}
+                          type="button"
+                          onClick={() => {
+                            setFormStartTime(wts.start_time);
+                            setFormEndTime(wts.end_time);
+                          }}
+                          className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums btn-tactile ${
+                            active
+                              ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                              : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                          }`}
+                        >
+                          {wts.label ? `${wts.label} · ` : ""}
+                          {wts.time_key}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -2744,9 +3155,15 @@ export default function OcsMatrixPage() {
                   </div>
                   {(clashPreview.faculty_clashes || []).map((c, idx) => (
                     <div key={`fc-${idx}`}>
-                      • Faculty overlap ({c.overlap_minutes}m) at{" "}
-                      <strong>{c.campus_code}</strong> ({c.task_type}, {c.start_time}-{c.end_time}
-                      ){c.cross_campus ? " [Cross-Campus]" : ""}
+                      • Faculty overlap ({c.overlap_minutes}m){" "}
+                      {c.cross_campus && c.campus_code === "OTHER_WING" ? (
+                        <strong>(Busy in another wing)</strong>
+                      ) : (
+                        <>
+                          at <strong>{c.campus_code}</strong>
+                        </>
+                      )}{" "}
+                      ({c.task_type}, {c.start_time}-{c.end_time})
                     </div>
                   ))}
                   {(clashPreview.room_clashes || []).map((c, idx) => (
@@ -2765,14 +3182,20 @@ export default function OcsMatrixPage() {
                       {c.end_time ? `-${c.end_time}` : ""})
                     </div>
                   ))}
-                  <label className="flex items-center gap-2 pt-1 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={allowClash}
-                      onChange={(e) => setAllowClash(e.target.checked)}
-                    />
-                    Admin Override (Save & log audit trail)
-                  </label>
+                  {(clashPreview.faculty_clashes?.length || 0) > 0 ? (
+                    <div className="pt-1 font-semibold text-rose-900">
+                      Blocked: a teacher cannot be assigned to two overlapping slots at the same time.
+                    </div>
+                  ) : (
+                    <label className="flex items-center gap-2 pt-1 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={allowClash}
+                        onChange={(e) => setAllowClash(e.target.checked)}
+                      />
+                      Admin Override (Allow batch/room clash &amp; log audit trail)
+                    </label>
+                  )}
                 </div>
               )}
 
@@ -2780,7 +3203,10 @@ export default function OcsMatrixPage() {
                 {editingSlot ? (
                   <button
                     type="button"
-                    onClick={() => setDeleteConfirmOpen(true)}
+                    onClick={() => {
+                      setQuickDeleteSlot(null);
+                      setDeleteConfirmOpen(true);
+                    }}
                     disabled={saving}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
                   >
@@ -2810,7 +3236,7 @@ export default function OcsMatrixPage() {
                     </button>
                     <button
                       type="submit"
-                      disabled={saving}
+                      disabled={saving || (clashPreview?.faculty_clashes?.length || 0) > 0}
                       className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                     >
                       {saving ? "Saving..." : "Save & Sync DPR"}
@@ -3142,6 +3568,207 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
             )}
+        </div>
+      </SideDrawer>
+
+      {/* Per-Wing Standard Time Slots & Wing Lunch Break Drawer */}
+      <SideDrawer
+        open={wingCfgOpen}
+        onClose={() => setWingCfgOpen(false)}
+        title="Wing Slots & Lunch Configuration"
+        subtitle="Each wing keeps independent time slots and lunch break windows (never shared globally)"
+        widthClass="max-w-lg"
+      >
+        <div className="space-y-5 text-xs">
+          <div className="space-y-1">
+            <span className="font-semibold text-[#010440] block">Active Wing / Campus</span>
+            {user?.wing_restricted_campus_id ? (
+              <div className="px-3 py-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
+                {meta?.campuses.find((c) => c.id === (wingCfgCampusId || user.wing_restricted_campus_id))
+                  ?.code || "Assigned Wing"} — Isolated Scope
+              </div>
+            ) : (
+              <select
+                value={wingCfgCampusId}
+                onChange={(e) => {
+                  const nextId = Number(e.target.value);
+                  setWingCfgCampusId(nextId);
+                  if (nextId > 0) void loadWingConfig(nextId);
+                }}
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+              >
+                {(meta?.campuses || []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {wingCfgMsg && (
+            <div
+              className={`p-2.5 rounded-[4px] border text-xs font-medium ${
+                wingCfgMsg.type === "ok"
+                  ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                  : "bg-rose-50 border-rose-200 text-rose-900"
+              }`}
+            >
+              {wingCfgMsg.text}
+            </div>
+          )}
+
+          {wingCfgLoading ? (
+            <LoadingState label="Loading wing configuration..." compact />
+          ) : (
+            <>
+              {/* Wing Standard Time Slots */}
+              <div className="p-3.5 rounded-lg border border-slate-200 bg-white space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold text-[#010440]">
+                    <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                    <span>Standard Wing Time Slots ({wingCfgSlots.length})</span>
+                  </div>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-slate-600">
+                    Per-Wing Only
+                  </span>
+                </div>
+
+                {wingCfgSlots.length === 0 ? (
+                  <div className="p-2.5 rounded bg-[#F6F8FA] border border-dashed border-slate-200 text-slate-500 text-[11px]">
+                    No fixed wing slots saved yet. Add your wing&apos;s class periods below so they appear cleanly in this wing&apos;s OCS matrix.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                    {wingCfgSlots.map((wts) => (
+                      <div
+                        key={wts.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono font-bold text-[#010440] tabular-nums">
+                            {wts.time_key}
+                          </span>
+                          {wts.label && (
+                            <span className="text-slate-600 truncate">· {wts.label}</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={wingCfgBusy}
+                          onClick={() => void handleDeleteWingTimeSlot(wts.id)}
+                          title="Remove this wing time slot"
+                          className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-rose-700 hover:border-rose-300 btn-tactile disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form onSubmit={handleAddWingTimeSlot} className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-semibold text-slate-600 block">Start</span>
+                      <input
+                        type="time"
+                        value={newSlotStart}
+                        onChange={(e) => setNewSlotStart(e.target.value)}
+                        required
+                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-semibold text-slate-600 block">End</span>
+                      <input
+                        type="time"
+                        value={newSlotEnd}
+                        onChange={(e) => setNewSlotEnd(e.target.value)}
+                        required
+                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-semibold text-slate-600 block">Label</span>
+                      <input
+                        type="text"
+                        value={newSlotLabel}
+                        onChange={(e) => setNewSlotLabel(e.target.value)}
+                        placeholder="Slot 1"
+                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px]"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={wingCfgBusy}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Time Slot to Wing
+                  </button>
+                </form>
+              </div>
+
+              {/* Wing Lunch Break */}
+              <div className="p-3.5 rounded-lg border border-amber-200 bg-amber-50/40 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-[#010440]">
+                    Wing Lunch Break Window
+                  </div>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-950">
+                    {wingCfgIsOverride ? "Custom Wing Override" : "Using Default Policy"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  Only visible inside this wing&apos;s OCS matrix and printouts. Never leaks into other wings.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-semibold text-slate-700 block">Lunch Start</span>
+                    <input
+                      type="time"
+                      value={wingCfgLunchStart}
+                      onChange={(e) => setWingCfgLunchStart(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-semibold text-slate-700 block">Lunch End</span>
+                    <input
+                      type="time"
+                      value={wingCfgLunchEnd}
+                      onChange={(e) => setWingCfgLunchEnd(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  {wingCfgIsOverride && (
+                    <button
+                      type="button"
+                      disabled={wingCfgBusy}
+                      onClick={() => void handleSaveWingLunch(true)}
+                      className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 btn-tactile disabled:opacity-60"
+                    >
+                      Use Default
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={wingCfgBusy}
+                    onClick={() => void handleSaveWingLunch(false)}
+                    className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                  >
+                    Save Wing Lunch
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </SideDrawer>
 
@@ -3508,20 +4135,27 @@ export default function OcsMatrixPage() {
 
       <ConfirmActionModal
         open={deleteConfirmOpen}
-        title={editingSlot ? `Delete OCS Slot #${editingSlot.id}?` : "Delete OCS Slot?"}
+        title={
+          (quickDeleteSlot || editingSlot)
+            ? `Delete OCS Slot #${(quickDeleteSlot || editingSlot)!.id}?`
+            : "Delete OCS Slot?"
+        }
         description="Confirm removal of this timetable slot from the OCS matrix and linked Faculty DPR for this date."
         details={
-          editingSlot
-            ? `${editingSlot.start_time}–${editingSlot.end_time} · ${editingSlot.batch_display} · ${editingSlot.room_no || "Unassigned Room"}`
+          (quickDeleteSlot || editingSlot)
+            ? `${(quickDeleteSlot || editingSlot)!.start_time}–${(quickDeleteSlot || editingSlot)!.end_time} · ${(quickDeleteSlot || editingSlot)!.batch_display || (quickDeleteSlot || editingSlot)!.task_type} · ${(quickDeleteSlot || editingSlot)!.room_no || "Unassigned Room"}`
             : undefined
         }
         safetyNote="If this slot was already published, the assigned teacher receives a direct slot-removal alert."
         confirmLabel="Confirm Delete Slot"
         tone="danger"
         busy={saving}
-        onCancel={() => setDeleteConfirmOpen(false)}
+        onCancel={() => {
+          setDeleteConfirmOpen(false);
+          setQuickDeleteSlot(null);
+        }}
         onConfirm={async () => {
-          await deleteSlot();
+          await deleteSlot(quickDeleteSlot || editingSlot);
           setDeleteConfirmOpen(false);
         }}
       />
