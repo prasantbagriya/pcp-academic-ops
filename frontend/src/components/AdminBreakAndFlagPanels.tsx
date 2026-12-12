@@ -110,17 +110,17 @@ export function AdminWingBreakReportPanel({
       )}
 
       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-        <table className="w-full min-w-[980px] text-xs text-left tabular-nums">
+        <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
           <thead className="bg-[#010440] text-white text-[11px] font-medium">
             <tr>
-              <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
-              <th className="px-3 py-2 whitespace-nowrap">Wings Covered</th>
-              <th className="px-3 py-2 whitespace-nowrap text-center">Class Time</th>
-              <th className="px-3 py-2 whitespace-nowrap text-center">Pre-Lunch Free (0m)</th>
-              <th className="px-3 py-2 whitespace-nowrap text-center">Mid-Break Work</th>
-              <th className="px-3 py-2 whitespace-nowrap text-center">Excess Gap (0m)</th>
-              <th className="px-3 py-2 whitespace-nowrap text-center">Admin Working Total</th>
-              <th className="px-3 py-2 whitespace-nowrap">Gap Breakdown</th>
+              <th className="px-2.5 py-2">Faculty</th>
+              <th className="px-2.5 py-2">Wings Covered</th>
+              <th className="px-2 py-2 text-center">Class Time</th>
+              <th className="px-2 py-2 text-center">Pre-Lunch Free (0m)</th>
+              <th className="px-2 py-2 text-center">Mid-Break Work</th>
+              <th className="px-2 py-2 text-center">Excess Gap (0m)</th>
+              <th className="px-2 py-2 text-center">Admin Working Total</th>
+              <th className="px-2.5 py-2">Gap Breakdown</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -398,7 +398,7 @@ export function AdminPunctualityFlagsPanel({
           Live Rule Breaches ({governance.live_candidates.length})
         </div>
           <div className="overflow-x-auto ocs-scroll">
-          <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
+          <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
             <thead className="bg-[#010440] text-white text-[11px] font-medium">
               <tr>
                 <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -464,7 +464,7 @@ export function AdminPunctualityFlagsPanel({
             Academic Head Punctuality Flag Log ({governance.persisted_flags.length})
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Faculty</th>

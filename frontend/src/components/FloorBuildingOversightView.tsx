@@ -259,7 +259,7 @@ export function FloorBuildingOversightView({
           )}
         </div>
 
-        <div className="flex flex-nowrap overflow-x-auto ocs-scroll items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             disabled={exportBusy}
@@ -320,7 +320,7 @@ export function FloorBuildingOversightView({
 
       {/* Building Filter Pills */}
       {!isAnonymousSelf && report.assigned_buildings.length > 1 && onSelectBuildingId && (
-        <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 pb-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => onSelectBuildingId(0)}
@@ -706,19 +706,19 @@ export function FloorBuildingOversightView({
             <span>Building Incharge Supervision Summary</span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
-                  <th className="px-3 py-2 whitespace-nowrap">Building Incharge</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Assigned Buildings</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Floor Team</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Assigned Slots</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Completed</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Not Submitted</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Out-Time Pending</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Defaults / Warn</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Resolutions (Time)</th>
-                  <th className="px-3 py-2 text-right whitespace-nowrap">Compliance</th>
+                  <th className="px-2.5 py-2">Building Incharge</th>
+                  <th className="px-2.5 py-2">Assigned Buildings</th>
+                  <th className="px-2 py-2 text-center">Floor Team</th>
+                  <th className="px-2 py-2 text-center">Assigned Slots</th>
+                  <th className="px-2 py-2 text-center">Completed</th>
+                  <th className="px-2 py-2 text-center">Not Submitted</th>
+                  <th className="px-2 py-2 text-center">Out-Time Pending</th>
+                  <th className="px-2 py-2 text-center">Defaults / Warn</th>
+                  <th className="px-2 py-2 text-center">Resolutions (Time)</th>
+                  <th className="px-2.5 py-2 text-right">Compliance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -796,17 +796,17 @@ export function FloorBuildingOversightView({
             <span>Building-Wise Floor Accountability</span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
-                  <th className="px-3 py-2 whitespace-nowrap">Building / Block</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Floor Incharges</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Assigned Slots</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Completed</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Not Submitted</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Out-Time Pending</th>
-                  <th className="px-3 py-2 text-center whitespace-nowrap">Resolutions</th>
-                  <th className="px-3 py-2 text-right whitespace-nowrap">Compliance</th>
+                  <th className="px-2.5 py-2">Building / Block</th>
+                  <th className="px-2 py-2 text-center">Floor Incharges</th>
+                  <th className="px-2 py-2 text-center">Assigned Slots</th>
+                  <th className="px-2 py-2 text-center">Completed</th>
+                  <th className="px-2 py-2 text-center">Not Submitted</th>
+                  <th className="px-2 py-2 text-center">Out-Time Pending</th>
+                  <th className="px-2 py-2 text-center">Resolutions</th>
+                  <th className="px-2.5 py-2 text-right">Compliance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -866,7 +866,7 @@ export function FloorBuildingOversightView({
             Floor Incharges Summary (Click row to inspect individual Floor Incharge logs)
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[760px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
                   <th className="px-3 py-2">Floor Incharge</th>
@@ -980,7 +980,7 @@ export function FloorBuildingOversightView({
             : `Day-Wise Floor Log & Error Counts (${report.week_label})`}
         </div>
         <div className="overflow-x-auto ocs-scroll">
-          <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
+          <table className="w-full min-w-[560px] md:min-w-0 text-xs text-left tabular-nums">
             <thead className="bg-[#010440] text-white text-[11px] font-medium">
               <tr>
                 <th className="px-3 py-2">Day &amp; Date</th>
@@ -1024,15 +1024,15 @@ export function FloorBuildingOversightView({
             Floor Submissions &amp; Out-Time Ledger (Latest {report.floor_logs_ledger.length} entries)
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
-                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Batch / Activity</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Floor Incharge</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Entry / Exit Log</th>
-                  <th className="px-3 py-2 text-right whitespace-nowrap">Errors (Time)</th>
+                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th className="px-2.5 py-2">Building · Room · Floor</th>
+                  <th className="px-2.5 py-2">Batch / Activity</th>
+                  <th className="px-2.5 py-2">Floor Incharge</th>
+                  <th className="px-2.5 py-2">Entry / Exit Log</th>
+                  <th className="px-2.5 py-2 text-right">Errors (Time)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1108,14 +1108,14 @@ export function FloorBuildingOversightView({
             Delayed Room Joins — Teacher Arrived On Time ({report.room_delay_events?.length})
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
-                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Teacher Arrival</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Room Joined (+Delay)</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Floor Delay Reason</th>
+                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th className="px-2.5 py-2">Building · Room · Floor</th>
+                  <th className="px-2.5 py-2">Teacher Arrival</th>
+                  <th className="px-2.5 py-2">Room Joined (+Delay)</th>
+                  <th className="px-2.5 py-2">Floor Delay Reason</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1170,15 +1170,15 @@ export function FloorBuildingOversightView({
             </span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
-                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Building · Room · Floor</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Default Type</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Floor Miss Reason</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Floor / Fixed By</th>
-                  {canIssueWarnings && <th className="px-3 py-2 text-right whitespace-nowrap">Action</th>}
+                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Slot</th>
+                  <th className="px-2.5 py-2">Building · Room · Floor</th>
+                  <th className="px-2.5 py-2">Default Type</th>
+                  <th className="px-2.5 py-2">Floor Miss Reason</th>
+                  <th className="px-2.5 py-2">Floor / Fixed By</th>
+                  {canIssueWarnings && <th className="px-2.5 py-2 text-right whitespace-nowrap">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1258,13 +1258,13 @@ export function FloorBuildingOversightView({
             Floor Warnings Log ({report.floor_warnings?.length})
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[740px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[580px] md:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                 <tr>
-                  <th className="px-3 py-2 whitespace-nowrap">Date &amp; Category</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Recipient / Issuer</th>
-                  <th className="px-3 py-2 whitespace-nowrap">Warning Reason</th>
-                  <th className="px-3 py-2 text-right whitespace-nowrap">Status</th>
+                  <th className="px-2.5 py-2 whitespace-nowrap">Date &amp; Category</th>
+                  <th className="px-2.5 py-2">Recipient / Issuer</th>
+                  <th className="px-2.5 py-2">Warning Reason</th>
+                  <th className="px-2.5 py-2 text-right whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#CCD3D9]/60">

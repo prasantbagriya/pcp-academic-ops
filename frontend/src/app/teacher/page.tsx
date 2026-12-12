@@ -942,7 +942,7 @@ export default function TeacherPortalPage() {
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 ocs-scroll">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-1.5">
                       {schedule.daily_pattern.blocks.map((blk, bi) => {
                         const isLunch = blk.kind === "LUNCH_WINDOW";
                         const isMornBreak = blk.kind === "MORNING_BREAK";
@@ -950,7 +950,7 @@ export default function TeacherPortalPage() {
                         return (
                           <div
                             key={`${blk.start}-${blk.end}-${bi}`}
-                            className={`shrink-0 px-2.5 py-1.5 rounded-[4px] border text-[11px] tabular-nums ${
+                            className={`px-2.5 py-1.5 rounded-[4px] border text-[11px] tabular-nums min-w-0 ${
                               isLunch
                                 ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                                 : isMornBreak
@@ -963,7 +963,7 @@ export default function TeacherPortalPage() {
                             <div className="font-mono font-bold text-[10px]">
                               {blk.start}–{blk.end} ({blk.minutes}m)
                             </div>
-                            <div className="font-medium truncate max-w-[160px]">
+                            <div className="font-medium truncate">
                               {blk.label}
                               {blk.campus_code ? ` · ${blk.campus_code}` : ""}
                             </div>
@@ -1135,16 +1135,16 @@ export default function TeacherPortalPage() {
                     </span>
                   </div>
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+                    <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#010440] text-white text-[11px] font-medium">
                       <tr>
-                        <th className="px-3 py-2 whitespace-nowrap">Time</th>
-                        <th className="px-3 py-2 whitespace-nowrap">Location</th>
-                        <th className="px-3 py-2 whitespace-nowrap">Task &amp; Batch</th>
-                        <th className="px-3 py-2 whitespace-nowrap">Floor Status</th>
-                        <th className="px-3 py-2 whitespace-nowrap">EOD Summary</th>
-                        <th className="px-3 py-2 whitespace-nowrap">Resolution</th>
-                        <th className="px-3 py-2 whitespace-nowrap text-right">Actions</th>
+                        <th className="px-2.5 py-2 whitespace-nowrap">Time</th>
+                        <th className="px-2.5 py-2">Location</th>
+                        <th className="px-2.5 py-2">Task &amp; Batch</th>
+                        <th className="px-2.5 py-2">Floor Status</th>
+                        <th className="px-2.5 py-2">EOD Summary</th>
+                        <th className="px-2.5 py-2">Resolution</th>
+                        <th className="px-2.5 py-2 text-right whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1387,7 +1387,7 @@ export default function TeacherPortalPage() {
               </div>
 
               <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-slate-200/60">
-                <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-1.5 pb-0.5 sm:pb-0">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {EOD_STATUS_OPTIONS.map((opt) => {
                     const count = reportableTasks.filter(
                       (t) => (eodDrafts[t.id]?.eod_status || "COMPLETED") === opt.value
@@ -1451,20 +1451,20 @@ export default function TeacherPortalPage() {
                     Time | Task | Campus | Room No. | Day | Scheduled (Pre-filled) + Status @ EOD | Details (Fillable Blank Cells) */}
                 <div className="hidden md:block card-clean rounded-xl overflow-hidden">
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[1160px] text-xs text-left tabular-nums border-collapse">
+                    <table className="w-full text-xs text-left tabular-nums border-collapse">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
-                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Time</th>
-                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Task</th>
-                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Campus</th>
-                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Room No.</th>
-                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Day</th>
-                          <th className="px-2.5 py-2.5 whitespace-nowrap border-r border-white/10">Scheduled</th>
-                          <th className="px-2.5 py-2.5 whitespace-nowrap bg-[#3B4FBF] text-white border-r border-white/15">
-                            Status @ EOD (Fill)
+                          <th className="px-2 py-2 whitespace-nowrap border-r border-white/10">Time</th>
+                          <th className="px-2 py-2 whitespace-nowrap border-r border-white/10">Task</th>
+                          <th className="px-2 py-2 whitespace-nowrap border-r border-white/10">Wing</th>
+                          <th className="px-2 py-2 whitespace-nowrap border-r border-white/10">Room</th>
+                          <th className="px-2 py-2 whitespace-nowrap border-r border-white/10">Day</th>
+                          <th className="px-2 py-2 border-r border-white/10">Scheduled</th>
+                          <th className="px-2 py-2 bg-[#3B4FBF] text-white border-r border-white/15">
+                            Status @ EOD
                           </th>
-                          <th className="px-3 py-2.5 whitespace-nowrap bg-[#3B4FBF] text-white">
-                            Details (Topic / Lecture No. / Test Name / No. of Students) — Fill
+                          <th className="px-2.5 py-2 bg-[#3B4FBF] text-white">
+                            Details (Topic / Lect / Test / Std)
                           </th>
                         </tr>
                       </thead>
@@ -1498,28 +1498,28 @@ export default function TeacherPortalPage() {
 
                           return (
                             <tr key={t.id} className="align-top hover:bg-[#F6F8FA]/60">
-                              <td className="px-2.5 py-2.5 font-mono font-bold text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                              <td className="px-2 py-2 font-mono font-bold text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
                                 {t.start_time}–{t.end_time}
                               </td>
-                              <td className="px-2.5 py-2.5 font-semibold text-[#3B4FBF] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                              <td className="px-2 py-2 font-semibold text-[#3B4FBF] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
                                 {taskShort}
                               </td>
-                              <td className="px-2.5 py-2.5 font-mono font-semibold text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                              <td className="px-2 py-2 font-mono font-semibold text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
                                 {t.campus_code || "—"}
                               </td>
-                              <td className="px-2.5 py-2.5 font-mono text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                              <td className="px-2 py-2 font-mono text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
                                 {t.room_no || "COMMON"}
                               </td>
-                              <td className="px-2.5 py-2.5 text-slate-700 bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
+                              <td className="px-2 py-2 text-slate-700 bg-[#F6F8FA]/70 border-r border-slate-200/70 whitespace-nowrap">
                                 {dayLabel}
                               </td>
-                              <td className="px-2.5 py-2.5 font-medium text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200">
-                                <div className="cell-2line max-w-[165px]">
+                              <td className="px-2 py-2 font-medium text-[#010440] bg-[#F6F8FA]/70 border-r border-slate-200">
+                                <div className="cell-2line max-w-[135px]">
                                   {t.batch_display || t.short_class_label || t.subject || "—"}
                                 </div>
                               </td>
                               <td
-                                className={`px-2.5 py-2.5 whitespace-nowrap border-r border-slate-200 ${
+                                className={`px-2 py-2 border-r border-slate-200 ${
                                   canEditEod && isBlankFill ? "bg-amber-50/60" : "bg-white"
                                 }`}
                               >
@@ -1530,7 +1530,7 @@ export default function TeacherPortalPage() {
                                   onChange={(ev) =>
                                     updateDraftField(t.id, "eod_status", ev.target.value as EodStatus)
                                   }
-                                  className="px-2 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-300 focus:border-[#3B4FBF] bg-white disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                                  className="w-full max-w-[140px] px-2 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-300 focus:border-[#3B4FBF] bg-white disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                                 >
                                   {EOD_STATUS_OPTIONS.map((opt) => (
                                     <option key={opt.value} value={opt.value}>
@@ -1540,7 +1540,7 @@ export default function TeacherPortalPage() {
                                 </select>
                               </td>
                               <td
-                                className={`px-3 py-2.5 min-w-[360px] ${
+                                className={`px-2.5 py-2 min-w-[210px] ${
                                   canEditEod && isBlankFill ? "bg-amber-50/50" : "bg-white"
                                 }`}
                               >
@@ -1671,7 +1671,7 @@ export default function TeacherPortalPage() {
                           <div className="text-xs font-semibold text-[#3B4FBF] mb-1.5">
                             Status @ EOD (Fill)
                           </div>
-                          <div className="flex flex-nowrap overflow-x-auto ocs-scroll gap-1.5 pb-0.5">
+                          <div className="flex flex-wrap gap-1.5">
                             {EOD_STATUS_OPTIONS.map((opt) => {
                               const active = draft.eod_status === opt.value;
                               return (
@@ -1914,16 +1914,16 @@ export default function TeacherPortalPage() {
                 </div>
               ) : (
                 <div className="overflow-x-auto ocs-scroll">
-                  <table className="w-full min-w-[920px] border-collapse text-xs tabular-nums">
+                  <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed border-collapse text-xs tabular-nums">
                     <thead>
                       <tr className="bg-[#3B4FBF] text-white">
-                        <th className="sticky left-0 z-10 bg-[#010440] border-b border-r border-white/15 px-3 py-2 text-left font-mono w-[108px]">
-                          TIME SLOT
+                        <th className="sticky left-0 z-10 bg-[#010440] border-b border-r border-white/15 px-2.5 py-2 text-left font-mono w-[90px]">
+                          TIME
                         </th>
                         {weeklyGrid.days.map((day) => (
                           <th
                             key={day.date}
-                            className={`border-b border-r border-white/15 px-2.5 py-2 text-left min-w-[136px] ${
+                            className={`border-b border-r border-white/15 px-2 py-2 text-left min-w-[96px] lg:min-w-0 ${
                               day.date === date ? "bg-[#010440]" : ""
                             }`}
                           >
@@ -2072,15 +2072,15 @@ export default function TeacherPortalPage() {
                 Daily Schedule History (Click any date to inspect slots & request resolution)
               </div>
               <div className="overflow-x-auto ocs-scroll">
-                <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
+                <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
                   <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
                     <tr>
-                      <th className="px-3.5 py-2.5 whitespace-nowrap">Date</th>
-                      <th className="px-3.5 py-2.5 whitespace-nowrap">Week Cycle</th>
-                      <th className="px-3.5 py-2.5 whitespace-nowrap">Tasks / Held</th>
-                      <th className="px-3.5 py-2.5 whitespace-nowrap">Scheduled / Credited</th>
-                      <th className="px-3.5 py-2.5 whitespace-nowrap">Resolution Window</th>
-                      <th className="px-3.5 py-2.5 whitespace-nowrap">Action</th>
+                      <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                      <th className="px-3 py-2">Week Cycle</th>
+                      <th className="px-3 py-2">Tasks / Held</th>
+                      <th className="px-3 py-2">Sched / Cred</th>
+                      <th className="px-3 py-2">Resolution</th>
+                      <th className="px-3 py-2 whitespace-nowrap">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#CCD3D9]/50">

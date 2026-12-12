@@ -912,7 +912,7 @@ export default function FloorQueuePage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50">
-              <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 tabular-nums w-full sm:w-auto pb-0.5 sm:pb-0">
+              <div className="flex flex-wrap items-center justify-start gap-1.5 tabular-nums w-full sm:w-auto">
                 {isSuperHead && (
                   <button
                     type="button"
@@ -1241,15 +1241,15 @@ export default function FloorQueuePage() {
             <>
               <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
                 <div className="overflow-x-auto ocs-scroll">
-                  <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
+                  <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#010440] text-white text-[11px] font-medium">
                       <tr>
-                        <th className="px-3 py-2.5 whitespace-nowrap">Slot</th>
-                        <th className="px-3 py-2.5 whitespace-nowrap">Faculty</th>
-                        <th className="px-3 py-2.5 whitespace-nowrap">Block &amp; Room</th>
-                        <th className="px-3 py-2.5 whitespace-nowrap">Batch / Work</th>
-                        <th className="px-3 py-2.5 whitespace-nowrap">Entry / Exit Status</th>
-                        <th className="px-3 py-2.5 whitespace-nowrap text-right">Action</th>
+                        <th className="px-2.5 py-2 whitespace-nowrap">Slot</th>
+                        <th className="px-2.5 py-2">Faculty</th>
+                        <th className="px-2.5 py-2">Block &amp; Room</th>
+                        <th className="px-2.5 py-2">Batch / Work</th>
+                        <th className="px-2.5 py-2">Entry / Exit Status</th>
+                        <th className="px-2.5 py-2 whitespace-nowrap text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#CCD3D9]/60">
@@ -1269,15 +1269,15 @@ export default function FloorQueuePage() {
                                 </span>
                               )}
                             </td>
-                            <td className="px-3 py-2">
-                              <div className="cell-2line max-w-[230px]">
+                            <td className="px-2.5 py-2">
+                              <div className="cell-2line max-w-[170px]">
                                 <span className="font-mono font-bold text-[#010440]">
                                   {t.faculty_code}
                                 </span>{" "}
                                 {t.faculty_name}
                               </div>
                             </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
+                            <td className="px-2.5 py-2">
                               <div>
                                 {t.building_code || "—"} · <strong>{t.room_no || "COMMON"}</strong>
                               </div>
@@ -1287,12 +1287,12 @@ export default function FloorQueuePage() {
                                 </div>
                               )}
                             </td>
-                            <td className="px-3 py-2">
-                              <div className="cell-2line max-w-[230px]">
+                            <td className="px-2.5 py-2">
+                              <div className="cell-2line max-w-[175px]">
                                 {t.batch_display || t.short_class_label || t.task_type}
                               </div>
                             </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
+                            <td className="px-2.5 py-2">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 {t.monitoring_log ? (
                                   <span

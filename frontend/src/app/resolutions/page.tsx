@@ -268,7 +268,7 @@ export default function ResolutionsPage() {
         {/* Filters */}
         <div className="card-clean rounded-md p-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           {canApprove ? (
-            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 pb-0.5 sm:pb-0">
+            <div className="flex flex-wrap items-center justify-start gap-1.5">
               {[
                 { id: "ALL", label: "All Requests" },
                 { id: "PENDING_AH", label: "Pending Review" },
@@ -318,7 +318,7 @@ export default function ResolutionsPage() {
         ) : (
           <div className="card-clean rounded-md overflow-hidden bg-white">
             <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
+              <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                 <thead className="bg-[#010440] text-white text-[11px] font-medium">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Date &amp; Slot</th>

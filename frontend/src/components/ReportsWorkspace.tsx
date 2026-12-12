@@ -809,7 +809,7 @@ export function ReportsWorkspace({
         {showTopActionRow && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           {canSwitchScope && (
-            <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start gap-1.5 pb-0.5 sm:pb-0">
+            <div className="flex flex-wrap items-center justify-start gap-1.5">
               <button
                 type="button"
                 onClick={() => setScope("ALL")}
@@ -871,7 +871,7 @@ export function ReportsWorkspace({
             )}
 
             {(canMasterPdf || canExportExcel) && (
-              <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
+              <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
                 {canMasterPdf && (
                   <button
                     type="button"
@@ -972,7 +972,7 @@ export function ReportsWorkspace({
             <span className="text-xs font-medium text-slate-600 shrink-0 whitespace-nowrap">
               <span className="hidden xl:inline sm:inline lg:hidden">Report </span>Period:
             </span>
-            <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:inline-flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto pb-0.5 sm:pb-0">
+            <div className="flex flex-wrap sm:inline-flex items-center gap-1.5 w-full sm:w-auto">
               {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
                 <button
                   key={p}
@@ -1437,7 +1437,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "all_faculty" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -1508,7 +1508,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "daily" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[1040px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
@@ -1580,7 +1580,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "weekly" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Week Cycle (Mon–Sun)</th>
@@ -1621,7 +1621,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "monthly" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[840px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Month</th>
@@ -1664,7 +1664,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "subject_summary" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[880px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Subject</th>
@@ -1705,7 +1705,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "batch_summary" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[940px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Batch / Division</th>
@@ -1748,7 +1748,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "room_utilization" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Room</th>
@@ -1796,7 +1796,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "punctuality_proxy" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[1020px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
@@ -1868,7 +1868,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "eod" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[1140px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>
@@ -1946,7 +1946,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "governance" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[1020px] text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Date</th>

@@ -301,7 +301,7 @@ export default function AnalyticsPage() {
         <div className="text-xs font-semibold text-[#010440]">
           Teacher correction approvals and formal email/PDF notices have dedicated workspaces:
         </div>
-        <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap items-center gap-2 w-full sm:w-auto pb-0.5 sm:pb-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <Link
             href="/resolutions"
             prefetch={!IS_STATIC_EXPORT}
@@ -386,7 +386,7 @@ export default function AnalyticsPage() {
             </span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[860px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] text-slate-600 font-medium text-[11px]">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Campus</th>
@@ -470,7 +470,7 @@ export default function AnalyticsPage() {
 
           {tab === "clashes" && analytics && (
             <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
+              <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -535,7 +535,7 @@ export default function AnalyticsPage() {
 
           {tab === "lowduty" && analytics && (
             <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[920px] text-xs text-left tabular-nums">
+              <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
                   <tr>
                     <th className="px-3 py-2 whitespace-nowrap">Category</th>

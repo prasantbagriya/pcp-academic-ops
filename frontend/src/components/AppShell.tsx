@@ -687,7 +687,7 @@ export function AppShell({
           )}
         </header>
 
-        <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-20 lg:pb-6">
+        <main className="flex-1 min-w-0 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-20 lg:pb-6">
           {children}
         </main>
 

@@ -2082,7 +2082,7 @@ export default function OcsMatrixPage() {
                     </span>
                   </div>
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[900px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] uppercase text-[#010440]">
                         <tr>
                           <th className="px-3 py-2 whitespace-nowrap">Time</th>

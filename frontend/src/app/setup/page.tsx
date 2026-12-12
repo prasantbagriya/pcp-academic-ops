@@ -1575,7 +1575,7 @@ export default function SetupMasterPage() {
       <div className="w-full space-y-4">
         {/* Category Tabs + Single Create Drawer Trigger */}
         <div className="card-clean rounded-md p-3 bg-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-nowrap overflow-x-auto ocs-scroll sm:flex-wrap gap-1.5 pb-0.5 sm:pb-0">
+          <div className="flex flex-wrap gap-1.5">
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -1676,7 +1676,7 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[880px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
@@ -1804,7 +1804,7 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[920px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Division Name &amp; Code</th>
@@ -1936,7 +1936,7 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[860px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
@@ -2121,7 +2121,7 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[920px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Room No.</th>
@@ -2257,7 +2257,7 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[880px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Display Name &amp; Code</th>
@@ -2387,7 +2387,7 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[960px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[620px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Task Name &amp; Code</th>
@@ -2593,7 +2593,7 @@ export default function SetupMasterPage() {
                   </div>
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
-                    <table className="w-full min-w-[960px] text-left text-xs tabular-nums">
+                    <table className="w-full min-w-[620px] lg:min-w-0 text-left text-xs tabular-nums">
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Batch &amp; Code</th>
