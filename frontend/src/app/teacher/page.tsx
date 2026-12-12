@@ -630,7 +630,7 @@ export default function TeacherPortalPage() {
                   : "border-slate-200 bg-white text-[#010440] hover:border-[#3B4FBF]/45"
               }`}
             >
-              Tomorrow (Kal)
+              Tomorrow
             </button>
             {schedule?.faculty && !schedule?.future_locked && (
               <div className="no-print flex flex-wrap items-center gap-1">
