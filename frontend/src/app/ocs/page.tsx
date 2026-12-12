@@ -2519,15 +2519,6 @@ export default function OcsMatrixPage() {
                       </option>
                     ))}
                   </select>
-                  {canManageSetup && (
-                    <div className="text-[10px] text-slate-500 mt-1">
-                      Manage Class, Recording, SMTP, AJC, TPF &amp; custom types in{" "}
-                      <Link href="/setup" className="text-[#3B4FBF] underline font-semibold">
-                        Setup → Task Types
-                      </Link>
-                      .
-                    </div>
-                  )}
                 </div>
 
                 <div>
