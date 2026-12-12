@@ -10,7 +10,7 @@ interface InfoHintProps {
 }
 
 /**
- * Compact light-colored info icon that reveals detailed helper copy on click/tap
+ * Compact light-colored info icon that reveals detailed helper copy on hover or click/tap
  * without cluttering the main workspace.
  */
 export function InfoHint({ text, label = "More info", align = "left" }: InfoHintProps) {
@@ -36,14 +36,18 @@ export function InfoHint({ text, label = "More info", align = "left" }: InfoHint
   }, [open]);
 
   return (
-    <span ref={wrapRef} className="relative inline-flex items-center align-middle">
+    <span
+      ref={wrapRef}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      className="relative inline-flex items-center align-middle"
+    >
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        title={text}
         aria-label={label}
         aria-expanded={open}
         className="p-0.5 rounded-full text-slate-400 hover:text-[#3B4FBF] hover:bg-slate-100 border-0 transition-colors inline-flex items-center justify-center"
@@ -54,7 +58,7 @@ export function InfoHint({ text, label = "More info", align = "left" }: InfoHint
       {open && (
         <span
           role="tooltip"
-          className={`absolute top-full mt-1.5 w-64 sm:w-72 p-2.5 rounded-md bg-white border border-slate-200 text-[11px] font-normal text-slate-600 leading-relaxed z-40 ${
+          className={`pointer-events-none absolute top-full mt-1.5 w-64 sm:w-72 p-2.5 rounded-md bg-white border border-slate-200 text-[11px] font-normal text-slate-600 leading-relaxed z-40 ${
             align === "right" ? "right-0" : "left-0"
           }`}
         >

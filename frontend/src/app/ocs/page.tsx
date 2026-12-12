@@ -237,6 +237,30 @@ export default function OcsMatrixPage() {
   const [selectedFloorLabel, setSelectedFloorLabel] = useState<string>("ALL");
   const [inspectingCol, setInspectingCol] = useState<MatrixColumn | null>(null);
   const [tableInfoOpen, setTableInfoOpen] = useState(false);
+  const [hoverInfoBox, setHoverInfoBox] = useState<{
+    kind: "time" | "col";
+    col?: MatrixColumn;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  const showHoverInfo = (
+    e: { currentTarget: HTMLElement },
+    kind: "time" | "col",
+    col?: MatrixColumn
+  ) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const boxWidth = 288;
+    const left =
+      typeof window !== "undefined"
+        ? Math.max(12, Math.min(window.innerWidth - boxWidth - 12, rect.left - 24))
+        : rect.left;
+    const top =
+      typeof window !== "undefined"
+        ? Math.min(window.innerHeight - 230, rect.bottom + 8)
+        : rect.bottom + 8;
+    setHoverInfoBox({ kind, col, top, left });
+  };
   const [gridSearch, setGridSearch] = useState("");
   const [debouncedGridSearch, setDebouncedGridSearch] = useState("");
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
@@ -2178,7 +2202,12 @@ export default function OcsMatrixPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto ocs-scroll max-h-[68vh]">
+          <div
+            onScroll={() => {
+              if (hoverInfoBox) setHoverInfoBox(null);
+            }}
+            className="overflow-x-auto ocs-scroll max-h-[68vh]"
+          >
             {busy ? (
               <LoadingState label="Loading OCS matrix..." compact />
             ) : !matrix || visibleColumns.length === 0 ? (
@@ -2203,9 +2232,16 @@ export default function OcsMatrixPage() {
                         <span>TIME</span>
                         <button
                           type="button"
-                          onClick={() => setTableInfoOpen(true)}
-                          className="w-[18px] h-[18px] rounded-full bg-transparent border border-white/30 hover:border-white/60 text-[10px] font-bold leading-none !text-[#CCD3D9] hover:!text-white inline-flex items-center justify-center"
-                          title="Inspect schedule overview & legend"
+                          onMouseEnter={(e) => showHoverInfo(e, "time")}
+                          onMouseLeave={() => setHoverInfoBox(null)}
+                          onFocus={(e) => showHoverInfo(e, "time")}
+                          onBlur={() => setHoverInfoBox(null)}
+                          onClick={() => {
+                            setHoverInfoBox(null);
+                            setTableInfoOpen(true);
+                          }}
+                          className="w-[18px] h-[18px] rounded-full bg-transparent border border-white/30 hover:border-white/75 text-[10px] font-bold leading-none !text-[#CCD3D9] hover:!text-white inline-flex items-center justify-center"
+                          aria-label="Inspect schedule overview & legend"
                         >
                           ?
                         </button>
@@ -2228,12 +2264,17 @@ export default function OcsMatrixPage() {
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
+                                onMouseEnter={(e) => showHoverInfo(e, "col", col)}
+                                onMouseLeave={() => setHoverInfoBox(null)}
+                                onFocus={(e) => showHoverInfo(e, "col", col)}
+                                onBlur={() => setHoverInfoBox(null)}
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  setHoverInfoBox(null);
                                   setInspectingCol(col);
                                 }}
-                                className="w-4 h-4 rounded-full bg-transparent border border-white/30 hover:border-white/60 text-[10px] font-bold leading-none !text-[#CCD3D9] hover:!text-white inline-flex items-center justify-center"
-                                title={`Inspect ${col.room_no} details`}
+                                className="w-4 h-4 rounded-full bg-transparent border border-white/30 hover:border-white/75 text-[10px] font-bold leading-none !text-[#CCD3D9] hover:!text-white inline-flex items-center justify-center"
+                                aria-label={`Inspect ${col.room_no} details`}
                               >
                                 ?
                               </button>
@@ -3365,6 +3406,114 @@ export default function OcsMatrixPage() {
           </div>
         </div>
       )}
+
+      {/* Auto-hover General Information Box for ? badges */}
+      {hoverInfoBox && (() => {
+        if (hoverInfoBox.kind === "time") {
+          return (
+            <div
+              role="tooltip"
+              style={{ top: hoverInfoBox.top, left: hoverInfoBox.left }}
+              className="pointer-events-none fixed z-50 w-72 rounded-md bg-white border border-slate-300 shadow-xl overflow-hidden text-xs"
+            >
+              <div className="px-3 py-2 bg-[#010440] text-white flex items-center justify-between gap-2">
+                <span className="font-bold">General Schedule Info</span>
+                <span className="text-[10px] font-mono text-[#CCD3D9]">{scheduleDate}</span>
+              </div>
+              <div className="p-2.5 space-y-2 text-[11px]">
+                <div className="grid grid-cols-2 gap-1.5 tabular-nums">
+                  <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
+                    <span className="text-slate-500">Total Slots:</span>{" "}
+                    <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong>
+                  </div>
+                  <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
+                    <span className="text-slate-500">Rooms:</span>{" "}
+                    <strong className="text-[#010440]">
+                      {visibleColumns.length}/{matrix?.columns.length || 0}
+                    </strong>
+                  </div>
+                  <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
+                    <span className="text-slate-500">Windows:</span>{" "}
+                    <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong>
+                  </div>
+                  <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200">
+                    <span className="text-slate-500">Clashes:</span>{" "}
+                    <strong className={clashCount > 0 ? "text-rose-700" : "text-[#010440]"}>
+                      {clashCount}
+                    </strong>
+                  </div>
+                </div>
+                <div className="text-[10px] text-slate-500 border-t border-slate-100 pt-1.5">
+                  Click any cell to edit/assign slot · Draft edits appear amber · Click{" "}
+                  <strong>?</strong> for full legend.
+                </div>
+              </div>
+            </div>
+          );
+        }
+
+        const c = hoverInfoBox.col;
+        if (!c) return null;
+        const colSlotsCount = roomSlotCounts.get(c.room_id) || 0;
+        const bldView = matrix?.buildings_floor_view?.find(
+          (b) => b.building_id === c.building_id
+        );
+        const flView = bldView?.floors.find((f) => f.floor_label === (c.floor_label || ""));
+
+        return (
+          <div
+            role="tooltip"
+            style={{ top: hoverInfoBox.top, left: hoverInfoBox.left }}
+            className="pointer-events-none fixed z-50 w-72 rounded-md bg-white border border-slate-300 shadow-xl overflow-hidden text-xs"
+          >
+            <div className="px-3 py-2 bg-[#010440] text-white flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold truncate">{c.room_no} — General Info</div>
+                <div className="text-[10px] text-[#CCD3D9] truncate">
+                  {c.campus_code ? `${c.campus_code} · ` : ""}
+                  {c.building_code} · {c.floor_label || "Unassigned Floor"}
+                </div>
+              </div>
+              <span className="px-1.5 py-0.5 rounded bg-[#3B4FBF] text-white font-mono text-[10px] shrink-0">
+                {colSlotsCount} slots
+              </span>
+            </div>
+            <div className="p-2.5 space-y-1.5 text-[11px]">
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
+                  <span className="text-slate-500 block text-[9px] uppercase">Division</span>
+                  <strong className="text-[#010440]">
+                    {c.ocs_division_name || c.ocs_division_code || "—"}
+                  </strong>
+                </div>
+                <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
+                  <span className="text-slate-500 block text-[9px] uppercase">Room Type</span>
+                  <strong className="text-[#010440]">
+                    {roomTypeNameByCode.get(c.room_type) || c.room_type}
+                  </strong>
+                </div>
+                <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
+                  <span className="text-slate-500 block text-[9px] uppercase">Primary Batch</span>
+                  <strong className="text-[#010440]">{c.primary_batch || "—"}</strong>
+                </div>
+                <div className="px-2 py-1 rounded bg-[#F6F8FA] border border-slate-200 truncate">
+                  <span className="text-slate-500 block text-[9px] uppercase">Class Label</span>
+                  <strong className="text-[#010440]">{c.primary_class || "—"}</strong>
+                </div>
+              </div>
+              {flView && flView.floor_incharges.length > 0 && (
+                <div className="px-2 py-1 rounded bg-[#99A637]/10 border border-[#99A637]/30 text-[10px] text-[#010440] truncate">
+                  <span className="font-bold">Floor Incharge:</span>{" "}
+                  {flView.floor_incharges.map((fi) => fi.name).join(", ")}
+                </div>
+              )}
+              <div className="text-[10px] text-slate-500 border-t border-slate-100 pt-1">
+                Click <strong>?</strong> for full room modal details.
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <ConfirmActionModal
         open={deleteConfirmOpen}

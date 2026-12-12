@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Building2, Clock, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Building2, Clock, Download, Plus, Search, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
-import { ApiError, apiRequest } from "@/lib/api";
+import { ApiError, apiRequest, downloadTeacherReportPdf } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -73,6 +74,7 @@ export default function FacultyDprPage() {
   const [visMode, setVisMode] = useState<"GLOBAL" | "WING_SCOPED">("GLOBAL");
   const [visCampusIds, setVisCampusIds] = useState<number[]>([]);
   const [visSaving, setVisSaving] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState<"daily" | "weekly" | "full" | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -464,6 +466,10 @@ export default function FacultyDprPage() {
                               .join(", ") || dpr.faculty.home_campus_code || "Scoped"}`
                           : "Global (All Wings)"}
                       </span>
+                      <InfoHint
+                        label="Explain Wing-Scoped vs Global"
+                        text="Global (All Wings): Teacher sabhi campuses/wings me schedule aur reports ke liye dikhte hain. Wing-Scoped: Teacher sirf listed wing(s) (jaise PARC) me hi visible aur schedulable honge — jab tak Edit Wing Access se Global na karein."
+                      />
                       {(user.is_super_admin || user.role === "ADMIN_HEAD") && (
                         <button
                           type="button"
@@ -555,34 +561,122 @@ export default function FacultyDprPage() {
                     )}
                   </div>
 
-                  {dpr.summary && (
-                    <div className="flex flex-wrap gap-2 text-xs tabular-nums">
-                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                        <div className="text-[10px] font-semibold text-[#4B71BF] uppercase">
-                          Effective Duty
-                        </div>
-                        <div className="font-bold text-[#010440] text-sm">
-                          {dpr.summary.effective_duty_hours} hrs
-                        </div>
-                      </div>
-                      <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                        <div className="text-[10px] font-semibold text-slate-500 uppercase">
-                          Overlap Cut
-                        </div>
-                        <div className="font-bold text-[#010440] text-sm">
-                          -{dpr.summary.overlap_deducted_minutes} min
-                        </div>
-                      </div>
-                      <div className="px-3 py-2 rounded-lg bg-[#99A637]/15 border border-[#99A637]/35">
-                        <div className="text-[10px] font-semibold text-[#495113] uppercase">
-                          Gap Credit
-                        </div>
-                        <div className="font-bold text-[#010440] text-sm">
-                          +{dpr.summary.gap_credit_minutes} min
-                        </div>
-                      </div>
+                  <div className="flex flex-col items-start lg:items-end gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={downloadingPdf !== null}
+                        onClick={() => {
+                          setDownloadingPdf("daily");
+                          void downloadTeacherReportPdf(
+                            date,
+                            dpr.faculty.faculty_code,
+                            dpr.faculty.id,
+                            undefined,
+                            undefined,
+                            "timetable_daily"
+                          )
+                            .catch((err) =>
+                              setFormMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to download Rectangular Daily Timetable PDF."
+                              )
+                            )
+                            .finally(() => setDownloadingPdf(null));
+                        }}
+                        title="Download 1-page printable Rectangular Daily Timetable PDF"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {downloadingPdf === "daily" ? "Preparing..." : "Daily Rect PDF"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf !== null}
+                        onClick={() => {
+                          setDownloadingPdf("weekly");
+                          void downloadTeacherReportPdf(
+                            date,
+                            dpr.faculty.faculty_code,
+                            dpr.faculty.id,
+                            undefined,
+                            undefined,
+                            "timetable_weekly"
+                          )
+                            .catch((err) =>
+                              setFormMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to download Rectangular Weekly Grid PDF."
+                              )
+                            )
+                            .finally(() => setDownloadingPdf(null));
+                        }}
+                        title="Download printable A4 Landscape Rectangular Weekly Timetable PDF"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {downloadingPdf === "weekly" ? "Preparing..." : "Weekly Rect PDF"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf !== null}
+                        onClick={() => {
+                          setDownloadingPdf("full");
+                          void downloadTeacherReportPdf(
+                            date,
+                            dpr.faculty.faculty_code,
+                            dpr.faculty.id,
+                            undefined,
+                            undefined,
+                            "full"
+                          )
+                            .catch((err) =>
+                              setFormMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to download Full DPR PDF."
+                              )
+                            )
+                            .finally(() => setDownloadingPdf(null));
+                        }}
+                        title="Download Complete DPR, Notices & Compliance Audit PDF"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
+                      >
+                        {downloadingPdf === "full" ? "Preparing..." : "Full PDF"}
+                      </button>
                     </div>
-                  )}
+
+                    {dpr.summary && (
+                      <div className="flex flex-wrap gap-2 text-xs tabular-nums">
+                        <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                          <div className="text-[10px] font-semibold text-[#4B71BF] uppercase">
+                            Effective Duty
+                          </div>
+                          <div className="font-bold text-[#010440] text-sm">
+                            {dpr.summary.effective_duty_hours} hrs
+                          </div>
+                        </div>
+                        <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                          <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                            Overlap Cut
+                          </div>
+                          <div className="font-bold text-[#010440] text-sm">
+                            -{dpr.summary.overlap_deducted_minutes} min
+                          </div>
+                        </div>
+                        <div className="px-3 py-2 rounded-lg bg-[#99A637]/15 border border-[#99A637]/35">
+                          <div className="text-[10px] font-semibold text-[#495113] uppercase">
+                            Gap Credit
+                          </div>
+                          <div className="font-bold text-[#010440] text-sm">
+                            +{dpr.summary.gap_credit_minutes} min
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Shift Timeline Ruler */}
