@@ -1424,65 +1424,6 @@ export default function OcsMatrixPage() {
           <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() =>
-                  void downloadOcsMasterPdf({
-                    date: scheduleDate,
-                    divisionId: selectedDivId,
-                    campusId: user.wing_restricted_campus_id
-                      ? String(user.wing_restricted_campus_id)
-                      : selectedCampusFilter,
-                    buildingCode: selectedBuildingCode,
-                    floorLabel: selectedFloorLabel,
-                  }).catch((err) =>
-                    setStatusBanner({
-                      type: "err",
-                      text: err instanceof Error ? err.message : "Failed to download OCS Master PDF.",
-                    })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 hover:border-[#3B4FBF] bg-[#EEF2FF] text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                OCS PDF
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  void downloadOcsMasterExcel({
-                    date: scheduleDate,
-                    divisionId: selectedDivId,
-                    campusId: user.wing_restricted_campus_id
-                      ? String(user.wing_restricted_campus_id)
-                      : selectedCampusFilter,
-                    buildingCode: selectedBuildingCode,
-                    floorLabel: selectedFloorLabel,
-                  }).catch((err) =>
-                    setStatusBanner({
-                      type: "err",
-                      text: err instanceof Error ? err.message : "Failed to download OCS Excel.",
-                    })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#99A637]/60 hover:border-[#99A637] bg-[#99A637]/15 text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
-                OCS Excel
-              </button>
-
-              {viewMode === "pdf" && (
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                  Print Sheet
-                </button>
-              )}
-
-              <button
-                type="button"
                 onClick={handleQuickCopySet}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile ${
                   copiedQuick
@@ -1563,6 +1504,70 @@ export default function OcsMatrixPage() {
                         ? "· All Divisions"
                         : `· ${matrix?.division?.name || ""}`}
                     </span>
+                    <div className="no-print flex flex-wrap items-center gap-1.5 sm:pl-2 sm:border-l sm:border-[#010440]/20">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void downloadOcsMasterPdf({
+                            date: scheduleDate,
+                            divisionId: selectedDivId,
+                            campusId: user.wing_restricted_campus_id
+                              ? String(user.wing_restricted_campus_id)
+                              : selectedCampusFilter,
+                            buildingCode: selectedBuildingCode,
+                            floorLabel: selectedFloorLabel,
+                          }).catch((err) =>
+                            setStatusBanner({
+                              type: "err",
+                              text:
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to download OCS Master PDF.",
+                            })
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#010440]/25 hover:border-[#3B4FBF] bg-white hover:bg-[#F6F8FA] text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        OCS PDF
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void downloadOcsMasterExcel({
+                            date: scheduleDate,
+                            divisionId: selectedDivId,
+                            campusId: user.wing_restricted_campus_id
+                              ? String(user.wing_restricted_campus_id)
+                              : selectedCampusFilter,
+                            buildingCode: selectedBuildingCode,
+                            floorLabel: selectedFloorLabel,
+                          }).catch((err) =>
+                            setStatusBanner({
+                              type: "err",
+                              text:
+                                err instanceof Error
+                                  ? err.message
+                                  : "Failed to download OCS Excel.",
+                            })
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#010440]/25 hover:border-[#495113] bg-white hover:bg-[#F6F8FA] text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
+                        OCS Excel
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#010440]/25 hover:border-[#3B4FBF] bg-white hover:bg-[#F6F8FA] text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        Print Sheet
+                      </button>
+                    </div>
                   </div>
                 </div>
 
