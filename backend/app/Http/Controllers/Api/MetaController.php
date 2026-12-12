@@ -57,6 +57,7 @@ final class MetaController extends Controller
                     'effective_lunch_window_start' => $eff['lunch_window_start'],
                     'effective_lunch_window_end' => $eff['lunch_window_end'],
                     'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                    'effective_cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                     'effective_lunch_break_late_alert_minutes' => $eff['lunch_break_late_alert_minutes'],
                     'is_wing_policy_override' => $eff['is_wing_override'],
                 ]);
@@ -172,6 +173,7 @@ final class MetaController extends Controller
 
         $todayIst = now('Asia/Kolkata')->toDateString();
         $datesQuery = FacultyDprTask::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->select('schedule_date');
         if (! $user->hasPermission('ocs_scheduler')) {
             DateFilter::lte($datesQuery, 'schedule_date', $todayIst);

@@ -1449,7 +1449,7 @@ export default function SetupMasterPage() {
     return <LoadingState label="Loading Master Topology Setup..." />;
   }
 
-  const isSuperAdmin = user.role === "ADMIN_HEAD";
+  const isSuperAdmin = Boolean(user.is_super_admin || user.role === "ADMIN_HEAD");
 
   const tabs: Array<{
     id: SetupTab;

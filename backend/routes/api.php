@@ -68,6 +68,11 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
 
         // OCS Timetable Scheduler
+        Route::middleware('perm:ocs_scheduler,reports_all_faculty,audit_alerts')->group(function (): void {
+            Route::get('/ocs/master-pdf', [OcsMatrixController::class, 'masterPdf']);
+            Route::get('/ocs/export-excel', [OcsMatrixController::class, 'exportExcel']);
+        });
+
         Route::middleware('perm:ocs_scheduler')->group(function (): void {
             Route::get('/ocs/matrix', [OcsMatrixController::class, 'matrix']);
             Route::get('/ocs/text-set', [OcsMatrixController::class, 'textSet']);
@@ -129,7 +134,7 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/dpr-tasks/{task}', [FacultyDprController::class, 'destroyTask']);
         });
         Route::get('/faculty/{faculty}/report-pdf', [ResolutionAndNoticeController::class, 'facultyReportPdf'])
-            ->middleware('perm:reports_all_faculty,notices_dispatch,resolutions_approval,faculty_dpr');
+            ->middleware('perm:reports_all_faculty,notices_dispatch,resolutions_approval,faculty_dpr,ocs_scheduler');
 
         // Executive Audit, Clashes & Legacy Imports
         Route::middleware('perm:audit_alerts')->group(function (): void {
@@ -184,7 +189,9 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/notices', [TeacherPortalController::class, 'notices'])
                 ->middleware('perm:notices_self,notices_dispatch,teacher_portal');
             Route::get('/report-pdf', [TeacherPortalController::class, 'downloadReportPdf'])
-                ->middleware('perm:notices_self,reports_self,notices_dispatch,teacher_portal');
+                ->middleware('perm:notices_self,reports_self,notices_dispatch,teacher_portal,ocs_scheduler,faculty_dpr');
+            Route::get('/weekly-grid', [TeacherPortalController::class, 'weeklyGrid'])
+                ->middleware('perm:teacher_portal,faculty_dpr,ocs_scheduler,resolutions_approval,reports_self');
             Route::post('/dpr-tasks/{task}/eod', [TeacherPortalController::class, 'submitEod'])
                 ->middleware('perm:teacher_portal');
             Route::post('/eod-report', [TeacherPortalController::class, 'submitDailyReport'])

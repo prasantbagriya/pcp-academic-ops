@@ -55,7 +55,16 @@ final class FloorMonitoringController extends Controller
         $includeCompleted = filter_var($request->query('include_completed', false), FILTER_VALIDATE_BOOLEAN);
         $isFloorViewer = $user->isFloorIncharge() && ! $user->isAdminHead();
         $isBuildingViewer = $user->isBuildingIncharge() && ! $user->isAdminHead();
+        $wingCampusId = $user->wingRestrictedCampusId();
         $allowedBuildingIds = $isBuildingViewer ? $user->assignedBuildingIds() : null;
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+
+        if ($wingCampusId !== null && ! $isBuildingViewer && $requestedCampusId !== null && ! $user->isVisibleInCampus($requestedCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
 
         if ($isBuildingViewer && $requestedBuildingId !== null && ! in_array($requestedBuildingId, $allowedBuildingIds ?? [], true)) {
             return response()->json([
@@ -66,7 +75,7 @@ final class FloorMonitoringController extends Controller
 
         $campusId = $isFloorViewer
             ? $user->campus_id
-            : ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
+            : ($isBuildingViewer ? $requestedCampusId : ($wingCampusId ?? $requestedCampusId));
 
         $lockedBuildingId = $isFloorViewer ? $user->assigned_building_id : null;
         $lockedFloorLabel = ($isFloorViewer && $user->assigned_floor !== null && trim($user->assigned_floor) !== '')
@@ -1150,6 +1159,17 @@ final class FloorMonitoringController extends Controller
             : null;
         $buildingId = $validated['building_id'] ?? $task?->building_id ?? $targetFloorUser->assigned_building_id;
 
+        $wingCampusId = $actor->wingRestrictedCampusId();
+        if ($wingCampusId !== null && $buildingId !== null) {
+            $bldCampusId = Building::query()->whereKey($buildingId)->value('campus_id');
+            if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can issue floor warnings only inside their assigned wing.',
+                ], 403);
+            }
+        }
+
         if ($actor->isBuildingIncharge() && ! $actor->isAdminHead()) {
             $allowed = $actor->assignedBuildingIds();
             if ($buildingId === null || ! in_array((int) $buildingId, $allowed, true)) {
@@ -1385,6 +1405,13 @@ final class FloorMonitoringController extends Controller
 
     private function authorizeTaskScope(User $user, FacultyDprTask $task): ?JsonResponse
     {
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ! $user->isAdminHead() && ! $user->isBuildingIncharge() && ! $user->isVisibleInCampus((int) $task->campus_id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
         if ($user->isBuildingIncharge() && ! $user->isAdminHead()) {
             $allowedBuildings = $user->assignedBuildingIds();
             if (! in_array((int) $task->building_id, $allowedBuildings, true)) {

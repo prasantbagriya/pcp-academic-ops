@@ -13,8 +13,10 @@ import {
   Download,
   Flag,
   History,
+  LayoutGrid,
   Lock,
   MapPin,
+  Printer,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -97,6 +99,47 @@ interface TeacherScheduleResponse {
   alerts: NotificationLogItem[];
 }
 
+interface WeeklyRectGridData {
+  days: Array<{
+    date: string;
+    day: string;
+    short_day: string;
+    tasks_count: number;
+    scheduled_hours: number;
+  }>;
+  rows: Array<
+    | {
+        row_type: "LUNCH_BREAK";
+        time_key: string;
+        label: string;
+      }
+    | {
+        row_type: "SLOT";
+        time_key: string;
+        cells: Record<
+          string,
+          Array<{
+            id: number;
+            campus_code: string | null;
+            building_code: string | null;
+            room_no: string | null;
+            floor_label: string | null;
+            batch_display: string | null;
+            short_class_label: string | null;
+            subject: string | null;
+            task_type: string;
+            task_label: string;
+            task_color: string | null;
+          }>
+        >;
+      }
+  >;
+  lunch_window: string;
+  wings: string[];
+  total_tasks: number;
+  total_scheduled_hours: number;
+}
+
 interface DraftEodEntry {
   dpr_task_id: number;
   eod_status: EodStatus;
@@ -148,7 +191,7 @@ export default function TeacherPortalPage() {
   const { user, loading } = useAuthGuard({
     permissions: ["teacher_portal", "faculty_dpr", "ocs_scheduler"],
   });
-  const [tab, setTab] = useState<"schedule" | "eod" | "history">("schedule");
+  const [tab, setTab] = useState<"schedule" | "weekly_grid" | "eod" | "history">("schedule");
   const todayIst = getTodayIstYmd();
   const tomorrowIst = shiftDateYmd(todayIst, 1);
   const [date, setDate] = useState(() => getTodayIstYmd());
@@ -156,6 +199,7 @@ export default function TeacherPortalPage() {
   const [previewFacultyId, setPreviewFacultyId] = useState<number>(0);
 
   const [schedule, setSchedule] = useState<TeacherScheduleResponse | null>(null);
+  const [weeklyGrid, setWeeklyGrid] = useState<WeeklyRectGridData | null>(null);
   const [historyDays, setHistoryDays] = useState<TeacherHistoryDay[]>([]);
   const [historyWeeks, setHistoryWeeks] = useState<TeacherHistoryWeek[]>([]);
   const [busy, setBusy] = useState(false);
@@ -229,7 +273,7 @@ export default function TeacherPortalPage() {
       return;
     }
     Promise.resolve().then(() => {
-      if (t === "history" || t === "schedule" || t === "eod") {
+      if (t === "history" || t === "schedule" || t === "eod" || t === "weekly_grid") {
         setTab(t);
       }
       if (d) {
@@ -265,7 +309,7 @@ export default function TeacherPortalPage() {
     try {
       const fidParam =
         canPreviewFaculty && previewFacultyId > 0 ? `?faculty_id=${previewFacultyId}` : "";
-      const [schedRes, histRes] = await Promise.all([
+      const [schedRes, histRes, gridRes] = await Promise.all([
         apiRequest<{ success: boolean; data: TeacherScheduleResponse }>(
           `/teacher/schedule?date=${encodeURIComponent(date)}${facultyQuerySuffix}`
         ),
@@ -276,9 +320,18 @@ export default function TeacherPortalPage() {
             weekly_summaries: TeacherHistoryWeek[];
           };
         }>(`/teacher/history${fidParam}`),
+        apiRequest<{
+          success: boolean;
+          data: {
+            weekly_rect_grid?: WeeklyRectGridData;
+          };
+        }>(`/teacher/weekly-grid?date=${encodeURIComponent(date)}${facultyQuerySuffix}`).catch(
+          () => ({ success: false, data: { weekly_rect_grid: undefined } })
+        ),
       ]);
 
       setSchedule(schedRes.data);
+      setWeeklyGrid(gridRes.data?.weekly_rect_grid || null);
       const nextDrafts: Record<number, DraftEodEntry> = {};
       for (const task of schedRes.data.tasks || []) {
         if (task.task_type === "LUNCH_BREAK") continue;
@@ -580,20 +633,61 @@ export default function TeacherPortalPage() {
               Tomorrow (Kal)
             </button>
             {schedule?.faculty && !schedule?.future_locked && (
-              <button
-                type="button"
-                onClick={() =>
-                  void downloadTeacherReportPdf(
-                    date,
-                    schedule.faculty.faculty_code,
-                    canPreviewFaculty ? schedule.faculty.id : undefined
-                  )
-                }
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" />
-                PDF
-              </button>
+              <div className="no-print flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadTeacherReportPdf(
+                      date,
+                      schedule.faculty.faculty_code,
+                      canPreviewFaculty ? schedule.faculty.id : undefined,
+                      undefined,
+                      undefined,
+                      "timetable_daily"
+                    )
+                  }
+                  title="Download 1-page printable rectangular Daily Timetable PDF"
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Day PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadTeacherReportPdf(
+                      date,
+                      schedule.faculty.faculty_code,
+                      canPreviewFaculty ? schedule.faculty.id : undefined,
+                      undefined,
+                      undefined,
+                      "timetable_weekly"
+                    )
+                  }
+                  title="Download printable A4 Landscape Mon–Sat Weekly Rectangular Grid PDF"
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Week Grid PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadTeacherReportPdf(
+                      date,
+                      schedule.faculty.faculty_code,
+                      canPreviewFaculty ? schedule.faculty.id : undefined,
+                      undefined,
+                      undefined,
+                      "full"
+                    )
+                  }
+                  title="Download Complete DPR, Notices & Resolution Audit PDF"
+                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile shrink-0"
+                >
+                  Full PDF
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -693,6 +787,12 @@ export default function TeacherPortalPage() {
               icon: <CalendarDays className="w-3.5 h-3.5 shrink-0" />,
               active: tab === "schedule",
               onClick: () => setTab("schedule"),
+            },
+            {
+              label: "Weekly Grid",
+              icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+              active: tab === "weekly_grid",
+              onClick: () => setTab("weekly_grid"),
             },
             {
               label: `EOD (${eodDoneCount}/${reportableTasks.length})`,
@@ -1758,6 +1858,166 @@ export default function TeacherPortalPage() {
               </>
             )}
           </form>
+        )}
+
+        {/* TAB: WEEKLY RECTANGULAR GRID */}
+        {tab === "weekly_grid" && (
+          <div className="space-y-3">
+            <div className="card-clean rounded-md overflow-hidden bg-white">
+              <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs sm:text-sm font-bold">
+                    Weekly Rectangular Timetable — {schedule?.window?.week_label || date}
+                  </div>
+                  <div className="text-[11px] text-[#CCD3D9]">
+                    {activeFacultyCode} · {activeFacultyName} · Wing Lunch Window:{" "}
+                    <strong className="text-[#99A637]">
+                      {weeklyGrid?.lunch_window || schedule?.daily_pattern?.lunch_window || "13:00–13:40"}
+                    </strong>{" "}
+                    · {weeklyGrid?.total_tasks ?? 0} periods ({formatDurationHours(weeklyGrid?.total_scheduled_hours ?? 0)})
+                  </div>
+                </div>
+                <div className="no-print flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-white/25 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Print Grid
+                  </button>
+                  {schedule?.faculty && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadTeacherReportPdf(
+                          date,
+                          schedule.faculty.faculty_code,
+                          canPreviewFaculty ? schedule.faculty.id : undefined,
+                          undefined,
+                          undefined,
+                          "timetable_weekly"
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download Week PDF
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {!weeklyGrid || weeklyGrid.rows.length === 0 ? (
+                <div className="p-10 text-center text-xs text-slate-500">
+                  No scheduled classes found across this Monday–Sunday week ({schedule?.window?.week_label || date}).
+                </div>
+              ) : (
+                <div className="overflow-x-auto ocs-scroll">
+                  <table className="w-full min-w-[920px] border-collapse text-xs tabular-nums">
+                    <thead>
+                      <tr className="bg-[#3B4FBF] text-white">
+                        <th className="sticky left-0 z-10 bg-[#010440] border-b border-r border-white/15 px-3 py-2 text-left font-mono w-[108px]">
+                          TIME SLOT
+                        </th>
+                        {weeklyGrid.days.map((day) => (
+                          <th
+                            key={day.date}
+                            className={`border-b border-r border-white/15 px-2.5 py-2 text-left min-w-[136px] ${
+                              day.date === date ? "bg-[#010440]" : ""
+                            }`}
+                          >
+                            <div className="font-bold">{day.short_day}</div>
+                            <div className="text-[10px] font-normal text-slate-200">
+                              {day.date} · {day.tasks_count} cl ({formatDurationHours(day.scheduled_hours)})
+                            </div>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {weeklyGrid.rows.map((row, idx) => {
+                        if (row.row_type === "LUNCH_BREAK") {
+                          return (
+                            <tr key={`lunch-${idx}`} className="bg-amber-50/95">
+                              <td className="sticky left-0 z-10 bg-amber-100 border-b border-r border-amber-300 px-3 py-2 font-mono font-bold text-amber-950 whitespace-nowrap">
+                                {row.time_key}
+                              </td>
+                              <td
+                                colSpan={weeklyGrid.days.length}
+                                className="border-b border-amber-300 px-4 py-2 text-center font-bold text-amber-950 tracking-wide"
+                              >
+                                {row.label}
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return (
+                          <tr key={row.time_key} className="hover:bg-[#F6F8FA]/50">
+                            <td className="sticky left-0 z-10 bg-[#F6F8FA] border-b border-r border-slate-200 px-3 py-2 font-mono font-bold text-[#010440] align-top whitespace-nowrap">
+                              {row.time_key}
+                            </td>
+                            {weeklyGrid.days.map((day) => {
+                              const items = row.cells[day.date] || [];
+                              return (
+                                <td
+                                  key={`${row.time_key}-${day.date}`}
+                                  className="border-b border-r border-slate-200 p-1.5 align-top"
+                                >
+                                  {items.length === 0 ? (
+                                    <span className="text-slate-300 text-[11px]">—</span>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      {items.map((item) => {
+                                        const cTok = resolveTaskColorTokens(
+                                          item.task_type,
+                                          item.task_color
+                                        );
+                                        return (
+                                          <div
+                                            key={item.id}
+                                            style={{
+                                              backgroundColor: cTok.cardBg,
+                                              borderColor: cTok.cardBorder,
+                                            }}
+                                            className="p-1.5 rounded-[4px] border text-[#010440]"
+                                          >
+                                            <div className="font-bold text-[11px] truncate">
+                                              {item.subject || item.task_label}
+                                            </div>
+                                            {item.batch_display && (
+                                              <div className="text-[10px] font-medium text-slate-700 truncate">
+                                                {item.batch_display}
+                                              </div>
+                                            )}
+                                            <div className="text-[10px] text-slate-600 truncate">
+                                              {[
+                                                item.campus_code,
+                                                item.building_code,
+                                                item.room_no,
+                                                item.floor_label,
+                                              ]
+                                                .filter(Boolean)
+                                                .join(" · ")}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
         {/* TAB 3: PAST HISTORY (DAILY & WEEKLY ARCHIVE) */}

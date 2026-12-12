@@ -237,14 +237,62 @@ export async function downloadTeacherReportPdf(
   facultyCode = "REPORT",
   facultyId?: number,
   dateFrom?: string,
-  dateTo?: string
+  dateTo?: string,
+  layout: "full" | "timetable_daily" | "timetable_weekly" = "full"
 ): Promise<void> {
   const qs = new URLSearchParams({ date });
   if (dateFrom) qs.set("date_from", dateFrom);
   if (dateTo) qs.set("date_to", dateTo);
+  if (layout && layout !== "full") qs.set("layout", layout);
   const basePath = facultyId ? `/faculty/${facultyId}/report-pdf` : "/teacher/report-pdf";
   const tag = dateFrom && dateTo && dateFrom !== dateTo ? `${dateFrom}_to_${dateTo}` : date;
-  return downloadAuthorizedFile(`${basePath}?${qs.toString()}`, `PCP_Report_${facultyCode}_${tag}.pdf`);
+  const prefix =
+    layout === "timetable_daily"
+      ? "PCP_Timetable_Daily"
+      : layout === "timetable_weekly"
+      ? "PCP_Timetable_Weekly"
+      : "PCP_Report";
+  return downloadAuthorizedFile(`${basePath}?${qs.toString()}`, `${prefix}_${facultyCode}_${tag}.pdf`);
+}
+
+export async function downloadOcsMasterPdf(params: {
+  date: string;
+  divisionId?: string;
+  campusId?: string;
+  buildingCode?: string;
+  floorLabel?: string;
+}): Promise<void> {
+  const qs = new URLSearchParams({ date: params.date, mode: "full" });
+  if (params.divisionId && params.divisionId !== "ALL") {
+    qs.set("division_id", params.divisionId);
+  } else {
+    qs.set("division_id", "ALL");
+    qs.set("all", "1");
+  }
+  if (params.campusId && params.campusId !== "ALL") qs.set("campus_id", params.campusId);
+  if (params.buildingCode && params.buildingCode !== "ALL") qs.set("building_code", params.buildingCode);
+  if (params.floorLabel && params.floorLabel !== "ALL") qs.set("floor_label", params.floorLabel);
+  return downloadAuthorizedFile(`/ocs/master-pdf?${qs.toString()}`, `PCP_OCS_Master_Sheet_${params.date}.pdf`);
+}
+
+export async function downloadOcsMasterExcel(params: {
+  date: string;
+  divisionId?: string;
+  campusId?: string;
+  buildingCode?: string;
+  floorLabel?: string;
+}): Promise<void> {
+  const qs = new URLSearchParams({ date: params.date, mode: "full" });
+  if (params.divisionId && params.divisionId !== "ALL") {
+    qs.set("division_id", params.divisionId);
+  } else {
+    qs.set("division_id", "ALL");
+    qs.set("all", "1");
+  }
+  if (params.campusId && params.campusId !== "ALL") qs.set("campus_id", params.campusId);
+  if (params.buildingCode && params.buildingCode !== "ALL") qs.set("building_code", params.buildingCode);
+  if (params.floorLabel && params.floorLabel !== "ALL") qs.set("floor_label", params.floorLabel);
+  return downloadAuthorizedFile(`/ocs/export-excel?${qs.toString()}`, `PCP_OCS_Master_${params.date}.xlsx`);
 }
 
 export async function downloadReportCsv(

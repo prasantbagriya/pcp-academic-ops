@@ -13,6 +13,7 @@ final class OperationalPolicy extends Model
         'lunch_window_start',
         'lunch_window_end',
         'mid_break_max_minutes',
+        'cross_wing_transit_max_minutes',
         'lunch_break_late_alert_minutes',
         'single_class_late_flag_minutes',
         'weekly_late_days_threshold',
@@ -26,6 +27,7 @@ final class OperationalPolicy extends Model
     {
         return [
             'mid_break_max_minutes' => 'integer',
+            'cross_wing_transit_max_minutes' => 'integer',
             'lunch_break_late_alert_minutes' => 'integer',
             'single_class_late_flag_minutes' => 'integer',
             'weekly_late_days_threshold' => 'integer',
@@ -46,6 +48,7 @@ final class OperationalPolicy extends Model
             'lunch_window_start' => '13:00',
             'lunch_window_end' => '13:40',
             'mid_break_max_minutes' => 40,
+            'cross_wing_transit_max_minutes' => 20,
             'lunch_break_late_alert_minutes' => 5,
             'single_class_late_flag_minutes' => 5,
             'weekly_late_days_threshold' => 3,

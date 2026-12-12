@@ -186,7 +186,13 @@ final class ProfileController extends Controller
                 ], 403);
             }
 
-            $faculty = Faculty::query()->findOrFail($id);
+            $faculty = Faculty::query()->with(['campusAssignments'])->findOrFail($id);
+            if ($wingCampusId !== null && $viewer->faculty?->id !== $id && ! $faculty->isVisibleInCampus($wingCampusId)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot view faculty profiles scoped outside their assigned wing.',
+                ], 403);
+            }
 
             return response()->json([
                 'success' => true,
@@ -261,8 +267,7 @@ final class ProfileController extends Controller
             if (
                 $wingCampusId !== null
                 && $actor->id !== $targetUser->id
-                && ! $targetUser->isTeacher()
-                && (int) $targetUser->campus_id !== $wingCampusId
+                && ! $targetUser->isVisibleInCampus($wingCampusId)
             ) {
                 return response()->json([
                     'success' => false,
@@ -271,12 +276,23 @@ final class ProfileController extends Controller
             }
             $targetFaculty = $targetUser->faculty;
         } elseif ($kind === 'faculty') {
-            $targetFaculty = Faculty::query()->with('user')->findOrFail($id);
+            $targetFaculty = Faculty::query()->with(['user', 'campusAssignments'])->findOrFail($id);
             $targetUser = $targetFaculty->user;
             if ($targetUser?->isSupportOwner() && ! $actor->isSupportOwner()) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Support Owner account is outside institute user management.',
+                ], 403);
+            }
+            $wingCampusId = $actor->wingRestrictedCampusId();
+            if (
+                $wingCampusId !== null
+                && $actor->faculty?->id !== $targetFaculty->id
+                && ! $targetFaculty->isVisibleInCampus($wingCampusId)
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot update faculty profiles scoped outside their assigned wing.',
                 ], 403);
             }
         } else {

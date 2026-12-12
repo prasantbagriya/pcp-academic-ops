@@ -63,10 +63,12 @@ final class FloorAccountabilityReportService
         }
 
         $isAdminViewer = $viewer->isSuperAdmin() || $viewer->hasPermission('reports_all_faculty', 'audit_alerts');
-        $wingCampusId = $isAdminViewer ? $viewer->wingRestrictedCampusId() : null;
-        $effectiveCampusId = $wingCampusId ?? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null);
+        $wingCampusId = $viewer->wingRestrictedCampusId();
         $isBuildingViewer = ! $isAdminViewer && ($viewer->isBuildingIncharge() || $viewer->hasPermission('building_incharge'));
         $isFloorViewer = ! $isAdminViewer && ! $isBuildingViewer;
+        $effectiveCampusId = ($isBuildingViewer && $viewer->isBuildingIncharge() && $viewer->assignedBuildingIds() !== [])
+            ? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null)
+            : ($wingCampusId ?? (($campusFilterId !== null && $campusFilterId > 0) ? $campusFilterId : null));
 
         $floorUsers = User::query()
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus'])
@@ -88,12 +90,17 @@ final class FloorAccountabilityReportService
 
         $allowedBuildingIds = null;
         if ($isBuildingViewer) {
-            $allowedBuildingIds = $viewer->assignedBuildingIds();
-            if ($buildingFilterId !== null && $buildingFilterId > 0) {
-                $allowedBuildingIds = in_array($buildingFilterId, $allowedBuildingIds, true)
-                    ? [$buildingFilterId]
-                    : [-1];
-            } elseif ($allowedBuildingIds === []) {
+            $assignedIds = $viewer->assignedBuildingIds();
+            if ($assignedIds !== []) {
+                $allowedBuildingIds = $assignedIds;
+                if ($buildingFilterId !== null && $buildingFilterId > 0) {
+                    $allowedBuildingIds = in_array($buildingFilterId, $allowedBuildingIds, true)
+                        ? [$buildingFilterId]
+                        : [-1];
+                }
+            } elseif ($wingCampusId !== null && $viewer->role !== UserRole::BUILDING_INCHARGE) {
+                $allowedBuildingIds = ($buildingFilterId !== null && $buildingFilterId > 0) ? [$buildingFilterId] : null;
+            } else {
                 $allowedBuildingIds = [-1];
             }
         } elseif ($buildingFilterId !== null && $buildingFilterId > 0) {

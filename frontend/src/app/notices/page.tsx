@@ -180,20 +180,65 @@ export default function NoticesPage() {
           <div className="card-clean rounded-md p-4 bg-white flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-[#010440]">
-                Complete Daily, Weekly &amp; Notices PDF Report
+                Download Printable Rectangular Timetable &amp; Complete Notices PDF
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Includes daily DPR timetable, Monday–Sunday summary, submitted resolutions, and all official notices.
+                Choose a 1-page rectangular daily timetable, Mon–Sat weekly grid with lunch windows, or full DPR &amp; notices audit PDF.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void downloadTeacherReportPdf(date, user.faculty?.faculty_code || "REPORT")}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap shrink-0 btn-tactile"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              Download PDF ({date})
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadTeacherReportPdf(
+                    date,
+                    user.faculty?.faculty_code || "TIMETABLE",
+                    undefined,
+                    undefined,
+                    undefined,
+                    "timetable_daily"
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                Day Timetable PDF
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadTeacherReportPdf(
+                    date,
+                    user.faculty?.faculty_code || "TIMETABLE",
+                    undefined,
+                    undefined,
+                    undefined,
+                    "timetable_weekly"
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                Week Grid PDF
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadTeacherReportPdf(
+                    date,
+                    user.faculty?.faculty_code || "REPORT",
+                    undefined,
+                    undefined,
+                    undefined,
+                    "full"
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                Full Audit PDF
+              </button>
+            </div>
           </div>
         )}
 

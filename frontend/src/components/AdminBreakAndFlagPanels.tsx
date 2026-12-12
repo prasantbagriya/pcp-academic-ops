@@ -35,11 +35,15 @@ export function AdminWingBreakReportPanel({
           <Building2 className="w-4 h-4 shrink-0 text-[#3B4FBF] mt-0.5" />
           <div>
             <strong>Admin Cross-Wing &amp; Mid-Break Working Hours Report:</strong>{" "}
-            Pre-lunch free gaps (before{" "}
+            Same-wing free gaps before{" "}
             <span className="font-mono font-semibold">
               {analysis.policy?.lunch_window.split("–")[0] || "13:00"}
+            </span>{" "}
+            receive <strong>0m</strong> credit; cross-wing transitions between continuous lectures earn decided transit credit up to{" "}
+            <span className="font-mono font-semibold text-[#3B4FBF]">
+              {analysis.policy?.cross_wing_transit_max_minutes ?? 20}m
             </span>
-            ) receive <strong>0m</strong> credit. Mid-shift / lunch breaks between two lectures up to{" "}
+            , and mid-shift / lunch breaks up to{" "}
             <span className="font-mono font-semibold text-[#3B4FBF]">
               {analysis.policy?.mid_break_max_minutes ?? 40}m
             </span>{" "}
@@ -154,6 +158,11 @@ export function AdminWingBreakReportPanel({
                   </td>
                   <td className="px-3 py-2 text-center font-bold text-[#495113]">
                     +{formatDurationMinutes(r.mid_break_working_minutes)}
+                    {(r.cross_wing_transit_minutes ?? 0) > 0 && (
+                      <div className="text-[10px] font-medium text-[#3B4FBF]">
+                        ({formatDurationMinutes(r.cross_wing_transit_minutes ?? 0)} transit)
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-center font-semibold text-rose-700">
                     {formatDurationMinutes(r.excess_uncredited_minutes)}

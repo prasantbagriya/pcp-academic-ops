@@ -39,10 +39,18 @@ final class SettingsAndGovernanceController extends Controller
 
     public function updateSettings(Request $request): JsonResponse
     {
+        if (! $request->user()->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can modify institutional or wing policy thresholds.',
+            ], 403);
+        }
+
         $data = $request->validate([
             'lunch_window_start' => ['required', 'date_format:H:i'],
             'lunch_window_end' => ['required', 'date_format:H:i', 'after:lunch_window_start'],
             'mid_break_max_minutes' => ['required', 'integer', 'min:0', 'max:180'],
+            'cross_wing_transit_max_minutes' => ['sometimes', 'integer', 'min:0', 'max:120'],
             'lunch_break_late_alert_minutes' => ['required', 'integer', 'min:1', 'max:60'],
             'single_class_late_flag_minutes' => ['required', 'integer', 'min:1', 'max:60'],
             'weekly_late_days_threshold' => ['required', 'integer', 'min:1', 'max:7'],
@@ -54,6 +62,7 @@ final class SettingsAndGovernanceController extends Controller
             'wing_policies.*.lunch_window_start' => ['nullable', 'date_format:H:i'],
             'wing_policies.*.lunch_window_end' => ['nullable', 'date_format:H:i'],
             'wing_policies.*.mid_break_max_minutes' => ['nullable', 'integer', 'min:0', 'max:180'],
+            'wing_policies.*.cross_wing_transit_max_minutes' => ['nullable', 'integer', 'min:0', 'max:120'],
             'wing_policies.*.lunch_break_late_alert_minutes' => ['nullable', 'integer', 'min:1', 'max:60'],
         ]);
 
@@ -83,6 +92,9 @@ final class SettingsAndGovernanceController extends Controller
                 'lunch_window_start' => $data['lunch_window_start'],
                 'lunch_window_end' => $data['lunch_window_end'],
                 'mid_break_max_minutes' => (int) $data['mid_break_max_minutes'],
+                'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $data)
+                    ? (int) $data['cross_wing_transit_max_minutes']
+                    : ($policy->cross_wing_transit_max_minutes ?? 20),
                 'lunch_break_late_alert_minutes' => (int) $data['lunch_break_late_alert_minutes'],
                 'single_class_late_flag_minutes' => (int) $data['single_class_late_flag_minutes'],
                 'weekly_late_days_threshold' => (int) $data['weekly_late_days_threshold'],
@@ -106,6 +118,9 @@ final class SettingsAndGovernanceController extends Controller
                     'lunch_window_end' => $wp['lunch_window_end'] ?: null,
                     'mid_break_max_minutes' => array_key_exists('mid_break_max_minutes', $wp) && $wp['mid_break_max_minutes'] !== null
                         ? (int) $wp['mid_break_max_minutes']
+                        : null,
+                    'cross_wing_transit_max_minutes' => array_key_exists('cross_wing_transit_max_minutes', $wp) && $wp['cross_wing_transit_max_minutes'] !== null
+                        ? (int) $wp['cross_wing_transit_max_minutes']
                         : null,
                     'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp) && $wp['lunch_break_late_alert_minutes'] !== null
                         ? (int) $wp['lunch_break_late_alert_minutes']
@@ -288,10 +303,12 @@ final class SettingsAndGovernanceController extends Controller
                     'lunch_window_start' => $c->lunch_window_start,
                     'lunch_window_end' => $c->lunch_window_end,
                     'mid_break_max_minutes' => $c->mid_break_max_minutes,
+                    'cross_wing_transit_max_minutes' => $c->cross_wing_transit_max_minutes,
                     'lunch_break_late_alert_minutes' => $c->lunch_break_late_alert_minutes,
                     'effective_lunch_window_start' => $eff['lunch_window_start'],
                     'effective_lunch_window_end' => $eff['lunch_window_end'],
                     'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                    'effective_cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                     'effective_lunch_break_late_alert_minutes' => $eff['lunch_break_late_alert_minutes'],
                     'is_wing_override' => $eff['is_wing_override'],
                 ];

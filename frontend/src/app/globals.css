@@ -190,9 +190,13 @@ textarea:focus-visible {
     background: #ffffff !important;
     color: #010440 !important;
   }
+  .app-main-content {
+    padding-left: 0 !important;
+  }
   .overflow-x-auto,
   .ocs-scroll {
     overflow: visible !important;
+    max-height: none !important;
   }
   .card-clean,
   tr {

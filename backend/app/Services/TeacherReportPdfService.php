@@ -7,19 +7,23 @@ namespace App\Services;
 use App\Enums\ScheduleStatus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
 use App\Models\TaskTypeOption;
 use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Support\DateFilter;
+use App\Support\RoomFloorResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 
 final class TeacherReportPdfService
 {
     public function __construct(
         private readonly ResolutionWindowService $windowService,
         private readonly DutyHoursCalculatorService $dutyService,
+        private readonly CrossWingBreakAnalysisService $breakService,
     ) {}
 
     /**
@@ -31,6 +35,7 @@ final class TeacherReportPdfService
         ?string $dateFrom = null,
         ?string $dateTo = null,
         bool $teacherSelfView = false,
+        string $layout = 'full',
     ): array {
         $faculty->loadMissing(['homeCampus']);
 
@@ -89,7 +94,7 @@ final class TeacherReportPdfService
         }
 
         $weekTasksQuery = FacultyDprTask::query()
-            ->with(['monitoringLog', 'eodTeachingLog'])
+            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
@@ -111,6 +116,7 @@ final class TeacherReportPdfService
             $weeklyDays[] = [
                 'date' => $dayStr,
                 'day' => $cursor->format('D, d M'),
+                'short_day' => $cursor->format('D'),
                 'tasks_count' => $dayTasks->count(),
                 'held_count' => $heldCount,
                 'scheduled_hours' => round($scheduledMins / 60, 2),
@@ -119,9 +125,30 @@ final class TeacherReportPdfService
             $cursor->addDay();
         }
 
+        $policy = OperationalPolicy::current();
+        $dayAnalysis = $this->breakService->analyzeDayTasks($dailyTasks, $policy);
+        $teacherPattern = [
+            'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
+            'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,
+            'class_slots_count' => $dailyTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->count(),
+            'pure_class_minutes' => (int) ($dailySummary['effective_duty_minutes'] ?? $dayAnalysis['active_unique_minutes']),
+            'lunch_window' => $dayAnalysis['lunch_window'],
+            'campuses' => $dayAnalysis['wings_covered'] ?? [],
+        ];
+
+        $dailyTimelineItems = $this->buildDailyTimelineItems($dailyTasks, $dayAnalysis['lunch_window']);
+        $weeklyRectGrid = $this->buildWeeklyRectangularGrid($faculty, $weekTasks, $weeklyDays, $policy);
+
+        $periodStartFilter = $resolvedFrom !== $resolvedTo ? $resolvedFrom : $window['week_start'];
+        $periodEndFilter = $resolvedFrom !== $resolvedTo ? $resolvedTo : $window['week_end'];
+
         $objections = PunctualityObjection::query()
             ->with(['dprTask', 'monitoringLog', 'reviewer'])
             ->where('faculty_id', $faculty->id)
+            ->where(function ($q) use ($periodStartFilter, $periodEndFilter): void {
+                $q->whereBetween('task_date', [$periodStartFilter, $periodEndFilter])
+                    ->orWhereBetween('week_start_date', [$periodStartFilter, $periodEndFilter]);
+            })
             ->orderByDesc('id')
             ->limit(25)
             ->get();
@@ -129,6 +156,7 @@ final class TeacherReportPdfService
         $notices = TeacherNotice::query()
             ->with(['issuer'])
             ->where('faculty_id', $faculty->id)
+            ->tap(fn ($q) => DateFilter::range($q, 'notice_date', $periodStartFilter, $periodEndFilter))
             ->orderByDesc('id')
             ->limit(25)
             ->get();
@@ -139,6 +167,7 @@ final class TeacherReportPdfService
         $dailyEodReport = DateFilter::eq($dailyEodQuery, 'schedule_date', $resolvedTo)->first();
 
         return [
+            'layout' => $layout,
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
             'faculty' => $faculty,
             'date' => $resolvedTo,
@@ -146,6 +175,9 @@ final class TeacherReportPdfService
             'date_to' => $resolvedTo,
             'window' => $window,
             'daily_summary' => $dailySummary,
+            'daily_pattern' => $teacherPattern,
+            'daily_timeline_items' => $dailyTimelineItems,
+            'weekly_rect_grid' => $weeklyRectGrid,
             'period_summary' => $periodSummary,
             'daily_tasks' => $dailyTasks,
             'period_tasks' => $periodTasks,
@@ -162,11 +194,200 @@ final class TeacherReportPdfService
         ?string $dateFrom = null,
         ?string $dateTo = null,
         bool $teacherSelfView = false,
+        string $layout = 'full',
     ): string {
-        $data = $this->buildReportData($faculty, $date, $dateFrom, $dateTo, $teacherSelfView);
+        $resolvedLayout = in_array($layout, ['full', 'timetable_daily', 'timetable_weekly'], true)
+            ? $layout
+            : 'full';
+        $data = $this->buildReportData($faculty, $date, $dateFrom, $dateTo, $teacherSelfView, $resolvedLayout);
+
+        if ($resolvedLayout !== 'full') {
+            return Pdf::loadView('pdf.teacher_timetable_rect', $data)
+                ->setPaper('a4', 'landscape')
+                ->output();
+        }
 
         return Pdf::loadView('pdf.teacher_report', $data)
             ->setPaper('a4', 'portrait')
             ->output();
+    }
+
+    /**
+     * Build chronological rectangular daily timetable entries with the Wing Lunch Break banner inserted cleanly.
+     *
+     * @param  Collection<int, FacultyDprTask>  $dailyTasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildDailyTimelineItems(Collection $dailyTasks, string $lunchWindow): array
+    {
+        $items = [];
+        $hasExplicitLunchTask = $dailyTasks->contains(fn (FacultyDprTask $t): bool => $t->task_type === 'LUNCH_BREAK');
+
+        foreach ($dailyTasks as $t) {
+            $floorLabel = $t->room?->floor_label
+                ?? ($t->room ? RoomFloorResolver::resolve($t->building?->code, $t->room->room_no)['floor_label'] : null);
+
+            if ($t->task_type === 'LUNCH_BREAK') {
+                $items[] = [
+                    'kind' => 'LUNCH_BREAK',
+                    'start_time' => substr((string) $t->start_time, 0, 5),
+                    'end_time' => substr((string) $t->end_time, 0, 5),
+                    'duration_minutes' => (int) $t->duration_minutes,
+                    'label' => ($t->batch_display ?: 'Wing Lunch Break').($t->campus?->code ? " · {$t->campus->code}" : ''),
+                ];
+
+                continue;
+            }
+
+            $items[] = [
+                'kind' => 'TASK',
+                'start_time' => substr((string) $t->start_time, 0, 5),
+                'end_time' => substr((string) $t->end_time, 0, 5),
+                'duration_minutes' => (int) $t->duration_minutes,
+                'campus_code' => $t->campus?->code,
+                'credit_campus_code' => $t->creditCampus?->code,
+                'building_code' => $t->building?->code,
+                'room_no' => $t->room?->room_no,
+                'floor_label' => $floorLabel,
+                'batch_display' => $t->batch_display,
+                'short_class_label' => $t->short_class_label,
+                'subject' => $t->subject,
+                'task_type' => $t->task_type,
+                'task_label' => TaskTypeOption::labelFor($t->task_type),
+                'task_color' => TaskTypeOption::colorFor($t->task_type),
+                'schedule_status' => $t->status->value,
+                'has_clash' => (bool) ($t->has_fac_clash || $t->has_room_clash || $t->has_batch_clash),
+                'monitoring_status' => $t->monitoringLog?->status?->value,
+                'credit_minutes' => $t->monitoringLog?->credit_minutes,
+                'actual_in_time' => $t->monitoringLog?->effectiveTeacherInTime((string) $t->start_time),
+                'actual_out_time' => $t->monitoringLog?->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
+            ];
+        }
+
+        if (! $hasExplicitLunchTask && str_contains($lunchWindow, '–')) {
+            [$lStart, $lEnd] = array_pad(explode('–', $lunchWindow), 2, '');
+            if ($lStart !== '' && $lEnd !== '' && $dailyTasks->isNotEmpty()) {
+                $lStartMin = $this->toMinutes($lStart);
+                $lEndMin = $this->toMinutes($lEnd);
+                $wingLabel = $dailyTasks->pluck('campus.code')->filter()->unique()->implode(' / ') ?: 'Wing Default';
+                $items[] = [
+                    'kind' => 'LUNCH_BREAK',
+                    'start_time' => trim($lStart),
+                    'end_time' => trim($lEnd),
+                    'duration_minutes' => max(0, $lEndMin - $lStartMin),
+                    'label' => "{$wingLabel} Scheduled Lunch Window",
+                ];
+            }
+        }
+
+        usort($items, fn (array $a, array $b): int => [
+            (string) $a['start_time'],
+            $a['kind'] === 'LUNCH_BREAK' ? 1 : 0,
+        ] <=> [
+            (string) $b['start_time'],
+            $b['kind'] === 'LUNCH_BREAK' ? 1 : 0,
+        ]);
+
+        return $items;
+    }
+
+    /**
+     * Build A4-Landscape Weekly Rectangular Timetable Grid (Time Slots × Mon–Sat/Sun + Wing Lunch Break Banner).
+     *
+     * @param  Collection<int, FacultyDprTask>  $weekTasks
+     * @param  list<array<string, mixed>>  $weeklyDays
+     * @return array<string, mixed>
+     */
+    private function buildWeeklyRectangularGrid(
+        Faculty $faculty,
+        Collection $weekTasks,
+        array $weeklyDays,
+        OperationalPolicy $policy,
+    ): array {
+        $sundayStr = end($weeklyDays)['date'] ?? null;
+        $hasSundayTasks = $sundayStr !== null && $weekTasks->contains(
+            fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $sundayStr && $t->task_type !== 'LUNCH_BREAK'
+        );
+        $gridDays = $hasSundayTasks ? $weeklyDays : array_slice($weeklyDays, 0, 6);
+
+        $dutyWeekTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->values();
+        $weekLunch = $this->breakService->resolveLunchWindow($weekTasks, $policy, $faculty->homeCampus);
+        $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+        $lunchStartStr = $fmt((int) $weekLunch['start']);
+        $lunchEndStr = $fmt((int) $weekLunch['end']);
+        $lunchWindowStr = "{$lunchStartStr}–{$lunchEndStr}";
+
+        $timeSlots = $dutyWeekTasks
+            ->map(fn (FacultyDprTask $t): string => substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $cellsByTime = [];
+        foreach ($dutyWeekTasks as $t) {
+            $tk = substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5);
+            $dStr = $t->schedule_date->toDateString();
+            $floorLabel = $t->room?->floor_label
+                ?? ($t->room ? RoomFloorResolver::resolve($t->building?->code, $t->room->room_no)['floor_label'] : null);
+
+            $cellsByTime[$tk][$dStr][] = [
+                'id' => $t->id,
+                'campus_code' => $t->campus?->code,
+                'building_code' => $t->building?->code,
+                'room_no' => $t->room?->room_no,
+                'floor_label' => $floorLabel,
+                'batch_display' => $t->batch_display,
+                'short_class_label' => $t->short_class_label,
+                'subject' => $t->subject,
+                'task_type' => $t->task_type,
+                'task_label' => TaskTypeOption::labelFor($t->task_type),
+                'task_color' => TaskTypeOption::colorFor($t->task_type),
+            ];
+        }
+
+        $rows = [];
+        $lunchInserted = false;
+        foreach ($timeSlots as $tk) {
+            [$tStart] = explode('-', $tk);
+            if (! $lunchInserted && $tStart >= $lunchStartStr) {
+                $wingsLabel = $dutyWeekTasks->pluck('campus.code')->filter()->unique()->implode(' / ') ?: ($faculty->homeCampus?->code ?: 'Wing');
+                $rows[] = [
+                    'row_type' => 'LUNCH_BREAK',
+                    'time_key' => "{$lunchStartStr}-{$lunchEndStr}",
+                    'label' => "LUNCH BREAK · {$lunchWindowStr} ({$wingsLabel})",
+                ];
+                $lunchInserted = true;
+            }
+            $rows[] = [
+                'row_type' => 'SLOT',
+                'time_key' => $tk,
+                'cells' => $cellsByTime[$tk] ?? [],
+            ];
+        }
+        if ($rows !== [] && ! $lunchInserted) {
+            $wingsLabel = $dutyWeekTasks->pluck('campus.code')->filter()->unique()->implode(' / ') ?: ($faculty->homeCampus?->code ?: 'Wing');
+            $rows[] = [
+                'row_type' => 'LUNCH_BREAK',
+                'time_key' => "{$lunchStartStr}-{$lunchEndStr}",
+                'label' => "LUNCH BREAK · {$lunchWindowStr} ({$wingsLabel})",
+            ];
+        }
+
+        return [
+            'days' => $gridDays,
+            'rows' => $rows,
+            'lunch_window' => $lunchWindowStr,
+            'wings' => $dutyWeekTasks->pluck('campus.code')->filter()->unique()->values()->all(),
+            'total_tasks' => $dutyWeekTasks->count(),
+            'total_scheduled_hours' => round(((int) $dutyWeekTasks->sum('duration_minutes')) / 60, 2),
+        ];
+    }
+
+    private function toMinutes(string $hhmm): int
+    {
+        $parts = explode(':', substr(trim($hhmm), 0, 5));
+
+        return ((int) ($parts[0] ?? 0)) * 60 + ((int) ($parts[1] ?? 0));
     }
 }

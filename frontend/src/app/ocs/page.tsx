@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Layers,
   LayoutGrid,
@@ -30,7 +31,14 @@ import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
-import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
+import {
+  ApiError,
+  apiRequest,
+  downloadOcsMasterExcel,
+  downloadOcsMasterPdf,
+  IS_STATIC_EXPORT,
+  navigateClientHref,
+} from "@/lib/api";
 import { getTodayIstYmd, shiftDateYmd } from "@/lib/dateIst";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
@@ -65,6 +73,7 @@ interface MatrixColumn {
 interface PdfShiftColumn {
   col_key: string;
   campus_code: string | null;
+  building_id?: number | null;
   building_code: string | null;
   building_name: string | null;
   room_id: number | null;
@@ -109,10 +118,35 @@ interface PdfDivisionData {
   campus_id: number;
   campus_code: string | null;
   stream: string;
+  lunch_window_start?: string;
+  lunch_window_end?: string;
+  lunch_label?: string;
+  is_wing_lunch_override?: boolean;
   slots_count: number;
   changed_slots_count: number;
   morning: PdfShiftData | null;
   evening: PdfShiftData | null;
+}
+
+interface WingLunchPolicyItem {
+  campus_id: number;
+  campus_code: string;
+  campus_name: string;
+  short_name: string;
+  lunch_window_start: string;
+  lunch_window_end: string;
+  lunch_window: string;
+  is_wing_override: boolean;
+}
+
+interface MatrixLunchBreakItem {
+  key: string;
+  start_time: string;
+  end_time: string;
+  window: string;
+  campus_codes: string[];
+  is_wing_override: boolean;
+  label: string;
 }
 
 interface BuildingFloorViewData {
@@ -179,6 +213,8 @@ interface MatrixResponse {
   time_rows: string[];
   slots: OcsSlotItem[];
   publication_meta?: PublicationMeta;
+  wing_lunch_policies?: WingLunchPolicyItem[];
+  lunch_breaks?: MatrixLunchBreakItem[];
   pdf_divisions?: PdfDivisionData[];
   buildings_floor_view?: BuildingFloorViewData[];
   auxiliary_and_ssm_duties?: AuxiliaryDutyItem[];
@@ -437,14 +473,13 @@ export default function OcsMatrixPage() {
 
     if (matrix) {
       for (const slot of matrix.slots) {
-        const key = `${slot.time_key}::${slot.room_id ?? "none"}`;
+        const rid = slot.room_id ?? 0;
+        const key = `${slot.time_key}::${rid}`;
         const arr = map.get(key) || [];
         arr.push(slot);
         map.set(key, arr);
 
-        if (slot.room_id) {
-          counts.set(slot.room_id, (counts.get(slot.room_id) || 0) + 1);
-        }
+        counts.set(rid, (counts.get(rid) || 0) + 1);
         if (slot.has_fac_clash || slot.has_room_clash || slot.has_batch_clash) {
           clashes++;
         }
@@ -544,7 +579,7 @@ export default function OcsMatrixPage() {
 
   const visibleColumns = useMemo(() => {
     if (!matrix) return [];
-    const base = matrix.columns.filter((col) => {
+    return matrix.columns.filter((col) => {
       if (selectedBuildingCode !== "ALL" && col.building_code !== selectedBuildingCode) {
         return false;
       }
@@ -556,14 +591,27 @@ export default function OcsMatrixPage() {
       }
       return true;
     });
-
-    return [...base].sort((a, b) => {
-      const ca = roomSlotCounts.get(a.room_id) || 0;
-      const cb = roomSlotCounts.get(b.room_id) || 0;
-      if (cb !== ca) return cb - ca;
-      return a.label.localeCompare(b.label);
-    });
   }, [matrix, selectedBuildingCode, selectedFloorLabel, showEmptyRooms, roomSlotCounts]);
+
+  const compactTimelineRows = useMemo(() => {
+    const slotRows = (matrix?.time_rows || []).map((tk) => ({
+      rowType: "SLOT" as const,
+      key: `SLOT::${tk}`,
+      sortStart: tk.split("-")[0] || "",
+      timeKey: tk,
+    }));
+    const lunchRows = (matrix?.lunch_breaks || []).map((lb) => ({
+      rowType: "LUNCH_BREAK" as const,
+      key: lb.key,
+      sortStart: lb.start_time,
+      lunch: lb,
+    }));
+    return [...slotRows, ...lunchRows].sort((a, b) => {
+      if (a.sortStart !== b.sortStart) return a.sortStart.localeCompare(b.sortStart);
+      if (a.rowType === b.rowType) return 0;
+      return a.rowType === "LUNCH_BREAK" ? -1 : 1;
+    });
+  }, [matrix]);
 
   useEffect(() => {
     if (
@@ -617,10 +665,13 @@ export default function OcsMatrixPage() {
   function openCreateDrawer(
     presetTimeKey?: string,
     presetRoomId?: number,
-    presetBuildingId?: number
+    presetBuildingId?: number,
+    presetDivisionId?: number,
+    presetBatchDisplay?: string
   ) {
     const roomObj = presetRoomId ? meta?.rooms.find((r) => r.id === presetRoomId) : undefined;
     const matchedDiv =
+      (presetDivisionId ? meta?.ocs_divisions.find((d) => d.id === presetDivisionId) : undefined) ||
       division ||
       (roomObj ? meta?.ocs_divisions.find((d) => d.campus_id === roomObj.campus_id) : undefined) ||
       filteredDivisions[0] ||
@@ -636,9 +687,15 @@ export default function OcsMatrixPage() {
     setFormBuildingId(presetBuildingId || defaultRoom?.building_id || divBuildings[0]?.id || 0);
     setFormRoomId(presetRoomId || defaultRoom?.id || 0);
     setFormFacultyId("");
-    setFormBatchId(0);
-    setFormBatch("");
-    setFormShortLabel(matchedDiv.stream === "JEE" ? "11th JEE" : "11th NEET");
+    const cleanBatch = presetBatchDisplay?.trim() || "";
+    const matchedBatch = cleanBatch
+      ? (meta.batches || []).find(
+          (b) => b.campus_id === matchedDiv.campus_id && b.name.toLowerCase() === cleanBatch.toLowerCase()
+        )
+      : undefined;
+    setFormBatchId(matchedBatch?.id || 0);
+    setFormBatch(matchedBatch?.name || cleanBatch);
+    setFormShortLabel(matchedBatch?.short_class_label || (matchedDiv.stream === "JEE" ? "11th JEE" : "11th NEET"));
     setFormSubject("");
     setFormTaskType("OFFLINE_CLASS");
     setFormExecCampusId(String(matchedDiv.campus_id));
@@ -1141,7 +1198,7 @@ export default function OcsMatrixPage() {
       }
     >
       {/* Structured Wing / Campus / Block / Floor Selector Toolbar */}
-      <div className="card-clean rounded-md p-3.5 mb-4 space-y-3 bg-white">
+      <div className="no-print card-clean rounded-md p-3.5 mb-4 space-y-3 bg-white">
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-12 gap-2 sm:gap-2.5 items-end text-xs">
           <label className="space-y-1 xl:col-span-2 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
@@ -1253,39 +1310,52 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 xl:col-span-2 min-w-0">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-              Publish Stage
-            </span>
-            <select
-              value={publishStage}
-              onChange={(e) => {
-                setPublishStage(e.target.value);
-                setStageManuallyChosen(true);
-              }}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
-            >
-              <option value="TARGET_5PM">5:00 PM Target Publish</option>
-              <option value="FINAL_10PM">10:00 PM Final Cutoff</option>
-              <option value="MORNING_EMERGENCY">Morning Emergency Update</option>
-            </select>
-          </label>
+          {user.role === "ADMIN_HEAD" || Boolean(user.is_super_admin) ? (
+            <>
+              <label className="space-y-1 xl:col-span-2 min-w-0">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                  Publish Stage
+                </span>
+                <select
+                  value={publishStage}
+                  onChange={(e) => {
+                    setPublishStage(e.target.value);
+                    setStageManuallyChosen(true);
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
+                >
+                  <option value="TARGET_5PM">5:00 PM Target Publish</option>
+                  <option value="FINAL_10PM">10:00 PM Final Cutoff</option>
+                  <option value="MORNING_EMERGENCY">Morning Emergency Update</option>
+                </select>
+              </label>
 
-          <div className="xl:col-span-2">
-            <button
-              type="button"
-              onClick={handlePublish}
-              disabled={publishing}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-            >
-              <Send className="w-3.5 h-3.5" />
-              {publishing
-                ? "Publishing..."
-                : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
-                ? `Publish (${matrix?.publication_meta?.unpublished_changes_count})`
-                : "Publish & Alert"}
-            </button>
-          </div>
+              <div className="xl:col-span-2">
+                <button
+                  type="button"
+                  onClick={handlePublish}
+                  disabled={publishing}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {publishing
+                    ? "Publishing..."
+                    : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+                    ? `Publish (${matrix?.publication_meta?.unpublished_changes_count})`
+                    : "Publish & Alert"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="xl:col-span-4 flex flex-col justify-end">
+              <div className="px-2.5 py-1.5 rounded-[4px] border border-amber-300/80 bg-amber-50/75 text-[11px] font-medium text-[#010440] flex items-center justify-between gap-2">
+                <span>Changes save as Draft</span>
+                <span className="font-mono text-[10px] font-bold text-amber-900">
+                  Admin Head publishes
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Search, View Toggle & Text Set Controls */}
@@ -1352,6 +1422,54 @@ export default function OcsMatrixPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadOcsMasterPdf({
+                    date: scheduleDate,
+                    divisionId: selectedDivId,
+                    campusId: user.wing_restricted_campus_id
+                      ? String(user.wing_restricted_campus_id)
+                      : selectedCampusFilter,
+                    buildingCode: selectedBuildingCode,
+                    floorLabel: selectedFloorLabel,
+                  }).catch((err) =>
+                    setStatusBanner({
+                      type: "err",
+                      text: err instanceof Error ? err.message : "Failed to download OCS Master PDF.",
+                    })
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 hover:border-[#3B4FBF] bg-[#EEF2FF] text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+              >
+                <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                OCS PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadOcsMasterExcel({
+                    date: scheduleDate,
+                    divisionId: selectedDivId,
+                    campusId: user.wing_restricted_campus_id
+                      ? String(user.wing_restricted_campus_id)
+                      : selectedCampusFilter,
+                    buildingCode: selectedBuildingCode,
+                    floorLabel: selectedFloorLabel,
+                  }).catch((err) =>
+                    setStatusBanner({
+                      type: "err",
+                      text: err instanceof Error ? err.message : "Failed to download OCS Excel.",
+                    })
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#99A637]/60 hover:border-[#99A637] bg-[#99A637]/15 text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113]" />
+                OCS Excel
+              </button>
+
               {viewMode === "pdf" && (
                 <button
                   type="button"
@@ -1494,48 +1612,44 @@ export default function OcsMatrixPage() {
                         : "bg-white"
                     }`}
                   >
-                    <div
-                      className={`px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 ${
-                        divBlock.changed_slots_count > 0
-                          ? "bg-amber-50 border-amber-200 text-[#010440]"
-                          : "bg-[#010440] text-white border-white/10"
-                      }`}
-                    >
+                    <div className="px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 bg-[#010440] text-white border-white/10">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded-[4px] ${
-                            divBlock.changed_slots_count > 0
-                              ? "bg-[#010440] text-white"
-                              : "bg-[#3B4FBF] text-white"
-                          }`}
-                        >
+                        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF] text-white">
                           {divBlock.division_code}
                         </span>
                         <span className="text-xs sm:text-sm font-bold">{divBlock.division_name}</span>
-                        <span
-                          className={`text-[11px] font-medium ${
-                            divBlock.changed_slots_count > 0 ? "text-slate-600" : "text-[#CCD3D9]"
-                          }`}
-                        >
+                        <span className="text-[11px] font-medium text-[#CCD3D9]">
                           ({divBlock.campus_code} · {divBlock.stream} · {divBlock.slots_count} slots)
                         </span>
                       </div>
 
-                      {divBlock.changed_slots_count > 0 && (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-amber-200/80 text-amber-950 text-[10px] font-bold">
-                          {divBlock.changed_slots_count} Modified (Pending Publish)
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {divBlock.lunch_label && (
+                          <span className="px-2 py-0.5 rounded-[4px] bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-bold tabular-nums">
+                            {divBlock.lunch_label}
+                          </span>
+                        )}
+                        {divBlock.changed_slots_count > 0 && (
+                          <span className="px-2 py-0.5 rounded-[4px] bg-amber-200 text-amber-950 text-[10px] font-bold">
+                            {divBlock.changed_slots_count} Modified (Pending Publish)
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="p-3 space-y-4">
+                    <div className="p-3 space-y-3">
                       {[
-                        { key: "morning", label: "Morning Shift", shift: divBlock.morning },
-                        { key: "evening", label: "Second / Evening Shift", shift: divBlock.evening },
-                      ].map(
-                        ({ key, label, shift }) =>
-                          shift && (
-                            <div key={key} className="space-y-1.5">
+                        { key: "morning", label: "Morning / Pre-Lunch Shift", shift: divBlock.morning },
+                        { key: "evening", label: "Second / Post-Lunch Shift", shift: divBlock.evening },
+                      ].map(({ key, label, shift }, sIdx) => (
+                        <div key={key} className="space-y-1.5">
+                          {sIdx === 1 && divBlock.lunch_label && (
+                            <div className="px-3 py-1.5 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-bold text-center tracking-wide tabular-nums">
+                              {divBlock.lunch_label}
+                            </div>
+                          )}
+                          {shift && (
+                            <>
                               <div className="flex items-center justify-between text-xs font-semibold text-[#3B4FBF]">
                                 <span>
                                   {divBlock.division_name} — {label} ({shift.slots_count} slots)
@@ -1545,9 +1659,9 @@ export default function OcsMatrixPage() {
                                 </span>
                               </div>
 
-                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                              <div className="overflow-x-auto ocs-scroll max-h-[65vh] border border-slate-200 rounded-[4px]">
                                 <table className="w-full border-collapse text-[11px] tabular-nums">
-                                  <thead>
+                                  <thead className="sticky top-0 z-20">
                                     {/* Row 1: OCS Division + Building + Floor */}
                                     <tr className="bg-[#010440] text-white">
                                       <th className="sticky left-0 z-20 bg-[#010440] border-b border-r border-white/15 px-2.5 py-1.5 text-left font-mono w-[105px] min-w-[105px]">
@@ -1621,9 +1735,9 @@ export default function OcsMatrixPage() {
                                         .map((col) => (
                                           <th
                                             key={`r3-${col.col_key}`}
-                                            className="border-b border-r border-slate-200 px-2.5 py-1 text-left font-semibold text-[#010440] cell-2line"
+                                            className="border-b border-r border-slate-200 px-2.5 py-1 text-left font-semibold text-[#010440] bg-[#F8FAFC]"
                                           >
-                                            {col.batch_display}
+                                            <div className="cell-2line">{col.batch_display}</div>
                                           </th>
                                         ))}
                                     </tr>
@@ -1680,10 +1794,15 @@ export default function OcsMatrixPage() {
                                                     onClick={() =>
                                                       openCreateDrawer(
                                                         timeKey,
-                                                        col.room_id || undefined
+                                                        col.room_id || undefined,
+                                                        col.building_id || undefined,
+                                                        divBlock.division_id || undefined,
+                                                        col.batch_display && col.batch_display !== "—"
+                                                          ? col.batch_display.split(" / ")[0]
+                                                          : undefined
                                                       )
                                                     }
-                                                    className="w-full py-1.5 rounded text-slate-300 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center"
+                                                    className="no-print w-full py-1.5 rounded text-slate-300 hover:text-[#3B4FBF] hover:bg-[#F6F8FA] inline-flex items-center justify-center"
                                                     title="Add slot in this cell"
                                                   >
                                                     <Plus className="w-3 h-3" />
@@ -1792,9 +1911,10 @@ export default function OcsMatrixPage() {
                                   </tbody>
                                 </table>
                               </div>
-                            </div>
-                          )
-                      )}
+                            </>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 ))
@@ -2012,6 +2132,14 @@ export default function OcsMatrixPage() {
               <span>
                 <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong> windows
               </span>
+              {(matrix?.wing_lunch_policies || []).map((wp) => (
+                <span
+                  key={wp.campus_id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 font-semibold text-[11px]"
+                >
+                  {wp.campus_code} Lunch: {wp.lunch_window}
+                </span>
+              ))}
               {clashCount > 0 && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold text-[11px]">
                   <AlertTriangle className="w-3 h-3" />
@@ -2118,7 +2246,24 @@ export default function OcsMatrixPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {matrix.time_rows.map((timeKey) => (
+                  {compactTimelineRows.map((rowItem) => {
+                    if (rowItem.rowType === "LUNCH_BREAK") {
+                      return (
+                        <tr key={rowItem.key} className="bg-amber-50/95">
+                          <td className="sticky left-0 z-10 bg-amber-100 border-b border-r border-amber-300 px-3 py-2 font-mono font-bold text-amber-950 tabular-nums whitespace-nowrap">
+                            {rowItem.lunch.window}
+                          </td>
+                          <td
+                            colSpan={Math.max(1, visibleColumns.length)}
+                            className="border-b border-amber-300 px-4 py-2 text-center font-bold text-xs text-amber-950 tracking-wide"
+                          >
+                            {rowItem.lunch.label}
+                          </td>
+                        </tr>
+                      );
+                    }
+                    const timeKey = rowItem.timeKey;
+                    return (
                     <tr key={timeKey}>
                       <td className="sticky left-0 z-10 bg-[#F6F8FA] border-b border-r border-slate-200/70 px-3 py-2.5 font-mono font-bold text-[#010440] align-top tabular-nums">
                         {timeKey}
@@ -2247,7 +2392,7 @@ export default function OcsMatrixPage() {
                                   onClick={() =>
                                     openCreateDrawer(timeKey, col.room_id, col.building_id)
                                   }
-                                  className="w-full h-11 rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-[#CCD3D9] hover:text-[#3B4FBF] flex items-center justify-center btn-tactile"
+                                  className="no-print w-full h-11 rounded-lg border border-dashed border-slate-200 hover:border-[#3B4FBF]/45 hover:bg-white text-[#CCD3D9] hover:text-[#3B4FBF] flex items-center justify-center btn-tactile"
                                   title="Assign class in this cell"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
@@ -2258,7 +2403,8 @@ export default function OcsMatrixPage() {
                         );
                       })}
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -2327,7 +2473,7 @@ export default function OcsMatrixPage() {
                       </option>
                     ))}
                   </select>
-                  {user?.role === "ADMIN_HEAD" && (
+                  {canManageSetup && (
                     <div className="text-[10px] text-slate-500 mt-1">
                       Manage Class, Recording, SMTP, AJC, TPF &amp; custom types in{" "}
                       <Link href="/setup" className="text-[#3B4FBF] underline font-semibold">

@@ -237,6 +237,21 @@ final class AdminUserController extends Controller
             fallbackCampusId: $campusId,
             buildingIds: $buildingIds,
         );
+        if ($campusId === null && $userVisibility['mode'] === 'WING_SCOPED' && $userVisibility['campus_ids'] !== []) {
+            $campusId = $userVisibility['campus_ids'][0];
+        }
+        if ($actorWingId !== null && ($userVisibility['mode'] === 'GLOBAL' || $campusId !== $actorWingId || array_diff($userVisibility['campus_ids'], [$actorWingId]) !== [])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin accounts cannot grant Global or cross-wing access.',
+            ], 403);
+        }
+        if ($actorWingId !== null && ! $useDefaults && in_array('user_access_management', $validated['permissions'] ?? [], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can delegate User & Setup management permission.',
+            ], 403);
+        }
 
         $createdUser = DB::transaction(function () use (
             $actor,
@@ -436,6 +451,28 @@ final class AdminUserController extends Controller
             return $guardError;
         }
 
+        $actorWingId = $actor->wingRestrictedCampusId();
+        if ($actorWingId !== null) {
+            if ($nextCampusId !== $actorWingId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot move a user to another campus or Global scope.',
+                ], 403);
+            }
+            if (array_key_exists('visibility_mode', $validated) && strtoupper((string) $validated['visibility_mode']) === 'GLOBAL') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only Super Admin can grant Global cross-wing visibility.',
+                ], 403);
+            }
+            if (array_key_exists('permissions', $validated) && in_array('user_access_management', $validated['permissions'] ?? [], true) && ! $targetUser->hasPermission('user_access_management')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only Super Admin can delegate User & Setup management permission.',
+                ], 403);
+            }
+        }
+
         $oldSnapshot = [
             'role' => $targetUser->role->value,
             'is_active' => $targetUser->is_active,
@@ -512,6 +549,9 @@ final class AdminUserController extends Controller
                 );
                 $targetUser->visibility_mode = $resolvedVis['mode'];
                 $targetUser->visible_campus_ids = $resolvedVis['campus_ids'];
+                if ($targetUser->campus_id === null && $resolvedVis['mode'] === 'WING_SCOPED' && $resolvedVis['campus_ids'] !== []) {
+                    $targetUser->campus_id = $resolvedVis['campus_ids'][0];
+                }
             }
 
             if ($targetUser->is_super_admin || (bool) ($validated['use_role_defaults'] ?? false)) {
@@ -585,6 +625,13 @@ final class AdminUserController extends Controller
 
     public function updateFacultyVisibility(Request $request, Faculty $faculty): JsonResponse
     {
+        if (! $request->user()->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin controls Central (Global) vs Wing-Scoped teacher availability.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'visibility_mode' => ['required', 'string', Rule::in(['GLOBAL', 'WING_SCOPED'])],
             'visible_campus_ids' => ['nullable', 'array'],

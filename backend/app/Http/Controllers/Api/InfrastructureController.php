@@ -29,6 +29,7 @@ final class InfrastructureController extends Controller
 {
     public function campusesIndex(Request $request): JsonResponse
     {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $search = strtolower(trim((string) $request->query('search', '')));
 
         $divisionCounts = OcsDivision::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
@@ -37,6 +38,7 @@ final class InfrastructureController extends Controller
         $batchCounts = Batch::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
 
         $campuses = Campus::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
             ->orderByDesc('is_active')
             ->orderBy('sort_order')
             ->orderBy('name')
@@ -83,6 +85,13 @@ final class InfrastructureController extends Controller
 
     public function storeCampus(Request $request): JsonResponse
     {
+        if ($request->user()->wingRestrictedCampusId() !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can create new Campuses / Wings.',
+            ], 403);
+        }
+
         $request->merge(['code' => strtoupper(trim((string) $request->input('code', '')))]);
 
         $validated = $request->validate([
@@ -121,6 +130,10 @@ final class InfrastructureController extends Controller
 
     public function updateCampus(Request $request, Campus $campus): JsonResponse
     {
+        if ($denied = $this->denyOutsideWing($request, $campus->id)) {
+            return $denied;
+        }
+
         if ($request->filled('code')) {
             $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
         }
@@ -158,6 +171,13 @@ final class InfrastructureController extends Controller
 
     public function destroyCampus(Request $request, Campus $campus): JsonResponse
     {
+        if ($request->user()->wingRestrictedCampusId() !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can archive or delete Campuses / Wings.',
+            ], 403);
+        }
+
         $linked = Building::query()->where('campus_id', $campus->id)->count()
             + OcsDivision::query()->where('campus_id', $campus->id)->count()
             + Batch::query()->where('campus_id', $campus->id)->count()
@@ -194,7 +214,8 @@ final class InfrastructureController extends Controller
 
     public function divisionsIndex(Request $request): JsonResponse
     {
-        $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
         $search = strtolower(trim((string) $request->query('search', '')));
 
         $batchCounts = Batch::query()->whereNotNull('ocs_division_id')->selectRaw('ocs_division_id, COUNT(*) as cnt')->groupBy('ocs_division_id')->pluck('cnt', 'ocs_division_id');
@@ -246,6 +267,10 @@ final class InfrastructureController extends Controller
 
     public function storeDivision(Request $request): JsonResponse
     {
+        if ($denied = $this->denyOutsideWing($request, $request->filled('campus_id') ? (int) $request->input('campus_id') : null)) {
+            return $denied;
+        }
+
         $request->merge([
             'code' => strtoupper(trim((string) $request->input('code', ''))),
             'stream' => strtoupper(trim((string) $request->input('stream', 'MIXED'))),
@@ -284,6 +309,11 @@ final class InfrastructureController extends Controller
 
     public function updateDivision(Request $request, OcsDivision $ocsDivision): JsonResponse
     {
+        $nextCampusIdCheck = $request->filled('campus_id') ? (int) $request->input('campus_id') : $ocsDivision->campus_id;
+        if (($denied = $this->denyOutsideWing($request, $ocsDivision->campus_id)) || ($denied = $this->denyOutsideWing($request, $nextCampusIdCheck))) {
+            return $denied;
+        }
+
         if ($request->filled('code')) {
             $request->merge(['code' => strtoupper(trim((string) $request->input('code')))]);
         }
@@ -333,6 +363,10 @@ final class InfrastructureController extends Controller
 
     public function destroyDivision(Request $request, OcsDivision $ocsDivision): JsonResponse
     {
+        if ($denied = $this->denyOutsideWing($request, $ocsDivision->campus_id)) {
+            return $denied;
+        }
+
         $batchesCount = Batch::query()->where('ocs_division_id', $ocsDivision->id)->count();
         $slotsCount = OcsSlot::query()->where('ocs_division_id', $ocsDivision->id)->count();
         if (($batchesCount + $slotsCount) > 0) {
@@ -361,6 +395,22 @@ final class InfrastructureController extends Controller
         ]);
     }
 
+    private function denyOutsideWing(Request $request, ?int $targetCampusId): ?JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId === null) {
+            return null;
+        }
+        if ($targetCampusId === null || $targetCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        return null;
+    }
+
     /**
      * @param  array<string, mixed>|null  $oldValues
      * @param  array<string, mixed>|null  $newValues
@@ -380,7 +430,8 @@ final class InfrastructureController extends Controller
 
     public function buildingsIndex(Request $request): JsonResponse
     {
-        $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
         $search = strtolower(trim((string) $request->query('search', '')));
 
         $buildingStats = $this->buildingFloorRoomStats();
@@ -447,6 +498,10 @@ final class InfrastructureController extends Controller
 
     public function storeBuilding(Request $request): JsonResponse
     {
+        if ($denied = $this->denyOutsideWing($request, $request->filled('campus_id') ? (int) $request->input('campus_id') : null)) {
+            return $denied;
+        }
+
         $validated = $request->validate([
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
             'code' => [
@@ -508,6 +563,9 @@ final class InfrastructureController extends Controller
     public function updateBuilding(Request $request, Building $building): JsonResponse
     {
         $nextCampusId = (int) ($request->input('campus_id', $building->campus_id));
+        if (($denied = $this->denyOutsideWing($request, $building->campus_id)) || ($denied = $this->denyOutsideWing($request, $nextCampusId))) {
+            return $denied;
+        }
 
         $validated = $request->validate([
             'campus_id' => ['sometimes', 'required', 'integer', 'exists:campuses,id'],
@@ -568,6 +626,10 @@ final class InfrastructureController extends Controller
 
     public function destroyBuilding(Request $request, Building $building): JsonResponse
     {
+        if ($denied = $this->denyOutsideWing($request, $building->campus_id)) {
+            return $denied;
+        }
+
         $linkedCount = Room::query()->where('building_id', $building->id)->count()
             + OcsSlot::query()->where('building_id', $building->id)->count()
             + FacultyDprTask::query()->where('building_id', $building->id)->count()
@@ -608,7 +670,8 @@ final class InfrastructureController extends Controller
 
     public function roomsIndex(Request $request): JsonResponse
     {
-        $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
         $buildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         $floorLabel = trim((string) $request->query('floor_label', ''));
         $search = strtolower(trim((string) $request->query('search', '')));
@@ -730,6 +793,9 @@ final class InfrastructureController extends Controller
 
         $building = Building::query()->findOrFail((int) $validated['building_id']);
         $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : $building->campus_id;
+        if (($denied = $this->denyOutsideWing($request, $building->campus_id)) || ($denied = $this->denyOutsideWing($request, $campusId))) {
+            return $denied;
+        }
         if ($building->campus_id !== $campusId) {
             return response()->json([
                 'success' => false,
@@ -812,6 +878,9 @@ final class InfrastructureController extends Controller
             ? Building::query()->findOrFail((int) $validated['building_id'])
             : $room->building;
         $nextCampusId = $nextBuilding?->campus_id ?? $room->campus_id;
+        if (($denied = $this->denyOutsideWing($request, $room->campus_id)) || ($denied = $this->denyOutsideWing($request, $nextCampusId))) {
+            return $denied;
+        }
         $nextRoomNo = isset($validated['room_no']) ? trim($validated['room_no']) : $room->room_no;
 
         $duplicate = Room::query()
@@ -866,6 +935,10 @@ final class InfrastructureController extends Controller
 
     public function destroyRoom(Request $request, Room $room): JsonResponse
     {
+        if ($denied = $this->denyOutsideWing($request, $room->campus_id)) {
+            return $denied;
+        }
+
         $usedCount = OcsSlot::query()->where('room_id', $room->id)->count()
             + FacultyDprTask::query()->where('room_id', $room->id)->count();
 
@@ -902,9 +975,11 @@ final class InfrastructureController extends Controller
         ]);
     }
 
-    public function setupLookups(): JsonResponse
+    public function setupLookups(Request $request): JsonResponse
     {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $campuses = Campus::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
             ->orderByDesc('is_active')
             ->orderBy('sort_order')
             ->orderBy('name')
@@ -926,6 +1001,7 @@ final class InfrastructureController extends Controller
 
         $divisions = OcsDivision::query()
             ->with('campus:id,code,name')
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->orderByDesc('is_active')
             ->orderBy('sort_order')
             ->orderBy('name')
@@ -950,6 +1026,7 @@ final class InfrastructureController extends Controller
 
         $buildings = Building::query()
             ->with('campus:id,code,name')
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->orderByDesc('is_active')
             ->orderBy('campus_id')
             ->orderBy('sort_order')
@@ -1033,8 +1110,8 @@ final class InfrastructureController extends Controller
                     'campuses' => count($campuses),
                     'divisions' => count($divisions),
                     'buildings' => count($buildings),
-                    'rooms' => Room::query()->count(),
-                    'batches' => Batch::query()->count(),
+                    'rooms' => Room::query()->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))->count(),
+                    'batches' => Batch::query()->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))->count(),
                     'room_types' => count($roomTypes),
                     'task_types' => count($taskTypes),
                 ],
@@ -1080,6 +1157,13 @@ final class InfrastructureController extends Controller
 
     public function storeRoomType(Request $request): JsonResponse
     {
+        if (! $request->user()->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can create global Room Types.',
+            ], 403);
+        }
+
         RoomType::ensureDefaults();
 
         $rawCode = preg_replace('/[^A-Z0-9_]+/', '_', strtoupper(trim((string) $request->input('code', '')))) ?: '';
@@ -1128,6 +1212,13 @@ final class InfrastructureController extends Controller
 
     public function updateRoomType(Request $request, RoomType $roomType): JsonResponse
     {
+        if (! $request->user()->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can update global Room Types.',
+            ], 403);
+        }
+
         RoomType::ensureDefaults();
 
         if ($request->filled('code')) {
@@ -1197,6 +1288,13 @@ final class InfrastructureController extends Controller
 
     public function destroyRoomType(Request $request, RoomType $roomType): JsonResponse
     {
+        if (! $request->user()->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can delete global Room Types.',
+            ], 403);
+        }
+
         if ($roomType->is_system) {
             return response()->json([
                 'success' => false,

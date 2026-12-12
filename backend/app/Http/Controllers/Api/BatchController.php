@@ -19,7 +19,8 @@ final class BatchController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
         $divisionId = $request->filled('ocs_division_id') ? (int) $request->query('ocs_division_id') : null;
         $search = strtolower(trim((string) $request->query('search', '')));
 
@@ -92,6 +93,13 @@ final class BatchController extends Controller
 
         $division = OcsDivision::query()->findOrFail((int) $validated['ocs_division_id']);
         $campusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : $division->campus_id;
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ($campusId !== $wingCampusId || $division->campus_id !== $wingCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can manage batches only for their assigned wing.',
+            ], 403);
+        }
         if ($division->campus_id !== $campusId) {
             return response()->json([
                 'success' => false,
@@ -164,6 +172,14 @@ final class BatchController extends Controller
             ? (int) $validated['campus_id']
             : ($division?->campus_id ?? $batch->campus_id);
 
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ((int) $batch->campus_id !== $wingCampusId || $campusId !== $wingCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can modify batches only within their assigned wing.',
+            ], 403);
+        }
+
         if ($division !== null && $division->campus_id !== $campusId) {
             return response()->json([
                 'success' => false,
@@ -213,6 +229,14 @@ final class BatchController extends Controller
 
     public function destroy(Request $request, Batch $batch): JsonResponse
     {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $batch->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can remove batches only within their assigned wing.',
+            ], 403);
+        }
+
         $usedCount = OcsSlot::query()->where('batch_id', $batch->id)->count();
         if ($usedCount > 0) {
             $oldValues = $batch->toArray();

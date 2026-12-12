@@ -1001,7 +1001,11 @@ export default function UsersAccessControlPage() {
                           type="button"
                           onClick={() => {
                             setFormFacVisibilityMode(mode);
-                            if (mode === "WING_SCOPED" && formFacVisibleCampusIds.length === 0 && formCampusId) {
+                            if (mode === "GLOBAL" && formRole !== "TEACHER") {
+                              setFormCampusId("");
+                              setFormBuildingId("");
+                              setFormBuildingIds([]);
+                            } else if (mode === "WING_SCOPED" && formFacVisibleCampusIds.length === 0 && formCampusId) {
                               setFormFacVisibleCampusIds([Number(formCampusId)]);
                             }
                           }}

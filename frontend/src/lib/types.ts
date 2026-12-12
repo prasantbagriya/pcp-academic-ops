@@ -867,10 +867,12 @@ export interface WingPolicyOverride {
   lunch_window_start: string | null;
   lunch_window_end: string | null;
   mid_break_max_minutes: number | null;
+  cross_wing_transit_max_minutes?: number | null;
   lunch_break_late_alert_minutes: number | null;
   effective_lunch_window_start: string;
   effective_lunch_window_end: string;
   effective_mid_break_max_minutes: number;
+  effective_cross_wing_transit_max_minutes?: number;
   effective_lunch_break_late_alert_minutes: number;
   is_wing_override: boolean;
 }
@@ -880,6 +882,7 @@ export interface OperationalPolicySettings {
   lunch_window_start: string;
   lunch_window_end: string;
   mid_break_max_minutes: number;
+  cross_wing_transit_max_minutes?: number;
   lunch_break_late_alert_minutes: number;
   single_class_late_flag_minutes: number;
   weekly_late_days_threshold: number;
@@ -900,6 +903,7 @@ export interface WingBreakGapSample {
   cross_wing: boolean;
   pre_lunch_excluded_minutes: number;
   mid_break_credited_minutes: number;
+  cross_wing_transit_credited_minutes?: number;
   excess_uncredited_minutes: number;
 }
 
@@ -914,6 +918,7 @@ export interface WingBreakAnalysisRow {
   days_count: number;
   pure_class_minutes: number;
   mid_break_working_minutes: number;
+  cross_wing_transit_minutes?: number;
   excluded_pre_lunch_minutes: number;
   excess_uncredited_minutes: number;
   admin_working_minutes: number;
@@ -924,6 +929,7 @@ export interface WingBreakAnalysisPayload {
   policy: {
     lunch_window: string;
     mid_break_max_minutes: number;
+    cross_wing_transit_max_minutes?: number;
   } | null;
   wing_policies?: Array<{
     campus_id: number;
@@ -931,6 +937,7 @@ export interface WingBreakAnalysisPayload {
     name: string;
     lunch_window: string;
     mid_break_max_minutes: number;
+    cross_wing_transit_max_minutes?: number;
     is_wing_override: boolean;
   }>;
   summary: {
@@ -938,6 +945,7 @@ export interface WingBreakAnalysisPayload {
     multi_wing_faculty_count: number;
     total_class_minutes: number;
     total_mid_break_working_minutes: number;
+    total_cross_wing_transit_minutes?: number;
     total_pre_lunch_excluded_minutes: number;
     total_excess_uncredited_minutes: number;
     total_admin_working_minutes: number;

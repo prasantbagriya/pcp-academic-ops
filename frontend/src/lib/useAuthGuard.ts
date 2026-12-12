@@ -9,6 +9,7 @@ const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
   ADMIN_HEAD: [
     "ocs_scheduler",
     "faculty_dpr",
+    "building_incharge",
     "floor_manager",
     "teacher_portal",
     "resolutions_self",

@@ -625,6 +625,10 @@ final class TeacherPortalController extends Controller
         $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
         $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
         $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
+        $layout = strtolower(trim((string) $request->query('layout', 'full')));
+        if (! in_array($layout, ['full', 'timetable_daily', 'timetable_weekly'], true)) {
+            $layout = 'full';
+        }
         $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
 
         if ($isTeacherViewer && ($date > $tomorrowIst || ($dateTo !== null && $dateTo > $tomorrowIst))) {
@@ -636,13 +640,48 @@ final class TeacherPortalController extends Controller
             ], 422);
         }
 
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, $user->isTeacher());
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, $user->isTeacher(), $layout);
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;
-        $filename = "PCP_Report_{$faculty->faculty_code}_{$rangeTag}.pdf";
+        $prefix = match ($layout) {
+            'timetable_daily' => 'PCP_Timetable_Daily',
+            'timetable_weekly' => 'PCP_Timetable_Weekly',
+            default => 'PCP_Report',
+        };
+        $filename = "{$prefix}_{$faculty->faculty_code}_{$rangeTag}.pdf";
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ]);
+    }
+
+    public function weeklyGrid(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        $faculty = $this->resolveTargetFaculty($user, $request);
+
+        if ($faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No faculty profile linked to this account.',
+            ], 404);
+        }
+
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $dateParam = (string) $request->query('date', $todayIst);
+        $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
+        $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
+
+        $data = $this->pdfService->buildReportData($faculty, $date, null, null, $isTeacherViewer, 'timetable_weekly');
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'date' => $date,
+                'window' => $data['window'],
+                'weekly_rect_grid' => $data['weekly_rect_grid'],
+                'daily_timeline_items' => $data['daily_timeline_items'],
+            ],
         ]);
     }
 

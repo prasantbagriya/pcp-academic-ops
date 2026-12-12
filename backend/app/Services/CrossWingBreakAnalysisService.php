@@ -77,6 +77,7 @@ final class CrossWingBreakAnalysisService
      *   lunch_window_start: string,
      *   lunch_window_end: string,
      *   mid_break_max_minutes: int,
+     *   cross_wing_transit_max_minutes: int,
      *   lunch_break_late_alert_minutes: int,
      *   is_wing_override: bool
      * }
@@ -95,6 +96,7 @@ final class CrossWingBreakAnalysisService
             'lunch_window_start' => $globalPolicy->lunch_window_start,
             'lunch_window_end' => $globalPolicy->lunch_window_end,
             'mid_break_max_minutes' => (int) $globalPolicy->mid_break_max_minutes,
+            'cross_wing_transit_max_minutes' => (int) ($globalPolicy->cross_wing_transit_max_minutes ?? 20),
             'lunch_break_late_alert_minutes' => (int) $globalPolicy->lunch_break_late_alert_minutes,
             'is_wing_override' => false,
         ];
@@ -188,6 +190,7 @@ final class CrossWingBreakAnalysisService
                 'overlap_deducted_minutes' => 0,
                 'active_unique_minutes' => 0,
                 'mid_break_working_minutes' => 0,
+                'cross_wing_transit_minutes' => 0,
                 'excluded_pre_lunch_minutes' => 0,
                 'excess_uncredited_minutes' => 0,
                 'admin_effective_working_minutes' => 0,
@@ -234,6 +237,7 @@ final class CrossWingBreakAnalysisService
                 'overlap_deducted_minutes' => 0,
                 'active_unique_minutes' => 0,
                 'mid_break_working_minutes' => 0,
+                'cross_wing_transit_minutes' => 0,
                 'excluded_pre_lunch_minutes' => 0,
                 'excess_uncredited_minutes' => 0,
                 'admin_effective_working_minutes' => 0,
@@ -292,7 +296,9 @@ final class CrossWingBreakAnalysisService
         }
 
         $maxMidBreak = max(0, (int) $effectivePolicy['mid_break_max_minutes']);
+        $transitMaxMinutes = max(0, (int) ($effectivePolicy['cross_wing_transit_max_minutes'] ?? $policy->cross_wing_transit_max_minutes ?? 20));
         $midBreakWorkingMinutes = 0;
+        $crossWingTransitMinutes = 0;
         $excludedPreLunchMinutes = 0;
         $excessUncreditedMinutes = 0;
         $crossWingHops = 0;
@@ -301,7 +307,8 @@ final class CrossWingBreakAnalysisService
         for ($i = 1; $i < count($merged); $i++) {
             $prev = $merged[$i - 1];
             $curr = $merged[$i];
-            if ($prev['end_wing'] !== $curr['start_wing']) {
+            $isCrossWing = $prev['end_wing'] !== $curr['start_wing'];
+            if ($isCrossWing) {
                 $crossWingHops++;
             }
 
@@ -317,38 +324,64 @@ final class CrossWingBreakAnalysisService
             $postLunchSlice = max(0, $gEnd - $postLunchStart);
 
             $creditedHere = 0;
+            $creditedTransitHere = 0;
+            $excludedPreHere = 0;
             $excessHere = 0;
 
-            if ($preLunchSlice > 0) {
-                $excludedPreLunchMinutes += $preLunchSlice;
-            }
-
-            if ($postLunchSlice > 0) {
-                $touchesExplicitLunch = $hasExplicitLunch
-                    && $postLunchStart < $lunchEnd
-                    && $gEnd > $lunchStart;
-
-                if ($postLunchSlice <= $maxMidBreak) {
-                    $creditedHere = $postLunchSlice;
-                } elseif ($touchesExplicitLunch && $postLunchSlice <= ($maxMidBreak + 15)) {
-                    $creditedHere = $maxMidBreak;
-                    $excessHere = $postLunchSlice - $maxMidBreak;
-                } else {
-                    $excessHere = $postLunchSlice;
+            if ($isCrossWing) {
+                if ($preLunchSlice > 0) {
+                    $creditedTransitHere = min($preLunchSlice, $transitMaxMinutes);
+                    $excludedPreHere = max(0, $preLunchSlice - $creditedTransitHere);
+                    $creditedHere += $creditedTransitHere;
                 }
+                if ($postLunchSlice > 0) {
+                    $touchesExplicitLunch = $hasExplicitLunch
+                        && $postLunchStart < $lunchEnd
+                        && $gEnd > $lunchStart;
 
-                $midBreakWorkingMinutes += $creditedHere;
-                $excessUncreditedMinutes += $excessHere;
+                    if ($postLunchSlice <= $maxMidBreak) {
+                        $creditedHere += $postLunchSlice;
+                    } elseif ($touchesExplicitLunch && $postLunchSlice <= ($maxMidBreak + 15)) {
+                        $creditedHere += $maxMidBreak;
+                        $excessHere += $postLunchSlice - $maxMidBreak;
+                    } else {
+                        $excessHere += $postLunchSlice;
+                    }
+                }
+            } else {
+                if ($preLunchSlice > 0) {
+                    $excludedPreHere = $preLunchSlice;
+                }
+                if ($postLunchSlice > 0) {
+                    $touchesExplicitLunch = $hasExplicitLunch
+                        && $postLunchStart < $lunchEnd
+                        && $gEnd > $lunchStart;
+
+                    if ($postLunchSlice <= $maxMidBreak) {
+                        $creditedHere = $postLunchSlice;
+                    } elseif ($touchesExplicitLunch && $postLunchSlice <= ($maxMidBreak + 15)) {
+                        $creditedHere = $maxMidBreak;
+                        $excessHere = $postLunchSlice - $maxMidBreak;
+                    } else {
+                        $excessHere = $postLunchSlice;
+                    }
+                }
             }
+
+            $excludedPreLunchMinutes += $excludedPreHere;
+            $midBreakWorkingMinutes += $creditedHere;
+            $crossWingTransitMinutes += $creditedTransitHere;
+            $excessUncreditedMinutes += $excessHere;
 
             $gapEvents[] = [
                 'window' => $this->formatRange($gStart, $gEnd),
                 'total_minutes' => $gapTotal,
                 'from_wing' => $prev['end_wing'],
                 'to_wing' => $curr['start_wing'],
-                'cross_wing' => $prev['end_wing'] !== $curr['start_wing'],
-                'pre_lunch_excluded_minutes' => $preLunchSlice,
+                'cross_wing' => $isCrossWing,
+                'pre_lunch_excluded_minutes' => $excludedPreHere,
                 'mid_break_credited_minutes' => $creditedHere,
+                'cross_wing_transit_credited_minutes' => $creditedTransitHere,
                 'excess_uncredited_minutes' => $excessHere,
             ];
         }
@@ -405,6 +438,7 @@ final class CrossWingBreakAnalysisService
             'overlap_deducted_minutes' => max(0, $rawMinutes - $uniqueClassMinutes),
             'active_unique_minutes' => $uniqueClassMinutes,
             'mid_break_working_minutes' => $midBreakWorkingMinutes,
+            'cross_wing_transit_minutes' => $crossWingTransitMinutes,
             'excluded_pre_lunch_minutes' => $excludedPreLunchMinutes,
             'excess_uncredited_minutes' => $excessUncreditedMinutes,
             'admin_effective_working_minutes' => $uniqueClassMinutes + $midBreakWorkingMinutes,
@@ -440,6 +474,7 @@ final class CrossWingBreakAnalysisService
             'multi_wing_faculty_count' => 0,
             'total_class_minutes' => 0,
             'total_mid_break_working_minutes' => 0,
+            'total_cross_wing_transit_minutes' => 0,
             'total_pre_lunch_excluded_minutes' => 0,
             'total_excess_uncredited_minutes' => 0,
             'total_admin_working_minutes' => 0,
@@ -456,6 +491,7 @@ final class CrossWingBreakAnalysisService
             $byDate = $facTasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString());
             $classMins = 0;
             $midBreakMins = 0;
+            $transitMins = 0;
             $preLunchExcl = 0;
             $excessMins = 0;
             $hops = 0;
@@ -466,6 +502,7 @@ final class CrossWingBreakAnalysisService
                 $dayRes = $this->analyzeDayTasks($dayTasks, $policy);
                 $classMins += $dayRes['active_unique_minutes'];
                 $midBreakMins += $dayRes['mid_break_working_minutes'];
+                $transitMins += $dayRes['cross_wing_transit_minutes'] ?? 0;
                 $preLunchExcl += $dayRes['excluded_pre_lunch_minutes'];
                 $excessMins += $dayRes['excess_uncredited_minutes'];
                 $hops += $dayRes['cross_wing_hops'];
@@ -491,6 +528,7 @@ final class CrossWingBreakAnalysisService
             }
             $summary['total_class_minutes'] += $classMins;
             $summary['total_mid_break_working_minutes'] += $midBreakMins;
+            $summary['total_cross_wing_transit_minutes'] += $transitMins;
             $summary['total_pre_lunch_excluded_minutes'] += $preLunchExcl;
             $summary['total_excess_uncredited_minutes'] += $excessMins;
             $summary['total_admin_working_minutes'] += $adminTotal;
@@ -506,6 +544,7 @@ final class CrossWingBreakAnalysisService
                 'days_count' => $byDate->count(),
                 'pure_class_minutes' => $classMins,
                 'mid_break_working_minutes' => $midBreakMins,
+                'cross_wing_transit_minutes' => $transitMins,
                 'excluded_pre_lunch_minutes' => $preLunchExcl,
                 'excess_uncredited_minutes' => $excessMins,
                 'admin_working_minutes' => $adminTotal,
@@ -529,6 +568,7 @@ final class CrossWingBreakAnalysisService
                     'name' => $c->name,
                     'lunch_window' => "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}",
                     'mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                    'cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                     'is_wing_override' => $eff['is_wing_override'],
                 ];
             })
@@ -539,6 +579,7 @@ final class CrossWingBreakAnalysisService
             'policy' => [
                 'lunch_window' => "{$policy->lunch_window_start}–{$policy->lunch_window_end}",
                 'mid_break_max_minutes' => $policy->mid_break_max_minutes,
+                'cross_wing_transit_max_minutes' => (int) ($policy->cross_wing_transit_max_minutes ?? 20),
             ],
             'wing_policies' => $wingPolicies,
             'summary' => $summary,

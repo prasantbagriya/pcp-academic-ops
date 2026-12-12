@@ -139,14 +139,30 @@ final class User extends Authenticatable
 
     public function wingRestrictedCampusId(): ?int
     {
-        if ($this->isSuperAdmin() || $this->campus_id === null) {
+        if ($this->isSuperAdmin() || $this->isSupportOwner() || $this->campus_id === null) {
             return null;
         }
 
         if (
-            $this->role === UserRole::SCHEDULER
+            $this->role === UserRole::TEACHER
+            && ! $this->hasPermission(
+                'ocs_scheduler',
+                'reports_all_faculty',
+                'audit_alerts',
+                'user_access_management',
+                'profile_directory',
+                'resolutions_approval',
+                'notices_dispatch',
+                'faculty_dpr',
+            )
+        ) {
+            return null;
+        }
+
+        if (
+            ! $this->isGlobalVisibility()
+            || $this->role === UserRole::SCHEDULER
             || $this->hasPermission('ocs_scheduler', 'reports_all_faculty', 'audit_alerts')
-            || (! $this->isGlobalVisibility() && $this->hasPermission('user_access_management', 'profile_directory'))
         ) {
             return (int) $this->campus_id;
         }

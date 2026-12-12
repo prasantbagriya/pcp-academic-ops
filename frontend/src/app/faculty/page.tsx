@@ -464,7 +464,7 @@ export default function FacultyDprPage() {
                               .join(", ") || dpr.faculty.home_campus_code || "Scoped"}`
                           : "Global (All Wings)"}
                       </span>
-                      {(user.is_super_admin || user.permissions?.includes("user_access_management")) && (
+                      {(user.is_super_admin || user.role === "ADMIN_HEAD") && (
                         <button
                           type="button"
                           onClick={() => {

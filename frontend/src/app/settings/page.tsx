@@ -18,6 +18,7 @@ export default function SettingsPage() {
   const [lunchStart, setLunchStart] = useState("13:00");
   const [lunchEnd, setLunchEnd] = useState("13:40");
   const [midBreakMax, setMidBreakMax] = useState("40");
+  const [crossWingTransitMax, setCrossWingTransitMax] = useState("20");
   const [lunchLateAlert, setLunchLateAlert] = useState("5");
   const [singleLateFlag, setSingleLateFlag] = useState("5");
   const [weeklyLateDays, setWeeklyLateDays] = useState("3");
@@ -37,6 +38,7 @@ export default function SettingsPage() {
       setLunchStart(p.lunch_window_start);
       setLunchEnd(p.lunch_window_end);
       setMidBreakMax(String(p.mid_break_max_minutes));
+      setCrossWingTransitMax(String(p.cross_wing_transit_max_minutes ?? 20));
       setLunchLateAlert(String(p.lunch_break_late_alert_minutes));
       setSingleLateFlag(String(p.single_class_late_flag_minutes));
       setWeeklyLateDays(String(p.weekly_late_days_threshold));
@@ -74,6 +76,8 @@ export default function SettingsPage() {
           next.lunch_window_start ||
             next.lunch_window_end ||
             next.mid_break_max_minutes !== null ||
+            (next.cross_wing_transit_max_minutes !== null &&
+              next.cross_wing_transit_max_minutes !== undefined) ||
             next.lunch_break_late_alert_minutes !== null
         );
         return next;
@@ -86,6 +90,7 @@ export default function SettingsPage() {
       lunch_window_start: null,
       lunch_window_end: null,
       mid_break_max_minutes: null,
+      cross_wing_transit_max_minutes: null,
       lunch_break_late_alert_minutes: null,
       is_wing_override: false,
     });
@@ -106,6 +111,7 @@ export default function SettingsPage() {
           lunch_window_start: lunchStart,
           lunch_window_end: lunchEnd,
           mid_break_max_minutes: Number(midBreakMax),
+          cross_wing_transit_max_minutes: Number(crossWingTransitMax),
           lunch_break_late_alert_minutes: Number(lunchLateAlert),
           single_class_late_flag_minutes: Number(singleLateFlag),
           weekly_late_days_threshold: Number(weeklyLateDays),
@@ -119,6 +125,11 @@ export default function SettingsPage() {
             mid_break_max_minutes:
               w.mid_break_max_minutes !== null && w.mid_break_max_minutes !== undefined
                 ? Number(w.mid_break_max_minutes)
+                : null,
+            cross_wing_transit_max_minutes:
+              w.cross_wing_transit_max_minutes !== null &&
+              w.cross_wing_transit_max_minutes !== undefined
+                ? Number(w.cross_wing_transit_max_minutes)
                 : null,
             lunch_break_late_alert_minutes:
               w.lunch_break_late_alert_minutes !== null &&
@@ -182,9 +193,11 @@ export default function SettingsPage() {
               Active Operational Policy Summary
             </div>
             <p className="text-slate-600 leading-relaxed">
-              <strong>Cross-Wing Working Hours (Admin Only):</strong> Free time before{" "}
+              <strong>Cross-Wing Working Hours (Admin Only):</strong> Same-wing free time before{" "}
               <span className="font-mono font-semibold text-[#010440]">{lunchStart}</span> gets{" "}
-              <strong>0m</strong> credit; mid-shift / lunch breaks between two lectures up to{" "}
+              <strong>0m</strong> credit; cross-wing continuous transitions earn up to{" "}
+              <span className="font-mono font-semibold text-[#3B4FBF]">{crossWingTransitMax}m</span>{" "}
+              transit time, and mid-shift / lunch breaks up to{" "}
               <span className="font-mono font-semibold text-[#3B4FBF]">{midBreakMax}m</span> count as{" "}
               <strong>Working Hours</strong> in Admin Reports, while Teacher views show strictly live class time.
               {" · "}
@@ -241,23 +254,43 @@ export default function SettingsPage() {
                 </label>
               </div>
 
-              <label className="space-y-1 block text-xs pt-1">
-                <span className="font-semibold text-[#010440] block">
-                  Max Mid-Break Working Time Between Lectures (Minutes)
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  max={180}
-                  value={midBreakMax}
-                  onChange={(e) => setMidBreakMax(e.target.value)}
-                  required
-                  className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
-                />
-                <span className="text-[10px] text-slate-500 block">
-                  Break between two scheduled lectures (e.g. 40 min across wings) counted inside Admin Incharge Working Hours Report.
-                </span>
-              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
+                <label className="space-y-1 block">
+                  <span className="font-semibold text-[#010440] block">
+                    Max Mid-Break Working Time (Minutes)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={180}
+                    value={midBreakMax}
+                    onChange={(e) => setMidBreakMax(e.target.value)}
+                    required
+                    className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                  />
+                  <span className="text-[10px] text-slate-500 block">
+                    Lunch / post-lunch gap (e.g. 40m) counted in Admin Working Hours Report.
+                  </span>
+                </label>
+
+                <label className="space-y-1 block">
+                  <span className="font-semibold text-[#010440] block">
+                    Cross-Wing Transit Time (Minutes)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={crossWingTransitMax}
+                    onChange={(e) => setCrossWingTransitMax(e.target.value)}
+                    required
+                    className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#3B4FBF]"
+                  />
+                  <span className="text-[10px] text-slate-500 block">
+                    Decided travel credit when jumping across wings before/through lunch with continuous periods.
+                  </span>
+                </label>
+              </div>
             </div>
 
             {/* Section 2: Academic Head Punctuality Flag & Lunch Alert */}
@@ -412,7 +445,7 @@ export default function SettingsPage() {
                   key={w.campus_id}
                   className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end text-xs"
                 >
-                  <div className="lg:col-span-4 space-y-1">
+                  <div className="lg:col-span-3 space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#010440] border border-[#3B4FBF]/25">
                         {w.code}
@@ -496,7 +529,27 @@ export default function SettingsPage() {
 
                   <label className="lg:col-span-2 space-y-1">
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                      Lunch Alert (m)
+                      Transit Max (m)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      placeholder={crossWingTransitMax}
+                      value={w.cross_wing_transit_max_minutes ?? ""}
+                      onChange={(e) =>
+                        updateWingPolicyField(w.campus_id, {
+                          cross_wing_transit_max_minutes:
+                            e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                      className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono"
+                    />
+                  </label>
+
+                  <label className="lg:col-span-1 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Late (m)
                     </span>
                     <input
                       type="number"

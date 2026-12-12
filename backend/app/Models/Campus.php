@@ -18,6 +18,7 @@ final class Campus extends Model
         'lunch_window_start',
         'lunch_window_end',
         'mid_break_max_minutes',
+        'cross_wing_transit_max_minutes',
         'lunch_break_late_alert_minutes',
     ];
 
@@ -27,6 +28,7 @@ final class Campus extends Model
             'is_active' => 'boolean',
             'sort_order' => 'integer',
             'mid_break_max_minutes' => 'integer',
+            'cross_wing_transit_max_minutes' => 'integer',
             'lunch_break_late_alert_minutes' => 'integer',
         ];
     }
@@ -38,6 +40,7 @@ final class Campus extends Model
      *   lunch_window_start: string,
      *   lunch_window_end: string,
      *   mid_break_max_minutes: int,
+     *   cross_wing_transit_max_minutes: int,
      *   lunch_break_late_alert_minutes: int,
      *   is_wing_override: bool
      * }
@@ -49,6 +52,7 @@ final class Campus extends Model
         $hasOverride = ($this->lunch_window_start !== null && $this->lunch_window_start !== '')
             || ($this->lunch_window_end !== null && $this->lunch_window_end !== '')
             || $this->mid_break_max_minutes !== null
+            || $this->cross_wing_transit_max_minutes !== null
             || $this->lunch_break_late_alert_minutes !== null;
 
         return [
@@ -61,6 +65,9 @@ final class Campus extends Model
             'mid_break_max_minutes' => $this->mid_break_max_minutes !== null
                 ? (int) $this->mid_break_max_minutes
                 : (int) $globalPolicy->mid_break_max_minutes,
+            'cross_wing_transit_max_minutes' => $this->cross_wing_transit_max_minutes !== null
+                ? (int) $this->cross_wing_transit_max_minutes
+                : (int) ($globalPolicy->cross_wing_transit_max_minutes ?? 20),
             'lunch_break_late_alert_minutes' => $this->lunch_break_late_alert_minutes !== null
                 ? (int) $this->lunch_break_late_alert_minutes
                 : (int) $globalPolicy->lunch_break_late_alert_minutes,

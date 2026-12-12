@@ -159,10 +159,23 @@
             @forelse ($daily_tasks as $task)
                 <tr>
                     <td>{{ substr((string) $task->start_time, 0, 5) }}–{{ substr((string) $task->end_time, 0, 5) }}<br />({{ $task->duration_minutes }}m)</td>
-                    <td>{{ $task->campus?->code }} {{ $task->room?->room_no ? '· '.$task->room->room_no : '' }}</td>
-                    <td><strong>{{ \App\Models\TaskTypeOption::labelFor($task->task_type) }}</strong><br />{{ $task->batch_display ?: ($task->short_class_label ?: '—') }}</td>
                     <td>
-                        @if ($task->monitoringLog)
+                        <strong>{{ $task->campus?->code }}</strong>
+                        {{ $task->building?->code ? '· '.$task->building->code : '' }}
+                        {{ $task->room?->room_no ? '· '.$task->room->room_no : '' }}
+                        @if ($task->creditCampus && $task->creditCampus->id !== $task->campus_id)
+                            <br /><span class="badge">Exec: {{ $task->creditCampus->code }}</span>
+                        @endif
+                    </td>
+                    <td>
+                        <strong>{{ \App\Models\TaskTypeOption::labelFor($task->task_type) }}</strong>
+                        @if ($task->subject) · {{ $task->subject }} @endif
+                        <br />{{ $task->batch_display ?: ($task->short_class_label ?: '—') }}
+                    </td>
+                    <td>
+                        @if ($task->task_type === 'LUNCH_BREAK')
+                            <span class="badge badge-ok">Wing Lunch Break</span>
+                        @elseif ($task->monitoringLog)
                             <span class="badge badge-ok">{{ $task->monitoringLog->status->value }}</span>
                             ({{ $task->monitoringLog->credit_minutes }}m)<br />
                             In: {{ $task->monitoringLog->effectiveTeacherInTime((string) $task->start_time) ?? '—' }} /

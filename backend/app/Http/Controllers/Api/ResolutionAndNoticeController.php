@@ -48,7 +48,13 @@ final class ResolutionAndNoticeController extends Controller
                 'monitoringLog',
                 'reviewer',
             ])
-            ->when($wingCampusId !== null, fn ($q) => $q->whereHas('dprTask', fn ($dq) => $dq->where('campus_id', $wingCampusId)))
+            ->when($wingCampusId !== null, fn ($q) => $q->where(function ($wq) use ($wingCampusId): void {
+                $wq->whereHas('dprTask', fn ($dq) => $dq->where('campus_id', $wingCampusId))
+                    ->orWhere(function ($fb) use ($wingCampusId): void {
+                        $fb->whereNull('dpr_task_id')
+                            ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
+                    });
+            }))
             ->orderByRaw("CASE WHEN status = 'PENDING_AH' THEN 0 ELSE 1 END")
             ->orderByDesc('id');
 
@@ -320,7 +326,10 @@ final class ResolutionAndNoticeController extends Controller
         $facultyId = $request->query('faculty_id');
         $query = TeacherNotice::query()
             ->with(['faculty', 'issuer'])
-            ->when($wingCampusId !== null, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId)))
+            ->when($wingCampusId !== null, fn ($q) => $q->where(function ($wq) use ($wingCampusId): void {
+                $wq->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId))
+                    ->orWhereHas('issuer', fn ($iq) => $iq->where('campus_id', $wingCampusId));
+            }))
             ->orderByDesc('id');
 
         if ($facultyId !== null && $facultyId !== '') {
@@ -424,6 +433,10 @@ final class ResolutionAndNoticeController extends Controller
         $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
         $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : null;
         $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : null;
+        $layout = strtolower(trim((string) $request->query('layout', 'full')));
+        if (! in_array($layout, ['full', 'timetable_daily', 'timetable_weekly'], true)) {
+            $layout = 'full';
+        }
 
         if ($wingCampusId !== null && (int) $faculty->home_campus_id !== $wingCampusId) {
             $wingCheck = FacultyDprTask::query()
@@ -435,9 +448,14 @@ final class ResolutionAndNoticeController extends Controller
             }
         }
 
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo);
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, false, $layout);
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;
-        $filename = "PCP_Report_{$faculty->faculty_code}_{$rangeTag}.pdf";
+        $prefix = match ($layout) {
+            'timetable_daily' => 'PCP_Timetable_Daily',
+            'timetable_weekly' => 'PCP_Timetable_Weekly',
+            default => 'PCP_Report',
+        };
+        $filename = "{$prefix}_{$faculty->faculty_code}_{$rangeTag}.pdf";
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',

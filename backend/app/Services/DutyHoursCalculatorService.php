@@ -116,6 +116,7 @@ final class DutyHoursCalculatorService
                 'pure_class_minutes' => $effective['active_unique_minutes'],
                 'overlap_deducted_minutes' => $effective['overlap_deducted_minutes'],
                 'gap_credit_minutes' => $effective['mid_break_working_minutes'],
+                'cross_wing_transit_minutes' => $effective['cross_wing_transit_minutes'] ?? 0,
                 'excluded_pre_lunch_minutes' => $effective['excluded_pre_lunch_minutes'],
                 'excess_uncredited_minutes' => $effective['excess_uncredited_minutes'],
                 'effective_duty_minutes' => $effective['admin_effective_working_minutes'],

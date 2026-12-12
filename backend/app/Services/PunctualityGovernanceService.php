@@ -411,6 +411,7 @@ final class PunctualityGovernanceService
      *   lunch_window_start: string,
      *   lunch_window_end: string,
      *   mid_break_max_minutes: int,
+     *   cross_wing_transit_max_minutes: int,
      *   lunch_break_late_alert_minutes: int,
      *   is_wing_override: bool
      * }
@@ -429,6 +430,7 @@ final class PunctualityGovernanceService
             'lunch_window_start' => $globalPolicy->lunch_window_start,
             'lunch_window_end' => $globalPolicy->lunch_window_end,
             'mid_break_max_minutes' => (int) $globalPolicy->mid_break_max_minutes,
+            'cross_wing_transit_max_minutes' => (int) ($globalPolicy->cross_wing_transit_max_minutes ?? 20),
             'lunch_break_late_alert_minutes' => (int) $globalPolicy->lunch_break_late_alert_minutes,
             'is_wing_override' => false,
         ];

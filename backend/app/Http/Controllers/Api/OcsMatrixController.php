@@ -20,6 +20,7 @@ use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
+use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\TaskTypeOption;
 use App\Models\User;
@@ -30,10 +31,19 @@ use App\Services\SchedulePublicationService;
 use App\Services\ScheduleTextSetService;
 use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class OcsMatrixController extends Controller
 {
@@ -46,6 +56,24 @@ final class OcsMatrixController extends Controller
     ) {}
 
     public function matrix(Request $request): JsonResponse
+    {
+        $payload = $this->buildMatrixPayload($request);
+        if ($payload instanceof JsonResponse) {
+            return $payload;
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $payload,
+        ]);
+    }
+
+    /**
+     * Build unified OCS Matrix, PDF Divisions, Per-Wing Lunch Windows, Buildings Floor View, and Auxiliary Duties.
+     *
+     * @return array<string, mixed>|JsonResponse
+     */
+    public function buildMatrixPayload(Request $request): array|JsonResponse
     {
         $user = $request->user();
         $wingCampusId = $user->wingRestrictedCampusId();
@@ -85,10 +113,15 @@ final class OcsMatrixController extends Controller
             }
 
             if ($division === null) {
-                return response()->json([
-                    'success' => true,
-                    'data' => ['division' => null, 'columns' => [], 'time_rows' => [], 'slots' => []],
-                ]);
+                return [
+                    'division' => null,
+                    'schedule_date' => $date,
+                    'columns' => [],
+                    'time_rows' => [],
+                    'slots' => [],
+                    'wing_lunch_policies' => [],
+                    'lunch_breaks' => [],
+                ];
             }
         }
 
@@ -102,13 +135,25 @@ final class OcsMatrixController extends Controller
 
         $divisionIds = $matchingDivisions->pluck('id')->all();
 
-        $slots = $divisionIds === []
+        $slots = ($divisionIds === [] && ! $isAllDivisions)
             ? collect()
             : OcsSlot::query()
                 ->with(['ocsDivision', 'campus', 'building.campus', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
                 ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
-                ->whereIn('ocs_division_id', $divisionIds)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->when($division !== null, fn ($q) => $q->where('ocs_division_id', $division->id))
+                ->when($division === null && $divisionIds !== [], function ($q) use ($divisionIds, $wingCampusId, $campusId): void {
+                    $q->where(function ($sub) use ($divisionIds, $wingCampusId, $campusId): void {
+                        $sub->whereIn('ocs_division_id', $divisionIds)
+                            ->orWhere(function ($unassigned) use ($wingCampusId, $campusId): void {
+                                $unassigned->whereNull('ocs_division_id')
+                                    ->when($wingCampusId !== null, fn ($wq) => $wq->where('campus_id', $wingCampusId))
+                                    ->when($wingCampusId === null && $campusId > 0, fn ($cq) => $cq->where('campus_id', $campusId));
+                            });
+                    });
+                })
+                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
                 ->orderBy('start_time')
                 ->orderBy('slot_order')
                 ->get();
@@ -214,6 +259,46 @@ final class OcsMatrixController extends Controller
             }
         }
 
+        // Include virtual COMMON room column when slots have room_id === null so no scheduled duty is hidden in Compact Matrix
+        $hasCommonSlots = $slots->contains(fn (OcsSlot $s): bool => $s->room_id === null);
+        if ($hasCommonSlots && ! isset($colKeys['0'])) {
+            $firstCommon = $slots->first(fn (OcsSlot $s): bool => $s->room_id === null);
+            $columns[] = [
+                'room_id' => 0,
+                'campus_id' => $firstCommon?->campus_id,
+                'campus_code' => $firstCommon?->campus?->code,
+                'building_id' => $firstCommon?->building_id ?? 0,
+                'building_code' => $firstCommon?->building?->code ?? 'GEN',
+                'building_name' => $firstCommon?->building?->name ?? 'Common Area',
+                'room_no' => 'COMMON',
+                'room_type' => 'COMMON',
+                'floor_number' => 98,
+                'floor_label' => 'Common Area',
+                'label' => trim(($firstCommon?->building?->code ?? 'GEN').' COMMON'),
+                'ocs_division_id' => $firstCommon?->ocs_division_id ?? $division?->id,
+                'ocs_division_code' => $firstCommon?->ocsDivision?->code ?? $division?->code,
+                'ocs_division_name' => $firstCommon?->ocsDivision?->name ?? $division?->name,
+                'primary_batch' => $firstCommon?->batch_display,
+                'primary_class' => $firstCommon?->short_class_label ?: $firstCommon?->batch?->short_class_label,
+                'has_unpublished_changes' => $slots->whereNull('room_id')->contains(
+                    fn (OcsSlot $s): bool => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
+                ),
+            ];
+            $colKeys['0'] = true;
+        }
+
+        usort($columns, fn (array $a, array $b): int => [
+            (int) ($a['campus_id'] ?? 999),
+            (string) ($a['building_code'] ?? ''),
+            (int) ($a['floor_number'] ?? 99),
+            (string) ($a['room_no'] ?? ''),
+        ] <=> [
+            (int) ($b['campus_id'] ?? 999),
+            (string) ($b['building_code'] ?? ''),
+            (int) ($b['floor_number'] ?? 99),
+            (string) ($b['room_no'] ?? ''),
+        ]);
+
         $timeRows = $slots
             ->map(fn (OcsSlot $s): string => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5))
             ->unique()
@@ -270,24 +355,81 @@ final class OcsMatrixController extends Controller
         $mode = strtolower(trim((string) $request->query('mode', 'full')));
         $publicationCampusId = $division?->campus_id ?? ($campusId > 0 ? $campusId : null);
         $publicationMeta = $this->publicationService->recommendedStageForDate($date, $publicationCampusId);
-        $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots);
-        $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $slots);
+        $globalPolicy = OperationalPolicy::current();
+
+        $activeCampusIds = collect([
+            $publicationCampusId,
+            ...$matchingDivisions->pluck('campus_id')->all(),
+            ...$slots->pluck('campus_id')->all(),
+        ])->filter(static fn ($id): bool => (int) $id > 0)->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+
+        $wingCampuses = $activeCampusIds !== []
+            ? Campus::query()->whereIn('id', $activeCampusIds)->orderBy('sort_order')->get()
+            : Campus::query()->where('is_active', true)->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))->orderBy('sort_order')->get();
+
+        $wingLunchPolicies = $wingCampuses->map(function (Campus $c) use ($globalPolicy): array {
+            $eff = $c->effectiveBreakPolicy($globalPolicy);
+
+            return [
+                'campus_id' => $c->id,
+                'campus_code' => $c->code,
+                'campus_name' => $c->name,
+                'short_name' => $c->short_name ?: $c->code,
+                'lunch_window_start' => $eff['lunch_window_start'],
+                'lunch_window_end' => $eff['lunch_window_end'],
+                'lunch_window' => "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}",
+                'mid_break_max_minutes' => $eff['mid_break_max_minutes'],
+                'cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
+                'is_wing_override' => $eff['is_wing_override'],
+            ];
+        })->values()->all();
+
+        $lunchGrouped = [];
+        foreach ($wingLunchPolicies as $wp) {
+            $wKey = "{$wp['lunch_window_start']}-{$wp['lunch_window_end']}";
+            if (! isset($lunchGrouped[$wKey])) {
+                $lunchGrouped[$wKey] = [
+                    'key' => "LUNCH::{$wKey}",
+                    'start_time' => $wp['lunch_window_start'],
+                    'end_time' => $wp['lunch_window_end'],
+                    'window' => "{$wp['lunch_window_start']}-{$wp['lunch_window_end']}",
+                    'campus_codes' => [],
+                    'is_wing_override' => false,
+                ];
+            }
+            $lunchGrouped[$wKey]['campus_codes'][] = $wp['campus_code'];
+            if ($wp['is_wing_override']) {
+                $lunchGrouped[$wKey]['is_wing_override'] = true;
+            }
+        }
+        $lunchBreaks = array_values($lunchGrouped);
+        usort($lunchBreaks, fn (array $a, array $b): int => strcmp((string) $a['start_time'], (string) $b['start_time']));
+        foreach ($lunchBreaks as &$lb) {
+            $codes = array_values(array_unique($lb['campus_codes']));
+            $lb['campus_codes'] = $codes;
+            $lb['label'] = count($codes) === 1
+                ? "{$codes[0]} LUNCH BREAK ({$lb['start_time']}–{$lb['end_time']})"
+                : 'LUNCH BREAK ('.implode(', ', $codes)." · {$lb['start_time']}–{$lb['end_time']})";
+        }
+        unset($lb);
+
+        $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots, $globalPolicy);
+        $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $date, $globalPolicy);
         $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId);
 
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'division' => $division,
-                'schedule_date' => $date,
-                'columns' => $columns,
-                'time_rows' => $timeRows,
-                'slots' => $serializedSlots,
-                'publication_meta' => $publicationMeta,
-                'pdf_divisions' => $pdfDivisions,
-                'buildings_floor_view' => $buildingsFloorView,
-                'auxiliary_and_ssm_duties' => $auxiliaryDuties,
-            ],
-        ]);
+        return [
+            'division' => $division,
+            'schedule_date' => $date,
+            'columns' => $columns,
+            'time_rows' => $timeRows,
+            'slots' => $serializedSlots,
+            'publication_meta' => $publicationMeta,
+            'wing_lunch_policies' => $wingLunchPolicies,
+            'lunch_breaks' => $lunchBreaks,
+            'pdf_divisions' => $pdfDivisions,
+            'buildings_floor_view' => $buildingsFloorView,
+            'auxiliary_and_ssm_duties' => $auxiliaryDuties,
+        ];
     }
 
     public function checkClash(Request $request): JsonResponse
@@ -983,71 +1125,109 @@ final class OcsMatrixController extends Controller
     }
 
     /**
-     * Group OCS matrix into Morning Shift & Second/Evening Shift per Division matching the official PDF layout.
+     * Group OCS matrix into Morning Shift & Second/Evening Shift per Division matching the official PDF layout,
+     * splitting dynamically at each wing's configured Lunch Start window.
      *
      * @param  Collection<int, OcsDivision>  $matchingDivisions
      * @param  Collection<int, OcsSlot>  $slots
      * @return list<array<string, mixed>>
      */
-    private function buildPdfDivisions(Collection $matchingDivisions, Collection $slots): array
-    {
-        $slotsByDiv = $slots->groupBy('ocs_division_id');
-        $result = [];
+    private function buildPdfDivisions(
+        Collection $matchingDivisions,
+        Collection $slots,
+        ?OperationalPolicy $globalPolicy = null,
+    ): array {
+        $globalPolicy ??= OperationalPolicy::current();
+        $grouped = [];
 
         foreach ($matchingDivisions as $div) {
+            $grouped[$div->id] = [
+                'division' => $div,
+                'campus' => $div->campus,
+                'slots' => collect(),
+            ];
+        }
+
+        foreach ($slots as $s) {
+            $divKey = $s->ocs_division_id ?? $s->batch?->ocs_division_id;
+            if ($divKey !== null && isset($grouped[$divKey])) {
+                $grouped[$divKey]['slots']->push($s);
+
+                continue;
+            }
+            $unKey = 'GENERAL_'.($s->campus_id ?? 0);
+            if (! isset($grouped[$unKey])) {
+                $campus = $s->campus;
+                $pseudoDiv = new OcsDivision([
+                    'campus_id' => $s->campus_id,
+                    'code' => ($campus?->code ?? 'GEN').'_SHARED',
+                    'name' => ($campus?->short_name ?? $campus?->code ?? 'Campus').' Shared / Unassigned Division',
+                    'stream' => 'ALL',
+                ]);
+                $pseudoDiv->id = 0;
+                $pseudoDiv->setRelation('campus', $campus);
+                $grouped[$unKey] = [
+                    'division' => $pseudoDiv,
+                    'campus' => $campus,
+                    'slots' => collect(),
+                ];
+            }
+            $grouped[$unKey]['slots']->push($s);
+        }
+
+        $result = [];
+
+        foreach ($grouped as $entry) {
+            /** @var OcsDivision $div */
+            $div = $entry['division'];
             /** @var Collection<int, OcsSlot> $divSlots */
-            $divSlots = $slotsByDiv->get($div->id, collect());
+            $divSlots = $entry['slots'];
             if ($divSlots->isEmpty()) {
                 continue;
             }
 
-            // Determine morning vs evening shift cleanly per (room_id + batch_display)
-            $batchProfiles = [];
-            foreach ($divSlots as $s) {
-                $profileKey = ($s->room_id ?? 0).'::'.strtoupper(trim((string) ($s->batch_display ?: 'COMMON')));
-                $start = substr((string) $s->start_time, 0, 5);
-                if (! isset($batchProfiles[$profileKey])) {
-                    $batchProfiles[$profileKey] = ['has_morning' => false, 'has_late_afternoon' => false];
-                }
-                if ($start < '12:30') {
-                    $batchProfiles[$profileKey]['has_morning'] = true;
-                }
-                if ($start >= '13:30') {
-                    $batchProfiles[$profileKey]['has_late_afternoon'] = true;
-                }
-            }
+            $campusModel = $entry['campus'] ?? $divSlots->first()?->campus;
+            $effPolicy = $campusModel !== null
+                ? $campusModel->effectiveBreakPolicy($globalPolicy)
+                : [
+                    'lunch_window_start' => $globalPolicy->lunch_window_start,
+                    'lunch_window_end' => $globalPolicy->lunch_window_end,
+                    'mid_break_max_minutes' => (int) $globalPolicy->mid_break_max_minutes,
+                    'cross_wing_transit_max_minutes' => (int) ($globalPolicy->cross_wing_transit_max_minutes ?? 20),
+                    'is_wing_override' => false,
+                ];
+            $lunchStart = $effPolicy['lunch_window_start'];
+            $lunchEnd = $effPolicy['lunch_window_end'];
 
             $morningSlots = collect();
             $eveningSlots = collect();
 
             foreach ($divSlots as $s) {
                 $start = substr((string) $s->start_time, 0, 5);
-                $profileKey = ($s->room_id ?? 0).'::'.strtoupper(trim((string) ($s->batch_display ?: 'COMMON')));
-                $prof = $batchProfiles[$profileKey] ?? ['has_morning' => false, 'has_late_afternoon' => false];
-
-                $isMorning = match (true) {
-                    $start < '12:30' => true,
-                    $start >= '13:00' => false,
-                    $prof['has_morning'] && ! $prof['has_late_afternoon'] => true,
-                    default => false,
-                };
-
-                if ($isMorning) {
+                if ($start < $lunchStart) {
                     $morningSlots->push($s);
                 } else {
                     $eveningSlots->push($s);
                 }
             }
 
-            $serializeShift = function (Collection $shiftSlots): ?array {
+            $resolveColKey = static function (OcsSlot $s): string {
+                if ($s->room_id !== null) {
+                    return 'R'.$s->room_id;
+                }
+                $batchKey = strtoupper(trim((string) ($s->batch_display ?: $s->subject ?: 'COMMON')));
+
+                return 'C'.($s->campus_id ?? 0).'::'.($s->building_id ?? 0).'::'.$batchKey;
+            };
+
+            $serializeShift = function (Collection $shiftSlots) use ($resolveColKey): ?array {
                 if ($shiftSlots->isEmpty()) {
                     return null;
                 }
 
                 $colGroups = [];
                 foreach ($shiftSlots as $s) {
-                    $batchKey = strtoupper(trim((string) ($s->batch_display ?: $s->subject ?: 'BATCH')));
-                    $colKey = ($s->room_id ?? 0).'::'.$batchKey;
+                    $colKey = $resolveColKey($s);
                     if (! isset($colGroups[$colKey])) {
                         $floorInfo = $s->room?->floor_label !== null
                             ? ['floor_number' => (int) ($s->room->floor_number ?? 99), 'floor_label' => $s->room->floor_label]
@@ -1055,17 +1235,28 @@ final class OcsMatrixController extends Controller
                         $colGroups[$colKey] = [
                             'col_key' => $colKey,
                             'campus_code' => $s->campus?->code,
+                            'building_id' => $s->building_id,
                             'building_code' => $s->building?->code,
                             'building_name' => $s->building?->name,
                             'room_id' => $s->room_id,
                             'room_no' => $s->room?->room_no ?: 'COMMON',
                             'floor_number' => $floorInfo['floor_number'],
                             'floor_label' => $floorInfo['floor_label'],
-                            'batch_display' => $s->batch_display ?: '—',
-                            'short_class_label' => $s->short_class_label ?: $s->batch?->short_class_label ?: '—',
+                            '_batches' => [],
+                            '_classes' => [],
+                            'batch_display' => '—',
+                            'short_class_label' => '—',
                             'has_unpublished_changes' => false,
                             'slots_count' => 0,
                         ];
+                    }
+                    $bName = trim((string) ($s->batch_display ?? ''));
+                    if ($bName !== '' && ! in_array($bName, $colGroups[$colKey]['_batches'], true)) {
+                        $colGroups[$colKey]['_batches'][] = $bName;
+                    }
+                    $cLabel = trim((string) ($s->short_class_label ?: $s->batch?->short_class_label ?: ''));
+                    if ($cLabel !== '' && ! in_array($cLabel, $colGroups[$colKey]['_classes'], true)) {
+                        $colGroups[$colKey]['_classes'][] = $cLabel;
                     }
                     $colGroups[$colKey]['slots_count']++;
                     if ($s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT) {
@@ -1073,11 +1264,22 @@ final class OcsMatrixController extends Controller
                     }
                 }
 
-                $columns = array_values($colGroups);
+                $columns = array_map(function (array $c): array {
+                    $c['batch_display'] = $c['_batches'] !== [] ? implode(' / ', $c['_batches']) : '—';
+                    $c['short_class_label'] = $c['_classes'] !== [] ? implode(' / ', $c['_classes']) : '—';
+                    unset($c['_batches'], $c['_classes']);
+
+                    return $c;
+                }, array_values($colGroups));
+
                 usort($columns, function (array $a, array $b): int {
                     $cmpB = strcmp((string) $a['building_code'], (string) $b['building_code']);
                     if ($cmpB !== 0) {
                         return $cmpB;
+                    }
+                    $cmpF = (int) $a['floor_number'] <=> (int) $b['floor_number'];
+                    if ($cmpF !== 0) {
+                        return $cmpF;
                     }
                     $cmpR = strcmp((string) $a['room_no'], (string) $b['room_no']);
 
@@ -1093,8 +1295,7 @@ final class OcsMatrixController extends Controller
 
                 $cells = [];
                 foreach ($shiftSlots as $s) {
-                    $batchKey = strtoupper(trim((string) ($s->batch_display ?: $s->subject ?: 'BATCH')));
-                    $colKey = ($s->room_id ?? 0).'::'.$batchKey;
+                    $colKey = $resolveColKey($s);
                     $timeKey = substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5);
                     $cellKey = "{$timeKey}::{$colKey}";
 
@@ -1130,8 +1331,12 @@ final class OcsMatrixController extends Controller
                 'division_code' => $div->code,
                 'division_name' => $div->name,
                 'campus_id' => $div->campus_id,
-                'campus_code' => $div->campus?->code,
+                'campus_code' => $campusModel?->code,
                 'stream' => $div->stream,
+                'lunch_window_start' => $lunchStart,
+                'lunch_window_end' => $lunchEnd,
+                'lunch_label' => "LUNCH BREAK · {$lunchStart}–{$lunchEnd} (".($campusModel?->code ?? 'WING').')',
+                'is_wing_lunch_override' => (bool) $effPolicy['is_wing_override'],
                 'slots_count' => $divSlots->count(),
                 'changed_slots_count' => $divSlots->filter(
                     fn (OcsSlot $s): bool => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
@@ -1153,9 +1358,15 @@ final class OcsMatrixController extends Controller
      * @param  Collection<int, OcsSlot>  $slots
      * @return list<array<string, mixed>>
      */
-    private function buildBuildingsFloorView(Collection $buildings, Collection $rooms, Collection $slots): array
-    {
+    private function buildBuildingsFloorView(
+        Collection $buildings,
+        Collection $rooms,
+        string $date,
+        ?OperationalPolicy $globalPolicy = null,
+    ): array {
+        $globalPolicy ??= OperationalPolicy::current();
         $campusIds = $buildings->pluck('campus_id')->unique()->values()->all();
+        $buildingIds = $buildings->pluck('id')->unique()->values()->all();
         $floorIncharges = $campusIds === []
             ? collect()
             : User::query()
@@ -1164,7 +1375,19 @@ final class OcsMatrixController extends Controller
                 ->where('is_active', true)
                 ->get(['id', 'name', 'campus_id', 'assigned_building_id', 'assigned_floor', 'visibility_mode', 'visible_campus_ids']);
 
-        $slotsByRoom = $slots->whereNotNull('room_id')->groupBy('room_id');
+        // Load ALL non-cancelled slots inside these buildings on $date across all streams so rooms are never mislabeled SELF_STUDY
+        $allBldSlots = $buildingIds === []
+            ? collect()
+            : OcsSlot::query()
+                ->with(['faculty:id,faculty_code', 'ocsDivision:id,code'])
+                ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
+                ->whereIn('building_id', $buildingIds)
+                ->whereNotNull('room_id')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->orderBy('start_time')
+                ->get();
+
+        $slotsByRoom = $allBldSlots->groupBy('room_id');
         $roomsByBld = $rooms->groupBy('building_id');
 
         $out = [];
@@ -1174,6 +1397,9 @@ final class OcsMatrixController extends Controller
             if ($bldRooms->isEmpty()) {
                 continue;
             }
+
+            $effPolicy = $bld->campus?->effectiveBreakPolicy($globalPolicy);
+            $lunchStart = $effPolicy['lunch_window_start'] ?? $globalPolicy->lunch_window_start;
 
             $floorsMap = [];
             foreach ($bldRooms as $room) {
@@ -1186,8 +1412,10 @@ final class OcsMatrixController extends Controller
 
                 /** @var Collection<int, OcsSlot> $rSlots */
                 $rSlots = $slotsByRoom->get($room->id, collect());
-                $mSlot = $rSlots->first(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) < '12:30');
-                $eSlot = $rSlots->first(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) >= '12:30');
+                $mSlots = $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) < $lunchStart);
+                $eSlots = $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) >= $lunchStart);
+                $mSlot = $mSlots->first();
+                $eSlot = $eSlots->first();
 
                 if (! isset($floorsMap[$fLabel])) {
                     $matchingIncharges = $floorIncharges
@@ -1222,16 +1450,21 @@ final class OcsMatrixController extends Controller
                     ];
                 }
 
+                $summarizeBatches = static fn (Collection $list): ?string => $list->pluck('batch_display')->filter()->unique()->implode(' / ') ?: null;
+                $summarizeFac = static fn (Collection $list): ?string => $list->map(fn (OcsSlot $s): ?string => $s->faculty?->faculty_code)->filter()->unique()->implode(' / ') ?: null;
+
                 $floorsMap[$fLabel]['rooms'][] = [
                     'room_id' => $room->id,
                     'room_no' => $room->room_no,
                     'room_type' => $room->room_type,
                     'morning_status' => $mSlot ? ($mSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($mSlot->task_type)) : 'SELF_STUDY',
-                    'morning_batch' => $mSlot?->batch_display,
-                    'morning_faculty' => $mSlot?->faculty?->faculty_code,
+                    'morning_batch' => $summarizeBatches($mSlots),
+                    'morning_faculty' => $summarizeFac($mSlots),
+                    'morning_slots_count' => $mSlots->count(),
                     'evening_status' => $eSlot ? ($eSlot->task_type === 'VIDEO_RECORDING' ? 'RECORDING' : TaskTypeOption::labelFor($eSlot->task_type)) : 'SELF_STUDY',
-                    'evening_batch' => $eSlot?->batch_display,
-                    'evening_faculty' => $eSlot?->faculty?->faculty_code,
+                    'evening_batch' => $summarizeBatches($eSlots),
+                    'evening_faculty' => $summarizeFac($eSlots),
+                    'evening_slots_count' => $eSlots->count(),
                 ];
             }
 
@@ -1268,10 +1501,7 @@ final class OcsMatrixController extends Controller
             ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'SELF_REPORTING'])
-            ->where(function ($q): void {
-                $q->whereNotIn('task_type', ['OFFLINE_CLASS', 'VIDEO_RECORDING'])
-                    ->orWhereNull('ocs_slot_id');
-            })
+            ->whereNull('ocs_slot_id')
             ->when($campusIds !== [], fn ($q) => $q->whereIn('campus_id', $campusIds))
             ->orderBy('start_time')
             ->limit(180)
@@ -1326,5 +1556,290 @@ final class OcsMatrixController extends Controller
         }
 
         return null;
+    }
+
+    public function masterPdf(Request $request): Response|JsonResponse
+    {
+        $request->merge(['mode' => 'full']);
+        $payload = $this->buildMatrixPayload($request);
+        if ($payload instanceof JsonResponse) {
+            return $payload;
+        }
+
+        $filtered = $this->filterMatrixPayloadForExport($payload, $request);
+        $maxCols = 0;
+        foreach ($filtered['pdf_divisions'] as $divBlock) {
+            $maxCols = max(
+                $maxCols,
+                count($divBlock['morning']['columns'] ?? []),
+                count($divBlock['evening']['columns'] ?? []),
+            );
+        }
+
+        $paperSize = $maxCols > 9 ? 'a3' : 'a4';
+        $pdf = Pdf::loadView('pdf.ocs_master_sheet', $filtered)
+            ->setPaper($paperSize, 'landscape');
+
+        $dateStr = (string) ($filtered['schedule_date'] ?? now('Asia/Kolkata')->toDateString());
+        $filename = "PCP_OCS_Master_Sheet_{$dateStr}.pdf";
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ]);
+    }
+
+    public function exportExcel(Request $request): StreamedResponse|JsonResponse
+    {
+        $request->merge(['mode' => 'full']);
+        $payload = $this->buildMatrixPayload($request);
+        if ($payload instanceof JsonResponse) {
+            return $payload;
+        }
+
+        $filtered = $this->filterMatrixPayloadForExport($payload, $request);
+        $dateStr = (string) ($filtered['schedule_date'] ?? now('Asia/Kolkata')->toDateString());
+        $sanitize = static function (mixed $v): mixed {
+            if (! is_string($v)) {
+                return $v;
+            }
+            if ($v !== '' && in_array($v[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'".$v;
+            }
+
+            return $v;
+        };
+
+        $spreadsheet = new Spreadsheet;
+        $sheetIdx = 0;
+        $usedTitles = [];
+        $uniqueTitle = static function (string $raw) use (&$usedTitles): string {
+            $base = preg_replace('/[\\\\\/\?\*\[\]:]/', '-', trim($raw)) ?: 'SHEET';
+            $cand = substr($base, 0, 28);
+            $n = 1;
+            while (isset($usedTitles[strtoupper($cand)])) {
+                $cand = substr($base, 0, 25)."_{$n}";
+                $n++;
+            }
+            $usedTitles[strtoupper($cand)] = true;
+
+            return $cand;
+        };
+
+        foreach ($filtered['pdf_divisions'] as $divBlock) {
+            $sheet = $sheetIdx === 0 ? $spreadsheet->getActiveSheet() : $spreadsheet->createSheet();
+            $sheetIdx++;
+            $sheet->setTitle($uniqueTitle((string) $divBlock['division_code']));
+
+            $sheet->setCellValue('A1', $sanitize("{$divBlock['division_code']} — {$divBlock['division_name']} ({$dateStr})"));
+            $sheet->setCellValue('B1', $sanitize((string) ($divBlock['lunch_label'] ?? '')));
+            $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(11);
+            $sheet->getStyle('B1')->getFont()->setBold(true)->getColor()->setARGB('FF78350F');
+
+            $row = 3;
+            foreach ([['label' => 'Morning / Pre-Lunch Shift', 'shift' => $divBlock['morning']], ['label' => 'Second / Post-Lunch Shift', 'shift' => $divBlock['evening']]] as $sIdx => $wrap) {
+                if ($sIdx === 1 && ! empty($divBlock['lunch_label'])) {
+                    $lunchColCount = max(3, count($divBlock['morning']['columns'] ?? []) + 1, count($divBlock['evening']['columns'] ?? []) + 1);
+                    $lastCol = Coordinate::stringFromColumnIndex($lunchColCount);
+                    $sheet->setCellValue("A{$row}", $sanitize((string) $divBlock['lunch_label']));
+                    $sheet->mergeCells("A{$row}:{$lastCol}{$row}");
+                    $sheet->getStyle("A{$row}:{$lastCol}{$row}")->applyFromArray([
+                        'font' => ['bold' => true, 'color' => ['argb' => 'FF78350F']],
+                        'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFFEF9C3']],
+                        'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
+                        'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FFD97706']]],
+                    ]);
+                    $row += 2;
+                }
+
+                $shift = $wrap['shift'];
+                if (empty($shift)) {
+                    continue;
+                }
+
+                $colCount = count($shift['columns']) + 1;
+                $lastCol = Coordinate::stringFromColumnIndex($colCount);
+                $sheet->setCellValue("A{$row}", $sanitize("{$wrap['label']} ({$shift['slots_count']} slots)"));
+                $sheet->getStyle("A{$row}")->getFont()->setBold(true)->getColor()->setARGB('FF3B4FBF');
+                $row++;
+
+                $h1 = ['DIV / BLDG'];
+                $h2 = ['Room No.'];
+                $h3 = ['Batch'];
+                $h4 = ['Time / Class'];
+                foreach ($shift['columns'] as $col) {
+                    $h1[] = $sanitize("{$divBlock['division_code']} · {$col['building_code']} ({$col['floor_label']})");
+                    $h2[] = $sanitize($col['room_no']);
+                    $h3[] = $sanitize($col['batch_display']);
+                    $h4[] = $sanitize($col['short_class_label']);
+                }
+                $sheet->fromArray([$h1, $h2, $h3, $h4], null, "A{$row}");
+                $sheet->getStyle("A{$row}:{$lastCol}".($row + 1))->applyFromArray([
+                    'font' => ['bold' => true, 'color' => ['argb' => 'FFFFFFFF']],
+                    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF010440']],
+                    'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF94A3B8']]],
+                ]);
+                $sheet->getStyle('A'.($row + 2).":{$lastCol}".($row + 3))->applyFromArray([
+                    'font' => ['bold' => true, 'color' => ['argb' => 'FF010440']],
+                    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFEEF3D3']],
+                    'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FFCBD5E1']]],
+                ]);
+                $row += 4;
+
+                foreach ($shift['time_rows'] as $timeKey) {
+                    $dataRow = [$timeKey];
+                    foreach ($shift['columns'] as $col) {
+                        $items = $shift['cells']["{$timeKey}::{$col['col_key']}"] ?? [];
+                        $lines = [];
+                        foreach ($items as $cell) {
+                            $fac = $cell['faculty_code'] ?: 'UNASSIGNED';
+                            $subj = $cell['subject'] ?: ($cell['task_label'] ?? 'Class');
+                            $tag = (! empty($cell['has_fac_clash']) || ! empty($cell['has_room_clash']) || ! empty($cell['has_batch_clash']))
+                                ? ' [CLASH]'
+                                : ((! empty($cell['has_unpublished_changes']) || ($cell['status'] ?? '') === 'DRAFT') ? ' [DRAFT]' : '');
+                            $lines[] = trim("{$fac} · {$subj}{$tag}".(! empty($cell['batch_display']) ? " ({$cell['batch_display']})" : ''));
+                        }
+                        $dataRow[] = $sanitize(implode("\n", $lines));
+                    }
+                    $sheet->fromArray([$dataRow], null, "A{$row}");
+                    $sheet->getStyle("A{$row}:{$lastCol}{$row}")->applyFromArray([
+                        'alignment' => ['wrapText' => true, 'vertical' => Alignment::VERTICAL_TOP],
+                        'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FFCBD5E1']]],
+                    ]);
+                    $sheet->getStyle("A{$row}")->getFont()->setBold(true);
+                    $row++;
+                }
+                $row++;
+            }
+
+            $sheet->getColumnDimension('A')->setWidth(15);
+            $maxSheetCols = max(2, count($divBlock['morning']['columns'] ?? []), count($divBlock['evening']['columns'] ?? [])) + 1;
+            for ($ci = 2; $ci <= $maxSheetCols; $ci++) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($ci))->setWidth(24);
+            }
+        }
+
+        if ($sheetIdx === 0) {
+            $emptySheet = $spreadsheet->getActiveSheet();
+            $emptySheet->setTitle('OCS_EMPTY');
+            $emptySheet->fromArray([['Message'], ["No OCS slots found for {$dateStr}."]], null, 'A1');
+        } elseif (! empty($filtered['buildings_floor_view'])) {
+            $bSheet = $spreadsheet->createSheet();
+            $bSheet->setTitle($uniqueTitle('BUILDINGS_FLOOR_VIEW'));
+            $bSheet->fromArray([['Campus', 'Building', 'Floor', 'Floor Incharges', 'Room', 'Type', 'Morning Status', 'Morning Faculty', 'Morning Batch', 'Post-Lunch Status', 'Post-Lunch Faculty', 'Post-Lunch Batch']], null, 'A1');
+            $r = 2;
+            foreach ($filtered['buildings_floor_view'] as $bld) {
+                foreach ($bld['floors'] as $fl) {
+                    $fiNames = implode(', ', array_column($fl['floor_incharges'] ?? [], 'name'));
+                    foreach ($fl['rooms'] as $rm) {
+                        $bSheet->fromArray([[
+                            $sanitize($bld['campus_code']),
+                            $sanitize($bld['building_code']),
+                            $sanitize($fl['floor_label']),
+                            $sanitize($fiNames),
+                            $sanitize($rm['room_no']),
+                            $sanitize($rm['room_type']),
+                            $sanitize($rm['morning_status']),
+                            $sanitize($rm['morning_faculty'] ?? ''),
+                            $sanitize($rm['morning_batch'] ?? ''),
+                            $sanitize($rm['evening_status']),
+                            $sanitize($rm['evening_faculty'] ?? ''),
+                            $sanitize($rm['evening_batch'] ?? ''),
+                        ]], null, "A{$r}");
+                        $r++;
+                    }
+                }
+            }
+        }
+
+        $filename = "PCP_OCS_Master_{$dateStr}.xlsx";
+
+        return response()->streamDownload(function () use ($spreadsheet): void {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
+     * Apply optional building_code / floor_label display filters cleanly for PDF / Excel exports.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function filterMatrixPayloadForExport(array $payload, Request $request): array
+    {
+        $bldCode = trim((string) $request->query('building_code', ''));
+        $floorLabel = trim((string) $request->query('floor_label', ''));
+        $hasBldFilter = $bldCode !== '' && strtoupper($bldCode) !== 'ALL';
+        $hasFloorFilter = $floorLabel !== '' && strtoupper($floorLabel) !== 'ALL';
+
+        $pdfDivisions = $payload['pdf_divisions'] ?? [];
+        if ($hasBldFilter || $hasFloorFilter) {
+            $filteredDivisions = [];
+            foreach ($pdfDivisions as $divBlock) {
+                foreach (['morning', 'evening'] as $sk) {
+                    if (empty($divBlock[$sk])) {
+                        continue;
+                    }
+                    $cols = array_values(array_filter(
+                        $divBlock[$sk]['columns'] ?? [],
+                        static fn (array $c): bool => (! $hasBldFilter || strcasecmp((string) ($c['building_code'] ?? ''), $bldCode) === 0)
+                            && (! $hasFloorFilter || strcasecmp((string) ($c['floor_label'] ?? ''), $floorLabel) === 0),
+                    ));
+                    if ($cols === []) {
+                        $divBlock[$sk] = null;
+                    } else {
+                        $divBlock[$sk]['columns'] = $cols;
+                    }
+                }
+                if (! empty($divBlock['morning']) || ! empty($divBlock['evening'])) {
+                    $filteredDivisions[] = $divBlock;
+                }
+            }
+            $pdfDivisions = $filteredDivisions;
+        }
+
+        $bldView = $payload['buildings_floor_view'] ?? [];
+        if ($hasBldFilter || $hasFloorFilter) {
+            $filteredBlds = [];
+            foreach ($bldView as $b) {
+                if ($hasBldFilter && strcasecmp((string) ($b['building_code'] ?? ''), $bldCode) !== 0) {
+                    continue;
+                }
+                if ($hasFloorFilter) {
+                    $b['floors'] = array_values(array_filter(
+                        $b['floors'] ?? [],
+                        static fn (array $fl): bool => strcasecmp((string) ($fl['floor_label'] ?? ''), $floorLabel) === 0,
+                    ));
+                }
+                if (! empty($b['floors'])) {
+                    $filteredBlds[] = $b;
+                }
+            }
+            $bldView = $filteredBlds;
+        }
+
+        $scopeParts = [];
+        $scopeParts[] = ! empty($payload['division']) ? ($payload['division']->name ?? $payload['division']['name'] ?? 'Division') : 'All Divisions';
+        if ($hasBldFilter) {
+            $scopeParts[] = "Block {$bldCode}";
+        }
+        if ($hasFloorFilter) {
+            $scopeParts[] = $floorLabel;
+        }
+
+        return [
+            'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+            'schedule_date' => $payload['schedule_date'] ?? now('Asia/Kolkata')->toDateString(),
+            'scope_label' => implode(' · ', $scopeParts),
+            'slots_count' => count($payload['slots'] ?? []),
+            'lunch_breaks' => $payload['lunch_breaks'] ?? [],
+            'wing_lunch_policies' => $payload['wing_lunch_policies'] ?? [],
+            'pdf_divisions' => $pdfDivisions,
+            'buildings_floor_view' => $bldView,
+            'auxiliary_and_ssm_duties' => $payload['auxiliary_and_ssm_duties'] ?? [],
+        ];
     }
 }
