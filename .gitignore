@@ -1,9 +1,6 @@
 # Proprietary institutional resource dumps & audio recording (local only)
 Resourse/
 
-# Built static frontend deployment directory (uploaded/built on server)
-/web/
-
 # Local environment secrets
 .env
 .env.*
