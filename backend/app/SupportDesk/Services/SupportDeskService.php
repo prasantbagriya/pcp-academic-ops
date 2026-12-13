@@ -72,14 +72,25 @@ final class SupportDeskService
 
         if ($request->hasFile('screenshot') && $request->file('screenshot')?->isValid()) {
             $file = $request->file('screenshot');
-            $ext = strtolower($file->getClientOriginalExtension() ?: 'png');
-            if (! in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true)) {
-                $ext = 'png';
+            $binary = (string) file_get_contents($file->getRealPath());
+            $imgInfo = $binary !== '' ? @getimagesizefromstring($binary) : false;
+            $allowedImgTypes = [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP];
+            if (is_array($imgInfo) && ($imgInfo[0] ?? 0) > 0 && ($imgInfo[1] ?? 0) > 0 && in_array($imgInfo[2] ?? 0, $allowedImgTypes, true) && strlen($binary) <= 5 * 1024 * 1024) {
+                $ext = match ($imgInfo[2]) {
+                    IMAGETYPE_JPEG => 'jpg',
+                    IMAGETYPE_WEBP => 'webp',
+                    default => 'png',
+                };
+                $mime = (string) ($imgInfo['mime'] ?? match ($ext) {
+                    'jpg' => 'image/jpeg',
+                    'webp' => 'image/webp',
+                    default => 'image/png',
+                });
+                $relPath = 'support-screenshots/'.now('Asia/Kolkata')->format('Y-m').'/'.Str::random(24).".{$ext}";
+                Storage::disk('local')->put($relPath, $binary);
+                $screenshotPath = $relPath;
+                $screenshotMime = $mime;
             }
-            $relPath = 'support-screenshots/'.now('Asia/Kolkata')->format('Y-m').'/'.Str::random(24).".{$ext}";
-            Storage::disk('local')->put($relPath, (string) file_get_contents($file->getRealPath()));
-            $screenshotPath = $relPath;
-            $screenshotMime = $file->getMimeType() ?: 'image/png';
         } elseif (! empty($validated['screenshot_data_url']) && is_string($validated['screenshot_data_url'])) {
             if (preg_match('/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i', $validated['screenshot_data_url'], $m) === 1) {
                 $binary = base64_decode($m[2], true);
@@ -188,10 +199,14 @@ final class SupportDeskService
      */
     public function ownerContactCard(): array
     {
+        $name = trim((string) config('services.support_desk.owner_name', self::OWNER_NAME)) ?: self::OWNER_NAME;
+        $phone = preg_replace('/\D+/', '', (string) config('services.support_desk.owner_phone', self::OWNER_PHONE)) ?: self::OWNER_PHONE;
+        $waPhone = strlen($phone) === 10 ? '91'.$phone : $phone;
+
         return [
-            'name' => self::OWNER_NAME,
-            'phone' => self::OWNER_PHONE,
-            'whatsapp_number' => '91'.self::OWNER_PHONE,
+            'name' => $name,
+            'phone' => $phone,
+            'whatsapp_number' => $waPhone,
         ];
     }
 }

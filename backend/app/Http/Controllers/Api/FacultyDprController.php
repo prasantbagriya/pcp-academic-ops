@@ -30,10 +30,9 @@ final class FacultyDprController extends Controller
 
     public function show(Request $request, Faculty $faculty): JsonResponse
     {
-        $user = $request->user();
+        $user = $request->user()->loadMissing('faculty');
         $isAdminOrScheduler = $user->hasPermission('faculty_dpr', 'ocs_scheduler', 'reports_all_faculty');
         if (! $isAdminOrScheduler) {
-            $user->loadMissing('faculty');
             if ($user->faculty?->id !== $faculty->id) {
                 return response()->json([
                     'success' => false,
@@ -45,7 +44,14 @@ final class FacultyDprController extends Controller
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
         $tomorrowIst = $nowIst->copy()->addDay()->toDateString();
-        $date = (string) $request->query('date', $todayIst);
+        $rawDate = trim((string) $request->query('date', ''));
+        if ($rawDate !== '' && ! \Carbon\Carbon::canBeCreatedFromFormat($rawDate, 'Y-m-d')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid schedule date format. Use YYYY-MM-DD.',
+            ], 422);
+        }
+        $date = $rawDate !== '' ? $rawDate : $todayIst;
         $isTeacherViewer = ! $isAdminOrScheduler && $user->isTeacher() && ! $user->isAdminHead();
 
         if ($isTeacherViewer && $date > $tomorrowIst) {

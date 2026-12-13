@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\MonitoringStatus;
 use App\Enums\ScheduleStatus;
 use App\Models\Campus;
 use App\Models\EodTeachingLog;
@@ -131,38 +132,39 @@ final class ReportBuilderService
         $objections = $objectionsQuery->get();
         $notices = $noticesQuery->get();
 
+        $reportableTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->values();
+
         $allFacultySummary = $this->buildAllFacultySummaryTable(
             faculties: $faculties,
-            tasks: $tasks,
+            tasks: $reportableTasks,
             objections: $objections,
             notices: $notices,
         );
 
-        $dailyRows = $this->buildDailyAttendanceRows($tasks);
-        $weeklyRows = $this->buildWeeklySummaryRows($tasks, $objections, $notices);
-        $monthlyRows = $this->buildPeriodRollups($tasks, $objections, $notices, 'MONTH');
-        $yearlyRows = $this->buildPeriodRollups($tasks, $objections, $notices, 'YEAR');
-        $eodRows = $this->buildEodCoverageRows($tasks);
+        $dailyRows = $this->buildDailyAttendanceRows($reportableTasks);
+        $weeklyRows = $this->buildWeeklySummaryRows($reportableTasks, $objections, $notices);
+        $monthlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'MONTH');
+        $yearlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'YEAR');
+        $eodRows = $this->buildEodCoverageRows($reportableTasks);
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
-        $subjectRows = $this->buildSubjectSummaryRows($tasks);
-        $batchRows = $this->buildBatchSummaryRows($tasks);
-        $roomRows = $this->buildRoomUtilizationRows($tasks);
-        $punctualityRows = $this->buildPunctualityAndProxyRows($tasks);
+        $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
+        $batchRows = $this->buildBatchSummaryRows($reportableTasks);
+        $roomRows = $this->buildRoomUtilizationRows($reportableTasks);
+        $punctualityRows = $this->buildPunctualityAndProxyRows($reportableTasks);
         $lateRows = array_values(array_filter($punctualityRows, fn (array $r): bool => $r['late_minutes'] > 0));
         $avgLateMinutes = $lateRows !== []
             ? (int) round(array_sum(array_column($lateRows, 'late_minutes')) / count($lateRows))
             : 0;
         $substituteCount = count(array_filter($punctualityRows, fn (array $r): bool => $r['is_substitute']));
 
-        $reportableTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
         $totalTasks = $reportableTasks->count();
-        $offlineClasses = $tasks->where('task_type', 'OFFLINE_CLASS');
+        $offlineClasses = $reportableTasks->where('task_type', 'OFFLINE_CLASS');
         $heldTasks = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
         $eodCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
         $reportableCount = $totalTasks;
         $scheduledMinutes = (int) $reportableTasks->sum('duration_minutes');
-        $creditedMinutes = (int) $tasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
-        $clashCount = $tasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+        $creditedMinutes = (int) $reportableTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+        $clashCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
 
         $headlineKpis = [
             'faculty_count' => $facultyId !== null ? 1 : $faculties->count(),
@@ -188,11 +190,11 @@ final class ReportBuilderService
         ];
 
         $visualSeries = [
-            'task_type_breakdown' => $this->buildTaskTypeVisual($tasks),
-            'status_breakdown' => $this->buildStatusVisual($tasks),
-            'campus_comparison' => $this->buildCampusVisual($tasks),
+            'task_type_breakdown' => $this->buildTaskTypeVisual($reportableTasks),
+            'status_breakdown' => $this->buildStatusVisual($reportableTasks),
+            'campus_comparison' => $this->buildCampusVisual($reportableTasks),
             'subject_breakdown' => array_slice($subjectRows, 0, 12),
-            'daily_trend' => $this->buildDailyTrendVisual($tasks),
+            'daily_trend' => $this->buildDailyTrendVisual($reportableTasks),
             'weekly_trend' => array_reverse($weeklyRows),
             'monthly_trend' => array_reverse($monthlyRows),
             'yearly_trend' => array_reverse($yearlyRows),
@@ -290,6 +292,11 @@ final class ReportBuilderService
                 abort(403, 'Wing Admin access is restricted to your assigned wing.');
             }
             if ($requestedScope === 'INDIVIDUAL' && $requestedFacultyId !== null) {
+                $targetFac = Faculty::query()->with('campusAssignments')->find($requestedFacultyId);
+                if ($targetFac !== null && ! $targetFac->isVisibleInCampus($wingCampusId)) {
+                    abort(403, 'Forbidden: selected faculty profile is scoped outside your assigned wing.');
+                }
+
                 return ['INDIVIDUAL', $requestedFacultyId, $wingCampusId];
             }
 
@@ -958,10 +965,11 @@ final class ReportBuilderService
             $sOut = $toMin($schedEnd);
             $aOut = $toMin($actualOut);
 
-            $lateMinutes = ($log?->teacher_arrived_on_time)
+            $isHeld = $log?->status === MonitoringStatus::HELD;
+            $lateMinutes = (! $isHeld || $log?->teacher_arrived_on_time)
                 ? 0
                 : (($sIn !== null && $aIn !== null && $aIn > $sIn) ? ($aIn - $sIn) : 0);
-            $earlyExitMinutes = ($sOut !== null && $aOut !== null && $aOut < $sOut) ? ($sOut - $aOut) : 0;
+            $earlyExitMinutes = ($isHeld && $sOut !== null && $aOut !== null && $aOut < $sOut) ? ($sOut - $aOut) : 0;
 
             return [
                 'task_id' => $t->id,

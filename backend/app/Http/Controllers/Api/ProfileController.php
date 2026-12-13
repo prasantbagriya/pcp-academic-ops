@@ -244,7 +244,7 @@ final class ProfileController extends Controller
 
     public function updateTarget(Request $request, string $kind, int $id): JsonResponse
     {
-        $actor = $request->user();
+        $actor = $request->user()->loadMissing('faculty');
         if (! $actor->hasPermission('profile_directory') && ! $actor->hasPermission('user_access_management')) {
             return response()->json([
                 'success' => false,
@@ -263,15 +263,21 @@ final class ProfileController extends Controller
                     'message' => 'Forbidden: Support Owner account is outside institute user management.',
                 ], 403);
             }
+            if ($targetUser->isSuperAdmin() && ! $actor->isSuperAdmin() && $actor->id !== $targetUser->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only Super Admin can modify a Super Admin profile.',
+                ], 403);
+            }
             $wingCampusId = $actor->wingRestrictedCampusId();
             if (
                 $wingCampusId !== null
                 && $actor->id !== $targetUser->id
-                && ! $targetUser->isVisibleInCampus($wingCampusId)
+                && (! $targetUser->isVisibleInCampus($wingCampusId) || $targetUser->isGlobalVisibility())
             ) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin cannot update staff profiles from another wing.',
+                    'message' => 'Forbidden: Wing Admin cannot update staff profiles from another wing or Global directory.',
                 ], 403);
             }
             $targetFaculty = $targetUser->faculty;
@@ -282,6 +288,12 @@ final class ProfileController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Support Owner account is outside institute user management.',
+                ], 403);
+            }
+            if ($targetUser !== null && $targetUser->isSuperAdmin() && ! $actor->isSuperAdmin() && $actor->id !== $targetUser->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only Super Admin can modify a Super Admin profile.',
                 ], 403);
             }
             $wingCampusId = $actor->wingRestrictedCampusId();

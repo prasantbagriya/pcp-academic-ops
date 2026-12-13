@@ -37,41 +37,47 @@ final class SupportTicketController extends Controller
 
         $status = strtoupper(trim((string) $request->query('status', 'ALL')));
         $sourceType = strtoupper(trim((string) $request->query('source_type', 'ALL')));
-        $search = strtolower(trim((string) $request->query('search', '')));
+        $search = trim((string) $request->query('search', ''));
+        $limit = min(200, max(20, (int) $request->query('limit', 100)));
 
-        $all = SupportTicket::query()->orderByDesc('id')->get();
+        $rawCounts = SupportTicket::query()
+            ->selectRaw('status, COUNT(*) as cnt')
+            ->groupBy('status')
+            ->pluck('cnt', 'status');
+
         $counts = [
-            'ALL' => $all->count(),
-            'OPEN' => $all->where('status', 'OPEN')->count(),
-            'IN_PROGRESS' => $all->where('status', 'IN_PROGRESS')->count(),
-            'RESOLVED' => $all->where('status', 'RESOLVED')->count(),
-            'CLOSED' => $all->where('status', 'CLOSED')->count(),
+            'ALL' => (int) $rawCounts->sum(),
+            'OPEN' => (int) ($rawCounts['OPEN'] ?? 0),
+            'IN_PROGRESS' => (int) ($rawCounts['IN_PROGRESS'] ?? 0),
+            'RESOLVED' => (int) ($rawCounts['RESOLVED'] ?? 0),
+            'CLOSED' => (int) ($rawCounts['CLOSED'] ?? 0),
         ];
 
-        $filtered = $all->filter(function (SupportTicket $t) use ($status, $sourceType, $search): bool {
-            if ($status !== 'ALL' && $t->status !== $status) {
-                return false;
-            }
-            if ($sourceType !== 'ALL' && $t->source_type !== $sourceType) {
-                return false;
-            }
-            if ($search !== '') {
-                $haystack = strtolower(implode(' ', array_filter([
-                    $t->ticket_code,
-                    $t->reporter_name ?? '',
-                    $t->reporter_email ?? '',
-                    $t->reporter_phone ?? '',
-                    $t->error_title,
-                    $t->user_message ?? '',
-                    $t->page_url ?? '',
-                ])));
-                if (! str_contains($haystack, $search)) {
-                    return false;
-                }
-            }
+        $query = SupportTicket::query()->orderByDesc('id');
+        if ($status !== '' && $status !== 'ALL') {
+            $query->where('status', $status);
+        }
+        if ($sourceType !== '' && $sourceType !== 'ALL') {
+            $query->where('source_type', $sourceType);
+        }
+        if ($search !== '') {
+            $like = '%'.strtolower($search).'%';
+            $query->where(function ($sub) use ($like): void {
+                $sub->whereRaw('LOWER(ticket_code) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(reporter_name, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(reporter_email, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(reporter_phone, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(error_title) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(user_message, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(page_url, \'\')) LIKE ?', [$like]);
+            });
+        }
 
-            return true;
-        })->map(fn (SupportTicket $t): array => $this->service->serializeTicket($t))->values()->all();
+        $filtered = $query->limit($limit)
+            ->get()
+            ->map(fn (SupportTicket $t): array => $this->service->serializeTicket($t))
+            ->values()
+            ->all();
 
         return response()->json([
             'success' => true,
@@ -165,7 +171,15 @@ final class SupportTicketController extends Controller
             'user_message' => ['nullable', 'string', 'max:3000'],
             'error_details' => ['nullable', 'string', 'max:5000'],
             'page_url' => ['nullable', 'string', 'max:255'],
-            'technical_context' => ['nullable', 'max:16384'],
+            'technical_context' => [
+                'nullable',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $encoded = is_string($value) ? $value : json_encode($value);
+                    if (! is_string($encoded) || strlen($encoded) > 32768) {
+                        $fail('Technical context payload must not exceed 32 KB.');
+                    }
+                },
+            ],
             'reporter_name' => ['nullable', 'string', 'max:160'],
             'reporter_email' => ['nullable', 'email', 'max:160'],
             'reporter_phone' => ['nullable', 'string', 'max:32'],

@@ -69,6 +69,7 @@ export default function FacultyDprPage() {
   const [allowClash, setAllowClash] = useState(false);
   const [clashWarning, setClashWarning] = useState<string | null>(null);
   const [hasFacultyOverlap, setHasFacultyOverlap] = useState(false);
+  const [addingTask, setAddingTask] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
@@ -209,11 +210,12 @@ export default function FacultyDprPage() {
 
   async function addManualTask(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedFacultyId) return;
+    if (!selectedFacultyId || addingTask) return;
     if (startTime >= endTime) {
       setFormMsg("End time must be strictly after Start time.");
       return;
     }
+    setAddingTask(true);
     setFormMsg(null);
     try {
       await apiRequest(`/faculty/${selectedFacultyId}/dpr-tasks`, {
@@ -237,6 +239,8 @@ export default function FacultyDprPage() {
       } else {
         setFormMsg("Could not add task.");
       }
+    } finally {
+      setAddingTask(false);
     }
   }
 
@@ -821,7 +825,7 @@ export default function FacultyDprPage() {
                 </div>
                 <div className="divide-y divide-[#CCD3D9]/50">
                   {dpr.tasks.map((t) => {
-                    const clash = t.has_fac_clash || t.has_room_clash;
+                    const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
                     return (
                       <div
                         key={t.id}
@@ -957,11 +961,11 @@ export default function FacultyDprPage() {
 
                   <button
                     type="submit"
-                    disabled={hasFacultyOverlap}
+                    disabled={hasFacultyOverlap || addingTask}
                     className="col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Add Task
+                    {addingTask ? "Adding..." : "Add Task"}
                   </button>
                 </div>
                 <input

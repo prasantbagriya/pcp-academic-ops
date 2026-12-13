@@ -35,12 +35,29 @@ final class PunctualityGovernanceService
     {
         $task->loadMissing(['faculty.user.pushSubscriptions', 'faculty.homeCampus', 'campus', 'creditCampus', 'room']);
         $faculty = $task->faculty;
-        if ($faculty === null || $log->status !== MonitoringStatus::HELD || $log->teacher_arrived_on_time) {
+        if ($faculty === null) {
             return;
         }
 
-        $lateMins = $this->computeGenuineLateMinutes($task, $log);
+        $taskDate = $task->schedule_date->toDateString();
+        $lateMins = ($log->status === MonitoringStatus::HELD && ! $log->teacher_arrived_on_time)
+            ? $this->computeGenuineLateMinutes($task, $log)
+            : 0;
+
         if ($lateMins <= 0) {
+            TeacherPunctualityFlag::query()
+                ->where('faculty_id', $faculty->id)
+                ->whereIn('flag_scope', ['SINGLE_LATE', 'LUNCH_LATE'])
+                ->where('trigger_mode', 'AUTO_DETECTED')
+                ->where('status', 'OPEN')
+                ->tap(fn ($q) => DateFilter::eq($q, 'flag_date', $taskDate))
+                ->update([
+                    'status' => 'DISMISSED',
+                    'resolution_note' => 'Auto-resolved after attendance/timing correction.',
+                    'resolved_by_user_id' => $actor->id,
+                    'resolved_at' => now(),
+                ]);
+
             return;
         }
 
@@ -48,26 +65,24 @@ final class PunctualityGovernanceService
         $wingEffective = $this->resolveEffectiveWingPolicy($task, $policy);
         $lunchAlertMins = (int) $wingEffective['lunch_break_late_alert_minutes'];
         $wingCampus = $wingEffective['campus'];
-        $taskDate = $task->schedule_date->toDateString();
         $win = $this->windowService->windowForDate($taskDate);
         $weekStart = $win['week_start'];
 
         // 1. Single-Class Late Flag (>= single_class_late_flag_minutes, default 5m)
         if ($lateMins >= $policy->single_class_late_flag_minutes) {
             $slotLabel = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
-            TeacherPunctualityFlag::query()->updateOrCreate(
-                [
+            $this->upsertAutoDetectedFlag(
+                keys: [
                     'faculty_id' => $faculty->id,
                     'flag_scope' => 'SINGLE_LATE',
                     'flag_date' => $taskDate,
                 ],
-                [
+                attrs: [
                     'trigger_mode' => 'AUTO_DETECTED',
                     'week_start_date' => $weekStart,
                     'late_days_count' => 1,
                     'late_minutes_total' => $lateMins,
                     'trigger_reason' => "Late by {$lateMins}m on {$slotLabel} (threshold ≥{$policy->single_class_late_flag_minutes}m)",
-                    'status' => 'OPEN',
                 ],
             );
         }
@@ -79,19 +94,18 @@ final class PunctualityGovernanceService
             $wingTag = $wingCampus !== null ? " [{$wingCampus->code}]" : '';
             $reason = "Lunch break overrun{$wingTag}: returned {$lateMins}m late for post-lunch slot {$slotLabel} (Actual In {$actualIn}, alert threshold ≥{$lunchAlertMins}m).";
 
-            TeacherPunctualityFlag::query()->updateOrCreate(
-                [
+            $this->upsertAutoDetectedFlag(
+                keys: [
                     'faculty_id' => $faculty->id,
                     'flag_scope' => 'LUNCH_LATE',
                     'flag_date' => $taskDate,
                 ],
-                [
+                attrs: [
                     'trigger_mode' => 'AUTO_DETECTED',
                     'week_start_date' => $weekStart,
                     'late_days_count' => 1,
                     'late_minutes_total' => $lateMins,
                     'trigger_reason' => $reason,
-                    'status' => 'OPEN',
                 ],
             );
 
@@ -112,7 +126,7 @@ final class PunctualityGovernanceService
                     reason: $reason,
                     changes: [
                         ['field' => 'Post-Lunch Slot', 'old' => $slotLabel, 'new' => $actualIn],
-                        ['field' => 'Lunch Delay', 'old' => '0m', 'new' => "+{$lateMins}m (≥{$policy->lunch_break_late_alert_minutes}m)"],
+                        ['field' => 'Lunch Delay', 'old' => '0m', 'new' => "+{$lateMins}m (≥{$lunchAlertMins}m)"],
                     ],
                     actor: $actor,
                     targetUrl: '/reports',
@@ -144,19 +158,18 @@ final class PunctualityGovernanceService
         $shouldFlagWeekly = $this->shouldTriggerWeeklyFlag($lateDaysCount, $weeklyLateTotal, $policy);
 
         if ($shouldFlagWeekly) {
-            TeacherPunctualityFlag::query()->updateOrCreate(
-                [
+            $this->upsertAutoDetectedFlag(
+                keys: [
                     'faculty_id' => $faculty->id,
                     'flag_scope' => 'WEEKLY_LATE',
                     'week_start_date' => $weekStart,
                 ],
-                [
+                attrs: [
                     'trigger_mode' => 'AUTO_DETECTED',
                     'flag_date' => $taskDate,
                     'late_days_count' => $lateDaysCount,
                     'late_minutes_total' => $weeklyLateTotal,
                     'trigger_reason' => "Weekly cumulative late: {$lateDaysCount} days, {$weeklyLateTotal}m total (rule: {$policy->weekly_late_days_threshold}d / {$policy->weekly_late_total_minutes_threshold}m)",
-                    'status' => 'OPEN',
                 ],
             );
         }
@@ -402,7 +415,23 @@ final class PunctualityGovernanceService
             return $daysHit && $minsHit;
         }
 
-        return ($daysHit && $minsHit) || $minsHit;
+        return $daysHit || $minsHit;
+    }
+
+    /**
+     * Create or refresh an auto-detected flag without clobbering already ACKNOWLEDGED/DISMISSED flags.
+     *
+     * @param  array<string, mixed>  $keys
+     * @param  array<string, mixed>  $attrs
+     */
+    private function upsertAutoDetectedFlag(array $keys, array $attrs): void
+    {
+        $flag = TeacherPunctualityFlag::query()->firstOrNew($keys);
+        if (! $flag->exists) {
+            $flag->status = 'OPEN';
+        }
+        $flag->fill($attrs);
+        $flag->save();
     }
 
     /**

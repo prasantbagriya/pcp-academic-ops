@@ -191,16 +191,16 @@ final class DualNotificationService
             ? "Faculty {$faculty->faculty_code}"
             : ($faculty?->email ?? 'In-App Audit Feed');
 
-        if ($targetUser !== null) {
-            $targetUser->loadMissing('pushSubscriptions');
-            $subCount = $targetUser->pushSubscriptions->count();
+        if ($resolvedTarget !== null) {
+            $resolvedTarget->loadMissing('pushSubscriptions');
+            $subCount = $resolvedTarget->pushSubscriptions->count();
             $recipient = $subCount > 0
                 ? "{$subCount} subscribed device(s)"
-                : ($targetUser->email ?? "user:{$targetUser->id}");
+                : ($resolvedTarget->email ?? "user:{$resolvedTarget->id}");
         }
 
         $log = NotificationLog::query()->create([
-            'user_id' => $targetUser?->id ?? $faculty?->user_id,
+            'user_id' => $resolvedTarget?->id ?? $faculty?->user_id,
             'faculty_id' => $faculty?->id,
             'channel' => NotificationChannel::WEB_PUSH->value,
             'event_type' => $eventType,
@@ -214,9 +214,9 @@ final class DualNotificationService
             'sent_at' => now(),
         ]);
 
-        if ($targetUser !== null) {
-            $sendFcm = function () use ($log, $targetUser, $title, $body, $eventType, $payload): void {
-                $fcmResult = $this->fcmService->sendToUser($targetUser, $title, $body, $eventType, $payload);
+        if ($resolvedTarget !== null) {
+            $sendFcm = function () use ($log, $resolvedTarget, $title, $body, $eventType, $payload): void {
+                $fcmResult = $this->fcmService->sendToUser($resolvedTarget, $title, $body, $eventType, $payload);
                 $log->update([
                     'status' => $fcmResult['status'],
                     'error_message' => $fcmResult['error'],
@@ -274,7 +274,7 @@ final class DualNotificationService
         ]);
 
         if ($hasGateway) {
-            $phone = $faculty->phone;
+            $phone = $this->normalizeWhatsAppRecipient((string) $faculty->phone);
             $sendWa = function () use ($log, $whatsappEndpoint, $whatsappToken, $phone, $title, $body): void {
                 $waStatusNext = 'SENT';
                 $waError = null;
@@ -311,5 +311,18 @@ final class DualNotificationService
         }
 
         return 1;
+    }
+
+    private function normalizeWhatsAppRecipient(string $rawPhone): string
+    {
+        $digits = preg_replace('/\D+/', '', trim($rawPhone)) ?? '';
+        if (strlen($digits) === 10 && preg_match('/^[6-9]/', $digits) === 1) {
+            return '91'.$digits;
+        }
+        if (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+            return '91'.substr($digits, 1);
+        }
+
+        return $digits !== '' ? $digits : trim($rawPhone);
     }
 }

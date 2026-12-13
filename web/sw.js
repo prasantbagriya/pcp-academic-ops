@@ -1,9 +1,46 @@
-self.addEventListener("install", () => {
+const STATIC_CACHE = "pcp-ops-static-v1";
+const PRECACHE_URLS = ["/icon.svg", "/manifest.json"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
+  );
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== STATIC_CACHE).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/sanctum/")) return;
+
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      caches.match(req).then(
+        (cached) =>
+          cached ||
+          fetch(req).then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
+            }
+            return res;
+          })
+      )
+    );
+  }
 });
 
 function formatChangesBody(data, fallbackBody) {
@@ -70,7 +107,10 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ("focus" in client && client.url.includes(self.registration.scope)) {
-          return client.navigate(targetUrl).then(() => client.focus());
+          if ("navigate" in client && typeof client.navigate === "function") {
+            return client.navigate(targetUrl).then((navClient) => (navClient || client).focus());
+          }
+          return client.focus();
         }
       }
       return self.clients.openWindow(targetUrl);

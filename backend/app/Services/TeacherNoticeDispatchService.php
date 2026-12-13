@@ -69,7 +69,7 @@ final class TeacherNoticeDispatchService
             ['field' => 'PDF Report', 'old' => '—', 'new' => $pdfFilename.' (Attached)'],
         ];
 
-        $this->notificationService->notifyChange(
+        $notifyResult = $this->notificationService->notifyChange(
             faculty: $faculty,
             targetUser: $faculty->user,
             scheduleDate: $noticeDate,
@@ -79,13 +79,13 @@ final class TeacherNoticeDispatchService
             reason: $message,
             changes: $noticeChanges,
             actor: $issuer,
-            targetUrl: '/teacher?tab=notices&date='.$noticeDate,
+            targetUrl: '/notices',
         );
 
         $notice->update([
             'email_status' => $emailResult['success'] ? 'SENT' : 'FAILED',
             'email_error' => $emailResult['success'] ? null : $emailResult['message'],
-            'push_status' => 'SENT',
+            'push_status' => ($notifyResult['web_push_logged'] ?? 0) > 0 ? 'SENT' : 'SKIPPED',
         ]);
 
         return $notice->fresh(['issuer', 'faculty']);

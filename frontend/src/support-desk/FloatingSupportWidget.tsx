@@ -207,11 +207,19 @@ export function FloatingSupportWidget() {
       const headers: Record<string, string> = { Accept: "application/json" };
       if (token) headers.Authorization = `Bearer ${token}`;
 
-      const res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
-        method: "POST",
-        headers,
-        body: form,
-      });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 25000);
+      let res: Response;
+      try {
+        res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
+          method: "POST",
+          headers,
+          body: form,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(json?.message || `Failed to submit (${res.status})`);
@@ -231,6 +239,7 @@ export function FloatingSupportWidget() {
         ownerPhone: contact.phone,
         whatsappNumber: contact.whatsapp_number,
       });
+      setTitle("");
       setMessage("");
       setScreenshotFile(null);
       setScreenshotPreview(null);
@@ -425,7 +434,7 @@ export function FloatingSupportWidget() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={(e) => attachScreenshot(e.target.files?.[0] || null)}
                   className="hidden"
                 />

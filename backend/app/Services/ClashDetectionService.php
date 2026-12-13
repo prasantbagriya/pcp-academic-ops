@@ -663,16 +663,28 @@ final class ClashDetectionService
         $facGroups = [];
         $roomGroups = [];
         $batchGroups = [];
+        $exclusiveRoomCodes = array_flip(RoomType::exclusiveCodes());
+        $roomOccupyCache = [];
+        $batchEligibleCache = [];
 
         foreach ($items as $it) {
             $type = TaskTypeOption::normalizeCode($it['task_type'] ?? null);
             if ($it['faculty_id'] !== null && ! in_array($type, ['LUNCH_BREAK', 'SELF_REPORTING'], true)) {
                 $facGroups[$it['faculty_id']][] = $it;
             }
-            if ($this->taskOccupiesRoom($type) && $it['room_id'] !== null && $it['building_id'] !== null && $this->isExclusiveRoom($it['room'])) {
+            $roomOccupyCache[$type] ??= $this->taskOccupiesRoom($type);
+            if (
+                $roomOccupyCache[$type]
+                && $it['room_id'] !== null
+                && $it['building_id'] !== null
+                && $it['room'] !== null
+                && ! in_array(strtoupper((string) $it['room']->room_no), ['COMMON', 'LV PARC', 'PCP PRIME'], true)
+                && isset($exclusiveRoomCodes[strtoupper((string) $it['room']->room_type)])
+            ) {
                 $roomGroups["{$it['campus_id']}:{$it['building_id']}:{$it['room_id']}"][] = $it;
             }
-            if ($this->isBatchConflictEligible($type)) {
+            $batchEligibleCache[$type] ??= $this->isBatchConflictEligible($type);
+            if ($batchEligibleCache[$type]) {
                 $batchKey = $this->normalizeBatchMatchKey((int) $it['campus_id'], $it['batch_id'] ? (int) $it['batch_id'] : null, $it['batch_display']);
                 if ($batchKey !== null) {
                     $batchGroups[$batchKey][] = $it;
@@ -876,12 +888,16 @@ final class ClashDetectionService
 
     private function normalizeBatchMatchKey(int $campusId, ?int $batchId, ?string $batchDisplay): ?string
     {
+        $rawTrimmed = trim((string) $batchDisplay);
         $tok = $this->normalizeBatchToken($batchDisplay);
-        if ($tok !== null) {
-            return "{$campusId}:N:{$tok}";
+        if ($rawTrimmed !== '' && $tok === null) {
+            return null;
         }
         if ($batchId !== null && $batchId > 0) {
             return "{$campusId}:B:{$batchId}";
+        }
+        if ($tok !== null) {
+            return "{$campusId}:N:{$tok}";
         }
 
         return null;
@@ -894,8 +910,13 @@ final class ClashDetectionService
         ?int $bBatchId,
         ?string $bDisplay,
     ): bool {
-        if ($aBatchId !== null && $bBatchId !== null && $aBatchId > 0 && $bBatchId > 0) {
-            return $aBatchId === $bBatchId;
+        $keyA = $this->normalizeBatchMatchKey($campusId, $aBatchId, $aDisplay);
+        $keyB = $this->normalizeBatchMatchKey($campusId, $bBatchId, $bDisplay);
+        if ($keyA === null || $keyB === null) {
+            return false;
+        }
+        if ($keyA === $keyB) {
+            return true;
         }
         $aTok = $this->normalizeBatchToken($aDisplay);
         $bTok = $this->normalizeBatchToken($bDisplay);

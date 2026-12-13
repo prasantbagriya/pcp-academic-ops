@@ -218,6 +218,7 @@ export default function TeacherPortalPage() {
   const [eodTestName, setEodTestName] = useState("");
   const [eodStudentsCount, setEodStudentsCount] = useState("");
   const [eodSlotRemarks, setEodSlotRemarks] = useState("");
+  const [eodSlotBusy, setEodSlotBusy] = useState(false);
 
   // Resolution Request Drawer state (Teacher only)
   const [resTask, setResTask] = useState<DprTaskItem | null>(null);
@@ -419,9 +420,29 @@ export default function TeacherPortalPage() {
     setEodSlotRemarks(t.eod_teaching_log?.remarks || "");
   }
 
+  async function handlePdfDownload(layout: "timetable_daily" | "timetable_weekly" | "full") {
+    if (!schedule?.faculty) return;
+    try {
+      await downloadTeacherReportPdf(
+        date,
+        schedule.faculty.faculty_code,
+        canPreviewFaculty ? schedule.faculty.id : undefined,
+        undefined,
+        undefined,
+        layout
+      );
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to download PDF report.",
+      });
+    }
+  }
+
   async function submitEod(e: React.FormEvent) {
     e.preventDefault();
-    if (!eodTask) return;
+    if (!eodTask || eodSlotBusy) return;
+    setEodSlotBusy(true);
     setEodDrawerErr(null);
     setBanner(null);
     try {
@@ -449,6 +470,8 @@ export default function TeacherPortalPage() {
       await loadAll();
     } catch (err) {
       setEodDrawerErr(err instanceof Error ? err.message : "Failed to submit EOD log.");
+    } finally {
+      setEodSlotBusy(false);
     }
   }
 
@@ -636,16 +659,7 @@ export default function TeacherPortalPage() {
               <div className="no-print flex flex-wrap items-center gap-1">
                 <button
                   type="button"
-                  onClick={() =>
-                    void downloadTeacherReportPdf(
-                      date,
-                      schedule.faculty.faculty_code,
-                      canPreviewFaculty ? schedule.faculty.id : undefined,
-                      undefined,
-                      undefined,
-                      "timetable_daily"
-                    )
-                  }
+                  onClick={() => void handlePdfDownload("timetable_daily")}
                   title="Download 1-page printable rectangular Daily Timetable PDF"
                   className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
                 >
@@ -654,16 +668,7 @@ export default function TeacherPortalPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void downloadTeacherReportPdf(
-                      date,
-                      schedule.faculty.faculty_code,
-                      canPreviewFaculty ? schedule.faculty.id : undefined,
-                      undefined,
-                      undefined,
-                      "timetable_weekly"
-                    )
-                  }
+                  onClick={() => void handlePdfDownload("timetable_weekly")}
                   title="Download printable A4 Landscape Mon–Sat Weekly Rectangular Grid PDF"
                   className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
                 >
@@ -672,16 +677,7 @@ export default function TeacherPortalPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void downloadTeacherReportPdf(
-                      date,
-                      schedule.faculty.faculty_code,
-                      canPreviewFaculty ? schedule.faculty.id : undefined,
-                      undefined,
-                      undefined,
-                      "full"
-                    )
-                  }
+                  onClick={() => void handlePdfDownload("full")}
                   title="Download Complete DPR, Notices & Resolution Audit PDF"
                   className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile shrink-0"
                 >
@@ -1388,9 +1384,12 @@ export default function TeacherPortalPage() {
 
               <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-slate-200/60">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-[4px] border border-[#010440]/20 bg-[#F6F8FA] text-[#010440] text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
+                    Saved EOD: {eodDoneCount}/{reportableTasks.length}
+                  </span>
                   {EOD_STATUS_OPTIONS.map((opt) => {
                     const count = reportableTasks.filter(
-                      (t) => (eodDrafts[t.id]?.eod_status || "COMPLETED") === opt.value
+                      (t) => eodDrafts[t.id]?.eod_status === opt.value
                     ).length;
                     return (
                       <span
@@ -2264,10 +2263,10 @@ export default function TeacherPortalPage() {
               </button>
               <button
                 type="submit"
-                disabled={!canEditEod}
+                disabled={!canEditEod || eodSlotBusy}
                 className="px-4 py-2 text-xs font-bold bg-[#99A637] hover:bg-[#88942e] border-0 text-[#010440] rounded-[4px] btn-tactile disabled:opacity-60"
               >
-                Save (Auto-Accept)
+                {eodSlotBusy ? "Saving..." : "Save (Auto-Accept)"}
               </button>
             </div>
           </form>

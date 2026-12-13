@@ -30,6 +30,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 final class FloorMonitoringController extends Controller
 {
@@ -45,7 +46,14 @@ final class FloorMonitoringController extends Controller
         $user = $request->user()->loadMissing(['campus', 'assignedBuilding', 'assignedBuildings']);
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
-        $date = (string) $request->query('date', $todayIst);
+        $rawDate = trim((string) $request->query('date', ''));
+        if ($rawDate !== '' && ! Carbon::canBeCreatedFromFormat($rawDate, 'Y-m-d')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid schedule date format. Use YYYY-MM-DD.',
+            ], 422);
+        }
+        $date = $rawDate !== '' ? $rawDate : $todayIst;
         $search = strtoupper(trim((string) $request->query('search', '')));
         $requestedBuildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         $requestedFloor = trim((string) $request->query('floor_label', ''));
@@ -96,11 +104,11 @@ final class FloorMonitoringController extends Controller
                 'monitoringLog.corrector',
                 'missedEscalation.floorUser:id,name',
             ])
-            ->whereDate('schedule_date', $date)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
             ->where('task_type', '!=', 'LUNCH_BREAK')
             ->orderBy('start_time');
+        DateFilter::eq($baseQuery, 'schedule_date', $date);
 
         if ($campusId !== null) {
             $baseQuery->where('campus_id', $campusId);
@@ -114,11 +122,18 @@ final class FloorMonitoringController extends Controller
             $baseQuery->where('building_id', $effectiveBuildingId);
         }
 
-        if ($effectiveFloorLabel !== null) {
-            $baseQuery->whereHas('room', fn ($rq) => $rq->where('floor_label', $effectiveFloorLabel));
-        }
+        $isFutureHiddenForViewer = ($isFloorViewer || $isBuildingViewer) && $date > $todayIst;
+        $allScopedTasks = $isFutureHiddenForViewer
+            ? collect()
+            : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($effectiveFloorLabel): bool {
+                if ($effectiveFloorLabel === null) {
+                    return true;
+                }
+                $resolvedFloor = $t->room?->floor_label
+                    ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
 
-        $allScopedTasks = (clone $baseQuery)->get();
+                return strcasecmp(trim((string) $resolvedFloor), $effectiveFloorLabel) === 0;
+            })->values();
         $nowHis = $nowIst->format('H:i:s');
         $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
 
@@ -695,11 +710,18 @@ final class FloorMonitoringController extends Controller
                     'message' => 'Entry details are locked once submitted; only Class Exit Out-Time may be completed.',
                 ], 423);
             }
+            if ($inTime === null && $existingIn !== null) {
+                $inTime = $existingIn;
+            }
         }
 
-        $teacherArrivedOnTime = array_key_exists('teacher_arrived_on_time', $data)
-            ? filter_var($data['teacher_arrived_on_time'], FILTER_VALIDATE_BOOLEAN)
-            : ($task->waiting_arrived_at !== null || (bool) ($existing?->teacher_arrived_on_time ?? false));
+        if ($existingNeedsExit && $isFloorManagerOnly) {
+            $teacherArrivedOnTime = (bool) $existing->teacher_arrived_on_time;
+        } else {
+            $teacherArrivedOnTime = array_key_exists('teacher_arrived_on_time', $data)
+                ? filter_var($data['teacher_arrived_on_time'], FILTER_VALIDATE_BOOLEAN)
+                : ($task->waiting_arrived_at !== null || (bool) ($existing?->teacher_arrived_on_time ?? false));
+        }
 
         $lateRoomJoinMinutes = ($inTime !== null && $inTime > $schedStartHis)
             ? max(0, $this->clashService->toMinutes($inTime) - $this->clashService->toMinutes($schedStartHis))
@@ -748,7 +770,9 @@ final class FloorMonitoringController extends Controller
             ], 422);
         }
 
-        $substituteId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
+        $substituteId = ($existingNeedsExit && $isFloorManagerOnly)
+            ? $existing->substitute_faculty_id
+            : (isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null);
 
         $noCredit = in_array($status, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)
             || $activity === HuiActivity::SELF_STUDY;
@@ -844,66 +868,109 @@ final class FloorMonitoringController extends Controller
         $persistedLoggerId = $existing?->logged_by_user_id ?? $escalation?->floor_user_id ?? $user->id;
         $isCorrectedByOversight = $canFixOrOverride && ($isWindowMissedFix || $existing !== null);
 
-        $log = MonitoringLog::query()->updateOrCreate(
-            ['dpr_task_id' => $task->id],
-            [
-                'logged_by_user_id' => $persistedLoggerId,
-                'status' => $status->value,
-                'hui_activity' => $activity->value,
-                'actual_in_time' => $inTime,
-                'actual_out_time' => $outTime,
-                'substitute_faculty_id' => $substituteId,
-                'credit_faculty_id' => $creditFacultyId,
-                'credit_minutes' => $creditMinutes,
-                'student_count' => $data['student_count'] ?? null,
-                'remark' => $data['remark'] ?? null,
-                'entry_submitted_at' => $entrySubmittedAt,
-                'exit_submitted_at' => $exitSubmittedAt,
-                'missed_before_next_class' => $missedBeforeNext,
-                'floor_defaulted' => $isFloorDefaulted,
-                'floor_default_type' => $floorDefaultType,
-                'floor_miss_reason' => $floorMissReasonFinal,
-                'corrected_by_user_id' => $isCorrectedByOversight ? $user->id : $existing?->corrected_by_user_id,
-                'corrected_at' => $isCorrectedByOversight ? now() : $existing?->corrected_at,
-                'teacher_arrived_on_time' => $teacherArrivedOnTime,
-                'teacher_arrived_at' => $teacherArrivedAtHis,
-                'delay_reason' => $delayReason !== '' ? $delayReason : null,
-                'late_room_join_minutes' => $lateRoomJoinMinutes,
-                'lock_at' => $effectiveLockAt,
-                'is_locked' => $isCompleteExit,
-            ],
-        );
+        $log = DB::transaction(function () use (
+            $task,
+            $persistedLoggerId,
+            $status,
+            $activity,
+            $inTime,
+            $outTime,
+            $substituteId,
+            $creditFacultyId,
+            $creditMinutes,
+            $existingNeedsExit,
+            $isFloorManagerOnly,
+            $existing,
+            $data,
+            $entrySubmittedAt,
+            $exitSubmittedAt,
+            $missedBeforeNext,
+            $isFloorDefaulted,
+            $floorDefaultType,
+            $floorMissReasonFinal,
+            $isCorrectedByOversight,
+            $user,
+            $teacherArrivedOnTime,
+            $teacherArrivedAtHis,
+            $delayReason,
+            $lateRoomJoinMinutes,
+            $effectiveLockAt,
+            $isCompleteExit,
+            $isWindowMissedFix,
+            $canFixOrOverride,
+        ): MonitoringLog {
+            $lockedExisting = MonitoringLog::query()
+                ->where('dpr_task_id', $task->id)
+                ->lockForUpdate()
+                ->first();
 
-        if ($isWindowMissedFix) {
-            $escStatus = $canFixOrOverride ? 'APPLIED' : 'AUTO_APPLIED';
-            FloorMissedEscalation::query()->updateOrCreate(
+            $saved = MonitoringLog::query()->updateOrCreate(
                 ['dpr_task_id' => $task->id],
                 [
-                    'floor_user_id' => $persistedLoggerId,
-                    'building_id' => $task->building_id,
-                    'miss_type' => $floorDefaultType ?: 'MISSED_ENTRY',
-                    'floor_miss_reason' => $floorMissReasonFinal ?: 'Missed 30-min submission window',
-                    'proposed_payload' => [
-                        'status' => $status->value,
-                        'hui_activity' => $activity->value,
-                        'actual_in_time' => $data['actual_in_time'] ?? null,
-                        'actual_out_time' => $data['actual_out_time'] ?? null,
-                    ],
-                    'status' => $escStatus,
-                    'resolved_by_user_id' => $canFixOrOverride ? $user->id : null,
-                    'resolved_at' => $canFixOrOverride ? now() : null,
+                    'logged_by_user_id' => $lockedExisting?->logged_by_user_id ?? $persistedLoggerId,
+                    'status' => $status->value,
+                    'hui_activity' => $activity->value,
+                    'actual_in_time' => $inTime,
+                    'actual_out_time' => $outTime,
+                    'substitute_faculty_id' => $substituteId,
+                    'credit_faculty_id' => $creditFacultyId,
+                    'credit_minutes' => $creditMinutes,
+                    'student_count' => ($existingNeedsExit && $isFloorManagerOnly)
+                        ? ($lockedExisting?->student_count ?? $existing?->student_count)
+                        : ($data['student_count'] ?? null),
+                    'remark' => ($existingNeedsExit && $isFloorManagerOnly)
+                        ? ($lockedExisting?->remark ?? $existing?->remark ?? ($data['remark'] ?? null))
+                        : ($data['remark'] ?? null),
+                    'entry_submitted_at' => $entrySubmittedAt,
+                    'exit_submitted_at' => $exitSubmittedAt,
+                    'missed_before_next_class' => $missedBeforeNext,
+                    'floor_defaulted' => $isFloorDefaulted,
+                    'floor_default_type' => $floorDefaultType,
+                    'floor_miss_reason' => $floorMissReasonFinal,
+                    'corrected_by_user_id' => $isCorrectedByOversight ? $user->id : $existing?->corrected_by_user_id,
+                    'corrected_at' => $isCorrectedByOversight ? now() : $existing?->corrected_at,
+                    'teacher_arrived_on_time' => $teacherArrivedOnTime,
+                    'teacher_arrived_at' => $teacherArrivedAtHis,
+                    'delay_reason' => $delayReason !== '' ? $delayReason : null,
+                    'late_room_join_minutes' => $lateRoomJoinMinutes,
+                    'lock_at' => $effectiveLockAt,
+                    'is_locked' => $isCompleteExit,
                 ],
             );
 
-            if ($isFloorManagerOnly) {
-                $this->notifyBuildingInchargesOfDefault(
-                    task: $task,
-                    floorUser: $user,
-                    missType: $floorDefaultType ?: 'MISSED_ENTRY',
-                    missReason: $floorMissReasonFinal ?: 'Missed deadline',
-                    windowMinutes: $win['window_minutes'],
+            if ($isWindowMissedFix) {
+                $escStatus = $canFixOrOverride ? 'APPLIED' : 'AUTO_APPLIED';
+                FloorMissedEscalation::query()->updateOrCreate(
+                    ['dpr_task_id' => $task->id],
+                    [
+                        'floor_user_id' => $persistedLoggerId,
+                        'building_id' => $task->building_id,
+                        'miss_type' => $floorDefaultType ?: 'MISSED_ENTRY',
+                        'floor_miss_reason' => $floorMissReasonFinal ?: 'Missed 30-min submission window',
+                        'proposed_payload' => [
+                            'status' => $status->value,
+                            'hui_activity' => $activity->value,
+                            'actual_in_time' => $data['actual_in_time'] ?? null,
+                            'actual_out_time' => $data['actual_out_time'] ?? null,
+                        ],
+                        'status' => $escStatus,
+                        'resolved_by_user_id' => $canFixOrOverride ? $user->id : null,
+                        'resolved_at' => $canFixOrOverride ? now() : null,
+                    ],
                 );
             }
+
+            return $saved;
+        });
+
+        if ($isWindowMissedFix && $isFloorManagerOnly) {
+            $this->notifyBuildingInchargesOfDefault(
+                task: $task,
+                floorUser: $user,
+                missType: $floorDefaultType ?: 'MISSED_ENTRY',
+                missReason: $floorMissReasonFinal ?: 'Missed deadline',
+                windowMinutes: $win['window_minutes'],
+            );
         }
 
         if ($isCorrectedByOversight) {
@@ -1146,7 +1213,7 @@ final class FloorMonitoringController extends Controller
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
 
-        $targetFloorUser = User::query()->with('pushSubscriptions')->findOrFail((int) $validated['floor_user_id']);
+        $targetFloorUser = User::query()->with(['pushSubscriptions', 'assignedBuildings'])->findOrFail((int) $validated['floor_user_id']);
         if (! $targetFloorUser->isFloorIncharge()) {
             return response()->json([
                 'success' => false,
@@ -1159,23 +1226,45 @@ final class FloorMonitoringController extends Controller
             : null;
         $buildingId = $validated['building_id'] ?? $task?->building_id ?? $targetFloorUser->assigned_building_id;
 
+        if ($task !== null && $buildingId !== null && $task->building_id !== null && (int) $task->building_id !== (int) $buildingId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Selected building does not match the referenced task building.',
+            ], 422);
+        }
+
         $wingCampusId = $actor->wingRestrictedCampusId();
-        if ($wingCampusId !== null && $buildingId !== null) {
-            $bldCampusId = Building::query()->whereKey($buildingId)->value('campus_id');
-            if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+        if ($wingCampusId !== null) {
+            if (! $targetFloorUser->isVisibleInCampus($wingCampusId)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin can issue floor warnings only inside their assigned wing.',
+                    'message' => 'Forbidden: Wing Admin can issue floor warnings only to Floor Incharges inside their assigned wing.',
                 ], 403);
+            }
+            if ($buildingId !== null) {
+                $bldCampusId = Building::query()->whereKey($buildingId)->value('campus_id');
+                if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden: Wing Admin can issue floor warnings only inside their assigned wing.',
+                    ], 403);
+                }
             }
         }
 
-        if ($actor->isBuildingIncharge() && ! $actor->isAdminHead()) {
+        if (($actor->isBuildingIncharge() || $actor->hasPermission('building_incharge')) && ! $actor->isAdminHead()) {
             $allowed = $actor->assignedBuildingIds();
-            if ($buildingId === null || ! in_array((int) $buildingId, $allowed, true)) {
+            if ($allowed !== [] && ($buildingId === null || ! in_array((int) $buildingId, $allowed, true))) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Building Incharge can issue warnings only for buildings assigned to them.',
+                ], 403);
+            }
+            $targetBlds = $targetFloorUser->assignedBuildingIds();
+            if ($targetBlds !== [] && $allowed !== [] && array_intersect($targetBlds, $allowed) === []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: selected Floor Incharge is not assigned to your building(s).',
                 ], 403);
             }
         }

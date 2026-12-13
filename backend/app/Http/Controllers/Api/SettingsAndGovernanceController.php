@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ScheduleStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
 use App\Models\Campus;
@@ -15,6 +16,7 @@ use App\Models\WingTimeSlot;
 use App\Services\DualNotificationService;
 use App\Services\PunctualityGovernanceService;
 use App\Services\ResolutionWindowService;
+use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -154,8 +156,17 @@ final class SettingsAndGovernanceController extends Controller
     {
         $latestDate = FacultyDprTask::query()->max('schedule_date');
         $defaultTo = $latestDate ? Carbon::parse((string) $latestDate, 'Asia/Kolkata')->toDateString() : now('Asia/Kolkata')->toDateString();
-        $dateTo = (string) ($request->query('date_to') ?: $defaultTo);
-        $dateFrom = (string) ($request->query('date_from') ?: Carbon::parse($dateTo, 'Asia/Kolkata')->subDays(6)->toDateString());
+        $rawTo = trim((string) ($request->query('date_to') ?? ''));
+        $rawFrom = trim((string) ($request->query('date_from') ?? ''));
+        if (($rawTo !== '' && ! Carbon::canBeCreatedFromFormat($rawTo, 'Y-m-d'))
+            || ($rawFrom !== '' && ! Carbon::canBeCreatedFromFormat($rawFrom, 'Y-m-d'))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid date format. Use YYYY-MM-DD.',
+            ], 422);
+        }
+        $dateTo = $rawTo !== '' ? $rawTo : $defaultTo;
+        $dateFrom = $rawFrom !== '' ? $rawFrom : Carbon::createFromFormat('Y-m-d', $dateTo, 'Asia/Kolkata')->subDays(6)->toDateString();
         if ($dateFrom > $dateTo) {
             [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
         }
@@ -173,15 +184,14 @@ final class SettingsAndGovernanceController extends Controller
 
         $campusId = $wingCampusId ?? $requestedCampusId;
 
-        $tasks = FacultyDprTask::query()
+        $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'monitoringLog'])
-            ->whereDate('schedule_date', '>=', $dateFrom)
-            ->whereDate('schedule_date', '<=', $dateTo)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
             ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
             ->orderByDesc('schedule_date')
-            ->orderBy('start_time')
-            ->get();
+            ->orderBy('start_time');
+        $tasks = DateFilter::range($tasksQuery, 'schedule_date', $dateFrom, $dateTo)->get();
 
         $overview = $this->governanceService->evaluateOverviewFlags($tasks, $dateFrom, $dateTo, $facultyId, $campusId);
         $overview['date_from'] = $dateFrom;
@@ -206,28 +216,55 @@ final class SettingsAndGovernanceController extends Controller
         ]);
 
         /** @var Faculty $faculty */
-        $faculty = Faculty::query()->with('user.pushSubscriptions')->findOrFail((int) $data['faculty_id']);
+        $faculty = Faculty::query()->with(['user.pushSubscriptions', 'campusAssignments'])->findOrFail((int) $data['faculty_id']);
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         $flagDate = (string) ($data['flag_date'] ?? now('Asia/Kolkata')->toDateString());
-        if ($wingCampusId !== null && (int) $faculty->home_campus_id !== $wingCampusId) {
+        $win = $this->windowService->windowForDate($flagDate);
+        $scopeFrom = $data['flag_scope'] === 'WEEKLY_LATE' ? $win['week_start'] : $flagDate;
+        $scopeTo = $data['flag_scope'] === 'WEEKLY_LATE' ? $win['week_end'] : $flagDate;
+        if ($wingCampusId !== null && ! $this->isFacultyOperableInWing($faculty, $wingCampusId, $scopeFrom, $scopeTo)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can manage punctuality flags only for faculty in their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can manage punctuality flags only for faculty stationed in or scheduled inside their assigned wing.',
             ], 403);
         }
-        $win = $this->windowService->windowForDate($flagDate);
 
-        $flag = TeacherPunctualityFlag::query()->create([
-            'faculty_id' => $faculty->id,
-            'flag_scope' => $data['flag_scope'],
-            'trigger_mode' => 'ACADEMIC_HEAD_FLAGGED',
-            'flag_date' => $flagDate,
-            'week_start_date' => $win['week_start'],
-            'late_days_count' => (int) ($data['late_days_count'] ?? 0),
-            'late_minutes_total' => (int) ($data['late_minutes_total'] ?? 0),
-            'trigger_reason' => trim((string) $data['trigger_reason']),
-            'status' => 'OPEN',
-            'flagged_by_user_id' => $request->user()->id,
+        $uniqueKeys = $data['flag_scope'] === 'WEEKLY_LATE'
+            ? [
+                'faculty_id' => $faculty->id,
+                'flag_scope' => 'WEEKLY_LATE',
+                'week_start_date' => $win['week_start'],
+            ]
+            : [
+                'faculty_id' => $faculty->id,
+                'flag_scope' => $data['flag_scope'],
+                'flag_date' => $flagDate,
+            ];
+
+        $flag = TeacherPunctualityFlag::query()->updateOrCreate(
+            $uniqueKeys,
+            [
+                'trigger_mode' => 'ACADEMIC_HEAD_FLAGGED',
+                'flag_date' => $flagDate,
+                'week_start_date' => $win['week_start'],
+                'late_days_count' => (int) ($data['late_days_count'] ?? 0),
+                'late_minutes_total' => (int) ($data['late_minutes_total'] ?? 0),
+                'trigger_reason' => trim((string) $data['trigger_reason']),
+                'status' => 'OPEN',
+                'flagged_by_user_id' => $request->user()->id,
+                'resolved_by_user_id' => null,
+                'resolved_at' => null,
+            ],
+        );
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'TeacherPunctualityFlag',
+            'entity_id' => $flag->id,
+            'action' => 'UPSERT_PUNCTUALITY_FLAG',
+            'new_values' => $flag->toArray(),
+            'reason' => $flag->trigger_reason,
+            'created_at' => now(),
         ]);
 
         if (filter_var($data['notify_teacher'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
@@ -257,12 +294,16 @@ final class SettingsAndGovernanceController extends Controller
 
     public function resolvePunctualityFlag(Request $request, TeacherPunctualityFlag $flag): JsonResponse
     {
-        $flag->loadMissing('faculty');
+        $flag->loadMissing('faculty.campusAssignments');
         $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $flag->faculty?->home_campus_id !== $wingCampusId) {
+        $flagDate = $flag->flag_date?->toDateString() ?? now('Asia/Kolkata')->toDateString();
+        $weekStart = $flag->week_start_date?->toDateString() ?? $flagDate;
+        $scopeFrom = $flag->flag_scope === 'WEEKLY_LATE' ? $weekStart : $flagDate;
+        $scopeTo = $flag->flag_scope === 'WEEKLY_LATE' ? Carbon::parse($weekStart, 'Asia/Kolkata')->addDays(6)->toDateString() : $flagDate;
+        if ($wingCampusId !== null && ($flag->faculty === null || ! $this->isFacultyOperableInWing($flag->faculty, $wingCampusId, $scopeFrom, $scopeTo))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can resolve flags only for faculty in their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can resolve flags only for faculty stationed in or scheduled inside their assigned wing.',
             ], 403);
         }
 
@@ -271,12 +312,24 @@ final class SettingsAndGovernanceController extends Controller
             'resolution_note' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $oldValues = $flag->toArray();
         $flag->forceFill([
             'status' => $data['status'],
             'resolution_note' => $data['resolution_note'] ?? null,
             'resolved_by_user_id' => $data['status'] === 'OPEN' ? null : $request->user()->id,
             'resolved_at' => $data['status'] === 'OPEN' ? null : now(),
         ])->save();
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'TeacherPunctualityFlag',
+            'entity_id' => $flag->id,
+            'action' => 'RESOLVE_PUNCTUALITY_FLAG',
+            'old_values' => $oldValues,
+            'new_values' => $flag->fresh()->toArray(),
+            'reason' => $data['resolution_note'] ?? $data['status'],
+            'created_at' => now(),
+        ]);
 
         return response()->json([
             'success' => true,
@@ -551,5 +604,22 @@ final class SettingsAndGovernanceController extends Controller
                 'is_wing_override' => $eff['is_wing_override'],
             ],
         ]);
+    }
+
+    private function isFacultyOperableInWing(Faculty $faculty, int $wingCampusId, string $dateFrom, string $dateTo): bool
+    {
+        if ((int) $faculty->home_campus_id === $wingCampusId) {
+            return true;
+        }
+
+        if ($faculty->campusAssignments->contains(fn ($assignment): bool => (int) $assignment->campus_id === $wingCampusId)) {
+            return true;
+        }
+
+        $taskQuery = FacultyDprTask::query()
+            ->where('faculty_id', $faculty->id)
+            ->where('campus_id', $wingCampusId);
+
+        return DateFilter::range($taskQuery, 'schedule_date', $dateFrom, $dateTo)->exists();
     }
 }

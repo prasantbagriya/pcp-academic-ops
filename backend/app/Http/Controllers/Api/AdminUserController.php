@@ -11,11 +11,18 @@ use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyCampusAssignment;
+use App\Models\FloorInchargeWarning;
+use App\Models\FloorMissedEscalation;
+use App\Models\ImportRun;
 use App\Models\MonitoringLog;
 use App\Models\OcsSlot;
+use App\Models\OfficeComplianceScore;
+use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
 use App\Models\SchedulePublication;
+use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
+use App\Models\TeacherPunctualityFlag;
 use App\Models\User;
 use App\Support\ListPagination;
 use App\Support\PermissionCatalog;
@@ -253,6 +260,16 @@ final class AdminUserController extends Controller
             ], 403);
         }
 
+        if ($actorWingId !== null && ! empty($validated['faculty_id'])) {
+            $preLinkedFac = Faculty::query()->with('campusAssignments')->find((int) $validated['faculty_id']);
+            if ($preLinkedFac !== null && ! $preLinkedFac->isVisibleInCampus($actorWingId)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot link a faculty profile outside their assigned wing.',
+                ], 403);
+            }
+        }
+
         $createdUser = DB::transaction(function () use (
             $actor,
             $validated,
@@ -461,10 +478,25 @@ final class AdminUserController extends Controller
                     'message' => 'Forbidden: Wing Admin cannot move a user to another campus or Global scope.',
                 ], 403);
             }
-            if (array_key_exists('visibility_mode', $validated) && strtoupper((string) $validated['visibility_mode']) === 'GLOBAL') {
+            $requestedModes = [
+                strtoupper((string) ($validated['visibility_mode'] ?? '')),
+                strtoupper((string) ($validated['faculty_visibility_mode'] ?? '')),
+            ];
+            if (in_array('GLOBAL', $requestedModes, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: only Super Admin can grant Global cross-wing visibility.',
+                ], 403);
+            }
+            $requestedCampusLists = array_merge(
+                array_map('intval', $validated['visible_campus_ids'] ?? []),
+                array_map('intval', $validated['faculty_visible_campus_ids'] ?? []),
+            );
+            $requestedCampusLists = array_filter($requestedCampusLists, static fn (int $cid): bool => $cid > 0);
+            if (array_diff($requestedCampusLists, [$actorWingId]) !== []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin accounts cannot grant cross-wing campus visibility.',
                 ], 403);
             }
             if (array_key_exists('permissions', $validated) && in_array('user_access_management', $validated['permissions'] ?? [], true) && ! $targetUser->hasPermission('user_access_management')) {
@@ -568,8 +600,33 @@ final class AdminUserController extends Controller
                 $targetUser->assignedBuildings()->sync($nextBuildingIds);
             }
 
+            $linkedFaculty = Faculty::query()->where('user_id', $targetUser->id)->first();
+            if ($linkedFaculty !== null) {
+                $facUpdates = [];
+                if (array_key_exists('name', $validated)) {
+                    $facUpdates['name'] = $targetUser->name;
+                }
+                if (array_key_exists('email', $validated)) {
+                    $facUpdates['email'] = $targetUser->email;
+                }
+                if (array_key_exists('phone', $validated)) {
+                    $facUpdates['phone'] = $targetUser->phone;
+                }
+                if (array_key_exists('employee_code', $validated)) {
+                    $facUpdates['emp_code'] = $targetUser->employee_code;
+                }
+                if (array_key_exists('department', $validated)) {
+                    $facUpdates['department'] = $targetUser->department;
+                }
+                if (array_key_exists('designation', $validated)) {
+                    $facUpdates['designation'] = $targetUser->designation;
+                }
+                if ($facUpdates !== []) {
+                    $linkedFaculty->update($facUpdates);
+                }
+            }
+
             if ($hasUserVisPayload) {
-                $linkedFaculty = Faculty::query()->where('user_id', $targetUser->id)->first();
                 if ($linkedFaculty !== null && (
                     array_key_exists('faculty_visibility_mode', $validated)
                     || array_key_exists('faculty_visible_campus_ids', $validated)
@@ -785,9 +842,16 @@ final class AdminUserController extends Controller
         }
 
         $hasHistory = Faculty::query()->where('user_id', $targetUser->id)->exists()
-            || MonitoringLog::query()->where('logged_by_user_id', $targetUser->id)->exists()
+            || MonitoringLog::query()->where('logged_by_user_id', $targetUser->id)->orWhere('corrected_by_user_id', $targetUser->id)->exists()
             || PunctualityObjection::query()->where('reviewed_by_user_id', $targetUser->id)->exists()
             || TeacherNotice::query()->where('issued_by_user_id', $targetUser->id)->exists()
+            || FloorInchargeWarning::query()->where('floor_user_id', $targetUser->id)->orWhere('issued_by_user_id', $targetUser->id)->exists()
+            || FloorMissedEscalation::query()->where('floor_user_id', $targetUser->id)->orWhere('resolved_by_user_id', $targetUser->id)->exists()
+            || OfficeComplianceScore::query()->where('evaluator_user_id', $targetUser->id)->exists()
+            || TeacherPunctualityFlag::query()->where('flagged_by_user_id', $targetUser->id)->orWhere('resolved_by_user_id', $targetUser->id)->exists()
+            || TeacherDailyEodReport::query()->where('submitted_by_user_id', $targetUser->id)->exists()
+            || ImportRun::query()->where('imported_by_user_id', $targetUser->id)->exists()
+            || OperationalPolicy::query()->where('updated_by_user_id', $targetUser->id)->exists()
             || OcsSlot::query()->where('published_by', $targetUser->id)->exists()
             || SchedulePublication::query()->where('published_by', $targetUser->id)->exists()
             || AuditTrail::query()->where('actor_user_id', $targetUser->id)->exists();
@@ -847,10 +911,10 @@ final class AdminUserController extends Controller
         }
 
         $actorWingId = $actor->wingRestrictedCampusId();
-        if ($actorWingId !== null && ($targetUser->isSuperAdmin() || ! $targetUser->isVisibleInCampus($actorWingId))) {
+        if ($actorWingId !== null && ($targetUser->isSuperAdmin() || $targetUser->isGlobalVisibility() || ! $targetUser->isVisibleInCampus($actorWingId))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only manage users within their assigned wing.',
+                'message' => 'Forbidden: Wing Admin can only manage wing-scoped users within their assigned wing.',
             ], 403);
         }
 

@@ -199,8 +199,14 @@ final class BatchController extends Controller
                 'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $batch->is_active,
             ]);
 
-            // Propagate batch label updates to active slots tied to this batch
+            // Propagate batch label updates to active slots and DPR tasks tied to this batch
             OcsSlot::query()
+                ->where('batch_id', $batch->id)
+                ->update([
+                    'batch_display' => $batch->name,
+                    'short_class_label' => $batch->short_class_label,
+                ]);
+            \App\Models\FacultyDprTask::query()
                 ->where('batch_id', $batch->id)
                 ->update([
                     'batch_display' => $batch->name,
@@ -237,7 +243,8 @@ final class BatchController extends Controller
             ], 403);
         }
 
-        $usedCount = OcsSlot::query()->where('batch_id', $batch->id)->count();
+        $usedCount = OcsSlot::query()->where('batch_id', $batch->id)->count()
+            + \App\Models\FacultyDprTask::query()->where('batch_id', $batch->id)->count();
         if ($usedCount > 0) {
             $oldValues = $batch->toArray();
             $batch->update(['is_active' => false]);

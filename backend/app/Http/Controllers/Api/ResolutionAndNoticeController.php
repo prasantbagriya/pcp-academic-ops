@@ -15,6 +15,7 @@ use App\Models\MonitoringLog;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
 use App\Services\ClashDetectionService;
+use App\Services\PunctualityGovernanceService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherNoticeDispatchService;
 use App\Services\TeacherReportPdfService;
@@ -32,6 +33,7 @@ final class ResolutionAndNoticeController extends Controller
         private readonly ResolutionWindowService $windowService,
         private readonly TeacherNoticeDispatchService $noticeDispatchService,
         private readonly TeacherReportPdfService $pdfService,
+        private readonly PunctualityGovernanceService $governanceService,
     ) {}
 
     public function indexResolutions(Request $request): JsonResponse
@@ -141,11 +143,13 @@ final class ResolutionAndNoticeController extends Controller
             ], 403);
         }
 
-        if ($objection->status !== ObjectionStatus::PENDING_AH) {
+        $targetDate = $objection->task_date?->toDateString() ?? $objection->week_start_date->toDateString();
+        $window = $this->windowService->windowForDate($targetDate);
+        if ($window['is_finalized']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Conditional lock: This resolution request has already been processed.',
-            ], 409);
+                'message' => "Conditional lock: Week ({$window['week_label']}) is finalized after Monday cutoff ({$window['resolution_deadline_label']}).",
+            ], 423);
         }
 
         $isApprove = $data['decision'] === 'APPROVE';
@@ -165,6 +169,7 @@ final class ResolutionAndNoticeController extends Controller
         $oldSnapshot = $objection->toArray();
         $changes = [];
 
+        $alreadyProcessed = false;
         DB::transaction(function () use (
             $objection,
             $admin,
@@ -175,8 +180,16 @@ final class ResolutionAndNoticeController extends Controller
             $adjInStr,
             $adjOutStr,
             $oldSnapshot,
-            &$changes
+            &$changes,
+            &$alreadyProcessed
         ): void {
+            $lockedObj = PunctualityObjection::query()->whereKey($objection->id)->lockForUpdate()->first();
+            if ($lockedObj === null || $lockedObj->status !== ObjectionStatus::PENDING_AH) {
+                $alreadyProcessed = true;
+
+                return;
+            }
+
             $resolvedCreditMins = $data['adjusted_credit_minutes'] ?? null;
 
             if ($isApprove && ($objection->monitoring_log_id !== null || $objection->dpr_task_id !== null)) {
@@ -190,8 +203,12 @@ final class ResolutionAndNoticeController extends Controller
                 $finalIn = $adjInStr ? $adjInStr.':00' : $log?->actual_in_time;
                 $finalOut = $adjOutStr ? $adjOutStr.':00' : $log?->actual_out_time;
 
+                $isSelfStudy = $log?->hui_activity === HuiActivity::SELF_STUDY && $finalStatus !== MonitoringStatus::HELD;
+                $resolvedHuiActivity = ($finalStatus === MonitoringStatus::HELD && $log?->hui_activity === HuiActivity::SELF_STUDY)
+                    ? HuiActivity::AS_SCHEDULED
+                    : ($log?->hui_activity ?? HuiActivity::AS_SCHEDULED);
                 if ($resolvedCreditMins === null) {
-                    if (in_array($finalStatus, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)) {
+                    if ($isSelfStudy || in_array($finalStatus, [MonitoringStatus::NAHI_HUA, MonitoringStatus::CHHUTTI, MonitoringStatus::CANCELLED], true)) {
                         $resolvedCreditMins = 0;
                     } elseif ($finalIn !== null && $finalOut !== null && $finalOut > $finalIn) {
                         $resolvedCreditMins = $this->clashService->toMinutes($finalOut) - $this->clashService->toMinutes($finalIn);
@@ -204,17 +221,22 @@ final class ResolutionAndNoticeController extends Controller
                 $oldLogCredit = $log?->credit_minutes ?? 0;
 
                 if ($log !== null) {
+                    $shouldLock = $finalStatus !== MonitoringStatus::HELD || $finalOut !== null;
                     $log->update([
                         'status' => $finalStatus->value,
+                        'hui_activity' => $resolvedHuiActivity->value,
                         'actual_in_time' => $finalIn,
                         'actual_out_time' => $finalOut,
                         'credit_faculty_id' => $resolvedCreditMins > 0
                             ? ($log->credit_faculty_id ?? $log->substitute_faculty_id ?? $task?->faculty_id)
                             : null,
                         'credit_minutes' => $resolvedCreditMins,
+                        'exit_submitted_at' => $shouldLock ? ($log->exit_submitted_at ?? now()) : $log->exit_submitted_at,
+                        'is_locked' => $shouldLock,
                         'remark' => trim("Resolution approved: {$data['ah_resolution_note']}"),
                     ]);
                 } elseif ($task !== null) {
+                    $shouldLock = $finalStatus !== MonitoringStatus::HELD || $finalOut !== null;
                     $createdLog = MonitoringLog::query()->create([
                         'dpr_task_id' => $task->id,
                         'logged_by_user_id' => $admin->id,
@@ -225,8 +247,9 @@ final class ResolutionAndNoticeController extends Controller
                         'credit_faculty_id' => $resolvedCreditMins > 0 ? $task->faculty_id : null,
                         'credit_minutes' => $resolvedCreditMins,
                         'remark' => trim("Resolution approved: {$data['ah_resolution_note']}"),
+                        'exit_submitted_at' => $shouldLock ? now() : null,
                         'lock_at' => now(),
-                        'is_locked' => false,
+                        'is_locked' => $shouldLock,
                     ]);
                     $objection->monitoring_log_id = $createdLog->id;
                 }
@@ -263,11 +286,20 @@ final class ResolutionAndNoticeController extends Controller
             ]);
         });
 
-        $targetDate = $objection->task_date?->toDateString() ?? $objection->week_start_date->toDateString();
+        if ($alreadyProcessed) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: This resolution request has already been processed.',
+            ], 409);
+        }
+
         $clashWarning = null;
         if ($isApprove && $objection->dprTask !== null) {
             $resolvedTask = $objection->dprTask->fresh(['monitoringLog']);
             if ($resolvedTask !== null) {
+                if ($resolvedTask->monitoringLog !== null) {
+                    $this->governanceService->syncAndAlertForMonitoringLog($resolvedTask, $resolvedTask->monitoringLog, $admin);
+                }
                 $this->clashService->recomputeForDate($targetDate);
                 $checkIn = $resolvedTask->monitoringLog?->actual_in_time ?? (string) $resolvedTask->start_time;
                 $checkOut = $resolvedTask->monitoringLog?->actual_out_time ?? (string) $resolvedTask->end_time;
@@ -326,10 +358,11 @@ final class ResolutionAndNoticeController extends Controller
         $facultyId = $request->query('faculty_id');
         $query = TeacherNotice::query()
             ->with(['faculty', 'issuer'])
-            ->when($wingCampusId !== null, fn ($q) => $q->where(function ($wq) use ($wingCampusId): void {
-                $wq->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId))
-                    ->orWhereHas('issuer', fn ($iq) => $iq->where('campus_id', $wingCampusId));
-            }))
+            ->when($wingCampusId !== null, fn ($q) => $q->whereHas(
+                'faculty',
+                fn ($fq) => $fq->where('home_campus_id', $wingCampusId)
+                    ->orWhereHas('campusAssignments', fn ($ca) => $ca->where('campus_id', $wingCampusId)),
+            ))
             ->orderByDesc('id');
 
         if ($facultyId !== null && $facultyId !== '') {

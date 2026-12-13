@@ -150,7 +150,11 @@ function hhmmToMinutes(hhmm: string): number {
 export default function FloorQueuePage() {
   const { user, loading } = useAuthGuard({ permissions: ["floor_manager", "building_incharge"] });
   const todayIst = getTodayIstYmd();
-  const [activeTab, setActiveTab] = useState<"queue" | "weekly_report">("queue");
+  const [activeTab, setActiveTab] = useState<"queue" | "weekly_report">(() => {
+    if (typeof window === "undefined") return "queue";
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    return tab === "weekly_report" ? "weekly_report" : "queue";
+  });
 
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [campusId, setCampusId] = useState<number>(0);
@@ -160,7 +164,11 @@ export default function FloorQueuePage() {
   const [onlyLive, setOnlyLive] = useState(false);
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [viewMode, setViewMode] = useState<"rooms" | "list">("rooms");
-  const [date, setDate] = useState<string>(() => getTodayIstYmd());
+  const [date, setDate] = useState<string>(() => {
+    if (typeof window === "undefined") return getTodayIstYmd();
+    const raw = new URLSearchParams(window.location.search).get("date")?.trim() || "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : getTodayIstYmd();
+  });
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [queueFilter, setQueueFilter] = useState<
@@ -486,6 +494,8 @@ export default function FloorQueuePage() {
     try {
       await apiRequest(`/floor/warnings/${warningId}/acknowledge`, { method: "POST" });
       await loadQueue();
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to acknowledge floor warning.");
     } finally {
       setAckWarningBusyId(null);
     }
@@ -1487,6 +1497,7 @@ export default function FloorQueuePage() {
           ) : weeklyReport ? (
             <FloorBuildingOversightView
               report={weeklyReport}
+              campusId={campusId > 0 ? campusId : undefined}
               selectedBuildingId={reportBuildingId}
               onSelectBuildingId={setReportBuildingId}
               selectedFloorUserId={selectedFloorUserId}

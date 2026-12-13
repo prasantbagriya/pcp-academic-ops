@@ -316,7 +316,7 @@ function SvgHoursLineChart({
                 idx === coords.length - 1 ||
                 idx % Math.ceil(coords.length / 6) === 0;
               return (
-                <g key={c.label}>
+                <g key={`${c.label}-${idx}`}>
                   <circle cx={c.x} cy={c.ySched} r="4.5" fill="#010440" />
                   <circle cx={c.x} cy={c.yCred} r="4" fill="#99A637" stroke="#010440" strokeWidth="1" />
                   {showTick && (

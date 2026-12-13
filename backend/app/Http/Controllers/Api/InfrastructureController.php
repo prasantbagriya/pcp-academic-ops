@@ -184,7 +184,7 @@ final class InfrastructureController extends Controller
             + User::query()->where('campus_id', $campus->id)->count()
             + Faculty::query()->where('home_campus_id', $campus->id)->count()
             + OcsSlot::query()->where(fn ($q) => $q->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id))->count()
-            + FacultyDprTask::query()->where(fn ($q) => $q->where('campus_id', $campus->id)->orWhere('execution_campus_id', $campus->id))->count();
+            + FacultyDprTask::query()->where(fn ($q) => $q->where('campus_id', $campus->id)->orWhere('credit_campus_id', $campus->id))->count();
 
         if ($linked > 0) {
             $oldValues = $campus->toArray();
@@ -873,6 +873,8 @@ final class InfrastructureController extends Controller
             'capacity' => ['nullable', 'integer', 'min:1', 'max:2000'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
+
+        $room->loadMissing('building');
 
         $nextBuilding = isset($validated['building_id'])
             ? Building::query()->findOrFail((int) $validated['building_id'])

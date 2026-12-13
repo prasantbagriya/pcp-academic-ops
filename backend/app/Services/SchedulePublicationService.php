@@ -56,7 +56,9 @@ final class SchedulePublicationService
             }
 
             $priorPubExists = DateFilter::eq(
-                SchedulePublication::query()->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId)),
+                SchedulePublication::query()->when($campusId !== null, fn ($q) => $q->where(function ($sub) use ($campusId): void {
+                    $sub->where('campus_id', $campusId)->orWhereNull('campus_id');
+                })),
                 'schedule_date',
                 $scheduleDate,
             )->exists();

@@ -83,6 +83,12 @@ final class OcsMatrixController extends Controller
         $campusId = (int) $request->query('campus_id', 0);
         $streamFilter = strtoupper(trim((string) $request->query('stream', '')));
         $date = (string) $request->query('date', now('Asia/Kolkata')->toDateString());
+        if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid schedule date format. Use YYYY-MM-DD.',
+            ], 422);
+        }
         $isAllDivisions = strtoupper($rawDiv) === 'ALL' || $request->boolean('all');
         $divisionId = is_numeric($rawDiv) ? (int) $rawDiv : 0;
 
@@ -791,16 +797,6 @@ final class OcsMatrixController extends Controller
         $dprTask = $this->syncService->syncSlot($ocsSlot->fresh());
         $freshSlot = $ocsSlot->fresh(['faculty.user', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'OcsSlot',
-            'entity_id' => $ocsSlot->id,
-            'action' => 'UPDATE_SLOT',
-            'old_values' => $oldValues,
-            'new_values' => $freshSlot?->toArray(),
-            'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
-        ]);
-
         $newLocation = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
         $newTime = substr((string) $freshSlot?->start_time, 0, 5).'–'.substr((string) $freshSlot?->end_time, 0, 5);
         $newFaculty = $freshSlot?->faculty;
@@ -837,7 +833,18 @@ final class OcsMatrixController extends Controller
                 'has_unpublished_changes' => true,
                 'last_change_note' => mb_substr('Edited: '.implode(', ', array_column($changes, 'field')), 0, 180),
             ]);
+            $freshSlot->refresh();
         }
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()->id,
+            'entity_type' => 'OcsSlot',
+            'entity_id' => $ocsSlot->id,
+            'action' => 'UPDATE_SLOT',
+            'old_values' => $oldValues,
+            'new_values' => $freshSlot?->toArray(),
+            'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
+        ]);
 
         $targetDate = $freshSlot?->schedule_date->toDateString() ?? $data['schedule_date'];
         if ($oldFaculty !== null && $oldFaculty->id !== $newFaculty?->id) {
@@ -1097,7 +1104,10 @@ final class OcsMatrixController extends Controller
         }
 
         if ($buildingCode !== null && trim($buildingCode) !== '' && strtoupper(trim($buildingCode)) !== 'ALL') {
-            $bldCampusId = Building::query()->where('code', trim($buildingCode))->value('campus_id');
+            $bldCampusId = Building::query()
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->whereRaw('UPPER(code) = ?', [strtoupper(trim($buildingCode))])
+                ->value('campus_id');
             if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
                 return response()->json([
                     'success' => false,
@@ -1492,10 +1502,11 @@ final class OcsMatrixController extends Controller
                             if (! $u->isVisibleInCampus((int) $bld->campus_id)) {
                                 return false;
                             }
-                            if ((int) $u->campus_id === (int) $bld->campus_id && $u->assigned_building_id !== null && (int) $u->assigned_building_id !== (int) $bld->id) {
+                            $assignedIds = $u->assignedBuildingIds();
+                            if ((int) $u->campus_id === (int) $bld->campus_id && $assignedIds !== [] && ! in_array((int) $bld->id, $assignedIds, true)) {
                                 return false;
                             }
-                            if ($u->assigned_floor !== null && trim($u->assigned_floor) !== '' && trim($u->assigned_floor) !== $fLabel) {
+                            if ($u->assigned_floor !== null && trim($u->assigned_floor) !== '' && strcasecmp(trim($u->assigned_floor), trim($fLabel)) !== 0) {
                                 return false;
                             }
 
@@ -1506,7 +1517,7 @@ final class OcsMatrixController extends Controller
                             'name' => $u->name,
                             'scope_type' => ($u->assigned_floor !== null && trim($u->assigned_floor) !== '')
                                 ? 'FLOOR'
-                                : ($u->assigned_building_id !== null ? 'BUILDING' : 'CAMPUS'),
+                                : ($u->assignedBuildingIds() !== [] ? 'BUILDING' : 'CAMPUS'),
                         ])
                         ->values()
                         ->all();
@@ -1713,7 +1724,7 @@ final class OcsMatrixController extends Controller
 
             $row = 3;
             foreach ([['label' => 'Morning / Pre-Lunch Shift', 'shift' => $divBlock['morning']], ['label' => 'Second / Post-Lunch Shift', 'shift' => $divBlock['evening']]] as $sIdx => $wrap) {
-                if ($sIdx === 1 && ! empty($divBlock['lunch_label'])) {
+                if ($sIdx === 1 && ! empty($divBlock['lunch_label']) && ! empty($divBlock['evening']['columns'])) {
                     $lunchColCount = max(3, count($divBlock['morning']['columns'] ?? []) + 1, count($divBlock['evening']['columns'] ?? []) + 1);
                     $lastCol = Coordinate::stringFromColumnIndex($lunchColCount);
                     $sheet->setCellValue("A{$row}", $sanitize((string) $divBlock['lunch_label']));
@@ -1905,11 +1916,23 @@ final class OcsMatrixController extends Controller
             $scopeParts[] = $floorLabel;
         }
 
+        $filteredSlotsCount = count($payload['slots'] ?? []);
+        if ($hasBldFilter || $hasFloorFilter) {
+            $filteredSlotsCount = 0;
+            foreach ($pdfDivisions as $db) {
+                foreach (['morning', 'evening'] as $sk) {
+                    foreach (($db[$sk]['columns'] ?? []) as $col) {
+                        $filteredSlotsCount += count($col['cells'] ?? []);
+                    }
+                }
+            }
+        }
+
         return [
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
             'schedule_date' => $payload['schedule_date'] ?? now('Asia/Kolkata')->toDateString(),
             'scope_label' => implode(' · ', $scopeParts),
-            'slots_count' => count($payload['slots'] ?? []),
+            'slots_count' => $filteredSlotsCount,
             'lunch_breaks' => $payload['lunch_breaks'] ?? [],
             'wing_lunch_policies' => $payload['wing_lunch_policies'] ?? [],
             'pdf_divisions' => $pdfDivisions,
@@ -1963,22 +1986,40 @@ final class OcsMatrixController extends Controller
      */
     private function redactClashForWing(array $clash, ?int $wingCampusId): array
     {
-        if ($wingCampusId === null || empty($clash['faculty_clashes']) || ! is_array($clash['faculty_clashes'])) {
+        if ($wingCampusId === null) {
             return $clash;
         }
 
-        $clash['faculty_clashes'] = array_map(static function (array $item): array {
-            if (empty($item['cross_campus'])) {
-                return $item;
-            }
+        if (! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
+            $clash['faculty_clashes'] = array_map(static function (array $item): array {
+                if (empty($item['cross_campus'])) {
+                    return $item;
+                }
 
-            return array_merge($item, [
-                'campus_code' => 'OTHER_WING',
-                'building_code' => null,
-                'room_no' => null,
-                'batch_display' => 'Busy in another wing',
-            ]);
-        }, $clash['faculty_clashes']);
+                return array_merge($item, [
+                    'campus_code' => 'OTHER_WING',
+                    'building_code' => null,
+                    'room_no' => null,
+                    'batch_display' => 'Busy in another wing',
+                ]);
+            }, $clash['faculty_clashes']);
+        }
+
+        $allowedCode = strtoupper((string) (Campus::query()->whereKey($wingCampusId)->value('code') ?? ''));
+        if ($allowedCode !== '' && ! empty($clash['clash_summary']) && is_array($clash['clash_summary'])) {
+            foreach (['conflicts_preview', 'planned_fac_preview'] as $previewKey) {
+                if (! empty($clash['clash_summary'][$previewKey]) && is_array($clash['clash_summary'][$previewKey])) {
+                    $clash['clash_summary'][$previewKey] = array_map(
+                        static fn (string $line): string => (string) preg_replace_callback(
+                            '/@ ([A-Z0-9_\-]+)\)/',
+                            static fn (array $m): string => strtoupper($m[1]) === $allowedCode ? $m[0] : '@ Another Wing)',
+                            $line,
+                        ),
+                        $clash['clash_summary'][$previewKey],
+                    );
+                }
+            }
+        }
 
         return $clash;
     }

@@ -12,6 +12,11 @@ use Illuminate\Support\Facades\Log;
 
 final class FcmNotificationService
 {
+    /** @var array<string, mixed>|null */
+    private ?array $cachedServiceAccount = null;
+
+    private string $cachedServiceAccountRaw = '';
+
     public function isFcmConfigured(): bool
     {
         $projectId = trim((string) config('services.firebase.project_id', ''));
@@ -107,7 +112,9 @@ final class FcmNotificationService
                             ],
                             'webpush' => [
                                 'fcm_options' => [
-                                    'link' => (string) ($payload['url'] ?? '/'),
+                                    'link' => str_starts_with((string) ($payload['url'] ?? '/'), 'http')
+                                        ? (string) $payload['url']
+                                        : rtrim((string) config('app.url', 'https://scheduler.coachingsinsikar.com'), '/').'/'.ltrim((string) ($payload['url'] ?? '/'), '/'),
                                 ],
                             ],
                         ],
@@ -163,23 +170,29 @@ final class FcmNotificationService
             return [];
         }
 
+        if ($this->cachedServiceAccount !== null && $this->cachedServiceAccountRaw === $raw) {
+            return $this->cachedServiceAccount;
+        }
+
+        $parsed = [];
         if (str_starts_with($raw, '{')) {
             $decoded = json_decode($raw, true);
+            $parsed = is_array($decoded) ? $decoded : [];
+        } else {
+            $path = str_starts_with($raw, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $raw)
+                ? $raw
+                : base_path($raw);
 
-            return is_array($decoded) ? $decoded : [];
+            if (is_file($path)) {
+                $decoded = json_decode((string) file_get_contents($path), true);
+                $parsed = is_array($decoded) ? $decoded : [];
+            }
         }
 
-        $path = str_starts_with($raw, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $raw)
-            ? $raw
-            : base_path($raw);
+        $this->cachedServiceAccountRaw = $raw;
+        $this->cachedServiceAccount = $parsed;
 
-        if (is_file($path)) {
-            $decoded = json_decode((string) file_get_contents($path), true);
-
-            return is_array($decoded) ? $decoded : [];
-        }
-
-        return [];
+        return $parsed;
     }
 
     private function getAccessToken(): ?string

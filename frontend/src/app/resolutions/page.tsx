@@ -40,6 +40,7 @@ export default function ResolutionsPage() {
   const [adjOut, setAdjOut] = useState("");
   const [adjNote, setAdjNote] = useState("");
   const [resolveErr, setResolveErr] = useState<string | null>(null);
+  const [resolveBusy, setResolveBusy] = useState(false);
 
   // Teacher Submit Side Drawer
   const [submitDrawerOpen, setSubmitDrawerOpen] = useState(false);
@@ -109,11 +110,12 @@ export default function ResolutionsPage() {
 
   async function submitDecision(e: React.FormEvent) {
     e.preventDefault();
-    if (!reviewObj) return;
+    if (!reviewObj || resolveBusy) return;
     if (decision === "APPROVE" && adjIn && adjOut && adjOut <= adjIn) {
       setResolveErr("Verified Out time must be strictly after Verified In time.");
       return;
     }
+    setResolveBusy(true);
     setResolveErr(null);
     try {
       const res = await apiRequest<{
@@ -141,6 +143,8 @@ export default function ResolutionsPage() {
       await loadData();
     } catch (err) {
       setResolveErr(err instanceof Error ? err.message : "Resolution save failed.");
+    } finally {
+      setResolveBusy(false);
     }
   }
 
@@ -501,9 +505,10 @@ export default function ResolutionsPage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 rounded-[4px] btn-tactile"
+                disabled={resolveBusy}
+                className="px-4 py-2 text-xs font-semibold bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 rounded-[4px] btn-tactile disabled:opacity-60"
               >
-                Save &amp; Notify Teacher
+                {resolveBusy ? "Saving..." : "Save & Notify Teacher"}
               </button>
             </div>
           </form>

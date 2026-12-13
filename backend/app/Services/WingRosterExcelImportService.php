@@ -137,17 +137,6 @@ final class WingRosterExcelImportService
             }
         }
 
-        foreach ($buildingsByCode as $bCode => $bld) {
-            $roomMax = (int) (Room::query()
-                ->where('building_id', $bld->id)
-                ->where('floor_number', '<', 90)
-                ->max('floor_number') ?? 0);
-            $effectiveMax = max($maxFloorByBuildingCode[$bCode] ?? 0, $roomMax);
-            if ($effectiveMax > 0) {
-                $this->expandBuildingFloorsAdditively($bld, $effectiveMax);
-            }
-        }
-
         $created = 0;
         $updated = 0;
         $buildingIncharges = 0;
@@ -155,6 +144,8 @@ final class WingRosterExcelImportService
         $staffSummary = [];
 
         DB::transaction(function () use (
+            $buildingsByCode,
+            $maxFloorByBuildingCode,
             $parsedStaff,
             $campus,
             $passwordHash,
@@ -164,6 +155,17 @@ final class WingRosterExcelImportService
             &$floorIncharges,
             &$staffSummary,
         ): void {
+            foreach ($buildingsByCode as $bCode => $bld) {
+                $roomMax = (int) (Room::query()
+                    ->where('building_id', $bld->id)
+                    ->where('floor_number', '<', 90)
+                    ->max('floor_number') ?? 0);
+                $effectiveMax = max($maxFloorByBuildingCode[$bCode] ?? 0, $roomMax);
+                if ($effectiveMax > 0) {
+                    $this->expandBuildingFloorsAdditively($bld, $effectiveMax);
+                }
+            }
+
             foreach ($parsedStaff as $row) {
                 /** @var Building|null $targetBuilding */
                 $targetBuilding = $row['building'];
@@ -462,8 +464,10 @@ final class WingRosterExcelImportService
                     'phone' => $person['phone'],
                     'email' => $user->email,
                     'home_campus_id' => $primaryCampus->id,
-                    'visibility_mode' => 'WING_SCOPED',
-                    'designation' => 'FACULTY',
+                    'visibility_mode' => $faculty !== null && $faculty->isGlobalVisibility() ? $faculty->visibility_mode : 'WING_SCOPED',
+                    'designation' => ($faculty !== null && ! in_array(strtoupper((string) $faculty->designation), ['', 'FACULTY'], true))
+                        ? $faculty->designation
+                        : 'FACULTY',
                 ];
 
                 if ($faculty === null) {
@@ -1099,22 +1103,33 @@ final class WingRosterExcelImportService
         try {
             $strings = [];
             if ($zip->locateName('xl/sharedStrings.xml') !== false) {
-                $domStrings = new DOMDocument;
-                $domStrings->loadXML((string) $zip->getFromName('xl/sharedStrings.xml'), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-                foreach ($domStrings->getElementsByTagName('si') as $si) {
-                    $text = '';
-                    foreach ($si->getElementsByTagName('t') as $t) {
-                        $text .= $t->nodeValue;
+                $sstRaw = $zip->getFromName('xl/sharedStrings.xml');
+                if (is_string($sstRaw) && trim($sstRaw) !== '') {
+                    $domStrings = new DOMDocument;
+                    if (@$domStrings->loadXML($sstRaw, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
+                        foreach ($domStrings->getElementsByTagName('si') as $si) {
+                            $text = '';
+                            foreach ($si->getElementsByTagName('t') as $t) {
+                                $text .= $t->nodeValue;
+                            }
+                            $strings[] = $text;
+                        }
                     }
-                    $strings[] = $text;
                 }
             }
 
-            $domWb = new DOMDocument;
-            $domWb->loadXML((string) $zip->getFromName('xl/workbook.xml'), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+            $wbRaw = $zip->getFromName('xl/workbook.xml');
+            $relsRaw = $zip->getFromName('xl/_rels/workbook.xml.rels');
+            if (! is_string($wbRaw) || trim($wbRaw) === '' || ! is_string($relsRaw) || trim($relsRaw) === '') {
+                throw new \RuntimeException('Invalid or incomplete XLSX workbook XML structure.');
+            }
 
+            $domWb = new DOMDocument;
             $domRels = new DOMDocument;
-            $domRels->loadXML((string) $zip->getFromName('xl/_rels/workbook.xml.rels'), LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+            if (! @$domWb->loadXML($wbRaw, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)
+                || ! @$domRels->loadXML($relsRaw, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
+                throw new \RuntimeException('Unable to parse XLSX workbook metadata XML.');
+            }
 
             $relMap = [];
             foreach ($domRels->getElementsByTagName('Relationship') as $rel) {
@@ -1139,12 +1154,14 @@ final class WingRosterExcelImportService
                 }
 
                 $rawXml = $zip->getFromName($target);
-                if ($rawXml === false) {
+                if (! is_string($rawXml) || trim($rawXml) === '') {
                     continue;
                 }
 
                 $domSheet = new DOMDocument;
-                $domSheet->loadXML($rawXml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+                if (! @$domSheet->loadXML($rawXml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
+                    continue;
+                }
 
                 $rows = [];
                 foreach ($domSheet->getElementsByTagName('row') as $rowNode) {

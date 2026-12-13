@@ -33,6 +33,7 @@ export default function NoticesPage() {
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const [ackBusyId, setAckBusyId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!user) return;
@@ -107,13 +108,33 @@ export default function NoticesPage() {
     }
   }
 
+  async function handlePdfDownload(
+    targetDate: string,
+    code: string,
+    targetFacultyId?: number,
+    layout?: "full" | "timetable_daily" | "timetable_weekly"
+  ) {
+    try {
+      await downloadTeacherReportPdf(targetDate, code, targetFacultyId, undefined, undefined, layout);
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to download PDF report.",
+      });
+    }
+  }
+
   async function acknowledgeNotice(id: number) {
+    if (ackBusyId !== null) return;
+    setAckBusyId(id);
     try {
       await apiRequest(`/teacher/notices/${id}/acknowledge`, { method: "POST" });
       setBanner({ type: "ok", text: "Notice acknowledged cleanly." });
       await loadAll();
     } catch {
       setBanner({ type: "err", text: "Unable to acknowledge notice." });
+    } finally {
+      setAckBusyId(null);
     }
   }
 
@@ -152,7 +173,7 @@ export default function NoticesPage() {
             user.faculty && (
               <button
                 type="button"
-                onClick={() => void downloadTeacherReportPdf(date, user.faculty?.faculty_code || "REPORT")}
+                onClick={() => void handlePdfDownload(date, user.faculty?.faculty_code || "REPORT")}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -190,11 +211,9 @@ export default function NoticesPage() {
               <button
                 type="button"
                 onClick={() =>
-                  void downloadTeacherReportPdf(
+                  void handlePdfDownload(
                     date,
                     user.faculty?.faculty_code || "TIMETABLE",
-                    undefined,
-                    undefined,
                     undefined,
                     "timetable_daily"
                   )
@@ -207,11 +226,9 @@ export default function NoticesPage() {
               <button
                 type="button"
                 onClick={() =>
-                  void downloadTeacherReportPdf(
+                  void handlePdfDownload(
                     date,
                     user.faculty?.faculty_code || "TIMETABLE",
-                    undefined,
-                    undefined,
                     undefined,
                     "timetable_weekly"
                   )
@@ -224,11 +241,9 @@ export default function NoticesPage() {
               <button
                 type="button"
                 onClick={() =>
-                  void downloadTeacherReportPdf(
+                  void handlePdfDownload(
                     date,
                     user.faculty?.faculty_code || "REPORT",
-                    undefined,
-                    undefined,
                     undefined,
                     "full"
                   )
@@ -296,7 +311,7 @@ export default function NoticesPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        void downloadTeacherReportPdf(
+                        void handlePdfDownload(
                           n.notice_date,
                           n.faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
                           canDispatch ? n.faculty_id : undefined
@@ -312,10 +327,11 @@ export default function NoticesPage() {
                       (!n.acknowledged_at ? (
                         <button
                           type="button"
+                          disabled={ackBusyId === n.id}
                           onClick={() => void acknowledgeNotice(n.id)}
-                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 font-semibold btn-tactile"
+                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 font-semibold btn-tactile disabled:opacity-60"
                         >
-                          Acknowledge
+                          {ackBusyId === n.id ? "Saving..." : "Acknowledge"}
                         </button>
                       ) : (
                         <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#010440] font-semibold">

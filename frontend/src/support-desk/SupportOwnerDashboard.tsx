@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bug,
@@ -72,6 +72,7 @@ export function SupportOwnerDashboard() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const inspectSeqRef = useRef(0);
 
   const loadTickets = useCallback(async () => {
     setBusy(true);
@@ -101,6 +102,7 @@ export function SupportOwnerDashboard() {
   }, [user, loadTickets]);
 
   async function inspectTicket(t: SupportTicketRow) {
+    const seq = ++inspectSeqRef.current;
     setSelected(t);
     setEditStatus(t.status);
     setOwnerNotes(t.owner_notes || "");
@@ -111,12 +113,20 @@ export function SupportOwnerDashboard() {
         const res = await apiRequest<{ success: boolean; data: { data_url: string } }>(
           `/support-desk/admin/tickets/${t.id}/screenshot`
         );
-        setScreenshotUrl(res.data.data_url);
+        if (inspectSeqRef.current === seq) {
+          setScreenshotUrl(res.data.data_url);
+        }
       } catch {
-        setScreenshotUrl(null);
+        if (inspectSeqRef.current === seq) {
+          setScreenshotUrl(null);
+        }
       } finally {
-        setScreenshotLoading(false);
+        if (inspectSeqRef.current === seq) {
+          setScreenshotLoading(false);
+        }
       }
+    } else {
+      setScreenshotLoading(false);
     }
   }
 

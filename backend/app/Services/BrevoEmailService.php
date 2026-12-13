@@ -16,9 +16,20 @@ final class BrevoEmailService
     public function isConfigured(): bool
     {
         $apiKey = trim((string) config('services.brevo.api_key', ''));
-        $mailer = trim((string) config('mail.default', 'log'));
+        if ($apiKey !== '') {
+            return true;
+        }
 
-        return $apiKey !== '' || in_array($mailer, ['smtp', 'failover'], true);
+        $mailer = trim((string) config('mail.default', 'log'));
+        if ($mailer === 'smtp') {
+            $host = trim((string) config('mail.mailers.smtp.host', ''));
+            $username = trim((string) config('mail.mailers.smtp.username', ''));
+            $password = trim((string) config('mail.mailers.smtp.password', ''));
+
+            return $host !== '' && ! in_array($host, ['127.0.0.1', 'localhost'], true) && $username !== '' && $password !== '';
+        }
+
+        return $mailer === 'failover';
     }
 
     /**

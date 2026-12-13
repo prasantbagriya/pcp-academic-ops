@@ -1118,6 +1118,11 @@ export default function OcsMatrixPage() {
   async function handlePublish() {
     setPublishing(true);
     setStatusBanner(null);
+    const scopedCampusId =
+      division?.campus_id ??
+      (selectedCampusFilter !== "ALL" && Number(selectedCampusFilter) > 0
+        ? Number(selectedCampusFilter)
+        : null);
     try {
       const res = await apiRequest<{
         success: boolean;
@@ -1127,7 +1132,7 @@ export default function OcsMatrixPage() {
         body: JSON.stringify({
           schedule_date: scheduleDate,
           stage: publishStage,
-          campus_id: division?.campus_id ?? null,
+          campus_id: scopedCampusId,
         }),
       });
       setStatusBanner({
@@ -1941,9 +1946,9 @@ export default function OcsMatrixPage() {
                   No OCS division schedule slots found for {scheduleDate}.
                 </div>
               ) : (
-                (matrix?.pdf_divisions || []).map((divBlock) => (
+                (matrix?.pdf_divisions || []).map((divBlock, divIdx) => (
                   <div
-                    key={divBlock.division_id}
+                    key={`${divBlock.division_id}-${divBlock.division_code}-${divIdx}`}
                     className={`card-clean rounded-md overflow-hidden ${
                       divBlock.changed_slots_count > 0
                         ? "bg-amber-50/35 border-amber-300"

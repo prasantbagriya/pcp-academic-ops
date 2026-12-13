@@ -84,7 +84,7 @@ final class AuthController extends Controller
         $identifier = trim((string) $validated['identifier']);
         $user = $this->resolveUserByIdentifier($identifier);
 
-        if ($user === null) {
+        if ($user === null || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
                 'message' => 'No active account found with that email, faculty code, or mobile number.',
@@ -103,6 +103,14 @@ final class AuthController extends Controller
                 'success' => false,
                 'message' => 'No email address is registered for this account. Try Mobile OTP reset.',
             ], 422);
+        }
+
+        $cooldownKey = "pwd_reset_otp_cooldown_{$user->id}";
+        if (! Cache::add($cooldownKey, 1, now()->addSeconds(45))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'An OTP was already sent recently. Please wait 45 seconds before requesting a new code.',
+            ], 429);
         }
 
         $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -137,7 +145,7 @@ final class AuthController extends Controller
         ]);
 
         $user = $this->resolveUserByIdentifier(trim((string) $validated['identifier']));
-        if ($user === null || ! $user->is_active) {
+        if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
                 'message' => 'No active account found for that identifier.',
@@ -248,6 +256,15 @@ final class AuthController extends Controller
             ], 404);
         }
 
+        $tokenHash = hash('sha256', trim((string) $validated['firebase_id_token']));
+        $replayKey = "fb_phone_reset_used_{$tokenHash}";
+        if (Cache::has($replayKey)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This verification token has already been used. Please request a fresh SMS OTP.',
+            ], 422);
+        }
+
         $registeredPhone = trim((string) ($user->phone ?: $user->faculty?->phone ?: ''));
         $verified = $this->firebasePhoneService->verifyIdToken((string) $validated['firebase_id_token']);
 
@@ -265,6 +282,13 @@ final class AuthController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Verified Firebase mobile number does not match this account.',
+            ], 422);
+        }
+
+        if (! Cache::add($replayKey, 1, now()->addHours(2))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This verification token has already been used. Please request a fresh SMS OTP.',
             ], 422);
         }
 
@@ -457,10 +481,19 @@ final class AuthController extends Controller
             return null;
         }
 
+        $candidates = [$last10, '+91'.$last10, '91'.$last10, '0'.$last10];
+
         $user = User::query()
             ->with(['campus', 'faculty.homeCampus'])
-            ->where('phone', 'like', '%'.$last10)
+            ->whereIn('phone', $candidates)
             ->first();
+
+        if ($user === null) {
+            $user = User::query()
+                ->with(['campus', 'faculty.homeCampus'])
+                ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10])
+                ->first();
+        }
 
         if ($user !== null) {
             return $user;
@@ -468,9 +501,17 @@ final class AuthController extends Controller
 
         $faculty = Faculty::query()
             ->with('user.campus')
-            ->where('phone', 'like', '%'.$last10)
+            ->whereIn('phone', $candidates)
             ->whereNotNull('user_id')
             ->first();
+
+        if ($faculty === null) {
+            $faculty = Faculty::query()
+                ->with('user.campus')
+                ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10])
+                ->whereNotNull('user_id')
+                ->first();
+        }
 
         return $faculty?->user?->loadMissing(['campus', 'faculty.homeCampus']);
     }

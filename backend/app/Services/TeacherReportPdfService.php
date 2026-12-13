@@ -39,7 +39,9 @@ final class TeacherReportPdfService
     ): array {
         $faculty->loadMissing(['homeCampus']);
 
-        $todayIst = now('Asia/Kolkata')->toDateString();
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $tomorrowIst = $nowIst->copy()->addDay()->toDateString();
         $anchorDate = Carbon::canBeCreatedFromFormat($date, 'Y-m-d') ? $date : $todayIst;
         $resolvedTo = $dateTo !== null && Carbon::canBeCreatedFromFormat($dateTo, 'Y-m-d') ? $dateTo : $anchorDate;
         $resolvedFrom = $dateFrom !== null && Carbon::canBeCreatedFromFormat($dateFrom, 'Y-m-d') ? $dateFrom : $resolvedTo;
@@ -65,7 +67,17 @@ final class TeacherReportPdfService
             ->orderBy('start_time');
         $periodTasks = DateFilter::range($periodQuery, 'schedule_date', $resolvedFrom, $resolvedTo)
             ->get()
-            ->filter(fn (FacultyDprTask $t): bool => ! $teacherSelfView || $t->schedule_date->toDateString() <= $todayIst || $t->status === ScheduleStatus::PUBLISHED)
+            ->filter(function (FacultyDprTask $t) use ($teacherSelfView, $todayIst, $tomorrowIst): bool {
+                if (! $teacherSelfView) {
+                    return true;
+                }
+                $dStr = $t->schedule_date->toDateString();
+                if ($dStr > $tomorrowIst) {
+                    return false;
+                }
+
+                return $dStr <= $todayIst || $t->status === ScheduleStatus::PUBLISHED;
+            })
             ->values();
 
         $reportablePeriodTasks = $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
@@ -74,7 +86,17 @@ final class TeacherReportPdfService
             'held_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count(),
             'eod_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count(),
             'scheduled_hours' => round(((int) $reportablePeriodTasks->sum('duration_minutes')) / 60, 2),
-            'credited_hours' => round(((int) $reportablePeriodTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0))) / 60, 2),
+            'credited_hours' => round(((int) $reportablePeriodTasks->sum(function (FacultyDprTask $t) use ($faculty): int {
+                $log = $t->monitoringLog;
+                if ($log === null) {
+                    return 0;
+                }
+                if ($log->credit_faculty_id !== null && (int) $log->credit_faculty_id !== $faculty->id) {
+                    return 0;
+                }
+
+                return (int) $log->credit_minutes;
+            })) / 60, 2),
         ];
 
         $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, null, $faculty->id);
@@ -101,7 +123,17 @@ final class TeacherReportPdfService
             ->orderBy('start_time');
         $weekTasks = DateFilter::range($weekTasksQuery, 'schedule_date', $window['week_start'], $window['week_end'])
             ->get()
-            ->filter(fn (FacultyDprTask $t): bool => ! $teacherSelfView || $t->schedule_date->toDateString() <= $todayIst || $t->status === ScheduleStatus::PUBLISHED)
+            ->filter(function (FacultyDprTask $t) use ($teacherSelfView, $todayIst, $tomorrowIst): bool {
+                if (! $teacherSelfView) {
+                    return true;
+                }
+                $dStr = $t->schedule_date->toDateString();
+                if ($dStr > $tomorrowIst) {
+                    return false;
+                }
+
+                return $dStr <= $todayIst || $t->status === ScheduleStatus::PUBLISHED;
+            })
             ->values();
 
         $weeklyDays = [];
@@ -110,7 +142,17 @@ final class TeacherReportPdfService
             $dayStr = $cursor->toDateString();
             $dayTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $dayStr && $t->task_type !== 'LUNCH_BREAK');
             $heldCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-            $creditMins = $dayTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+            $creditMins = $dayTasks->sum(function (FacultyDprTask $t) use ($faculty): int {
+                $log = $t->monitoringLog;
+                if ($log === null) {
+                    return 0;
+                }
+                if ($log->credit_faculty_id !== null && (int) $log->credit_faculty_id !== $faculty->id) {
+                    return 0;
+                }
+
+                return (int) $log->credit_minutes;
+            });
             $scheduledMins = $dayTasks->sum('duration_minutes');
 
             $weeklyDays[] = [

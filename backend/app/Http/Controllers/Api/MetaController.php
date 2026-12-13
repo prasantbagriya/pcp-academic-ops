@@ -35,6 +35,8 @@ final class MetaController extends Controller
         $canViewDirectoryData = $user->hasPermission(
             'ocs_scheduler',
             'faculty_dpr',
+            'floor_manager',
+            'building_incharge',
             'reports_all_faculty',
             'notices_dispatch',
             'resolutions_approval',

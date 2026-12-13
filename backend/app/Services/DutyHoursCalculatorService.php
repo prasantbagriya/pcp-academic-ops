@@ -84,9 +84,11 @@ final class DutyHoursCalculatorService
 
             $category = null;
             if ($auditedForNorm && $deficitMinutes > 0) {
-                if ($effective['admin_effective_working_minutes'] < 420) {
+                $ratioThresholdA = max(1, (int) round($faculty->min_daily_duty_minutes * 0.125));
+                $ratioThresholdB = max(1, (int) round($faculty->min_daily_duty_minutes * 0.03125));
+                if ($deficitMinutes > $ratioThresholdA) {
                     $category = 'A';
-                } elseif ($effective['admin_effective_working_minutes'] < 465) {
+                } elseif ($deficitMinutes > $ratioThresholdB) {
                     $category = 'B';
                 } else {
                     $category = 'C';

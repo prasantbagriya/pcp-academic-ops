@@ -216,10 +216,15 @@ final class LegacyDprExcelImporter
             &$totalOcsSlots,
             &$boardCounter,
         ): void {
-            // Clear existing imported records only for the imported wing(s) on $targetDate
+            // Clear existing unlogged imported records only for the imported wing(s) on $targetDate
             DateFilter::eq(
                 OcsSlot::query()
                     ->where('source', 'LEGACY_IMPORT')
+                    ->whereDoesntHave('dprTask', static function ($q): void {
+                        $q->whereHas('monitoringLog')
+                            ->orWhereHas('eodTeachingLog')
+                            ->orWhereHas('objections');
+                    })
                     ->when($scopedCampusIds !== [], fn ($q) => $q->whereIn('campus_id', $scopedCampusIds)),
                 'schedule_date',
                 $targetDate,
@@ -228,6 +233,9 @@ final class LegacyDprExcelImporter
             DateFilter::eq(
                 FacultyDprTask::query()
                     ->where('source', 'LEGACY_IMPORT')
+                    ->whereDoesntHave('monitoringLog')
+                    ->whereDoesntHave('eodTeachingLog')
+                    ->whereDoesntHave('objections')
                     ->when($scopedCampusIds !== [], fn ($q) => $q->whereIn('campus_id', $scopedCampusIds)),
                 'schedule_date',
                 $targetDate,
@@ -380,115 +388,116 @@ final class LegacyDprExcelImporter
             throw new RuntimeException("Unable to open ZIP archive: {$path}");
         }
 
-        $maxXmlBytes = 50 * 1024 * 1024;
-        $readZipEntry = static function (ZipArchive $archive, string $entryName) use ($maxXmlBytes): ?string {
-            $stat = $archive->statName($entryName);
-            if ($stat === false || ($stat['size'] ?? 0) > $maxXmlBytes) {
-                return null;
-            }
-            $raw = $archive->getFromName($entryName);
+        $result = [];
+        try {
+            $maxXmlBytes = 50 * 1024 * 1024;
+            $readZipEntry = static function (ZipArchive $archive, string $entryName) use ($maxXmlBytes): ?string {
+                $stat = $archive->statName($entryName);
+                if ($stat === false || ($stat['size'] ?? 0) > $maxXmlBytes) {
+                    return null;
+                }
+                $raw = $archive->getFromName($entryName);
 
-            return is_string($raw) ? $raw : null;
-        };
+                return is_string($raw) ? $raw : null;
+            };
 
-        $sharedStrings = [];
-        $sstRaw = $readZipEntry($zip, 'xl/sharedStrings.xml');
-        if ($sstRaw !== null) {
-            $sst = @simplexml_load_string($sstRaw, SimpleXMLElement::class, LIBXML_NONET);
-            if ($sst instanceof SimpleXMLElement) {
-                foreach ($sst->si as $si) {
-                    $txt = '';
-                    $dom = dom_import_simplexml($si);
-                    foreach ($dom->getElementsByTagName('t') as $tNode) {
-                        $txt .= $tNode->textContent;
+            $sharedStrings = [];
+            $sstRaw = $readZipEntry($zip, 'xl/sharedStrings.xml');
+            if ($sstRaw !== null) {
+                $sst = @simplexml_load_string($sstRaw, SimpleXMLElement::class, LIBXML_NONET);
+                if ($sst instanceof SimpleXMLElement) {
+                    foreach ($sst->si as $si) {
+                        $txt = '';
+                        $dom = dom_import_simplexml($si);
+                        foreach ($dom->getElementsByTagName('t') as $tNode) {
+                            $txt .= $tNode->textContent;
+                        }
+                        $sharedStrings[] = $txt;
                     }
-                    $sharedStrings[] = $txt;
                 }
             }
-        }
 
-        $wbRaw = $readZipEntry($zip, 'xl/workbook.xml');
-        $relsRaw = $readZipEntry($zip, 'xl/_rels/workbook.xml.rels');
-        $wbXml = $wbRaw !== null ? @simplexml_load_string($wbRaw, SimpleXMLElement::class, LIBXML_NONET) : false;
-        $relsXml = $relsRaw !== null ? @simplexml_load_string($relsRaw, SimpleXMLElement::class, LIBXML_NONET) : false;
-        if (! $wbXml instanceof SimpleXMLElement || ! $relsXml instanceof SimpleXMLElement) {
-            $zip->close();
-            throw new RuntimeException('Invalid or corrupt Excel workbook XML structure.');
-        }
-
-        $relMap = [];
-        foreach ($relsXml->Relationship as $rel) {
-            $relMap[(string) $rel['Id']] = ltrim((string) $rel['Target'], '/');
-        }
-
-        $result = [];
-        foreach ($wbXml->sheets->sheet as $sheetEl) {
-            $name = (string) $sheetEl['name'];
-            $state = (string) ($sheetEl['state'] ?? 'visible');
-            if ($state === 'hidden' || $state === 'veryHidden') {
-                continue;
+            $wbRaw = $readZipEntry($zip, 'xl/workbook.xml');
+            $relsRaw = $readZipEntry($zip, 'xl/_rels/workbook.xml.rels');
+            $wbXml = $wbRaw !== null ? @simplexml_load_string($wbRaw, SimpleXMLElement::class, LIBXML_NONET) : false;
+            $relsXml = $relsRaw !== null ? @simplexml_load_string($relsRaw, SimpleXMLElement::class, LIBXML_NONET) : false;
+            if (! $wbXml instanceof SimpleXMLElement || ! $relsXml instanceof SimpleXMLElement) {
+                throw new RuntimeException('Invalid or corrupt Excel workbook XML structure.');
             }
 
-            $nsR = $sheetEl->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships');
-            $rid = (string) $nsR['id'];
-            $target = $relMap[$rid] ?? '';
-            if ($target === '') {
-                continue;
-            }
-            if (! str_starts_with($target, 'xl/')) {
-                $target = 'xl/'.$target;
+            $relMap = [];
+            foreach ($relsXml->Relationship as $rel) {
+                $relMap[(string) $rel['Id']] = ltrim((string) $rel['Target'], '/');
             }
 
-            $sheetRaw = $readZipEntry($zip, $target);
-            if ($sheetRaw === null) {
-                continue;
-            }
+            foreach ($wbXml->sheets->sheet as $sheetEl) {
+                $name = (string) $sheetEl['name'];
+                $state = (string) ($sheetEl['state'] ?? 'visible');
+                if ($state === 'hidden' || $state === 'veryHidden') {
+                    continue;
+                }
 
-            $sheetXml = @simplexml_load_string($sheetRaw, SimpleXMLElement::class, LIBXML_NONET);
-            if (! $sheetXml instanceof SimpleXMLElement || ! isset($sheetXml->sheetData->row)) {
-                continue;
-            }
+                $nsR = $sheetEl->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships');
+                $rid = (string) $nsR['id'];
+                $target = $relMap[$rid] ?? '';
+                if ($target === '') {
+                    continue;
+                }
+                if (! str_starts_with($target, 'xl/')) {
+                    $target = 'xl/'.$target;
+                }
 
-            $rows = [];
-            foreach ($sheetXml->sheetData->row as $rowEl) {
-                $rIdx = (int) $rowEl['r'];
-                $hidden = ((string) $rowEl['hidden']) === '1';
-                $cells = [];
+                $sheetRaw = $readZipEntry($zip, $target);
+                if ($sheetRaw === null) {
+                    continue;
+                }
 
-                foreach ($rowEl->c as $cEl) {
-                    $ref = (string) $cEl['r'];
-                    if (! preg_match('/^([A-Z]+)/', $ref, $m)) {
-                        continue;
-                    }
-                    $col = $m[1];
-                    $type = (string) $cEl['t'];
-                    $val = isset($cEl->v) ? (string) $cEl->v : '';
+                $sheetXml = @simplexml_load_string($sheetRaw, SimpleXMLElement::class, LIBXML_NONET);
+                if (! $sheetXml instanceof SimpleXMLElement || ! isset($sheetXml->sheetData->row)) {
+                    continue;
+                }
 
-                    if ($type === 's' && $val !== '') {
-                        $val = $sharedStrings[(int) $val] ?? '';
-                    } elseif ($type === 'inlineStr' && isset($cEl->is)) {
-                        $val = '';
-                        $dom = dom_import_simplexml($cEl->is);
-                        foreach ($dom->getElementsByTagName('t') as $tNode) {
-                            $val .= $tNode->textContent;
+                $rows = [];
+                foreach ($sheetXml->sheetData->row as $rowEl) {
+                    $rIdx = (int) $rowEl['r'];
+                    $hidden = ((string) $rowEl['hidden']) === '1';
+                    $cells = [];
+
+                    foreach ($rowEl->c as $cEl) {
+                        $ref = (string) $cEl['r'];
+                        if (! preg_match('/^([A-Z]+)/', $ref, $m)) {
+                            continue;
+                        }
+                        $col = $m[1];
+                        $type = (string) $cEl['t'];
+                        $val = isset($cEl->v) ? (string) $cEl->v : '';
+
+                        if ($type === 's' && $val !== '') {
+                            $val = $sharedStrings[(int) $val] ?? '';
+                        } elseif ($type === 'inlineStr' && isset($cEl->is)) {
+                            $val = '';
+                            $dom = dom_import_simplexml($cEl->is);
+                            foreach ($dom->getElementsByTagName('t') as $tNode) {
+                                $val .= $tNode->textContent;
+                            }
+                        }
+
+                        $formula = isset($cEl->f) ? (string) $cEl->f : '';
+                        if ($val !== '' || $formula !== '') {
+                            $cells[$col] = [$val, $formula];
                         }
                     }
 
-                    $formula = isset($cEl->f) ? (string) $cEl->f : '';
-                    if ($val !== '' || $formula !== '') {
-                        $cells[$col] = [$val, $formula];
+                    if ($cells !== []) {
+                        $rows[$rIdx] = ['hidden' => $hidden, 'cells' => $cells];
                     }
                 }
 
-                if ($cells !== []) {
-                    $rows[$rIdx] = ['hidden' => $hidden, 'cells' => $cells];
-                }
+                $result[$name] = ['hidden' => false, 'rows' => $rows];
             }
-
-            $result[$name] = ['hidden' => false, 'rows' => $rows];
+        } finally {
+            $zip->close();
         }
-
-        $zip->close();
 
         return $result;
     }

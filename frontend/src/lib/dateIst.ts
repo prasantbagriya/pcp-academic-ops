@@ -34,9 +34,11 @@ export function getIstHour(): number {
       timeZone: IST_TIMEZONE,
       hour: "numeric",
       hour12: false,
+      hourCycle: "h23",
     }).formatToParts(new Date());
     const h = Number(parts.find((p) => p.type === "hour")?.value ?? 12);
-    return Number.isNaN(h) ? 12 : h;
+    if (Number.isNaN(h)) return 12;
+    return h === 24 ? 0 : h;
   } catch {
     return 12;
   }
@@ -84,8 +86,10 @@ export function getCurrentIstHhmm(): string {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
+      hourCycle: "h23",
     }).formatToParts(new Date());
-    const hh = parts.find((p) => p.type === "hour")?.value ?? "00";
+    const rawHh = parts.find((p) => p.type === "hour")?.value ?? "00";
+    const hh = rawHh === "24" ? "00" : rawHh;
     const mm = parts.find((p) => p.type === "minute")?.value ?? "00";
     return `${hh}:${mm}`;
   } catch {

@@ -86,6 +86,8 @@ final class TeacherPortalController extends Controller
             ->where('faculty_id', $faculty->id)
             ->count();
 
+        $isOwnerTeacher = $user->isTeacher() && $user->faculty?->id === $faculty->id;
+
         if ($isFutureLocked) {
             return response()->json([
                 'success' => true,
@@ -95,7 +97,7 @@ final class TeacherPortalController extends Controller
                     'tomorrow_ist' => $tomorrowIst,
                     'is_tomorrow_preview' => false,
                     'future_locked' => true,
-                    'is_teacher_owner' => $user->isTeacher(),
+                    'is_teacher_owner' => $isOwnerTeacher,
                     'window' => $this->serializeWindow($window),
                     'eod_window' => $this->windowService->eodWindowForDate($date),
                     'daily_eod_report' => null,
@@ -182,7 +184,7 @@ final class TeacherPortalController extends Controller
                 'tomorrow_ist' => $tomorrowIst,
                 'is_tomorrow_preview' => $isTomorrowPreview,
                 'future_locked' => false,
-                'is_teacher_owner' => $user->isTeacher(),
+                'is_teacher_owner' => $isOwnerTeacher,
                 'window' => $this->serializeWindow($window),
                 'eod_window' => $this->windowService->eodWindowForDate($date),
                 'daily_eod_report' => $dailyEodReport,
@@ -191,7 +193,7 @@ final class TeacherPortalController extends Controller
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'summary' => $summary,
                 'notices_count' => $noticesCount,
-                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $user, $window): array {
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window): array {
                     $nowIst = now('Asia/Kolkata');
                     $taskEndAt = Carbon::createFromFormat(
                         'Y-m-d H:i:s',
@@ -203,7 +205,7 @@ final class TeacherPortalController extends Controller
                     );
                     $slotCompleted = $nowIst->greaterThanOrEqualTo($taskEndAt);
                     $isBreakTask = $t->task_type === 'LUNCH_BREAK';
-                    $canRaiseResolution = $user->isTeacher()
+                    $canRaiseResolution = $isOwnerTeacher
                         && ! $window['is_finalized']
                         && ! $isBreakTask
                         && $slotCompleted
@@ -213,7 +215,7 @@ final class TeacherPortalController extends Controller
                         $isBreakTask => 'Break slot (no resolution needed)',
                         ! $slotCompleted => 'Wait until '.substr((string) $t->end_time, 0, 5).' IST',
                         $hasPendingResolution => 'Pending review in progress',
-                        ! $user->isTeacher() => 'Teacher account only',
+                        ! $isOwnerTeacher => 'Owner teacher account only',
                         default => null,
                     };
 
@@ -316,7 +318,17 @@ final class TeacherPortalController extends Controller
             $heldCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
             $eodDoneCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
             $scheduledMinutes = (int) $reportableDayTasks->sum('duration_minutes');
-            $creditMinutes = (int) $reportableDayTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+            $creditMinutes = (int) $reportableDayTasks->sum(function (FacultyDprTask $t) use ($faculty): int {
+                $log = $t->monitoringLog;
+                if ($log === null) {
+                    return 0;
+                }
+                if ($log->credit_faculty_id !== null && (int) $log->credit_faculty_id !== $faculty->id) {
+                    return 0;
+                }
+
+                return (int) $log->credit_minutes;
+            });
             $objCount = $objectionsByDate->get($dateStr, collect())->count();
             $noticeCount = $noticesByDate->get($dateStr, collect())->count();
 
@@ -426,7 +438,7 @@ final class TeacherPortalController extends Controller
             'reason_text' => ['required', 'string', 'min:5', 'max:1000'],
             'requested_status' => ['nullable', 'in:HELD,NAHI_HUA,CHHUTTI,CANCELLED'],
             'requested_in_time' => ['nullable', 'date_format:H:i'],
-            'requested_out_time' => ['nullable', 'date_format:H:i'],
+            'requested_out_time' => ['nullable', 'date_format:H:i', 'after:requested_in_time'],
         ]);
 
         /** @var FacultyDprTask $task */
@@ -439,6 +451,13 @@ final class TeacherPortalController extends Controller
                 'success' => false,
                 'message' => 'Forbidden: you can request resolutions only on your own schedule tasks.',
             ], 403);
+        }
+
+        if ($task->status === ScheduleStatus::CANCELLED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: Cancelled slots cannot receive resolution requests.',
+            ], 422);
         }
 
         $taskDate = $task->schedule_date->toDateString();
@@ -471,32 +490,39 @@ final class TeacherPortalController extends Controller
             ], 422);
         }
 
-        $existingPending = PunctualityObjection::query()
-            ->where('dpr_task_id', $task->id)
-            ->where('status', ObjectionStatus::PENDING_AH->value)
-            ->exists();
+        $objection = DB::transaction(function () use ($task, $user, $taskDate, $window, $data): ?PunctualityObjection {
+            $existingPending = PunctualityObjection::query()
+                ->where('dpr_task_id', $task->id)
+                ->where('status', ObjectionStatus::PENDING_AH->value)
+                ->lockForUpdate()
+                ->exists();
 
-        if ($existingPending) {
+            if ($existingPending) {
+                return null;
+            }
+
+            return PunctualityObjection::query()->create([
+                'monitoring_log_id' => $task->monitoringLog?->id,
+                'dpr_task_id' => $task->id,
+                'faculty_id' => $user->faculty->id,
+                'task_date' => $taskDate,
+                'week_start_date' => $window['week_start'],
+                'resolution_type' => $data['resolution_type'],
+                'reason_text' => trim((string) $data['reason_text']),
+                'requested_status' => $data['requested_status'] ?? null,
+                'requested_in_time' => isset($data['requested_in_time']) ? $data['requested_in_time'].':00' : null,
+                'requested_out_time' => isset($data['requested_out_time']) ? $data['requested_out_time'].':00' : null,
+                'status' => ObjectionStatus::PENDING_AH->value,
+                'auto_accept_deadline' => $window['deadline_carbon']->copy()->setTimezone(config('app.timezone', 'UTC')),
+            ]);
+        });
+
+        if ($objection === null) {
             return response()->json([
                 'success' => false,
                 'message' => 'A pending resolution request already exists for this slot.',
             ], 409);
         }
-
-        $objection = PunctualityObjection::query()->create([
-            'monitoring_log_id' => $task->monitoringLog?->id,
-            'dpr_task_id' => $task->id,
-            'faculty_id' => $user->faculty->id,
-            'task_date' => $taskDate,
-            'week_start_date' => $window['week_start'],
-            'resolution_type' => $data['resolution_type'],
-            'reason_text' => trim((string) $data['reason_text']),
-            'requested_status' => $data['requested_status'] ?? null,
-            'requested_in_time' => isset($data['requested_in_time']) ? $data['requested_in_time'].':00' : null,
-            'requested_out_time' => isset($data['requested_out_time']) ? $data['requested_out_time'].':00' : null,
-            'status' => ObjectionStatus::PENDING_AH->value,
-            'auto_accept_deadline' => $window['deadline_carbon']->copy()->setTimezone(config('app.timezone', 'UTC')),
-        ]);
 
         AuditTrail::query()->create([
             'actor_user_id' => $user->id,
@@ -536,7 +562,7 @@ final class TeacherPortalController extends Controller
                 reason: $objection->reason_text,
                 changes: $changes,
                 actor: $user,
-                targetUrl: '/analytics?tab=resolutions',
+                targetUrl: '/resolutions',
             );
         }
 
@@ -640,7 +666,7 @@ final class TeacherPortalController extends Controller
             ], 422);
         }
 
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, $user->isTeacher(), $layout);
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, $isTeacherViewer, $layout);
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;
         $prefix = match ($layout) {
             'timetable_daily' => 'PCP_Timetable_Daily',
@@ -667,10 +693,19 @@ final class TeacherPortalController extends Controller
             ], 404);
         }
 
-        $todayIst = now('Asia/Kolkata')->toDateString();
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+        $tomorrowIst = $nowIst->copy()->addDay()->toDateString();
         $dateParam = (string) $request->query('date', $todayIst);
         $date = Carbon::canBeCreatedFromFormat($dateParam, 'Y-m-d') ? $dateParam : $todayIst;
         $isTeacherViewer = $user->isTeacher() && ! $user->isAdminHead();
+
+        if ($isTeacherViewer && $date > $tomorrowIst) {
+            return response()->json([
+                'success' => false,
+                'message' => "Schedule for {$date} opens closer to its active day (IST).",
+            ], 422);
+        }
 
         $data = $this->pdfService->buildReportData($faculty, $date, null, null, $isTeacherViewer, 'timetable_weekly');
 
@@ -696,6 +731,13 @@ final class TeacherPortalController extends Controller
                     'message' => 'Forbidden: you can submit EOD topic logs only for your own classes.',
                 ], 403);
             }
+        }
+
+        if ($task->status === ScheduleStatus::CANCELLED || $task->task_type === 'LUNCH_BREAK') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cancelled or Lunch Break slots do not accept EOD teaching logs.',
+            ], 422);
         }
 
         $dateStr = $task->schedule_date->toDateString();
@@ -830,6 +872,12 @@ final class TeacherPortalController extends Controller
                     'message' => 'Forbidden: one or more DPR tasks do not belong to your faculty profile.',
                 ], 403);
             }
+            if ($task->status === ScheduleStatus::CANCELLED || $task->task_type === 'LUNCH_BREAK') {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Task #{$taskId} is cancelled or a break slot and cannot be logged in EOD.",
+                ], 422);
+            }
             if ($task->schedule_date->toDateString() !== $date) {
                 return response()->json([
                     'success' => false,
@@ -838,21 +886,22 @@ final class TeacherPortalController extends Controller
             }
         }
 
-        $existingReport = TeacherDailyEodReport::query()
-            ->where('faculty_id', $faculty->id)
-            ->whereDate('schedule_date', $date)
-            ->first();
         $now = now();
 
-        [$savedReport, $savedLogs] = DB::transaction(function () use (
+        [$savedReport, $savedLogs, $wasExisting] = DB::transaction(function () use (
             $faculty,
             $date,
             $data,
             $entries,
-            $existingReport,
             $user,
             $now,
         ): array {
+            $existingQuery = TeacherDailyEodReport::query()
+                ->where('faculty_id', $faculty->id);
+            $existingReport = DateFilter::eq($existingQuery, 'schedule_date', $date)
+                ->lockForUpdate()
+                ->first();
+
             $logs = [];
             foreach ($entries as $entry) {
                 $logs[] = EodTeachingLog::query()->updateOrCreate(
@@ -911,7 +960,7 @@ final class TeacherPortalController extends Controller
                 'created_at' => $now,
             ]);
 
-            return [$report, $logs];
+            return [$report, $logs, $existingReport !== null];
         });
 
         $completedCount = collect($savedLogs)->where('eod_status', 'COMPLETED')->count();
@@ -922,12 +971,12 @@ final class TeacherPortalController extends Controller
             faculty: $faculty,
             targetUser: $faculty->user,
             scheduleDate: $date,
-            eventType: $existingReport !== null ? 'DAILY_EOD_UPDATED' : 'DAILY_EOD_SUBMITTED',
-            eventLabel: $existingReport !== null ? 'Daily EOD Updated' : 'Daily EOD Submitted',
+            eventType: $wasExisting ? 'DAILY_EOD_UPDATED' : 'DAILY_EOD_SUBMITTED',
+            eventLabel: $wasExisting ? 'Daily EOD Updated' : 'Daily EOD Submitted',
             title: "Daily EOD Progress Report Saved ({$date})",
             reason: 'Evening Time Table cum DPR submitted directly (Auto-Accepted, editable until midnight)',
             changes: [
-                ['field' => 'Slots Logged', 'old' => $existingReport ? 'Previous EOD' : 'Not Submitted', 'new' => count($savedLogs).' tasks'],
+                ['field' => 'Slots Logged', 'old' => $wasExisting ? 'Previous EOD' : 'Not Submitted', 'new' => count($savedLogs).' tasks'],
                 ['field' => 'Status Breakdown', 'old' => '—', 'new' => "{$completedCount} Completed · {$inProcessCount} In Process · {$pendingCount} Pending/Incomplete"],
                 ['field' => 'Sign-Off', 'old' => '—', 'new' => (string) ($savedReport->faculty_signature ?? $faculty->faculty_code)],
             ],
@@ -937,7 +986,7 @@ final class TeacherPortalController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $existingReport !== null
+            'message' => $wasExisting
                 ? "Daily EOD Progress Report updated for {$date} (Auto-Accepted)."
                 : "Daily EOD Progress Report submitted for {$date} (Auto-Accepted).",
             'data' => [
@@ -953,9 +1002,18 @@ final class TeacherPortalController extends Controller
     {
         if (
             $request->filled('faculty_id') &&
-            $user->hasPermission('faculty_dpr', 'reports_all_faculty', 'resolutions_approval', 'notices_dispatch')
+            $user->hasPermission('faculty_dpr', 'ocs_scheduler', 'reports_all_faculty', 'resolutions_approval', 'notices_dispatch')
         ) {
-            return Faculty::query()->with(['homeCampus', 'campusAssignments.campus'])->find((int) $request->query('faculty_id'));
+            $target = Faculty::query()->with(['homeCampus', 'campusAssignments.campus'])->find((int) $request->query('faculty_id'));
+            if ($target === null) {
+                return null;
+            }
+            $wingCampusId = $user->wingRestrictedCampusId();
+            if ($wingCampusId !== null && $user->faculty?->id !== $target->id && ! $target->isVisibleInCampus($wingCampusId)) {
+                return null;
+            }
+
+            return $target;
         }
 
         if ($user->faculty !== null) {

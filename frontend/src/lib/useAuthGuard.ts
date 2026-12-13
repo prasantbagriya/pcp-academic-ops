@@ -120,6 +120,7 @@ export function useAuthGuard(
       }
 
       const cached = getStoredUser();
+      const cachedJson = cached ? JSON.stringify(cached) : null;
       if (cached) {
         if (!isAuthorizedUser(cached, allowedSet, permSet)) {
           navigateClientHref(defaultRouteForUser(cached), router);
@@ -133,12 +134,17 @@ export function useAuthGuard(
         const res = await apiRequest<{ success: boolean; data: { user: AuthUser } }>("/auth/me");
         if (cancelled) return;
         const fresh = res.data.user;
-        window.localStorage.setItem("pcp_ops_user", JSON.stringify(fresh));
+        const freshJson = JSON.stringify(fresh);
+        if (freshJson !== cachedJson) {
+          window.localStorage.setItem("pcp_ops_user", freshJson);
+        }
         if (!isAuthorizedUser(fresh, allowedSet, permSet)) {
           navigateClientHref(defaultRouteForUser(fresh), router);
           return;
         }
-        setUser(fresh);
+        if (freshJson !== cachedJson) {
+          setUser(fresh);
+        }
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
@@ -153,8 +159,17 @@ export function useAuthGuard(
       }
     });
 
+    const syncStored = () => {
+      const updated = getStoredUser();
+      if (updated && !cancelled) {
+        setUser(updated);
+      }
+    };
+    window.addEventListener("pcp:user-updated", syncStored);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("pcp:user-updated", syncStored);
     };
   }, [router, allowedKey, permsKey]);
 

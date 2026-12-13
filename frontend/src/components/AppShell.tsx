@@ -431,9 +431,26 @@ export function AppShell({
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
-    Promise.resolve().then(() => {
+    Promise.resolve().then(async () => {
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-        setPushReady(true);
+        let hasActiveSub = false;
+        if ("serviceWorker" in navigator) {
+          try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            for (const reg of regs) {
+              const sub = await reg.pushManager?.getSubscription();
+              if (sub) {
+                hasActiveSub = true;
+                break;
+              }
+            }
+          } catch {
+            // ignore SW inspection error
+          }
+        }
+        if (hasActiveSub) {
+          setPushReady(true);
+        }
       }
       void loadNotifications();
     });
@@ -523,7 +540,10 @@ export function AppShell({
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await unsubscribeBrowserAndFcmPush();
+      await Promise.race([
+        unsubscribeBrowserAndFcmPush().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
       await apiRequest("/auth/logout", { method: "POST" });
     } catch {
       // ignore offline logout

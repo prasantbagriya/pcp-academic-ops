@@ -1222,12 +1222,16 @@ export function FloorBuildingOversightView({
                         {ev.logged_by_user_id ? (
                           <button
                             type="button"
-                            onClick={() =>
-                              openWarningDrawer({
-                                floorUserId: ev.logged_by_user_id as number,
-                                floorUserName: ev.logged_by_name,
-                                buildingId: ev.building_id ?? selectedBuildingId,
-                                dprTaskId: ev.task_id,
+                              onClick={() =>
+                                openWarningDrawer({
+                                  floorUserId: ev.logged_by_user_id as number,
+                                  floorUserName: ev.logged_by_name,
+                                  buildingId:
+                                    ev.building_id ??
+                                    (selectedBuildingId > 0
+                                      ? selectedBuildingId
+                                      : report.assigned_buildings[0]?.id ?? null),
+                                  dprTaskId: ev.task_id,
                                 category: ev.floor_default_type === "MISSED_EXIT" ? "MISSED_EXIT" : "MISSED_ENTRY",
                                 defaultReason: `${ev.date} ${ev.scheduled_slot} (${ev.room_no}): ${ev.floor_miss_reason || ev.floor_default_type}`,
                               })

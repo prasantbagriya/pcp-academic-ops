@@ -7,7 +7,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { SideDrawer } from "@/components/SideDrawer";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, updateStoredUser } from "@/lib/api";
 import { openProfileSupportEnquiry } from "@/support-desk/bugBus";
 import { defaultRouteForUser, userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type { Campus, FullProfile } from "@/lib/types";
@@ -113,6 +113,15 @@ export default function ProfileAndDirectoryPage() {
       body: JSON.stringify(payload),
     });
     setMyProfile(res.data.profile);
+    if (user) {
+      updateStoredUser({
+        ...user,
+        name: res.data.profile.name,
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("pcp:user-updated"));
+      }
+    }
     void loadDirectory();
   }
 

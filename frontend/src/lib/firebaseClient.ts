@@ -222,6 +222,18 @@ export async function unsubscribeBrowserAndFcmPush(): Promise<void> {
   let fcmToken: string | null = null;
 
   try {
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      const clientCfg = await fetchClientConfig().catch(() => null);
+      const fbApp = getOrInitFirebaseApp(clientCfg?.firebase);
+      if (fbApp) {
+        const messaging = getMessaging(fbApp);
+        const tok = await getToken(messaging).catch(() => null);
+        if (tok) {
+          fcmToken = tok;
+          await deleteToken(messaging).catch(() => {});
+        }
+      }
+    }
     if ("serviceWorker" in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg && "pushManager" in reg) {
@@ -230,16 +242,6 @@ export async function unsubscribeBrowserAndFcmPush(): Promise<void> {
           endpoint = sub.endpoint;
           await sub.unsubscribe().catch(() => {});
         }
-      }
-    }
-    const clientCfg = await fetchClientConfig().catch(() => null);
-    const fbApp = getOrInitFirebaseApp(clientCfg?.firebase);
-    if (fbApp) {
-      const messaging = getMessaging(fbApp);
-      const tok = await getToken(messaging).catch(() => null);
-      if (tok) {
-        fcmToken = tok;
-        await deleteToken(messaging).catch(() => {});
       }
     }
   } catch {
