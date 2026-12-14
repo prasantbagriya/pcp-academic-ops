@@ -1422,8 +1422,8 @@ export default function OcsMatrixPage() {
     >
       {/* Structured Wing / Campus / Block / Floor Selector Toolbar */}
       <div className="no-print card-clean rounded-md p-3.5 mb-4 space-y-3 bg-white">
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-12 gap-2 sm:gap-2.5 items-end text-xs">
-          <label className="space-y-1 xl:col-span-2 min-w-0">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-2.5 items-end text-xs">
+          <label className="space-y-1 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               {user.wing_restricted_campus_id ? "Assigned Wing" : "Campus / Wing"}
             </span>
@@ -1456,7 +1456,7 @@ export default function OcsMatrixPage() {
             )}
           </label>
 
-          <label className="space-y-1 xl:col-span-2 min-w-0">
+          <label className="space-y-1 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
               OCS Division / Sheet
             </span>
@@ -1494,7 +1494,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 xl:col-span-2 min-w-0">
+          <label className="space-y-1 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
               <Building2 className="w-3 h-3" /> Block
             </span>
@@ -1515,7 +1515,7 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          <label className="space-y-1 xl:col-span-2 min-w-0">
+          <label className="space-y-1 min-w-0">
             <span className="text-[10px] font-bold uppercase text-[#4B71BF] flex items-center gap-1">
               <Layers className="w-3 h-3" /> Floor
             </span>
