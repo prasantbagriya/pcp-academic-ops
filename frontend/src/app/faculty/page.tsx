@@ -495,41 +495,6 @@ export default function FacultyDprPage() {
                       {(() => {
                         const matched = meta?.faculty.find((f) => f.id === dpr.faculty.id);
                         const isSuper = Boolean(user.is_super_admin || user.role === "ADMIN_HEAD");
-                        const isPrimaryBranchAdmin = Boolean(
-                          !isSuper &&
-                            user.wing_restricted_campus_id &&
-                            dpr.faculty.home_campus_id &&
-                            user.wing_restricted_campus_id === dpr.faculty.home_campus_id
-                        );
-                        if (isSuper || isPrimaryBranchAdmin) {
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setVisMode(
-                                  isSuper && matched?.visibility_mode === "GLOBAL"
-                                    ? "GLOBAL"
-                                    : "WING_SCOPED"
-                                );
-                                setVisCampusIds(
-                                  matched?.visible_campus_ids && matched.visible_campus_ids.length > 0
-                                    ? matched.visible_campus_ids
-                                    : dpr.faculty.home_campus_id
-                                      ? [dpr.faculty.home_campus_id]
-                                      : []
-                                );
-                                setVisEditing((v) => !v);
-                              }}
-                              className="text-[11px] font-semibold text-[#3B4FBF] hover:underline bg-transparent border-0"
-                            >
-                              {visEditing
-                                ? "Close Wing Access"
-                                : isSuper
-                                  ? "Edit Wing Access"
-                                  : "Assign / Share to Other Branch"}
-                            </button>
-                          );
-                        }
                         if (
                           !isSuper &&
                           matched?.visibility_mode === "WING_SCOPED" &&
@@ -918,11 +883,11 @@ export default function FacultyDprPage() {
                 <div className="text-xs font-bold text-[#010440]">
                   Add Duty Slot (DC / SMDP / SMTP / AJC / TPF / Lunch / Transit / Custom)
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 items-center">
                   <select
                     value={taskType}
                     onChange={(e) => setTaskType(e.target.value as TaskType)}
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white min-w-0"
+                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white min-w-0"
                   >
                     {dprTaskTypeOptions.map((opt) => (
                       <option key={opt.code} value={opt.code}>
@@ -934,7 +899,7 @@ export default function FacultyDprPage() {
                   <select
                     value={campusId}
                     onChange={(e) => setCampusId(Number(e.target.value))}
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white min-w-0"
+                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white min-w-0"
                   >
                     {(meta?.campuses || []).map((c) => (
                       <option key={c.id} value={c.id}>
@@ -948,7 +913,7 @@ export default function FacultyDprPage() {
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
                     required
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums min-w-0"
+                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums min-w-0"
                   />
 
                   <input
@@ -956,15 +921,15 @@ export default function FacultyDprPage() {
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
                     required
-                    className="px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums min-w-0"
+                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums min-w-0"
                   />
 
                   <button
                     type="submit"
                     disabled={hasFacultyOverlap || addingTask}
-                    className="col-span-2 lg:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
+                    className="col-span-2 lg:col-span-1 w-full h-9 inline-flex items-center justify-center gap-1 px-3 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
                     {addingTask ? "Adding..." : "Add Task"}
                   </button>
                 </div>

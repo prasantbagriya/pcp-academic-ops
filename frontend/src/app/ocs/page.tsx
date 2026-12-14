@@ -408,7 +408,6 @@ export default function OcsMatrixPage() {
   const [textTargetDate, setTextTargetDate] = useState(() => getTodayIstYmd());
   const [textMode, setTextMode] = useState<"REPLACE_SCOPE" | "MERGE_LINES">("REPLACE_SCOPE");
   const [applyingText, setApplyingText] = useState(false);
-  const [copiedQuick, setCopiedQuick] = useState(false);
   const [copiedDrawer, setCopiedDrawer] = useState(false);
   const [textFeedback, setTextFeedback] = useState<{
     type: "ok" | "err" | "info";
@@ -1120,40 +1119,6 @@ export default function OcsMatrixPage() {
     }
   }
 
-  async function handleQuickCopySet() {
-    setStatusBanner(null);
-    try {
-      const res = await fetchTextSetForScope(scheduleDate);
-      const copied = await writeClipboardSafe(res.data.text);
-      setTextEditorValue(res.data.text);
-      setTextEditorFilename(res.data.filename);
-      setTextEditorScopeLabel(res.data.scope_label);
-      setTextEditorSlotsCount(res.data.slots_count);
-      setTextTargetDate(scheduleDate);
-
-      if (copied) {
-        setCopiedQuick(true);
-        setTimeout(() => setCopiedQuick(false), 3000);
-        setStatusBanner({
-          type: "ok",
-          text: `Copied ${res.data.slots_count} slots (${res.data.schedule_date} · ${res.data.scope_label}) to clipboard. Paste into any Text Editor or open Text Editor & Clone to modify and publish.`,
-        });
-      } else {
-        setSetDrawerTab("text");
-        setTextFeedback({
-          type: "info",
-          title: "Schedule set text loaded. Select all & copy into your Text Editor.",
-        });
-        setTextSetDrawerOpen(true);
-      }
-    } catch (err) {
-      setStatusBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to export schedule set text.",
-      });
-    }
-  }
-
   async function handleCopyDrawerText() {
     const ok = await writeClipboardSafe(textEditorValue);
     if (ok) {
@@ -1385,14 +1350,14 @@ export default function OcsMatrixPage() {
       title="OCS Excel-Matrix Grids"
       subtitle="Room-time timetable canvas synced live with Faculty DPR timelines"
       headerActions={
-        <div className="flex items-center gap-1.5 w-full sm:w-auto">
+        <div className="flex flex-nowrap items-center gap-1.5 w-full sm:w-auto overflow-x-auto ocs-scroll">
           <input
             type="date"
             value={scheduleDate}
             onChange={(e) => {
               setScheduleDate(e.target.value);
             }}
-            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+            className="px-2 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums shrink-0"
           />
           {scheduleDate !== todayIst && (
             <button
@@ -1400,11 +1365,58 @@ export default function OcsMatrixPage() {
               onClick={() => {
                 setScheduleDate(todayIst);
               }}
-              className="px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
+              className="px-2 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
             >
               Today
             </button>
           )}
+          {Boolean(user.is_super_admin) ? (
+            <Link
+              href="/settings"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-[#F6F8FA] text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+              title="Change Daily Auto-Dispatch Cutoff Time in Settings"
+            >
+              Cutoff: {matrix?.publication_meta?.daily_publish_time || "18:00"} IST
+            </Link>
+          ) : (
+            <span className="inline-flex items-center px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0">
+              Cutoff: {matrix?.publication_meta?.daily_publish_time || "18:00"} IST
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void handlePublish("AUTO")}
+            disabled={publishing}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+            title={matrix?.publication_meta?.auto_stage_reason || "Publish wing schedule"}
+          >
+            <Send className="w-3.5 h-3.5 shrink-0" />
+            {publishing
+              ? "Publishing..."
+              : matrix?.publication_meta?.initial_dispatched
+              ? (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+                ? `Publish Edited (${matrix?.publication_meta?.unpublished_changes_count})`
+                : "Republish Wing"
+              : scheduleDate > todayIst && !matrix?.publication_meta?.cutoff_passed
+              ? `Publish (Queue ${matrix?.publication_meta?.daily_publish_time || "18:00"})`
+              : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+              ? `Publish (${matrix?.publication_meta?.unpublished_changes_count})`
+              : "Publish & Alert"}
+          </button>
+          {Boolean(user.is_super_admin) &&
+            scheduleDate > todayIst &&
+            !matrix?.publication_meta?.cutoff_passed &&
+            !matrix?.publication_meta?.initial_dispatched && (
+              <button
+                type="button"
+                onClick={() => void handlePublish("IMMEDIATE")}
+                disabled={publishing}
+                className="inline-flex items-center justify-center px-2.5 py-1.5 rounded-[4px] border border-[#010440] bg-white hover:bg-[#010440] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap shrink-0 btn-tactile disabled:opacity-60"
+                title="Send teacher alerts immediately before daily cutoff time"
+              >
+                Alert Now
+              </button>
+            )}
         </div>
       }
     >
@@ -1520,75 +1532,6 @@ export default function OcsMatrixPage() {
               ))}
             </select>
           </label>
-
-          <div className="xl:col-span-4 flex flex-col sm:flex-row sm:items-end gap-2 min-w-0">
-            <div className="flex-1 min-w-0 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] leading-tight">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF] truncate">
-                  {matrix?.publication_meta?.initial_dispatched
-                    ? "Post-Dispatch Delta Mode"
-                    : scheduleDate > todayIst && !matrix?.publication_meta?.cutoff_passed
-                    ? `Cutoff: ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`
-                    : `Daily Cutoff: ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`}
-                </span>
-                {Boolean(user.is_super_admin) && (
-                  <Link
-                    href="/settings"
-                    className="text-[10px] font-bold text-[#3B4FBF] hover:underline shrink-0"
-                  >
-                    Change
-                  </Link>
-                )}
-              </div>
-              <div className="text-[10px] text-slate-600 font-medium truncate mt-0.5">
-                {matrix?.publication_meta?.initial_dispatched
-                  ? "Only edited teachers will be notified"
-                  : scheduleDate > todayIst && !matrix?.publication_meta?.cutoff_passed
-                  ? matrix?.publication_meta?.auto_publish_enabled === false
-                    ? "Queued on Publish (manual cutoff)"
-                    : `Auto-sends at ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`
-                  : "Publishes & notifies affected teachers"}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => void handlePublish("AUTO")}
-                disabled={publishing}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-                title={matrix?.publication_meta?.auto_stage_reason || "Publish wing schedule"}
-              >
-                <Send className="w-3.5 h-3.5" />
-                {publishing
-                  ? "Publishing..."
-                  : matrix?.publication_meta?.initial_dispatched
-                  ? (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
-                    ? `Publish Edited (${matrix?.publication_meta?.unpublished_changes_count})`
-                    : "Republish Wing"
-                  : scheduleDate > todayIst && !matrix?.publication_meta?.cutoff_passed
-                  ? `Publish Wing (Queue ${matrix?.publication_meta?.daily_publish_time || "18:00"})`
-                  : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
-                  ? `Publish (${matrix?.publication_meta?.unpublished_changes_count})`
-                  : "Publish & Alert"}
-              </button>
-
-              {Boolean(user.is_super_admin) &&
-                scheduleDate > todayIst &&
-                !matrix?.publication_meta?.cutoff_passed &&
-                !matrix?.publication_meta?.initial_dispatched && (
-                  <button
-                    type="button"
-                    onClick={() => void handlePublish("IMMEDIATE")}
-                    disabled={publishing}
-                    className="inline-flex items-center justify-center px-2.5 py-1.5 rounded-[4px] border border-[#010440] bg-white hover:bg-[#010440] hover:text-white text-[#010440] text-[11px] font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-                    title="Send teacher alerts immediately before Super Admin daily cutoff time"
-                  >
-                    Alert Now
-                  </button>
-                )}
-            </div>
-          </div>
         </div>
 
         {(matrix?.publication_meta?.wing_publications || []).length > 0 && (
@@ -1715,23 +1658,6 @@ export default function OcsMatrixPage() {
               >
                 <Plus className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Add Slot
-              </button>
-
-              <button
-                type="button"
-                onClick={handleQuickCopySet}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile ${
-                  copiedQuick
-                    ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
-                }`}
-              >
-                {copiedQuick ? (
-                  <Check className="w-3.5 h-3.5 text-[#495113]" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                )}
-                {copiedQuick ? "Copied Set" : "Copy Set"}
               </button>
 
               <button
@@ -2452,31 +2378,36 @@ export default function OcsMatrixPage() {
         </div>
       ) : (
         <div className="card-clean rounded-xl overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-3 text-slate-600 tabular-nums">
-              <span>
+          <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+            <div className="flex flex-nowrap items-center gap-2 text-slate-600 tabular-nums overflow-x-auto ocs-scroll whitespace-nowrap">
+              <span className="shrink-0">
                 <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong> slots
               </span>
-              <span className="text-[#CCD3D9]">/</span>
-              <span>
+              <span className="text-[#CCD3D9] shrink-0">/</span>
+              <span className="shrink-0">
                 <strong className="text-[#010440]">{visibleColumns.length}</strong> of{" "}
                 {matrix?.columns.length || 0} rooms
               </span>
-              <span className="text-[#CCD3D9]">/</span>
-              <span>
+              <span className="text-[#CCD3D9] shrink-0">/</span>
+              <span className="shrink-0">
                 <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong> windows
               </span>
               {(matrix?.wing_lunch_policies || []).map((wp) => (
                 <span
                   key={wp.campus_id}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 font-semibold text-[11px]"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 font-semibold text-[11px] shrink-0 whitespace-nowrap"
                 >
                   {wp.campus_code} Lunch: {wp.lunch_window}
                 </span>
               ))}
+              {(matrix?.publication_meta?.unpublished_changes_count || 0) > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 font-bold text-[11px] shrink-0 whitespace-nowrap">
+                  {matrix?.publication_meta?.unpublished_changes_count} Edited
+                </span>
+              )}
               {clashCount > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold text-[11px]">
-                  <AlertTriangle className="w-3 h-3" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold text-[11px] shrink-0 whitespace-nowrap">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
                   {clashCount} Clash
                 </span>
               )}
@@ -3257,73 +3188,62 @@ export default function OcsMatrixPage() {
             {setDrawerTab === "text" ? (
               <div className="flex-1 flex flex-col min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto ocs-scroll">
                 {/* Export / Clipboard / Download Utility Row */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => openSetDrawer("text", scheduleDate)}
                       disabled={setLoadingText}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold whitespace-nowrap truncate btn-tactile disabled:opacity-60"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 text-[#3B4FBF] ${setLoadingText ? "animate-spin" : ""}`} />
-                      Load {scheduleDate}
+                      <RefreshCw className={`w-3 h-3 text-[#3B4FBF] shrink-0 ${setLoadingText ? "animate-spin" : ""}`} />
+                      <span className="truncate">Load</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleCopyDrawerText}
                       disabled={!textEditorValue}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile disabled:opacity-60 ${
+                      className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-[4px] border text-[11px] font-semibold whitespace-nowrap truncate btn-tactile disabled:opacity-60 ${
                         copiedDrawer
                           ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
                           : "bg-white border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
                       }`}
                     >
                       {copiedDrawer ? (
-                        <Check className="w-3.5 h-3.5 text-[#495113]" />
+                        <Check className="w-3 h-3 text-[#495113] shrink-0" />
                       ) : (
-                        <Copy className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        <Copy className="w-3 h-3 text-[#3B4FBF] shrink-0" />
                       )}
-                      {copiedDrawer ? "Copied" : "Copy to Clipboard"}
+                      <span className="truncate">{copiedDrawer ? "Copied" : "Copy to Clipboard"}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleDownloadTextFile}
                       disabled={!textEditorValue}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-[11px] font-semibold whitespace-nowrap truncate btn-tactile disabled:opacity-60"
                     >
-                      <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                      Save .txt
+                      <Download className="w-3 h-3 text-[#3B4FBF] shrink-0" />
+                      <span className="truncate">Save .txt</span>
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTextEditorValue("");
-                      setTextFeedback(null);
-                    }}
-                    className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-rose-300 bg-white text-slate-600 hover:text-rose-700 text-xs font-medium btn-tactile"
-                  >
-                    Clear Text
-                  </button>
                 </div>
 
                 {/* Target Date & Sync Mode */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <label className="space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label className="space-y-1 min-w-0">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block truncate">
                       Apply To Target Date
                     </span>
                     <input
                       type="date"
                       value={textTargetDate}
                       onChange={(e) => setTextTargetDate(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold tabular-nums"
+                      className="w-full px-2 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold tabular-nums"
                     />
                   </label>
 
-                  <label className="space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                  <label className="space-y-1 min-w-0">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block truncate">
                       Apply Mode ({textEditorScopeLabel})
                     </span>
                     <select
@@ -3331,7 +3251,7 @@ export default function OcsMatrixPage() {
                       onChange={(e) =>
                         setTextMode(e.target.value as "REPLACE_SCOPE" | "MERGE_LINES")
                       }
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
+                      className="w-full px-2 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-semibold"
                     >
                       <option value="REPLACE_SCOPE">Replace Scope (Exact Text Lines)</option>
                       <option value="MERGE_LINES">Merge / Update Text Lines Only</option>
@@ -3382,26 +3302,24 @@ export default function OcsMatrixPage() {
 
                 {/* Sticky Drawer Footer */}
                 <div className="pt-3 border-t border-slate-200/70 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-nowrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => handleApplyTextSet({ dryRun: true })}
                       disabled={applyingText || !textEditorValue.trim()}
-                      className="px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] bg-white btn-tactile disabled:opacity-60"
+                      className="px-3 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] bg-white whitespace-nowrap btn-tactile disabled:opacity-60"
                     >
                       Validate Text
                     </button>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleApplyTextSet({ dryRun: false, publishAfterSave: false })}
-                        disabled={applyingText || !textEditorValue.trim()}
-                        className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                      >
-                        {applyingText ? "Applying..." : "Save Changes (Draft)"}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyTextSet({ dryRun: false, publishAfterSave: false })}
+                      disabled={applyingText || !textEditorValue.trim()}
+                      className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
+                    >
+                      {applyingText ? "Applying..." : "Save Changes (Draft)"}
+                    </button>
                   </div>
 
                   {(user.role === "ADMIN_HEAD" || Boolean(user.is_super_admin)) && (
