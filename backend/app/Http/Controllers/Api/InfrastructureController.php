@@ -130,8 +130,11 @@ final class InfrastructureController extends Controller
 
     public function updateCampus(Request $request, Campus $campus): JsonResponse
     {
-        if ($denied = $this->denyOutsideWing($request, $campus->id)) {
-            return $denied;
+        if ($request->user()->wingRestrictedCampusId() !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can update Campuses / Wings.',
+            ], 403);
         }
 
         if ($request->filled('code')) {
@@ -218,8 +221,17 @@ final class InfrastructureController extends Controller
         $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
         $search = strtolower(trim((string) $request->query('search', '')));
 
-        $batchCounts = Batch::query()->whereNotNull('ocs_division_id')->selectRaw('ocs_division_id, COUNT(*) as cnt')->groupBy('ocs_division_id')->pluck('cnt', 'ocs_division_id');
-        $slotCounts = OcsSlot::query()->selectRaw('ocs_division_id, COUNT(*) as cnt')->groupBy('ocs_division_id')->pluck('cnt', 'ocs_division_id');
+        $batchCounts = Batch::query()
+            ->whereNotNull('ocs_division_id')
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->selectRaw('ocs_division_id, COUNT(*) as cnt')
+            ->groupBy('ocs_division_id')
+            ->pluck('cnt', 'ocs_division_id');
+        $slotCounts = OcsSlot::query()
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->selectRaw('ocs_division_id, COUNT(*) as cnt')
+            ->groupBy('ocs_division_id')
+            ->pluck('cnt', 'ocs_division_id');
 
         $divisions = OcsDivision::query()
             ->with('campus:id,code,name')
@@ -434,7 +446,7 @@ final class InfrastructureController extends Controller
         $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
         $search = strtolower(trim((string) $request->query('search', '')));
 
-        $buildingStats = $this->buildingFloorRoomStats();
+        $buildingStats = $this->buildingFloorRoomStats($wingCampusId);
         $roomCounts = $buildingStats['room_counts'];
         $floorRoomCountsByBld = $buildingStats['floor_counts'];
 
@@ -673,11 +685,21 @@ final class InfrastructureController extends Controller
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
         $buildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
+        if ($wingCampusId !== null && $buildingId !== null && $buildingId > 0) {
+            $bldCampusId = Building::query()->whereKey($buildingId)->value('campus_id');
+            if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can inspect rooms only within their assigned wing.',
+                ], 403);
+            }
+        }
         $floorLabel = trim((string) $request->query('floor_label', ''));
         $search = strtolower(trim((string) $request->query('search', '')));
 
         $slotCounts = OcsSlot::query()
             ->whereNotNull('room_id')
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->selectRaw('room_id, COUNT(*) as cnt')
             ->groupBy('room_id')
             ->pluck('cnt', 'room_id');
@@ -1024,7 +1046,7 @@ final class InfrastructureController extends Controller
             ->values()
             ->all();
 
-        $buildingStats = $this->buildingFloorRoomStats();
+        $buildingStats = $this->buildingFloorRoomStats($wingCampusId);
 
         $buildings = Building::query()
             ->with('campus:id,code,name')
@@ -1065,6 +1087,7 @@ final class InfrastructureController extends Controller
 
         RoomType::ensureDefaults();
         $roomTypeCounts = Room::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->selectRaw('room_type, COUNT(*) as cnt')
             ->groupBy('room_type')
             ->pluck('cnt', 'room_type');
@@ -1079,10 +1102,12 @@ final class InfrastructureController extends Controller
 
         TaskTypeOption::ensureDefaults();
         $slotTaskCounts = OcsSlot::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->selectRaw('task_type, COUNT(*) as cnt')
             ->groupBy('task_type')
             ->pluck('cnt', 'task_type');
         $dprTaskCounts = FacultyDprTask::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->selectRaw('task_type, COUNT(*) as cnt')
             ->groupBy('task_type')
             ->pluck('cnt', 'task_type');
@@ -1124,8 +1149,10 @@ final class InfrastructureController extends Controller
     public function roomTypesIndex(Request $request): JsonResponse
     {
         RoomType::ensureDefaults();
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $search = strtolower(trim((string) $request->query('search', '')));
         $roomTypeCounts = Room::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->selectRaw('room_type, COUNT(*) as cnt')
             ->groupBy('room_type')
             ->pluck('cnt', 'room_type');
@@ -1349,13 +1376,16 @@ final class InfrastructureController extends Controller
     public function taskTypesIndex(Request $request): JsonResponse
     {
         TaskTypeOption::ensureDefaults();
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
         $search = strtolower(trim((string) $request->query('search', '')));
 
         $slotCounts = OcsSlot::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->selectRaw('task_type, COUNT(*) as cnt')
             ->groupBy('task_type')
             ->pluck('cnt', 'task_type');
         $dprCounts = FacultyDprTask::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->selectRaw('task_type, COUNT(*) as cnt')
             ->groupBy('task_type')
             ->pluck('cnt', 'task_type');
@@ -1618,15 +1648,16 @@ final class InfrastructureController extends Controller
     /**
      * @return array{room_counts: Collection<int, int>, floor_counts: array<int, array<string, int>>}
      */
-    private function buildingFloorRoomStats(): array
+    private function buildingFloorRoomStats(?int $wingCampusId = null): array
     {
         $roomCounts = Room::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->selectRaw('building_id, COUNT(*) as cnt')
             ->groupBy('building_id')
             ->pluck('cnt', 'building_id');
 
         $floorCounts = [];
-        foreach (Room::query()->get(['building_id', 'floor_label', 'room_no']) as $rm) {
+        foreach (Room::query()->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))->get(['building_id', 'floor_label', 'room_no']) as $rm) {
             $fl = $rm->floor_label ?: RoomFloorResolver::resolve(null, $rm->room_no)['floor_label'];
             $floorCounts[$rm->building_id][$fl] = ($floorCounts[$rm->building_id][$fl] ?? 0) + 1;
         }

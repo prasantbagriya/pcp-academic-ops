@@ -12,7 +12,7 @@ final class PublishScheduleRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdminHead() ?? false;
+        return $this->user()?->hasPermission('ocs_scheduler') ?? false;
     }
 
     /**
@@ -22,7 +22,8 @@ final class PublishScheduleRequest extends FormRequest
     {
         return [
             'schedule_date' => ['required', 'date_format:Y-m-d'],
-            'stage' => ['required', Rule::enum(PublicationStage::class)],
+            'stage' => ['nullable', Rule::enum(PublicationStage::class)],
+            'dispatch_mode' => ['nullable', 'in:AUTO,AT_SCHEDULED_TIME,IMMEDIATE'],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];

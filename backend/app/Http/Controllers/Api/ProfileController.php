@@ -92,12 +92,19 @@ final class ProfileController extends Controller
     public function me(Request $request): JsonResponse
     {
         $user = $request->user();
+        $visibleIds = $user->isGlobalVisibility() ? [] : $user->visibleCampusIds();
+        $wingCampusId = $user->wingRestrictedCampusId();
 
         return response()->json([
             'success' => true,
             'data' => [
                 'profile' => $this->profileService->serializeUserProfile($user, $user, true),
-                'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+                'campuses' => Campus::query()
+                    ->where('is_active', true)
+                    ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+                    ->when($wingCampusId === null && $visibleIds !== [], fn ($q) => $q->whereIn('id', $visibleIds))
+                    ->orderBy('sort_order')
+                    ->get(['id', 'code', 'name', 'short_name']),
             ],
         ]);
     }
@@ -115,6 +122,7 @@ final class ProfileController extends Controller
             ], 403);
         }
 
+        $wingCampusId = $user->wingRestrictedCampusId();
         $payload = $this->profileService->buildDirectoryPayload($user, [
             'role_group' => $isBuildingInchargeViewer && ! $isFullDirectory
                 ? 'FLOOR_INCHARGE'
@@ -129,7 +137,11 @@ final class ProfileController extends Controller
                 'directory_mode' => $isFullDirectory ? 'FULL_DIRECTORY' : 'BUILDING_FLOOR_TEAM',
                 'profiles' => $payload['profiles'],
                 'counts' => $payload['counts'],
-                'campuses' => Campus::query()->orderBy('sort_order')->get(['id', 'code', 'name', 'short_name']),
+                'campuses' => Campus::query()
+                    ->where('is_active', true)
+                    ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+                    ->orderBy('sort_order')
+                    ->get(['id', 'code', 'name', 'short_name']),
             ],
         ]);
     }
@@ -162,7 +174,7 @@ final class ProfileController extends Controller
             if (
                 $wingCampusId !== null
                 && $viewer->id !== $id
-                && ! $target->isVisibleInCampus($wingCampusId)
+                && ($target->isSuperAdmin() || ! $target->isVisibleInCampus($wingCampusId))
             ) {
                 return response()->json([
                     'success' => false,
@@ -300,11 +312,15 @@ final class ProfileController extends Controller
             if (
                 $wingCampusId !== null
                 && $actor->faculty?->id !== $targetFaculty->id
-                && ! $targetFaculty->isVisibleInCampus($wingCampusId)
+                && (
+                    ! $targetFaculty->isVisibleInCampus($wingCampusId)
+                    || $targetFaculty->isGlobalVisibility()
+                    || ($targetUser !== null && $targetUser->isGlobalVisibility())
+                )
             ) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Wing Admin cannot update faculty profiles scoped outside their assigned wing.',
+                    'message' => 'Forbidden: Wing Admin cannot update faculty profiles scoped outside their assigned wing or Global directory.',
                 ], 403);
             }
         } else {

@@ -7,14 +7,19 @@ namespace App\Services;
 use App\Enums\PublicationStage;
 use App\Enums\ScheduleStatus;
 use App\Models\AuditTrail;
+use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
+use App\Models\OperationalPolicy;
 use App\Models\SchedulePublication;
 use App\Models\User;
 use App\Support\DateFilter;
 use App\Support\DurationFormatter;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class SchedulePublicationService
 {
@@ -25,17 +30,56 @@ final class SchedulePublicationService
 
     public function publishForDate(
         string $scheduleDate,
-        PublicationStage $stage,
+        ?PublicationStage $stage,
         int $actorUserId,
         ?int $campusId = null,
         ?string $notes = null,
+        string $dispatchMode = 'AUTO',
+        bool $isAutoDispatched = false,
     ): SchedulePublication {
         $this->clashService->recomputeForDate($scheduleDate);
+
+        $policy = OperationalPolicy::current();
+        $dailyPublishTime = $policy->daily_publish_time ?: '18:00';
+        $nowIst = now('Asia/Kolkata');
+        $todayIst = $nowIst->toDateString();
+
+        $resolvedStage = $stage ?? (
+            $isAutoDispatched
+                ? PublicationStage::SCHEDULED_RELEASE
+                : PublicationStage::MANUAL_UPDATE
+        );
+
+        $alreadyDispatchedForScope = $this->isInitialDispatchedFor($scheduleDate, $campusId);
+        $isPostDispatchDelta = $resolvedStage === PublicationStage::MORNING_EMERGENCY || $alreadyDispatchedForScope;
+
+        $normalizedMode = strtoupper(trim($dispatchMode));
+        $shouldQueueUntilCutoff = ! $isAutoDispatched
+            && ! $isPostDispatchDelta
+            && $resolvedStage !== PublicationStage::MORNING_EMERGENCY
+            && $normalizedMode !== 'IMMEDIATE'
+            && (
+                $normalizedMode === 'AT_SCHEDULED_TIME'
+                || ($scheduleDate > $todayIst && $nowIst->format('H:i') < $dailyPublishTime)
+            );
 
         $dispatchJobs = [];
         $actor = null;
 
-        $publication = DB::transaction(function () use ($scheduleDate, $stage, $actorUserId, $campusId, $notes, &$dispatchJobs, &$actor): SchedulePublication {
+        $publication = DB::transaction(function () use (
+            $scheduleDate,
+            $resolvedStage,
+            $actorUserId,
+            $campusId,
+            $notes,
+            $isAutoDispatched,
+            $isPostDispatchDelta,
+            $shouldQueueUntilCutoff,
+            $dailyPublishTime,
+            $todayIst,
+            &$dispatchJobs,
+            &$actor
+        ): SchedulePublication {
             $now = now();
 
             $slotQuery = DateFilter::eq(
@@ -55,14 +99,6 @@ final class SchedulePublicationService
                 $taskQuery->where('campus_id', $campusId);
             }
 
-            $priorPubExists = DateFilter::eq(
-                SchedulePublication::query()->when($campusId !== null, fn ($q) => $q->where(function ($sub) use ($campusId): void {
-                    $sub->where('campus_id', $campusId)->orWhereNull('campus_id');
-                })),
-                'schedule_date',
-                $scheduleDate,
-            )->exists();
-
             $changedSlots = (clone $slotQuery)
                 ->where(function ($q): void {
                     $q->where('has_unpublished_changes', true)
@@ -73,7 +109,7 @@ final class SchedulePublicationService
             $changedFacultyIds = $changedSlots
                 ->pluck('faculty_id')
                 ->filter()
-                ->map(fn ($id): int => (int) $id)
+                ->map(static fn ($id): int => (int) $id)
                 ->unique()
                 ->values()
                 ->all();
@@ -92,9 +128,6 @@ final class SchedulePublicationService
                 $changeNotesByFaculty[$fid][] = $label;
             }
 
-            $isTargetedAlert = $stage === PublicationStage::MORNING_EMERGENCY
-                || ($priorPubExists && $changedFacultyIds !== []);
-
             $slotsCount = $slotQuery->update([
                 'status' => ScheduleStatus::PUBLISHED->value,
                 'has_unpublished_changes' => false,
@@ -106,104 +139,68 @@ final class SchedulePublicationService
             $tasksCount = $taskQuery->update([
                 'status' => ScheduleStatus::PUBLISHED->value,
                 'published_at' => $now,
-                'publication_stage' => $stage->value,
+                'publication_stage' => $resolvedStage->value,
             ]);
 
-            $facultySummaryQuery = DateFilter::eq(
-                FacultyDprTask::query()
-                    ->where('status', ScheduleStatus::PUBLISHED->value)
-                    ->where('task_type', '!=', 'LUNCH_BREAK'),
-                'schedule_date',
-                $scheduleDate,
-            );
+            $actor = User::query()->find($actorUserId);
 
-            if ($campusId !== null) {
-                $facultySummaryQuery->where('campus_id', $campusId);
-            }
-
-            if ($isTargetedAlert) {
-                $facultySummaryQuery->whereIn(
-                    'faculty_id',
-                    $changedFacultyIds !== [] ? $changedFacultyIds : [-1],
+            if (! $shouldQueueUntilCutoff) {
+                $dispatchJobs = $this->collectDispatchJobsForScope(
+                    scheduleDate: $scheduleDate,
+                    campusId: $campusId,
+                    stage: $resolvedStage,
+                    dailyPublishTime: $dailyPublishTime,
+                    targetedFacultyIds: $isPostDispatchDelta ? ($changedFacultyIds !== [] ? $changedFacultyIds : [-1]) : null,
+                    changeNotesByFaculty: $changeNotesByFaculty,
                 );
             }
 
-            $tasksByFaculty = $facultySummaryQuery->get()->groupBy('faculty_id');
-            $facultyIds = $tasksByFaculty->keys()->all();
-
-            $faculties = Faculty::query()
-                ->with('user.pushSubscriptions')
-                ->whereIn('id', $facultyIds)
-                ->get()
-                ->keyBy('id');
-
-            $actor = User::query()->find($actorUserId);
-            $stageLabel = match ($stage) {
-                PublicationStage::TARGET_5PM => '5:00 PM Target Release',
-                PublicationStage::FINAL_10PM => '10:00 PM Final Cutoff',
-                PublicationStage::MORNING_EMERGENCY => 'Morning Emergency Update',
-                PublicationStage::DRAFT => 'Draft Update',
-            };
-
-            $notifiedCount = 0;
-            foreach ($tasksByFaculty as $facId => $tasks) {
-                $faculty = $faculties->get($facId);
-                if ($faculty === null) {
-                    continue;
-                }
-
-                $totalMins = $tasks->sum('duration_minutes');
-                $durationText = DurationFormatter::formatMinutes($totalMins);
-                $clashCount = $tasks->filter(fn ($t) => $t->has_fac_clash || $t->has_room_clash)->count();
-
-                $changes = [
-                    ['field' => 'Release Stage', 'old' => 'Previous / Draft', 'new' => $stageLabel],
-                    ['field' => 'Total Schedule', 'old' => '—', 'new' => "{$tasks->count()} tasks ({$durationText})"],
-                ];
-                if (! empty($changeNotesByFaculty[(int) $facId])) {
-                    $changes[] = [
-                        'field' => 'Updated Slots',
-                        'old' => 'Modified',
-                        'new' => implode('; ', array_slice(array_values(array_unique($changeNotesByFaculty[(int) $facId])), 0, 4)),
-                    ];
-                }
-                if ($clashCount > 0) {
-                    $changes[] = ['field' => 'Clashes Flagged', 'old' => '0', 'new' => "{$clashCount} conflict(s) require attention"];
-                }
-
-                $dispatchJobs[] = [
-                    'faculty' => $faculty,
-                    'taskCount' => $tasks->count(),
-                    'totalMinutes' => (int) $totalMins,
-                    'changes' => $changes,
-                ];
-                $notifiedCount++;
+            $scheduledDispatchAt = null;
+            if ($shouldQueueUntilCutoff) {
+                $scheduledDispatchAt = Carbon::createFromFormat('Y-m-d H:i', "{$todayIst} {$dailyPublishTime}", 'Asia/Kolkata')
+                    ->setTimezone((string) config('app.timezone', 'UTC'));
             }
 
-            $pub = SchedulePublication::query()->create([
+            $publishKind = $isAutoDispatched
+                ? 'AUTO_CUTOFF'
+                : ($isPostDispatchDelta ? 'EDIT_DELTA' : 'INITIAL');
+
+            $pubAttributes = [
                 'schedule_date' => $scheduleDate,
                 'campus_id' => $campusId,
-                'stage' => $stage->value,
+                'stage' => $resolvedStage->value,
                 'published_by' => $actorUserId,
                 'slots_count' => $slotsCount,
                 'tasks_count' => $tasksCount,
-                'notified_teachers_count' => $notifiedCount,
+                'notified_teachers_count' => count($dispatchJobs),
                 'notes' => $notes,
                 'published_at' => $now,
-            ]);
+            ];
+
+            if ($this->hasExtendedPublicationColumns()) {
+                $pubAttributes['publish_kind'] = $publishKind;
+                $pubAttributes['is_auto_dispatched'] = $isAutoDispatched;
+                $pubAttributes['notifications_dispatched'] = ! $shouldQueueUntilCutoff;
+                $pubAttributes['scheduled_dispatch_at'] = $scheduledDispatchAt;
+                $pubAttributes['notifications_dispatched_at'] = $shouldQueueUntilCutoff ? null : $now;
+            }
+
+            $pub = SchedulePublication::query()->create($pubAttributes);
 
             AuditTrail::query()->create([
                 'actor_user_id' => $actorUserId,
                 'entity_type' => 'SchedulePublication',
                 'entity_id' => $pub->id,
-                'action' => 'PUBLISH_SCHEDULE',
+                'action' => $isAutoDispatched ? 'AUTO_PUBLISH_SCHEDULE' : 'PUBLISH_SCHEDULE',
                 'new_values' => [
                     'schedule_date' => $scheduleDate,
                     'campus_id' => $campusId,
-                    'stage' => $stage->value,
+                    'stage' => $resolvedStage->value,
+                    'publish_kind' => $publishKind,
+                    'notifications_dispatched' => ! $shouldQueueUntilCutoff,
                     'slots_count' => $slotsCount,
                     'tasks_count' => $tasksCount,
-                    'notified_teachers_count' => $notifiedCount,
+                    'notified_teachers_count' => count($dispatchJobs),
                 ],
                 'reason' => $notes,
                 'created_at' => $now,
@@ -216,7 +213,7 @@ final class SchedulePublicationService
             $this->notificationService->sendScheduleUpdatedAlert(
                 faculty: $job['faculty'],
                 scheduleDate: $scheduleDate,
-                stage: $stage,
+                stage: $resolvedStage,
                 taskCount: $job['taskCount'],
                 totalMinutes: $job['totalMinutes'],
                 actor: $actor,
@@ -228,25 +225,127 @@ final class SchedulePublicationService
     }
 
     /**
-     * Determine the recommended Publish Stage based on IST clock & previous releases for that date.
-     * In the evening (>= 17:30 IST) or after 5 PM release, auto-selects FINAL_10PM without auto-publishing.
+     * Flush pending queued publications whose scheduled dispatch time arrived, and auto-publish
+     * any active wings for tomorrow once Super Admin's daily publish cutoff time passes.
+     *
+     * @return array{queued_wings_dispatched: int, auto_published_wings: int, teachers_notified: int}
+     */
+    public function dispatchDueSchedules(?Carbon $nowIst = null): array
+    {
+        $nowIst ??= now('Asia/Kolkata');
+        $policy = OperationalPolicy::current();
+        $dailyPublishTime = $policy->daily_publish_time ?: '18:00';
+        $autoEnabled = (bool) ($policy->auto_publish_enabled ?? true);
+        $nowApp = $nowIst->copy()->setTimezone((string) config('app.timezone', 'UTC'));
+        $tomorrowIst = $nowIst->copy()->addDay()->toDateString();
+
+        $queuedDispatched = 0;
+        $autoPublished = 0;
+        $teachersNotified = 0;
+
+        $lock = Cache::lock('ocs_daily_publish_dispatch', 55);
+        if (! $lock->get()) {
+            return ['queued_wings_dispatched' => 0, 'auto_published_wings' => 0, 'teachers_notified' => 0];
+        }
+
+        try {
+            $queuedDispatched += $this->flushQueuedPublications($nowApp, $dailyPublishTime, $teachersNotified);
+
+            if ($autoEnabled && $nowIst->format('H:i') >= $dailyPublishTime) {
+                $systemActorId = (int) (User::query()
+                    ->where(fn ($q) => $q->where('is_super_admin', true)->orWhere('role', 'ADMIN_HEAD'))
+                    ->where('is_active', true)
+                    ->orderBy('id')
+                    ->value('id')
+                    ?? User::query()->orderBy('id')->value('id')
+                    ?? 1);
+
+                $campuses = Campus::query()->where('is_active', true)->get();
+                foreach ($campuses as $campus) {
+                    if ($this->isInitialDispatchedFor($tomorrowIst, $campus->id)) {
+                        continue;
+                    }
+
+                    $hasSlots = DateFilter::eq(
+                        OcsSlot::query()
+                            ->where('campus_id', $campus->id)
+                            ->where('status', '!=', ScheduleStatus::CANCELLED->value),
+                        'schedule_date',
+                        $tomorrowIst,
+                    )->exists();
+
+                    if (! $hasSlots) {
+                        continue;
+                    }
+
+                    $pub = $this->publishForDate(
+                        scheduleDate: $tomorrowIst,
+                        stage: PublicationStage::SCHEDULED_RELEASE,
+                        actorUserId: $systemActorId,
+                        campusId: $campus->id,
+                        notes: "Scheduled auto-publish at Super Admin cutoff ({$dailyPublishTime} IST)",
+                        dispatchMode: 'IMMEDIATE',
+                        isAutoDispatched: true,
+                    );
+                    $autoPublished++;
+                    $teachersNotified += (int) $pub->notified_teachers_count;
+                }
+            }
+        } finally {
+            $lock->release();
+        }
+
+        return [
+            'queued_wings_dispatched' => $queuedDispatched,
+            'auto_published_wings' => $autoPublished,
+            'teachers_notified' => $teachersNotified,
+        ];
+    }
+
+    public function isInitialDispatchedFor(string $scheduleDate, ?int $campusId = null): bool
+    {
+        $q = DateFilter::eq(
+            SchedulePublication::query()->when($campusId !== null, fn ($sub) => $sub->where(function ($w) use ($campusId): void {
+                $w->where('campus_id', $campusId)->orWhereNull('campus_id');
+            })),
+            'schedule_date',
+            $scheduleDate,
+        );
+
+        if ($this->hasExtendedPublicationColumns()) {
+            $q->where('notifications_dispatched', true);
+        }
+
+        return $q->exists();
+    }
+
+    /**
+     * Determine publish metadata, Super Admin configured dispatch time, and per-wing publish timestamps.
      *
      * @return array{
      *   recommended_stage: string,
      *   auto_stage_reason: string,
      *   is_evening_window: bool,
+     *   daily_publish_time: string,
+     *   auto_publish_enabled: bool,
+     *   cutoff_passed: bool,
+     *   initial_dispatched: bool,
      *   unpublished_changes_count: int,
      *   unpublished_by_division: array<string, int>,
-     *   latest_publication: ?array<string, mixed>
+     *   latest_publication: ?array<string, mixed>,
+     *   wing_publications: list<array<string, mixed>>
      * }
      */
     public function recommendedStageForDate(string $scheduleDate, ?int $campusId = null): array
     {
         $nowIst = now('Asia/Kolkata');
+        $policy = OperationalPolicy::current();
+        $dailyTime = $policy->daily_publish_time ?: '18:00';
+        $cutoffPassed = $nowIst->format('H:i') >= $dailyTime;
         $isEvening = $nowIst->hour > 17 || ($nowIst->hour === 17 && $nowIst->minute >= 30);
 
         $pubQuery = DateFilter::eq(
-            SchedulePublication::query()->with('publisher:id,name'),
+            SchedulePublication::query()->with(['publisher:id,name', 'campus:id,code,name']),
             'schedule_date',
             $scheduleDate,
         );
@@ -256,18 +355,22 @@ final class SchedulePublicationService
             });
         }
         $latestPub = $pubQuery->orderByDesc('id')->first();
+        $initialDispatched = $this->isInitialDispatchedFor($scheduleDate, $campusId);
 
         $recommended = PublicationStage::TARGET_5PM;
-        $reason = 'Daytime scheduling window (5:00 PM Target Publish). Click Publish & Alert when ready.';
+        $reason = "Super Admin scheduled alert cutoff is {$dailyTime} IST. Publish wing schedule when ready; edited-only alerts dispatch after cutoff.";
 
         if ($latestPub !== null && $latestPub->stage === PublicationStage::FINAL_10PM->value && $scheduleDate === $nowIst->toDateString() && $nowIst->hour < 12) {
             $recommended = PublicationStage::MORNING_EMERGENCY;
-            $reason = 'Final cutoff already released — switched to Morning Emergency Update (manual publish).';
-        } elseif ($isEvening || ($latestPub !== null && in_array($latestPub->stage, [PublicationStage::TARGET_5PM->value, PublicationStage::FINAL_10PM->value], true))) {
+            $reason = 'Post-release morning update — only teachers with modified slots will be notified.';
+        } elseif ($initialDispatched) {
+            $recommended = $isEvening ? PublicationStage::FINAL_10PM : PublicationStage::MANUAL_UPDATE;
+            $reason = 'Initial schedule already dispatched — republishing will notify ONLY teachers whose slots were changed.';
+        } elseif ($isEvening) {
             $recommended = PublicationStage::FINAL_10PM;
-            $reason = $isEvening
-                ? 'Evening Auto Stage: 10:00 PM Final Cutoff selected (publishes only when you click Publish).'
-                : '5:00 PM Target already published — Evening 10:00 PM Final Cutoff ready.';
+            $reason = "Evening schedule window active (Super Admin dispatch cutoff: {$dailyTime} IST).";
+        } elseif ($scheduleDate > $nowIst->toDateString() && ! $cutoffPassed) {
+            $reason = "Wing publish marks timetable ready immediately and queues alerts for Super Admin's {$dailyTime} IST cutoff.";
         }
 
         $changedSlots = DateFilter::eq(
@@ -280,28 +383,275 @@ final class SchedulePublicationService
                 ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId)),
             'schedule_date',
             $scheduleDate,
-        )->get(['id', 'ocs_division_id']);
+        )->get(['id', 'ocs_division_id', 'campus_id']);
 
         $byDiv = [];
+        $byCampusDrafts = [];
         foreach ($changedSlots as $s) {
             $key = (string) ($s->ocs_division_id ?? 'UNASSIGNED');
             $byDiv[$key] = ($byDiv[$key] ?? 0) + 1;
+            $cKey = (int) $s->campus_id;
+            $byCampusDrafts[$cKey] = ($byCampusDrafts[$cKey] ?? 0) + 1;
         }
+
+        $campuses = Campus::query()
+            ->where('is_active', true)
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('id', $campusId))
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'code', 'name']);
+
+        $allDatePubs = DateFilter::eq(
+            SchedulePublication::query()->with(['publisher:id,name']),
+            'schedule_date',
+            $scheduleDate,
+        )->orderByDesc('id')->get();
+
+        $slotCountsByCampus = DateFilter::eq(
+            OcsSlot::query()->where('status', '!=', ScheduleStatus::CANCELLED->value),
+            'schedule_date',
+            $scheduleDate,
+        )->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
+
+        $hasExtended = $this->hasExtendedPublicationColumns();
+        $wingPublications = $campuses->map(function (Campus $c) use ($allDatePubs, $byCampusDrafts, $slotCountsByCampus, $dailyTime, $hasExtended): array {
+            $wingPub = $allDatePubs->first(fn (SchedulePublication $p): bool => (int) ($p->campus_id ?? 0) === $c->id)
+                ?? $allDatePubs->first(fn (SchedulePublication $p): bool => $p->campus_id === null);
+            $dispatchedPub = $allDatePubs->first(
+                fn (SchedulePublication $p): bool => ((int) ($p->campus_id ?? 0) === $c->id || $p->campus_id === null)
+                    && (! $hasExtended || (bool) $p->notifications_dispatched)
+            );
+            $draftCount = (int) ($byCampusDrafts[$c->id] ?? 0);
+            $totalSlots = (int) ($slotCountsByCampus[$c->id] ?? 0);
+
+            $status = 'NO_SLOTS';
+            if ($dispatchedPub !== null && $draftCount === 0) {
+                $status = 'DISPATCHED';
+            } elseif ($wingPub !== null && $hasExtended && ! $wingPub->notifications_dispatched) {
+                $status = 'QUEUED_FOR_CUTOFF';
+            } elseif ($totalSlots > 0) {
+                $status = $dispatchedPub !== null ? 'EDITS_PENDING' : 'DRAFT_PENDING';
+            }
+
+            $pubAtIst = $wingPub?->published_at?->copy()->setTimezone('Asia/Kolkata');
+            $dispAtIst = $dispatchedPub?->notifications_dispatched_at?->copy()->setTimezone('Asia/Kolkata')
+                ?? ($dispatchedPub !== null ? $dispatchedPub->published_at?->copy()->setTimezone('Asia/Kolkata') : null);
+            $schedAtIst = $wingPub?->scheduled_dispatch_at?->copy()->setTimezone('Asia/Kolkata');
+
+            return [
+                'campus_id' => $c->id,
+                'campus_code' => $c->code,
+                'campus_name' => $c->name,
+                'status' => $status,
+                'total_slots' => $totalSlots,
+                'unpublished_changes_count' => $draftCount,
+                'published_at' => $wingPub?->published_at?->toIso8601String(),
+                'published_at_ist' => $pubAtIst ? $pubAtIst->format('h:i A').' IST' : null,
+                'published_by_name' => $wingPub?->publisher?->name,
+                'is_auto_dispatched' => (bool) ($wingPub?->is_auto_dispatched ?? false),
+                'notifications_dispatched' => $dispatchedPub !== null,
+                'notifications_dispatched_at_ist' => $dispAtIst ? $dispAtIst->format('h:i A').' IST' : null,
+                'scheduled_dispatch_at_ist' => $schedAtIst ? $schedAtIst->format('h:i A').' IST' : "{$dailyTime} IST",
+            ];
+        })->values()->all();
+
+        $pubIst = $latestPub?->published_at?->copy()->setTimezone('Asia/Kolkata');
+        $dispIst = $latestPub?->notifications_dispatched_at?->copy()->setTimezone('Asia/Kolkata');
 
         return [
             'recommended_stage' => $recommended->value,
             'auto_stage_reason' => $reason,
             'is_evening_window' => $isEvening,
+            'daily_publish_time' => $dailyTime,
+            'auto_publish_enabled' => (bool) ($policy->auto_publish_enabled ?? true),
+            'cutoff_passed' => $cutoffPassed,
+            'initial_dispatched' => $initialDispatched,
             'unpublished_changes_count' => $changedSlots->count(),
             'unpublished_by_division' => $byDiv,
+            'wing_publications' => $wingPublications,
             'latest_publication' => $latestPub ? [
                 'id' => $latestPub->id,
-                'stage' => $latestPub->stage,
+                'campus_id' => $latestPub->campus_id,
+                'campus_code' => $latestPub->campus?->code,
+                'stage' => $latestPub->stage->value,
+                'publish_kind' => $latestPub->publish_kind,
+                'is_auto_dispatched' => (bool) ($latestPub->is_auto_dispatched ?? false),
+                'notifications_dispatched' => (bool) ($latestPub->notifications_dispatched ?? true),
                 'slots_count' => $latestPub->slots_count,
                 'notified_teachers_count' => $latestPub->notified_teachers_count,
                 'published_by_name' => $latestPub->publisher?->name,
                 'published_at' => $latestPub->published_at?->toIso8601String(),
+                'published_at_ist' => $pubIst ? $pubIst->format('h:i A').' IST' : null,
+                'notifications_dispatched_at_ist' => $dispIst ? $dispIst->format('h:i A').' IST' : null,
             ] : null,
         ];
+    }
+
+    /**
+     * Flush queued pre-cutoff publications once Super Admin scheduled dispatch time is reached.
+     */
+    private function flushQueuedPublications(Carbon $nowApp, string $dailyPublishTime, int &$teachersNotified): int
+    {
+        if (! $this->hasExtendedPublicationColumns()) {
+            return 0;
+        }
+
+        $pending = SchedulePublication::query()
+            ->where('notifications_dispatched', false)
+            ->whereNotNull('scheduled_dispatch_at')
+            ->where('scheduled_dispatch_at', '<=', $nowApp)
+            ->orderBy('id')
+            ->get();
+
+        if ($pending->isEmpty()) {
+            return 0;
+        }
+
+        $dispatchedGroups = 0;
+        $grouped = $pending->groupBy(fn (SchedulePublication $p): string => $p->schedule_date->toDateString().'::'.($p->campus_id ?? 'ALL'));
+
+        foreach ($grouped as $items) {
+            /** @var SchedulePublication $latestItem */
+            $latestItem = $items->last();
+            $scheduleDate = $latestItem->schedule_date->toDateString();
+            $campusId = $latestItem->campus_id;
+
+            // If already dispatched by an overlapping publication, just mark redundant rows flushed
+            $alreadyDone = $this->isInitialDispatchedFor($scheduleDate, $campusId);
+            if ($alreadyDone) {
+                SchedulePublication::query()->whereIn('id', $items->pluck('id'))->update([
+                    'notifications_dispatched' => true,
+                    'notifications_dispatched_at' => now(),
+                ]);
+
+                continue;
+            }
+
+            $dispatchJobs = $this->collectDispatchJobsForScope(
+                scheduleDate: $scheduleDate,
+                campusId: $campusId,
+                stage: PublicationStage::SCHEDULED_RELEASE,
+                dailyPublishTime: $dailyPublishTime,
+                targetedFacultyIds: null,
+                changeNotesByFaculty: [],
+            );
+
+            $actor = User::query()->find($latestItem->published_by);
+
+            SchedulePublication::query()->whereIn('id', $items->pluck('id'))->update([
+                'notifications_dispatched' => true,
+                'notifications_dispatched_at' => now(),
+            ]);
+            $latestItem->update([
+                'notified_teachers_count' => count($dispatchJobs),
+            ]);
+
+            foreach ($dispatchJobs as $job) {
+                $this->notificationService->sendScheduleUpdatedAlert(
+                    faculty: $job['faculty'],
+                    scheduleDate: $scheduleDate,
+                    stage: PublicationStage::SCHEDULED_RELEASE,
+                    taskCount: $job['taskCount'],
+                    totalMinutes: $job['totalMinutes'],
+                    actor: $actor,
+                    changes: $job['changes'],
+                );
+            }
+
+            $dispatchedGroups++;
+            $teachersNotified += count($dispatchJobs);
+        }
+
+        return $dispatchedGroups;
+    }
+
+    /**
+     * @param  list<int>|null  $targetedFacultyIds
+     * @param  array<int, list<string>>  $changeNotesByFaculty
+     * @return list<array{faculty: Faculty, taskCount: int, totalMinutes: int, changes: list<array{field: string, old: string, new: string}>}>
+     */
+    private function collectDispatchJobsForScope(
+        string $scheduleDate,
+        ?int $campusId,
+        PublicationStage $stage,
+        string $dailyPublishTime,
+        ?array $targetedFacultyIds,
+        array $changeNotesByFaculty,
+    ): array {
+        $facultySummaryQuery = DateFilter::eq(
+            FacultyDprTask::query()
+                ->where('status', ScheduleStatus::PUBLISHED->value)
+                ->where('task_type', '!=', 'LUNCH_BREAK'),
+            'schedule_date',
+            $scheduleDate,
+        );
+
+        if ($campusId !== null) {
+            $facultySummaryQuery->where('campus_id', $campusId);
+        }
+
+        if ($targetedFacultyIds !== null) {
+            $facultySummaryQuery->whereIn('faculty_id', $targetedFacultyIds);
+        }
+
+        $tasksByFaculty = $facultySummaryQuery->get()->groupBy('faculty_id');
+        $facultyIds = $tasksByFaculty->keys()->all();
+
+        $faculties = Faculty::query()
+            ->with('user.pushSubscriptions')
+            ->whereIn('id', $facultyIds)
+            ->get()
+            ->keyBy('id');
+
+        $stageLabel = match ($stage) {
+            PublicationStage::TARGET_5PM => 'Scheduled Wing Publish',
+            PublicationStage::FINAL_10PM => 'Updated Schedule Publish',
+            PublicationStage::MORNING_EMERGENCY => 'Urgent Schedule Update',
+            PublicationStage::SCHEDULED_RELEASE => "Scheduled Daily Release ({$dailyPublishTime} IST)",
+            PublicationStage::MANUAL_UPDATE => 'Schedule Edit Alert',
+            PublicationStage::DRAFT => 'Draft Update',
+        };
+
+        $dispatchJobs = [];
+        foreach ($tasksByFaculty as $facId => $tasks) {
+            $faculty = $faculties->get($facId);
+            if ($faculty === null) {
+                continue;
+            }
+
+            $totalMins = $tasks->sum('duration_minutes');
+            $durationText = DurationFormatter::formatMinutes($totalMins);
+            $clashCount = $tasks->filter(fn ($t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+
+            $changes = [
+                ['field' => 'Release', 'old' => 'Previous / Draft', 'new' => $stageLabel],
+                ['field' => 'Total Schedule', 'old' => '—', 'new' => "{$tasks->count()} tasks ({$durationText})"],
+            ];
+            if (! empty($changeNotesByFaculty[(int) $facId])) {
+                $changes[] = [
+                    'field' => 'Updated Slots',
+                    'old' => 'Modified',
+                    'new' => implode('; ', array_slice(array_values(array_unique($changeNotesByFaculty[(int) $facId])), 0, 4)),
+                ];
+            }
+            if ($clashCount > 0) {
+                $changes[] = ['field' => 'Clashes Flagged', 'old' => '0', 'new' => "{$clashCount} conflict(s) require attention"];
+            }
+
+            $dispatchJobs[] = [
+                'faculty' => $faculty,
+                'taskCount' => $tasks->count(),
+                'totalMinutes' => (int) $totalMins,
+                'changes' => $changes,
+            ];
+        }
+
+        return $dispatchJobs;
+    }
+
+    private function hasExtendedPublicationColumns(): bool
+    {
+        return Schema::hasTable('schedule_publications')
+            && Schema::hasColumn('schedule_publications', 'notifications_dispatched');
     }
 }

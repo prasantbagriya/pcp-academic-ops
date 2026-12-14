@@ -243,9 +243,10 @@ final class PushAuditAndPasswordResetTest extends TestCase
         $cfgRes = $this->getJson('/api/v1/auth/client-config');
         $cfgRes->assertOk()
             ->assertJsonPath('data.firebase.sender_id', '1049460003770')
+            ->assertJsonPath('data.web_push_ready', true)
             ->assertJsonPath(
                 'data.firebase.vapid_public_key',
-                'BIOYyGqXWdoidPPEydvXqye2nGmWPjdTycPouCut7PQPLqwD80jsJ9CQ7LMIJ-sa25IQWnSbmGgbqXzeutHETR0'
+                app(\App\Services\WebPushService::class)->getPublicKey(),
             );
 
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);

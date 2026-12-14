@@ -34,9 +34,11 @@ final class DualNotificationService
     ): array {
         $durationText = DurationFormatter::formatMinutes($totalMinutes);
         $stageText = match ($stage) {
-            PublicationStage::TARGET_5PM => 'Evening Release (5:00 PM)',
-            PublicationStage::FINAL_10PM => 'Final Cutoff Schedule (10:00 PM)',
+            PublicationStage::TARGET_5PM => 'Scheduled Wing Publish',
+            PublicationStage::FINAL_10PM => 'Updated Schedule Publish',
             PublicationStage::MORNING_EMERGENCY => 'Urgent Schedule Update',
+            PublicationStage::SCHEDULED_RELEASE => 'Scheduled Timetable Release',
+            PublicationStage::MANUAL_UPDATE => 'Schedule Update',
             PublicationStage::DRAFT => 'Draft Update',
         };
 
@@ -64,7 +66,7 @@ final class DualNotificationService
             ],
         );
 
-        $webPushCount = $this->dispatchWebOrFcmLog(
+        $webPushRes = $this->dispatchWebOrFcmLog(
             faculty: $faculty,
             targetUser: $faculty->user,
             scheduleDate: $scheduleDate,
@@ -73,6 +75,7 @@ final class DualNotificationService
             body: $body,
             payload: $payload,
         );
+        $webPushCount = $webPushRes['logged'];
 
         $whatsappCount = $this->dispatchWhatsAppLog(
             faculty: $faculty,
@@ -106,6 +109,7 @@ final class DualNotificationService
         array $changes = [],
         ?User $actor = null,
         string $targetUrl = '/teacher',
+        bool $sync = false,
     ): array {
         $resolvedUser = $targetUser ?? $faculty?->user;
         $actorName = $actor?->name ?? 'System';
@@ -127,7 +131,7 @@ final class DualNotificationService
             targetUrl: $targetUrl,
         );
 
-        $logged = $this->dispatchWebOrFcmLog(
+        $dispatchRes = $this->dispatchWebOrFcmLog(
             faculty: $faculty,
             targetUser: $resolvedUser,
             scheduleDate: $scheduleDate,
@@ -135,9 +139,14 @@ final class DualNotificationService
             title: $title,
             body: $body,
             payload: $payload,
+            sync: $sync,
         );
 
-        return ['web_push_logged' => $logged];
+        return [
+            'web_push_logged' => $dispatchRes['logged'],
+            'delivery_status' => $dispatchRes['delivery_status'],
+            'delivery_error' => $dispatchRes['delivery_error'],
+        ];
     }
 
     /**
@@ -171,6 +180,10 @@ final class DualNotificationService
     /**
      * @param  array<string, mixed>  $payload
      */
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{logged: int, delivery_status: string, delivery_error: ?string}
+     */
     private function dispatchWebOrFcmLog(
         ?Faculty $faculty,
         ?User $targetUser,
@@ -179,10 +192,11 @@ final class DualNotificationService
         string $title,
         string $body,
         array $payload,
-    ): int {
+        bool $sync = false,
+    ): array {
         $resolvedTarget = $targetUser ?? $faculty?->user;
         if ($resolvedTarget !== null && ! $resolvedTarget->is_active) {
-            return 0;
+            return ['logged' => 0, 'delivery_status' => 'SKIPPED', 'delivery_error' => null];
         }
 
         $status = 'IN_APP_READY';
@@ -214,23 +228,29 @@ final class DualNotificationService
             'sent_at' => now(),
         ]);
 
+        $deliveryStatus = $status;
+        $deliveryError = null;
+
         if ($resolvedTarget !== null) {
-            $sendFcm = function () use ($log, $resolvedTarget, $title, $body, $eventType, $payload): void {
+            $sendFcm = function () use ($log, $resolvedTarget, $title, $body, $eventType, $payload, &$deliveryStatus, &$deliveryError): void {
                 $fcmResult = $this->fcmService->sendToUser($resolvedTarget, $title, $body, $eventType, $payload);
+                $deliveryStatus = $fcmResult['status'];
+                $deliveryError = $fcmResult['error'];
                 $log->update([
                     'status' => $fcmResult['status'],
                     'error_message' => $fcmResult['error'],
                 ]);
             };
 
-            if (app()->runningUnitTests()) {
+            if ($sync || app()->runningUnitTests()) {
                 $sendFcm();
             } else {
                 dispatch($sendFcm)->afterResponse();
+                $deliveryStatus = 'QUEUED';
             }
         }
 
-        return 1;
+        return ['logged' => 1, 'delivery_status' => $deliveryStatus, 'delivery_error' => $deliveryError];
     }
 
     /**

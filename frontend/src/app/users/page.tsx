@@ -208,7 +208,7 @@ export default function UsersAccessControlPage() {
           : u.campus
             ? [u.campus.id]
             : []);
-    setFormFacVisibilityMode(effMode === "WING_SCOPED" ? "WING_SCOPED" : "GLOBAL");
+    setFormFacVisibilityMode(effMode === "GLOBAL" ? "GLOBAL" : "WING_SCOPED");
     setFormFacVisibleCampusIds(effIds);
     setFormErr(null);
     setDrawerOpen(true);
@@ -223,7 +223,8 @@ export default function UsersAccessControlPage() {
     }
     if (
       !editingUser &&
-      (nextRole === "FLOOR_INCHARGE" ||
+      (nextRole === "TEACHER" ||
+        nextRole === "FLOOR_INCHARGE" ||
         nextRole === "BUILDING_INCHARGE" ||
         nextRole === "SCHEDULER")
     ) {
@@ -254,7 +255,12 @@ export default function UsersAccessControlPage() {
         campus_id: formCampusId ? Number(formCampusId) : null,
         assigned_building_id:
           formRole === "FLOOR_INCHARGE" && formBuildingId ? Number(formBuildingId) : null,
-        assigned_building_ids: formRole === "BUILDING_INCHARGE" ? formBuildingIds : [],
+        assigned_building_ids:
+          formRole === "BUILDING_INCHARGE"
+            ? formBuildingIds
+            : formRole === "FLOOR_INCHARGE" && formBuildingId
+            ? [Number(formBuildingId)]
+            : [],
         assigned_floor:
           formRole === "FLOOR_INCHARGE" ? formAssignedFloor.trim() || null : null,
         employee_code: formEmpCode.trim() || null,
@@ -818,12 +824,20 @@ export default function UsersAccessControlPage() {
                 <select
                   value={formCampusId}
                   onChange={(e) => {
-                    setFormCampusId(e.target.value);
+                    const nextVal = e.target.value;
+                    setFormCampusId(nextVal);
                     setFormBuildingId("");
+                    if (!editingUser) {
+                      const nextCid = nextVal ? Number(nextVal) : 0;
+                      setFormFacVisibleCampusIds(nextCid > 0 ? [nextCid] : []);
+                      if (nextCid > 0 && formRole !== "ADMIN_HEAD") {
+                        setFormFacVisibilityMode("WING_SCOPED");
+                      }
+                    }
                   }}
                   className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
                 >
-                  <option value="">All / Global</option>
+                  {!user?.wing_restricted_campus_id && <option value="">All / Global</option>}
                   {(payload?.campuses || []).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.code} — {c.name}

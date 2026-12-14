@@ -1,5 +1,5 @@
-const STATIC_CACHE = "pcp-ops-static-v1";
-const PRECACHE_URLS = ["/icon.svg", "/manifest.json"];
+const STATIC_CACHE = "pcp-ops-static-v2";
+const PRECACHE_URLS = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -92,9 +92,22 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/icon.svg",
-      badge: "/icon.svg",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: payload.data?.event_type || "pcp-ops-alert",
+      renotify: true,
+      vibrate: [180, 90, 180],
       data: payload.data,
+    })
+  );
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        client.postMessage({ type: "PCP_PUSH_SUBSCRIPTION_CHANGED" });
+      }
     })
   );
 });

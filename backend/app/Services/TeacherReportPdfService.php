@@ -36,6 +36,7 @@ final class TeacherReportPdfService
         ?string $dateTo = null,
         bool $teacherSelfView = false,
         string $layout = 'full',
+        ?int $restrictCampusId = null,
     ): array {
         $faculty->loadMissing(['homeCampus']);
 
@@ -54,6 +55,7 @@ final class TeacherReportPdfService
         $dailyQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
+            ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($teacherSelfView && $resolvedTo > $todayIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
@@ -62,6 +64,7 @@ final class TeacherReportPdfService
         $periodQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
+            ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
             ->orderBy('start_time');
@@ -99,7 +102,7 @@ final class TeacherReportPdfService
             })) / 60, 2),
         ];
 
-        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, null, $faculty->id);
+        $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, $restrictCampusId, $faculty->id);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         if ($teacherSelfView && is_array($dailySummary)) {
             $pureMins = $resolvedTo > $todayIst
@@ -118,6 +121,7 @@ final class TeacherReportPdfService
         $weekTasksQuery = FacultyDprTask::query()
             ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
+            ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
             ->orderBy('start_time');
@@ -191,6 +195,15 @@ final class TeacherReportPdfService
                 $q->whereBetween('task_date', [$periodStartFilter, $periodEndFilter])
                     ->orWhereBetween('week_start_date', [$periodStartFilter, $periodEndFilter]);
             })
+            ->when($restrictCampusId !== null, function ($q) use ($restrictCampusId): void {
+                $q->where(function ($sub) use ($restrictCampusId): void {
+                    $sub->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $restrictCampusId))
+                        ->orWhere(function ($hq) use ($restrictCampusId): void {
+                            $hq->whereNull('dpr_task_id')
+                                ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $restrictCampusId));
+                        });
+                });
+            })
             ->orderByDesc('id')
             ->limit(25)
             ->get();
@@ -198,6 +211,7 @@ final class TeacherReportPdfService
         $notices = TeacherNotice::query()
             ->with(['issuer'])
             ->where('faculty_id', $faculty->id)
+            ->when($restrictCampusId !== null, fn ($q) => $q->visibleInWing($restrictCampusId))
             ->tap(fn ($q) => DateFilter::range($q, 'notice_date', $periodStartFilter, $periodEndFilter))
             ->orderByDesc('id')
             ->limit(25)
@@ -237,11 +251,12 @@ final class TeacherReportPdfService
         ?string $dateTo = null,
         bool $teacherSelfView = false,
         string $layout = 'full',
+        ?int $restrictCampusId = null,
     ): string {
         $resolvedLayout = in_array($layout, ['full', 'timetable_daily', 'timetable_weekly'], true)
             ? $layout
             : 'full';
-        $data = $this->buildReportData($faculty, $date, $dateFrom, $dateTo, $teacherSelfView, $resolvedLayout);
+        $data = $this->buildReportData($faculty, $date, $dateFrom, $dateTo, $teacherSelfView, $resolvedLayout, $restrictCampusId);
 
         if ($resolvedLayout !== 'full') {
             return Pdf::loadView('pdf.teacher_timetable_rect', $data)

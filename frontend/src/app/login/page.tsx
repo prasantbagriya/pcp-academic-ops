@@ -28,6 +28,7 @@ const ENABLE_DEMO_LOGIN = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
 function normalizeIndiaPhone(raw: string): string {
   const digits = raw.replace(/\D+/g, "");
   if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `+91${digits.slice(1)}`;
   if (digits.length > 10 && digits.startsWith("91")) return `+${digits}`;
   if (raw.trim().startsWith("+")) return `+${digits}`;
   return `+${digits}`;

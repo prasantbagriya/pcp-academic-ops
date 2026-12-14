@@ -324,6 +324,7 @@ export default function NoticesPage() {
                     </button>
 
                     {isTeacher &&
+                      user.faculty?.id === n.faculty_id &&
                       (!n.acknowledged_at ? (
                         <button
                           type="button"

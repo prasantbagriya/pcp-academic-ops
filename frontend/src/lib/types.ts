@@ -213,6 +213,7 @@ export interface ClientConfigResponse {
   firebase: FirebasePublicConfig;
   phone_auth_ready: boolean;
   fcm_v1_ready: boolean;
+  web_push_ready?: boolean;
   email_otp_ready: boolean;
 }
 
@@ -907,6 +908,8 @@ export interface OperationalPolicySettings {
   weekly_late_total_minutes_threshold: number;
   weekly_flag_require_both: boolean;
   floor_submission_window_minutes: number;
+  daily_publish_time?: string;
+  auto_publish_enabled?: boolean;
   updated_at?: string | null;
   updated_by?: { id: number; name: string } | null;
   wing_policies?: WingPolicyOverride[];

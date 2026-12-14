@@ -73,7 +73,7 @@ export default function FacultyDprPage() {
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
-  const [visMode, setVisMode] = useState<"GLOBAL" | "WING_SCOPED">("GLOBAL");
+  const [visMode, setVisMode] = useState<"GLOBAL" | "WING_SCOPED">("WING_SCOPED");
   const [visCampusIds, setVisCampusIds] = useState<number[]>([]);
   const [visSaving, setVisSaving] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState<"daily" | "weekly" | "full" | null>(null);
@@ -468,14 +468,15 @@ export default function FacultyDprPage() {
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
                           meta?.faculty.find((f) => f.id === dpr.faculty.id)?.visibility_mode ===
-                          "WING_SCOPED"
-                            ? "bg-amber-50 border-amber-200 text-amber-800"
-                            : "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                          "GLOBAL"
+                            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                            : "bg-amber-50 border-amber-200 text-amber-800"
                         }`}
                       >
                         {meta?.faculty.find((f) => f.id === dpr.faculty.id)?.visibility_mode ===
-                        "WING_SCOPED"
-                          ? `Wing-Scoped: ${(
+                        "GLOBAL"
+                          ? "Global (All Wings)"
+                          : `Wing-Scoped: ${(
                               meta?.faculty.find((f) => f.id === dpr.faculty.id)
                                 ?.visible_campus_ids || []
                             )
@@ -485,8 +486,7 @@ export default function FacultyDprPage() {
                                     (c) => c.id === cid
                                   )?.code || `#${cid}`
                               )
-                              .join(", ") || dpr.faculty.home_campus_code || "Scoped"}`
-                          : "Global (All Wings)"}
+                              .join(", ") || dpr.faculty.home_campus_code || "Scoped"}`}
                       </span>
                       <InfoHint
                         label="Explain Wing-Scoped vs Global"
@@ -507,9 +507,9 @@ export default function FacultyDprPage() {
                               type="button"
                               onClick={() => {
                                 setVisMode(
-                                  !isSuper || matched?.visibility_mode === "WING_SCOPED"
-                                    ? "WING_SCOPED"
-                                    : "GLOBAL"
+                                  isSuper && matched?.visibility_mode === "GLOBAL"
+                                    ? "GLOBAL"
+                                    : "WING_SCOPED"
                                 );
                                 setVisCampusIds(
                                   matched?.visible_campus_ids && matched.visible_campus_ids.length > 0

@@ -13,6 +13,7 @@ use App\Services\BrevoEmailService;
 use App\Services\DualNotificationService;
 use App\Services\FcmNotificationService;
 use App\Services\FirebasePhoneAuthService;
+use App\Services\WebPushService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +26,7 @@ final class AuthController extends Controller
         private readonly FirebasePhoneAuthService $firebasePhoneService,
         private readonly FcmNotificationService $fcmService,
         private readonly DualNotificationService $notificationService,
+        private readonly WebPushService $webPushService,
     ) {}
 
     public function clientConfig(): JsonResponse
@@ -35,6 +37,7 @@ final class AuthController extends Controller
                 'firebase' => $this->publicFirebaseConfig(),
                 'phone_auth_ready' => $this->fcmService->isPhoneAuthConfigured(),
                 'fcm_v1_ready' => $this->fcmService->isFcmConfigured(),
+                'web_push_ready' => $this->webPushService->isConfigured(),
                 'email_otp_ready' => $this->brevoEmailService->isConfigured(),
             ],
         ]);
@@ -410,7 +413,7 @@ final class AuthController extends Controller
         $user = $request->user()->loadMissing(['faculty.user.pushSubscriptions', 'pushSubscriptions']);
         $today = now()->toDateString();
 
-        $this->notificationService->notifyChange(
+        $result = $this->notificationService->notifyChange(
             faculty: $user->faculty,
             targetUser: $user,
             scheduleDate: $today,
@@ -419,16 +422,28 @@ final class AuthController extends Controller
             title: 'PCP Device Alert Active',
             reason: 'Device push notification & change-audit channel verified',
             changes: [
-                ['field' => 'Device Status', 'old' => 'Pending', 'new' => 'Subscribed (VAPID / FCM Ready)'],
+                ['field' => 'Device Status', 'old' => 'Pending', 'new' => 'Subscribed (VAPID Web Push Ready)'],
                 ['field' => 'Account', 'old' => '—', 'new' => $user->email],
             ],
             actor: $user,
             targetUrl: $user->isTeacher() ? '/teacher' : ($user->isFloorIncharge() ? '/floor' : '/analytics'),
+            sync: true,
         );
+
+        $status = $result['delivery_status'] ?? 'IN_APP_READY';
+        $message = match ($status) {
+            'SENT' => 'Mobile Web Push alert delivered to your subscribed device(s).',
+            'FAILED' => 'Device push delivery failed: '.($result['delivery_error'] ?? 're-enable Mobile Push on your device.'),
+            default => 'Alert saved in your Notification Bell. Enable Mobile Push on this device for lock-screen alerts.',
+        };
 
         return response()->json([
             'success' => true,
-            'message' => 'Test alert logged and dispatched to your subscribed devices.',
+            'message' => $message,
+            'data' => [
+                'delivery_status' => $status,
+                'delivery_error' => $result['delivery_error'] ?? null,
+            ],
         ]);
     }
 
@@ -521,9 +536,14 @@ final class AuthController extends Controller
      */
     private function publicFirebaseConfig(): array
     {
+        $useFcmVapid = $this->fcmService->isFcmConfigured() && trim((string) config('services.firebase.vapid_public_key', '')) !== '';
+        $vapidPublicKey = $useFcmVapid
+            ? (string) config('services.firebase.vapid_public_key', '')
+            : ($this->webPushService->getPublicKey() ?: (string) config('services.firebase.vapid_public_key', ''));
+
         return [
             'sender_id' => (string) config('services.firebase.sender_id', '1049460003770'),
-            'vapid_public_key' => (string) config('services.firebase.vapid_public_key', ''),
+            'vapid_public_key' => $vapidPublicKey,
             'api_key' => config('services.firebase.web_api_key') ?: null,
             'auth_domain' => config('services.firebase.auth_domain') ?: null,
             'project_id' => config('services.firebase.project_id') ?: null,

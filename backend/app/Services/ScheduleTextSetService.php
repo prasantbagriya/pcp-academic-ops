@@ -518,6 +518,9 @@ final class ScheduleTextSetService
             $result['publication'] = [
                 'id' => $publication->id,
                 'stage' => $publication->stage,
+                'publish_kind' => $publication->publish_kind,
+                'notifications_dispatched' => (bool) ($publication->notifications_dispatched ?? true),
+                'scheduled_dispatch_at_ist' => $publication->scheduled_dispatch_at?->copy()->setTimezone('Asia/Kolkata')?->format('h:i A').' IST',
                 'slots_count' => $publication->slots_count,
                 'tasks_count' => $publication->tasks_count,
                 'notified_teachers_count' => $publication->notified_teachers_count,

@@ -159,7 +159,11 @@ final class ResolutionAndNoticeController extends Controller
         $adjInStr = $data['adjusted_in_time'] ?? ($objection->requested_in_time ? substr((string) $objection->requested_in_time, 0, 5) : null);
         $adjOutStr = $data['adjusted_out_time'] ?? ($objection->requested_out_time ? substr((string) $objection->requested_out_time, 0, 5) : null);
 
-        if ($isApprove && $adjInStr !== null && $adjOutStr !== null && $adjOutStr <= $adjInStr) {
+        $existingLog = $objection->monitoringLog;
+        $mergedIn = $adjInStr ? $adjInStr.':00' : $existingLog?->actual_in_time;
+        $mergedOut = $adjOutStr ? $adjOutStr.':00' : $existingLog?->actual_out_time;
+
+        if ($isApprove && $mergedIn !== null && $mergedOut !== null && $mergedOut <= $mergedIn) {
             return response()->json([
                 'success' => false,
                 'message' => 'Verified Out time must be strictly after Verified In time.',
@@ -358,11 +362,7 @@ final class ResolutionAndNoticeController extends Controller
         $facultyId = $request->query('faculty_id');
         $query = TeacherNotice::query()
             ->with(['faculty', 'issuer'])
-            ->when($wingCampusId !== null, fn ($q) => $q->whereHas(
-                'faculty',
-                fn ($fq) => $fq->where('home_campus_id', $wingCampusId)
-                    ->orWhereHas('campusAssignments', fn ($ca) => $ca->where('campus_id', $wingCampusId)),
-            ))
+            ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId))
             ->orderByDesc('id');
 
         if ($facultyId !== null && $facultyId !== '') {
@@ -481,7 +481,7 @@ final class ResolutionAndNoticeController extends Controller
             }
         }
 
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, false, $layout);
+        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $date, $dateFrom, $dateTo, false, $layout, $wingCampusId);
         $rangeTag = ($dateFrom && $dateTo && $dateFrom !== $dateTo) ? "{$dateFrom}_to_{$dateTo}" : $date;
         $prefix = match ($layout) {
             'timetable_daily' => 'PCP_Timetable_Daily',

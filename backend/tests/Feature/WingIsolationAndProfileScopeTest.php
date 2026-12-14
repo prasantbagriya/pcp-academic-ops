@@ -13,11 +13,14 @@ use App\Models\Batch;
 use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
+use App\Models\FacultyCampusAssignment;
 use App\Models\FacultyDprTask;
+use App\Models\ImportRun;
 use App\Models\MonitoringLog;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
 use App\Models\Room;
+use App\Models\TeacherNotice;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -296,7 +299,16 @@ final class WingIsolationAndProfileScopeTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.user.wing_restricted_campus_id', $this->parc->id);
 
-        // Bootstrap filters campuses/divisions/buildings/rooms to PARC while keeping faculty & batches centralized
+        $parcBatch = Batch::query()->create([
+            'campus_id' => $this->parc->id,
+            'ocs_division_id' => $this->parcDiv->id,
+            'code' => 'PARC-B1',
+            'name' => 'PaRC Igniters Batch',
+            'short_class_label' => '11th NEET',
+            'is_active' => true,
+        ]);
+
+        // Bootstrap strictly isolates campuses, divisions, batches, buildings, rooms AND unshared faculty by wing!
         $boot = $this->getJson('/api/v1/meta/bootstrap')->assertOk();
         $campusCodes = collect($boot->json('data.campuses'))->pluck('code')->all();
         $divCodes = collect($boot->json('data.ocs_divisions'))->pluck('code')->all();
@@ -305,8 +317,60 @@ final class WingIsolationAndProfileScopeTest extends TestCase
 
         $this->assertSame(['PARC'], $campusCodes);
         $this->assertSame(['PARC_NEET'], $divCodes);
-        $this->assertContains('CEN-B1', $batchCodes);
-        $this->assertContains('CENF', $facCodes);
+        $this->assertSame(['PARC-B1'], $batchCodes);
+        $this->assertNotContains('CEN-B1', $batchCodes);
+        $this->assertNotContains('CENF', $facCodes);
+
+        // Unshared PIRC teacher CENF cannot be inspected or scheduled or probed by PARC until shared
+        $this->getJson("/api/v1/faculty/{$this->centralTeacher->id}/dpr?date=2026-12-09")->assertStatus(403);
+        $this->getJson("/api/v1/profiles/faculty/{$this->centralTeacher->id}")->assertStatus(403);
+        $this->get("/api/v1/faculty/{$this->centralTeacher->id}/report-pdf?date=2026-12-09")->assertStatus(403);
+        $this->postJson('/api/v1/ocs/slots/check-clash', [
+            'schedule_date' => '2026-12-08',
+            'campus_id' => $this->parc->id,
+            'building_id' => $this->parcB4->id,
+            'room_id' => $this->parcB4Room->id,
+            'faculty_id' => $this->centralTeacher->id,
+            'start_time' => '08:00',
+            'end_time' => '09:20',
+        ])->assertStatus(422);
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->parcDiv->id,
+            'schedule_date' => '2026-12-08',
+            'campus_id' => $this->parc->id,
+            'building_id' => $this->parcB4->id,
+            'room_id' => $this->parcB4Room->id,
+            'batch_id' => $parcBatch->id,
+            'faculty_id' => $this->centralTeacher->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '10:00',
+            'end_time' => '11:20',
+        ])->assertStatus(422);
+
+        // Cross-wing batch attachment inside PARC slot or clash-check is rejected cleanly
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $this->parcDiv->id,
+            'schedule_date' => '2026-12-08',
+            'campus_id' => $this->parc->id,
+            'building_id' => $this->parcB4->id,
+            'room_id' => $this->parcB4Room->id,
+            'batch_id' => $this->centralBatch->id,
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '11:30',
+            'end_time' => '12:50',
+        ])->assertStatus(422);
+
+        // Once Academy Head or Primary Branch explicitly shares CENF to PARC, PARC sees CENF while keeping PIRC batches hidden
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+        $this->putJson("/api/v1/faculty/{$this->centralTeacher->id}/visibility", [
+            'visibility_mode' => 'WING_SCOPED',
+            'visible_campus_ids' => [$this->pirc->id, $this->parc->id],
+        ])->assertOk();
+
+        Sanctum::actingAs($this->parcWingAdmin, [UserRole::SCHEDULER->value]);
+        $sharedBoot = $this->getJson('/api/v1/meta/bootstrap')->assertOk();
+        $this->assertContains('CENF', collect($sharedBoot->json('data.faculty'))->pluck('faculty_code')->all());
+        $this->assertNotContains('CEN-B1', collect($sharedBoot->json('data.batches'))->pluck('code')->all());
 
         // Allowed to load own wing OCS matrix; blocked (403) from other wing's campus/division
         $this->getJson("/api/v1/ocs/matrix?division_id={$this->parcDiv->id}&date=2026-12-08")->assertOk();
@@ -327,39 +391,53 @@ final class WingIsolationAndProfileScopeTest extends TestCase
             'end_time' => '11:20',
         ])->assertStatus(403);
 
-        // Assigning centralized faculty at 08:00-09:20 in PARC still flags cross-wing teacher clash (409)!
+        // Assigning shared faculty at 08:00-09:20 in PARC blocks cross-wing overlap (409) with redacted wing info!
         $this->postJson('/api/v1/ocs/slots', [
             'ocs_division_id' => $this->parcDiv->id,
             'schedule_date' => '2026-12-08',
             'campus_id' => $this->parc->id,
             'building_id' => $this->parcB4->id,
             'room_id' => $this->parcB4Room->id,
-            'batch_id' => $this->centralBatch->id,
+            'batch_id' => $parcBatch->id,
             'faculty_id' => $this->centralTeacher->id,
             'task_type' => 'OFFLINE_CLASS',
             'start_time' => '08:00',
             'end_time' => '09:20',
-        ])->assertStatus(409);
+        ])->assertStatus(409)
+            ->assertJsonPath('data.faculty_clashes.0.campus_code', 'OTHER_WING');
 
-        // Clean non-overlapping slot in PARC using centralized batch & faculty succeeds!
+        // Clean non-overlapping slot in PARC using PARC's batch & shared faculty succeeds!
         $this->postJson('/api/v1/ocs/slots', [
             'ocs_division_id' => $this->parcDiv->id,
             'schedule_date' => '2026-12-08',
             'campus_id' => $this->parc->id,
             'building_id' => $this->parcB4->id,
             'room_id' => $this->parcB4Room->id,
-            'batch_id' => $this->centralBatch->id,
+            'batch_id' => $parcBatch->id,
             'faculty_id' => $this->centralTeacher->id,
             'task_type' => 'OFFLINE_CLASS',
             'start_time' => '10:00',
             'end_time' => '11:20',
         ])->assertCreated();
 
-        // Reports & Analytics strictly show ONLY PARC tasks, excluding PIRC tasks; explicit ?campus_id=PIRC returns 403
+        // Seed a PIRC notice so reports governance log verifies zero cross-wing notice leakage into PARC
+        TeacherNotice::query()->create([
+            'faculty_id' => $this->centralTeacher->id,
+            'issued_by_user_id' => $this->superAdmin->id,
+            'notice_date' => '2026-12-08',
+            'week_start_date' => '2026-12-07',
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'PiRC Wing Internal Notice',
+            'message' => 'Should stay scoped to PiRC.',
+        ]);
+
+        // Reports & Analytics strictly show ONLY PARC tasks, excluding PIRC tasks & notices; explicit ?campus_id=PIRC returns 403
         $rep = $this->getJson('/api/v1/reports/overview?scope=ALL&date_from=2026-12-08&date_to=2026-12-08')
             ->assertOk();
         $repCampuses = collect($rep->json('data.tables.daily_attendance'))->pluck('campus_code')->unique()->values()->all();
         $this->assertSame(['PARC'], $repCampuses);
+        $this->assertSame([], $rep->json('data.tables.governance_log'));
         $this->getJson("/api/v1/reports/overview?scope=ALL&campus_id={$this->pirc->id}")->assertStatus(403);
 
         $ana = $this->getJson('/api/v1/analytics/daily?date=2026-12-08')->assertOk();
@@ -370,6 +448,89 @@ final class WingIsolationAndProfileScopeTest extends TestCase
         Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
         $superBoot = $this->getJson('/api/v1/meta/bootstrap')->assertOk();
         $this->assertEqualsCanonicalizing(['PARC', 'PIRC'], collect($superBoot->json('data.campuses'))->pluck('code')->all());
+    }
+
+    public function test_new_teacher_defaults_to_wing_scoped_and_wing_resources_are_isolated(): void
+    {
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        // Creating a TEACHER without visibility_mode defaults both user & faculty to WING_SCOPED
+        $createRes = $this->postJson('/api/v1/admin/users', [
+            'name' => 'PiRC Isolated Teacher',
+            'email' => 'pirc.only@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => UserRole::TEACHER->value,
+            'campus_id' => $this->pirc->id,
+            'create_faculty_code' => 'PR99',
+            'faculty_subject' => 'Chemistry',
+        ])->assertCreated();
+
+        $this->assertSame('WING_SCOPED', $createRes->json('data.user.visibility_mode'));
+        $this->assertSame('WING_SCOPED', $createRes->json('data.user.faculty.visibility_mode'));
+        $this->assertSame([$this->pirc->id], $createRes->json('data.user.faculty.visible_campus_ids'));
+
+        // Seed wing-specific ImportRun logs
+        ImportRun::query()->create([
+            'source_filename' => 'parc_sheet.xlsx',
+            'target_date' => '2026-12-08',
+            'campus_code' => 'PARC',
+            'imported_by_user_id' => $this->superAdmin->id,
+            'faculty_sheets_count' => 1,
+            'tasks_imported_count' => 5,
+            'clashes_detected_count' => 0,
+            'anomalies' => [],
+        ]);
+        ImportRun::query()->create([
+            'source_filename' => 'pirc_sheet.xlsx',
+            'target_date' => '2026-12-08',
+            'campus_code' => 'PIRC',
+            'imported_by_user_id' => $this->superAdmin->id,
+            'faculty_sheets_count' => 1,
+            'tasks_imported_count' => 4,
+            'clashes_detected_count' => 0,
+            'anomalies' => [],
+        ]);
+
+        // Wing Admin with user_access_management, audit_alerts, ocs_scheduler, and profile_directory sees ONLY PARC resources
+        $parcOps = User::query()->create([
+            'name' => 'PaRC Wing Ops Lead',
+            'email' => 'ops.parc@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $parcOps->role = UserRole::SCHEDULER;
+        $parcOps->campus_id = $this->parc->id;
+        $parcOps->permissions = ['ocs_scheduler', 'audit_alerts', 'user_access_management', 'profile_directory'];
+        $parcOps->save();
+
+        Sanctum::actingAs($parcOps, [UserRole::SCHEDULER->value]);
+
+        // Unshared PR99 (PIRC) must NOT appear in PARC user list, profile directory, or meta bootstrap
+        $usersCodes = collect($this->getJson('/api/v1/admin/users')->assertOk()->json('data.users'))
+            ->pluck('faculty.faculty_code')
+            ->filter()
+            ->all();
+        $this->assertNotContains('PR99', $usersCodes);
+
+        $dirRes = $this->getJson('/api/v1/profiles')->assertOk();
+        $this->assertSame(['PARC'], collect($dirRes->json('data.campuses'))->pluck('code')->all());
+        $this->assertNotContains('PR99', collect($dirRes->json('data.profiles'))->pluck('faculty_code')->all());
+
+        // Settings wing_policies & /meta/policies must show ONLY PARC, never PIRC
+        $settingsRes = $this->getJson('/api/v1/admin/settings')->assertOk();
+        $this->assertSame(['PARC'], collect($settingsRes->json('data.wing_policies'))->pluck('code')->all());
+        $metaPoliciesRes = $this->getJson('/api/v1/meta/policies')->assertOk();
+        $this->assertSame(['PARC'], collect($metaPoliciesRes->json('data.wing_policies'))->pluck('code')->all());
+
+        // PDF report for unshared PIRC teacher PR99 is blocked (403)
+        $pr99FacultyId = (int) $createRes->json('data.user.faculty.id');
+        $this->get("/api/v1/faculty/{$pr99FacultyId}/report-pdf?date=2026-12-08")->assertStatus(403);
+
+        // Import history returns ONLY PARC imports
+        $importsRes = $this->getJson('/api/v1/imports')->assertOk();
+        $this->assertSame(['PARC'], collect($importsRes->json('data'))->pluck('campus_code')->all());
+
+        // Setup rooms endpoint blocks cross-wing building_id probing
+        $this->getJson("/api/v1/ocs/rooms?building_id={$this->pircB1->id}")->assertStatus(403);
     }
 
     protected function tearDown(): void

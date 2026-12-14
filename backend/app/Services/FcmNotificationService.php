@@ -17,6 +17,8 @@ final class FcmNotificationService
 
     private string $cachedServiceAccountRaw = '';
 
+    public function __construct(private readonly WebPushService $webPushService) {}
+
     public function isFcmConfigured(): bool
     {
         $projectId = trim((string) config('services.firebase.project_id', ''));
@@ -46,28 +48,85 @@ final class FcmNotificationService
         $allSubs = $user->relationLoaded('pushSubscriptions')
             ? $user->pushSubscriptions
             : $user->pushSubscriptions()->get();
-        $subscriptions = $allSubs->where('content_encoding', 'fcm')->values();
 
-        if ($subscriptions->isEmpty()) {
-            $hasWebPush = $allSubs->isNotEmpty();
-
+        if ($allSubs->isEmpty()) {
             return [
                 'attempted' => 0,
                 'delivered' => 0,
-                'status' => $hasWebPush ? 'VAPID_QUEUED' : 'IN_APP_READY',
+                'status' => 'IN_APP_READY',
                 'error' => null,
             ];
         }
 
-        if (! $this->isFcmConfigured()) {
+        $fcmSubs = $allSubs->where('content_encoding', 'fcm')->values();
+        $webSubs = $allSubs->where('content_encoding', '!=', 'fcm')->values();
+
+        $attempted = 0;
+        $delivered = 0;
+        $errors = [];
+
+        // 1. Direct RFC 8291 (aes128gcm) + VAPID ES256 Web Push for Android Chrome PWA, iOS Safari PWA, Desktop browsers
+        if ($webSubs->isNotEmpty()) {
+            $webRes = $this->webPushService->sendToSubscriptions(
+                $webSubs,
+                $title,
+                $body,
+                array_merge($payload, ['event_type' => $eventType]),
+            );
+            $attempted += $webRes['attempted'];
+            $delivered += $webRes['delivered'];
+            if (! empty($webRes['error'])) {
+                $errors[] = $webRes['error'];
+            }
+        }
+
+        // 2. Firebase Cloud Messaging HTTP v1 if FCM tokens exist and service account is configured
+        if ($fcmSubs->isNotEmpty() && $this->isFcmConfigured()) {
+            $fcmRes = $this->sendFcmV1($user, $fcmSubs, $title, $body, $eventType, $payload);
+            $attempted += $fcmRes['attempted'];
+            $delivered += $fcmRes['delivered'];
+            if (! empty($fcmRes['error'])) {
+                $errors[] = $fcmRes['error'];
+            }
+        } elseif ($fcmSubs->isNotEmpty() && $webSubs->isEmpty() && ! $this->isFcmConfigured()) {
             return [
-                'attempted' => $subscriptions->count(),
+                'attempted' => $fcmSubs->count(),
                 'delivered' => 0,
                 'status' => 'QUEUED_NO_SA',
                 'error' => null,
             ];
         }
 
+        if ($attempted === 0) {
+            return [
+                'attempted' => 0,
+                'delivered' => 0,
+                'status' => 'IN_APP_ONLY',
+                'error' => null,
+            ];
+        }
+
+        return [
+            'attempted' => $attempted,
+            'delivered' => $delivered,
+            'status' => $delivered > 0 ? 'SENT' : 'FAILED',
+            'error' => $delivered > 0 ? null : ($errors[0] ?? 'Push delivery failed.'),
+        ];
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, PushSubscription>  $subscriptions
+     * @param  array<string, mixed>  $payload
+     * @return array{attempted: int, delivered: int, status: string, error: ?string}
+     */
+    private function sendFcmV1(
+        User $user,
+        \Illuminate\Support\Collection $subscriptions,
+        string $title,
+        string $body,
+        string $eventType,
+        array $payload = [],
+    ): array {
         $accessToken = $this->getAccessToken();
         $sa = $this->parseServiceAccount();
         $projectId = trim((string) (config('services.firebase.project_id') ?: ($sa['project_id'] ?? '')));

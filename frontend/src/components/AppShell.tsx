@@ -34,6 +34,7 @@ import {
 import {
   listenForegroundFcmMessages,
   subscribeBrowserAndFcmPush,
+  syncGrantedMobilePushSilently,
   unsubscribeBrowserAndFcmPush,
 } from "@/lib/firebaseClient";
 import { dismissRuntimeBug } from "@/support-desk/bugBus";
@@ -194,7 +195,7 @@ const NAV_ITEMS: NavItem[] = [
     showOnMobileBar: false,
     group: "Account & Admin",
     icon: <Settings className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
-    permissions: ["user_access_management"],
+    permissions: ["ocs_scheduler", "user_access_management"],
   },
 ];
 
@@ -229,6 +230,7 @@ export function AppShell({
     recommended_stage: string;
     auto_stage_reason: string;
     is_evening_window: boolean;
+    daily_publish_time?: string;
     unpublished_changes_count: number;
     latest_publication: {
       stage: string;
@@ -236,6 +238,7 @@ export function AppShell({
       notified_teachers_count: number;
       published_by_name: string | null;
       published_at: string | null;
+      published_at_ist?: string | null;
     } | null;
   } | null>(null);
   const [notifRecentPubs, setNotifRecentPubs] = useState<
@@ -433,27 +436,24 @@ export function AppShell({
     }
     Promise.resolve().then(async () => {
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-        let hasActiveSub = false;
-        if ("serviceWorker" in navigator) {
-          try {
-            const regs = await navigator.serviceWorker.getRegistrations();
-            for (const reg of regs) {
-              const sub = await reg.pushManager?.getSubscription();
-              if (sub) {
-                hasActiveSub = true;
-                break;
-              }
-            }
-          } catch {
-            // ignore SW inspection error
-          }
-        }
-        if (hasActiveSub) {
+        const synced = await syncGrantedMobilePushSilently();
+        if (synced) {
           setPushReady(true);
         }
       }
       void loadNotifications();
     });
+
+    const handleSwMsg = (event: MessageEvent) => {
+      if ((event.data as { type?: string } | null)?.type === "PCP_PUSH_SUBSCRIPTION_CHANGED") {
+        void syncGrantedMobilePushSilently().then((ok) => {
+          if (ok) setPushReady(true);
+        });
+      }
+    };
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleSwMsg);
+    }
 
     const unsub = listenForegroundFcmMessages((msgTitle, reason) => {
       setPushMsg(`${msgTitle}: ${reason}`);
@@ -477,6 +477,9 @@ export function AppShell({
 
     return () => {
       unsub();
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleSwMsg);
+      }
       window.removeEventListener("pcp:notifications-refresh", handleRefreshEvent);
       document.removeEventListener("visibilitychange", handleVisibilityRefresh);
     };
@@ -978,14 +981,43 @@ export function AppShell({
             </div>
 
             <div className="px-5 py-3 border-b border-slate-200/70 bg-white flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={pushBusy}
-                onClick={enableWebPush}
-                className="px-3 py-1.5 rounded-md border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile disabled:opacity-50"
-              >
-                {pushBusy ? "Enabling Push" : pushReady ? "Device Push Active" : "Enable Device Push"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={enableWebPush}
+                  className={`px-3 py-1.5 rounded-md border text-xs font-semibold btn-tactile disabled:opacity-50 ${
+                    pushReady
+                      ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                      : "bg-[#3B4FBF] border-[#3B4FBF] !text-white"
+                  }`}
+                >
+                  {pushBusy ? "Enabling Push..." : pushReady ? "Mobile Push Active" : "Enable Mobile Push"}
+                </button>
+                {pushReady && (
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={async () => {
+                      setPushBusy(true);
+                      try {
+                        const res = await apiRequest<{ message?: string }>("/push-subscriptions/test", {
+                          method: "POST",
+                        });
+                        setPushMsg(res.message || "Test push sent.");
+                        void loadNotifications();
+                      } catch (err) {
+                        setPushMsg(err instanceof Error ? err.message : "Test push failed.");
+                      } finally {
+                        setPushBusy(false);
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#010440] btn-tactile disabled:opacity-50"
+                  >
+                    Send Test Push
+                  </button>
+                )}
+              </div>
               {notifLogs.length > 0 && (
                 <button
                   type="button"
@@ -1009,10 +1041,12 @@ export function AppShell({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 font-semibold">
-                    <span>Schedule Publish Stage Status</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#010440] text-white font-mono text-[10px]">
-                      {notifPubStatus.recommended_stage}
-                    </span>
+                    <span>Schedule Publish Status</span>
+                    {notifPubStatus.daily_publish_time && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#010440] text-white font-mono text-[10px]">
+                        Cutoff: {notifPubStatus.daily_publish_time} IST
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-600">{notifPubStatus.auto_stage_reason}</p>
                   {notifPubStatus.unpublished_changes_count > 0 && (
@@ -1022,8 +1056,10 @@ export function AppShell({
                   )}
                   {notifPubStatus.latest_publication && (
                     <div className="text-[11px] font-mono text-[#4B71BF] pt-1 border-t border-slate-200/70">
-                      Last Published: {notifPubStatus.latest_publication.stage} (
-                      {notifPubStatus.latest_publication.slots_count} slots)
+                      Last Published:{" "}
+                      {notifPubStatus.latest_publication.published_at_ist ||
+                        notifPubStatus.latest_publication.stage}{" "}
+                      ({notifPubStatus.latest_publication.slots_count} slots)
                     </div>
                   )}
                 </div>
@@ -1040,7 +1076,13 @@ export function AppShell({
                       className="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-0 text-[11px]"
                     >
                       <span className="font-semibold text-[#010440]">
-                        {pub.campus?.code || "ALL"} · {pub.stage}
+                        {pub.campus?.code || "ALL"} ·{" "}
+                        {pub.published_at
+                          ? new Date(pub.published_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : pub.stage}
                       </span>
                       <span className="font-mono text-slate-500 tabular-nums">
                         {pub.schedule_date} ({pub.slots_count} slots · {pub.notified_teachers_count} alerts)

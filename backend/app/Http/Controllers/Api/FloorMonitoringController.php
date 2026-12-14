@@ -498,6 +498,12 @@ final class FloorMonitoringController extends Controller
         }
 
         $task->loadMissing(['building', 'room', 'monitoringLog']);
+        if ($task->status === ScheduleStatus::CANCELLED || $task->task_type === 'LUNCH_BREAK') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot mark waiting state on a cancelled or lunch break slot.',
+            ], 422);
+        }
         if ($denied = $this->authorizeTaskScope($user, $task)) {
             return $denied;
         }
@@ -916,7 +922,7 @@ final class FloorMonitoringController extends Controller
                     'credit_faculty_id' => $creditFacultyId,
                     'credit_minutes' => $creditMinutes,
                     'student_count' => ($existingNeedsExit && $isFloorManagerOnly)
-                        ? ($lockedExisting?->student_count ?? $existing?->student_count)
+                        ? ($data['student_count'] ?? $lockedExisting?->student_count ?? $existing?->student_count)
                         : ($data['student_count'] ?? null),
                     'remark' => ($existingNeedsExit && $isFloorManagerOnly)
                         ? ($lockedExisting?->remark ?? $existing?->remark ?? ($data['remark'] ?? null))
@@ -1254,18 +1260,27 @@ final class FloorMonitoringController extends Controller
 
         if (($actor->isBuildingIncharge() || $actor->hasPermission('building_incharge')) && ! $actor->isAdminHead()) {
             $allowed = $actor->assignedBuildingIds();
-            if ($allowed !== [] && ($buildingId === null || ! in_array((int) $buildingId, $allowed, true))) {
+            if ($allowed === [] || $buildingId === null || ! in_array((int) $buildingId, $allowed, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: Building Incharge can issue warnings only for buildings assigned to them.',
                 ], 403);
             }
             $targetBlds = $targetFloorUser->assignedBuildingIds();
-            if ($targetBlds !== [] && $allowed !== [] && array_intersect($targetBlds, $allowed) === []) {
+            if ($targetBlds !== [] && array_intersect($targetBlds, $allowed) === []) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: selected Floor Incharge is not assigned to your building(s).',
                 ], 403);
+            }
+            if ($targetBlds === []) {
+                $targetCampusId = (int) (Building::query()->whereKey((int) $buildingId)->value('campus_id') ?? 0);
+                if ($targetCampusId > 0 && ! $targetFloorUser->isVisibleInCampus($targetCampusId)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden: selected Floor Incharge belongs to another wing.',
+                    ], 403);
+                }
             }
         }
 
@@ -1422,7 +1437,9 @@ final class FloorMonitoringController extends Controller
         string $taskFloorLabel,
         ?Carbon $nowIst = null,
     ): ?FacultyDprTask {
-        $nowHis = ($nowIst ?? now('Asia/Kolkata'))->format('H:i:s');
+        $nowCarbon = $nowIst ?? now('Asia/Kolkata');
+        $nowHis = $nowCarbon->format('H:i:s');
+        $isTodayIst = $task->schedule_date->toDateString() === $nowCarbon->toDateString();
 
         foreach ($sameDayTasks as $candidate) {
             if ($candidate->id === $task->id) {
@@ -1444,7 +1461,7 @@ final class FloorMonitoringController extends Controller
             } elseif ((string) $candidate->end_time > (string) $task->start_time) {
                 continue;
             }
-            if (! $sameRoom && (string) $candidate->end_time > $nowHis) {
+            if ($isTodayIst && ! $sameRoom && (string) $candidate->end_time > $nowHis) {
                 continue;
             }
 

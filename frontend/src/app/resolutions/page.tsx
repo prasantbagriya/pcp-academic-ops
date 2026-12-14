@@ -523,13 +523,25 @@ export default function ResolutionsPage() {
         subtitle={`Active Date: ${date} · Weekly window stays open through next Monday`}
       >
         <form onSubmit={submitTeacherResolution} className="card-clean rounded-md p-4 bg-white space-y-3.5 text-xs">
-          {tasks.length > 0 && (
+          {tasks.length === 0 ? (
+            <div className="p-3 rounded-[4px] bg-amber-50 border border-amber-200 text-amber-950 font-medium">
+              No scheduled classes or duties found on {date} to raise a resolution against.
+            </div>
+          ) : (
             <label className="block space-y-1">
               <span className="font-semibold text-[#010440] block">Select Completed Class / Duty Slot *</span>
               <select
                 required
                 value={selectedTaskId}
-                onChange={(e) => setSelectedTaskId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedTaskId(nextId);
+                  const matched = tasks.find((t) => String(t.id) === nextId);
+                  if (matched) {
+                    setReqInTime(matched.start_time || "");
+                    setReqOutTime(matched.end_time || "");
+                  }
+                }}
                 className="w-full px-3 py-1.5 border border-slate-200 rounded-[4px] bg-white"
               >
                 <option value="">Select completed slot on {date}...</option>

@@ -7,7 +7,6 @@ import {
   BellRing,
   Building2,
   Check,
-  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -20,7 +19,6 @@ import {
   RefreshCw,
   Search,
   Send,
-  SlidersHorizontal,
   Table2,
   Trash2,
   UserCheck,
@@ -197,19 +195,47 @@ interface AuxiliaryDutyItem {
   end_time: string;
 }
 
+interface WingPublicationStatusItem {
+  campus_id: number;
+  campus_code: string;
+  campus_name: string;
+  status: string;
+  total_slots: number;
+  unpublished_changes_count: number;
+  published_at: string | null;
+  published_at_ist: string | null;
+  published_by_name: string | null;
+  is_auto_dispatched: boolean;
+  notifications_dispatched: boolean;
+  notifications_dispatched_at_ist: string | null;
+  scheduled_dispatch_at_ist: string | null;
+}
+
 interface PublicationMeta {
   recommended_stage: string;
   auto_stage_reason: string;
   is_evening_window: boolean;
+  daily_publish_time?: string;
+  auto_publish_enabled?: boolean;
+  cutoff_passed?: boolean;
+  initial_dispatched?: boolean;
   unpublished_changes_count: number;
   unpublished_by_division: Record<string, number>;
+  wing_publications?: WingPublicationStatusItem[];
   latest_publication: {
     id: number;
+    campus_id?: number | null;
+    campus_code?: string | null;
     stage: string;
+    publish_kind?: string;
+    is_auto_dispatched?: boolean;
+    notifications_dispatched?: boolean;
     slots_count: number;
     notified_teachers_count: number;
     published_by_name: string | null;
     published_at: string | null;
+    published_at_ist?: string | null;
+    notifications_dispatched_at_ist?: string | null;
   } | null;
 }
 
@@ -238,18 +264,6 @@ export default function OcsMatrixPage() {
   const [selectedDivId, setSelectedDivId] = useState<string>("");
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [quickDeleteSlot, setQuickDeleteSlot] = useState<OcsSlotItem | null>(null);
-  const [wingCfgOpen, setWingCfgOpen] = useState(false);
-  const [wingCfgCampusId, setWingCfgCampusId] = useState<number>(0);
-  const [wingCfgLoading, setWingCfgLoading] = useState(false);
-  const [wingCfgBusy, setWingCfgBusy] = useState(false);
-  const [wingCfgSlots, setWingCfgSlots] = useState<WingTimeSlotItem[]>([]);
-  const [wingCfgLunchStart, setWingCfgLunchStart] = useState("13:15");
-  const [wingCfgLunchEnd, setWingCfgLunchEnd] = useState("14:00");
-  const [wingCfgIsOverride, setWingCfgIsOverride] = useState(false);
-  const [newSlotStart, setNewSlotStart] = useState("08:00");
-  const [newSlotEnd, setNewSlotEnd] = useState("09:20");
-  const [newSlotLabel, setNewSlotLabel] = useState("");
-  const [wingCfgMsg, setWingCfgMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [todayIst, setTodayIst] = useState(() => getTodayIstYmd());
   const autoTodayRef = useRef(todayIst);
   const [scheduleDate, setScheduleDate] = useState(() => todayIst);
@@ -295,7 +309,6 @@ export default function OcsMatrixPage() {
     return () => clearTimeout(t);
   }, [gridSearch]);
   const [viewMode, setViewMode] = useState<"matrix" | "pdf">("matrix");
-  const [stageManuallyChosen, setStageManuallyChosen] = useState(false);
 
   const [statusBanner, setStatusBanner] = useState<{
     type: "ok" | "err";
@@ -382,7 +395,6 @@ export default function OcsMatrixPage() {
     return m;
   }, [meta?.task_types]);
 
-  const [publishStage, setPublishStage] = useState("TARGET_5PM");
   const [publishing, setPublishing] = useState(false);
 
   // Schedule Set Copy / Text Editor & Date Clone Drawer
@@ -395,7 +407,6 @@ export default function OcsMatrixPage() {
   const [textEditorSlotsCount, setTextEditorSlotsCount] = useState(0);
   const [textTargetDate, setTextTargetDate] = useState(() => getTodayIstYmd());
   const [textMode, setTextMode] = useState<"REPLACE_SCOPE" | "MERGE_LINES">("REPLACE_SCOPE");
-  const [textPublishStage, setTextPublishStage] = useState("TARGET_5PM");
   const [applyingText, setApplyingText] = useState(false);
   const [copiedQuick, setCopiedQuick] = useState(false);
   const [copiedDrawer, setCopiedDrawer] = useState(false);
@@ -427,7 +438,6 @@ export default function OcsMatrixPage() {
     const activeDate = scheduleDateRef.current;
     if (!activeDate || activeDate === prevToday) {
       setScheduleDate(currentToday);
-      setStageManuallyChosen(false);
     }
 
     if (!textSetDrawerOpen) {
@@ -514,10 +524,6 @@ export default function OcsMatrixPage() {
       );
       if (reqSeq !== matrixRequestSeqRef.current) return;
       setMatrix(res.data);
-      if (res.data.publication_meta?.recommended_stage && !stageManuallyChosen) {
-        setPublishStage(res.data.publication_meta.recommended_stage);
-        setTextPublishStage(res.data.publication_meta.recommended_stage);
-      }
     } catch (err) {
       if (reqSeq !== matrixRequestSeqRef.current) return;
       setStatusBanner({
@@ -529,7 +535,7 @@ export default function OcsMatrixPage() {
         setBusy(false);
       }
     }
-  }, [selectedDivId, selectedCampusFilter, scheduleDate, stageManuallyChosen, viewMode]);
+  }, [selectedDivId, selectedCampusFilter, scheduleDate, viewMode]);
 
   useEffect(() => {
     if (!user) return;
@@ -556,15 +562,6 @@ export default function OcsMatrixPage() {
     if (division) return division;
     return filteredDivisions[0] || meta?.ocs_divisions[0] || null;
   }, [formDivisionId, meta, division, filteredDivisions]);
-
-  const currentWingId = useMemo(() => {
-    if (user?.wing_restricted_campus_id) return user.wing_restricted_campus_id;
-    if (selectedCampusFilter !== "ALL" && Number(selectedCampusFilter) > 0) {
-      return Number(selectedCampusFilter);
-    }
-    if (division?.campus_id) return division.campus_id;
-    return meta?.campuses[0]?.id || 0;
-  }, [user, selectedCampusFilter, division, meta]);
 
   const drawerWingTimeSlots = useMemo(() => {
     const cid = activeDrawerDivision?.campus_id;
@@ -690,7 +687,7 @@ export default function OcsMatrixPage() {
       .filter((f) => {
         if (String(f.id) === formFacultyId) return true;
         if (f.is_active === false) return false;
-        if (f.visibility_mode === "WING_SCOPED") {
+        if (f.visibility_mode !== "GLOBAL") {
           const allowed = f.visible_campus_ids || (f.home_campus_id ? [f.home_campus_id] : []);
           if (targetCampusId && !allowed.includes(targetCampusId)) return false;
           if (execCampusId && execCampusId !== targetCampusId && !allowed.includes(execCampusId)) {
@@ -706,6 +703,19 @@ export default function OcsMatrixPage() {
         return a.faculty_code.localeCompare(b.faculty_code);
       });
   }, [meta, activeDrawerDivision, formExecCampusId, formFacultyId]);
+
+  const emptyRoomsCount = useMemo(() => {
+    if (!matrix) return 0;
+    return matrix.columns.filter((col) => {
+      if (selectedBuildingCode !== "ALL" && col.building_code !== selectedBuildingCode) {
+        return false;
+      }
+      if (selectedFloorLabel !== "ALL" && (col.floor_label || "") !== selectedFloorLabel) {
+        return false;
+      }
+      return (roomSlotCounts.get(col.room_id) || 0) === 0;
+    }).length;
+  }, [matrix, selectedBuildingCode, selectedFloorLabel, roomSlotCounts]);
 
   const visibleColumns = useMemo(() => {
     if (!matrix) return [];
@@ -730,6 +740,14 @@ export default function OcsMatrixPage() {
       sortStart: tk.split("-")[0] || "",
       timeKey: tk,
     }));
+    if (slotRows.length === 0 && visibleColumns.length > 0) {
+      slotRows.push({
+        rowType: "SLOT" as const,
+        key: "SLOT::08:00-09:20",
+        sortStart: "08:00",
+        timeKey: "08:00-09:20",
+      });
+    }
     const lunchRows = (matrix?.lunch_breaks || []).map((lb) => ({
       rowType: "LUNCH_BREAK" as const,
       key: lb.key,
@@ -741,7 +759,7 @@ export default function OcsMatrixPage() {
       if (a.rowType === b.rowType) return 0;
       return a.rowType === "LUNCH_BREAK" ? -1 : 1;
     });
-  }, [matrix]);
+  }, [matrix, visibleColumns.length]);
 
   useEffect(() => {
     if (
@@ -972,150 +990,7 @@ export default function OcsMatrixPage() {
     }
   }
 
-  async function loadWingConfig(targetCampusId?: number) {
-    setWingCfgLoading(true);
-    setWingCfgMsg(null);
-    try {
-      const qs = targetCampusId ? `?campus_id=${targetCampusId}` : "";
-      const res = await apiRequest<{
-        success: boolean;
-        data: {
-          campuses: Array<{
-            campus_id: number;
-            code: string;
-            name: string;
-            short_name: string;
-            effective_lunch_window_start: string;
-            effective_lunch_window_end: string;
-            is_wing_override: boolean;
-            time_slots: WingTimeSlotItem[];
-          }>;
-        };
-      }>(`/ocs/wing-config${qs}`);
-      const list = res.data.campuses || [];
-      const matched =
-        (targetCampusId ? list.find((c) => c.campus_id === targetCampusId) : undefined) || list[0];
-      if (!matched) {
-        setWingCfgCampusId(0);
-        setWingCfgSlots([]);
-        return;
-      }
-      setWingCfgCampusId(matched.campus_id);
-      setWingCfgSlots(
-        (matched.time_slots || []).map((s) => ({
-          ...s,
-          time_key: s.time_key || `${s.start_time}-${s.end_time}`,
-        }))
-      );
-      setWingCfgLunchStart(matched.effective_lunch_window_start || "13:15");
-      setWingCfgLunchEnd(matched.effective_lunch_window_end || "14:00");
-      setWingCfgIsOverride(Boolean(matched.is_wing_override));
-    } catch (err) {
-      setWingCfgMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to load wing slot & lunch config.",
-      });
-    } finally {
-      setWingCfgLoading(false);
-    }
-  }
-
-  async function openWingConfigDrawer(explicitCampusId?: number) {
-    setWingCfgOpen(true);
-    const targetId = explicitCampusId && explicitCampusId > 0 ? explicitCampusId : currentWingId;
-    await loadWingConfig(targetId > 0 ? targetId : undefined);
-  }
-
-  async function handleAddWingTimeSlot(e: React.FormEvent) {
-    e.preventDefault();
-    if (!wingCfgCampusId || wingCfgBusy) return;
-    if (newSlotEnd <= newSlotStart) {
-      setWingCfgMsg({ type: "err", text: "End time must be strictly after Start time." });
-      return;
-    }
-    setWingCfgBusy(true);
-    setWingCfgMsg(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message?: string }>("/ocs/wing-time-slots", {
-        method: "POST",
-        body: JSON.stringify({
-          campus_id: wingCfgCampusId,
-          label: newSlotLabel.trim() || null,
-          start_time: newSlotStart,
-          end_time: newSlotEnd,
-        }),
-      });
-      setNewSlotLabel("");
-      setWingCfgMsg({ type: "ok", text: res.message || "Wing time slot added." });
-      await loadWingConfig(wingCfgCampusId);
-      const boot = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
-      setMeta(boot.data);
-      await loadMatrix();
-    } catch (err) {
-      setWingCfgMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "Could not add wing time slot.",
-      });
-    } finally {
-      setWingCfgBusy(false);
-    }
-  }
-
-  async function handleDeleteWingTimeSlot(slotId: number) {
-    if (wingCfgBusy) return;
-    setWingCfgBusy(true);
-    setWingCfgMsg(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message?: string }>(
-        `/ocs/wing-time-slots/${slotId}`,
-        { method: "DELETE" }
-      );
-      setWingCfgMsg({ type: "ok", text: res.message || "Wing time slot removed." });
-      await loadWingConfig(wingCfgCampusId);
-      const boot = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
-      setMeta(boot.data);
-      await loadMatrix();
-    } catch (err) {
-      setWingCfgMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "Could not remove wing time slot.",
-      });
-    } finally {
-      setWingCfgBusy(false);
-    }
-  }
-
-  async function handleSaveWingLunch(useGlobalDefault = false) {
-    if (!wingCfgCampusId || wingCfgBusy) return;
-    if (!useGlobalDefault && wingCfgLunchEnd <= wingCfgLunchStart) {
-      setWingCfgMsg({ type: "err", text: "Lunch End time must be strictly after Start time." });
-      return;
-    }
-    setWingCfgBusy(true);
-    setWingCfgMsg(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message?: string }>("/ocs/wing-lunch", {
-        method: "PUT",
-        body: JSON.stringify({
-          campus_id: wingCfgCampusId,
-          lunch_window_start: useGlobalDefault ? null : wingCfgLunchStart,
-          lunch_window_end: useGlobalDefault ? null : wingCfgLunchEnd,
-        }),
-      });
-      setWingCfgMsg({ type: "ok", text: res.message || "Wing lunch break updated." });
-      await loadWingConfig(wingCfgCampusId);
-      await loadMatrix();
-    } catch (err) {
-      setWingCfgMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to save wing lunch policy.",
-      });
-    } finally {
-      setWingCfgBusy(false);
-    }
-  }
-
-  async function handlePublish() {
+  async function handlePublish(dispatchMode: "AUTO" | "IMMEDIATE" = "AUTO") {
     setPublishing(true);
     setStatusBanner(null);
     const scopedCampusId =
@@ -1126,18 +1001,28 @@ export default function OcsMatrixPage() {
     try {
       const res = await apiRequest<{
         success: boolean;
-        data: { slots_count: number; tasks_count: number; notified_teachers_count: number };
+        message?: string;
+        data: {
+          slots_count: number;
+          tasks_count: number;
+          notified_teachers_count: number;
+          notifications_dispatched?: boolean;
+          publish_kind?: string;
+        };
       }>("/ocs/publish", {
         method: "POST",
         body: JSON.stringify({
           schedule_date: scheduleDate,
-          stage: publishStage,
+          stage: null,
+          dispatch_mode: dispatchMode,
           campus_id: scopedCampusId,
         }),
       });
       setStatusBanner({
         type: "ok",
-        text: `Published (${publishStage}): ${res.data.slots_count} OCS slots / ${res.data.tasks_count} DPR tasks. Web Push + WhatsApp queued for ${res.data.notified_teachers_count} teachers.`,
+        text:
+          res.message ||
+          `Published ${res.data.slots_count} OCS slots / ${res.data.tasks_count} DPR tasks. Alerts processed for ${res.data.notified_teachers_count} teacher(s).`,
       });
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("pcp:notifications-refresh"));
@@ -1324,7 +1209,14 @@ export default function OcsMatrixPage() {
             batch_clash_tasks?: number;
             conflicts_preview?: string[];
           };
-          publication?: { slots_count: number; notified_teachers_count: number; stage: string };
+          publication?: {
+            slots_count: number;
+            notified_teachers_count: number;
+            stage: string;
+            publish_kind?: string;
+            notifications_dispatched?: boolean;
+            scheduled_dispatch_at_ist?: string | null;
+          };
         };
       }>("/ocs/apply-text-set", {
         method: "POST",
@@ -1336,7 +1228,13 @@ export default function OcsMatrixPage() {
           building_code: bld,
           mode: textMode,
           dry_run: dryRun,
-          publish_stage: publishAfterSave ? textPublishStage : null,
+          publish_stage: publishAfterSave
+            ? matrix?.publication_meta?.initial_dispatched
+              ? "MANUAL_UPDATE"
+              : textTargetDate <= todayIst
+              ? "MORNING_EMERGENCY"
+              : "SCHEDULED_RELEASE"
+            : null,
         }),
       });
 
@@ -1374,9 +1272,13 @@ export default function OcsMatrixPage() {
       setTextEditorSlotsCount(refreshed.data.slots_count);
 
       if (res.data.publication) {
+        const pub = res.data.publication;
         setStatusBanner({
           type: "ok",
-          text: `Saved & Published (${res.data.publication.stage}) for ${res.data.target_date}: ${res.data.created_count ?? 0} added, ${res.data.updated_count ?? 0} updated, ${res.data.removed_count ?? 0} removed. Alerts sent to ${res.data.publication.notified_teachers_count} teachers.`,
+          text:
+            pub.notifications_dispatched === false
+              ? `Saved & Wing Published for ${res.data.target_date}: ${res.data.created_count ?? 0} added, ${res.data.updated_count ?? 0} updated, ${res.data.removed_count ?? 0} removed. Alerts queued for ${pub.scheduled_dispatch_at_ist || "Super Admin cutoff"}.`
+              : `Saved & Published for ${res.data.target_date}: ${res.data.created_count ?? 0} added, ${res.data.updated_count ?? 0} updated, ${res.data.removed_count ?? 0} removed. Alerts dispatched to ${pub.notified_teachers_count} teacher(s).`,
         });
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("pcp:notifications-refresh"));
@@ -1489,7 +1391,6 @@ export default function OcsMatrixPage() {
             value={scheduleDate}
             onChange={(e) => {
               setScheduleDate(e.target.value);
-              setStageManuallyChosen(false);
             }}
             className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
           />
@@ -1498,21 +1399,12 @@ export default function OcsMatrixPage() {
               type="button"
               onClick={() => {
                 setScheduleDate(todayIst);
-                setStageManuallyChosen(false);
               }}
               className="px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
             >
               Today
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => openCreateDrawer()}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Slot
-          </button>
         </div>
       }
     >
@@ -1629,53 +1521,126 @@ export default function OcsMatrixPage() {
             </select>
           </label>
 
-          {user.role === "ADMIN_HEAD" || Boolean(user.is_super_admin) ? (
-            <>
-              <label className="space-y-1 xl:col-span-2 min-w-0">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                  Publish Stage
+          <div className="xl:col-span-4 flex flex-col sm:flex-row sm:items-end gap-2 min-w-0">
+            <div className="flex-1 min-w-0 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[11px] leading-tight">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] truncate">
+                  {matrix?.publication_meta?.initial_dispatched
+                    ? "Post-Dispatch Delta Mode"
+                    : scheduleDate > todayIst && !matrix?.publication_meta?.cutoff_passed
+                    ? `Cutoff: ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`
+                    : `Daily Cutoff: ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`}
                 </span>
-                <select
-                  value={publishStage}
-                  onChange={(e) => {
-                    setPublishStage(e.target.value);
-                    setStageManuallyChosen(true);
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium"
-                >
-                  <option value="TARGET_5PM">5:00 PM Target Publish</option>
-                  <option value="FINAL_10PM">10:00 PM Final Cutoff</option>
-                  <option value="MORNING_EMERGENCY">Morning Emergency Update</option>
-                </select>
-              </label>
-
-              <div className="xl:col-span-2">
-                <button
-                  type="button"
-                  onClick={handlePublish}
-                  disabled={publishing}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  {publishing
-                    ? "Publishing..."
-                    : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
-                    ? `Publish (${matrix?.publication_meta?.unpublished_changes_count})`
-                    : "Publish & Alert"}
-                </button>
+                {Boolean(user.is_super_admin) && (
+                  <Link
+                    href="/settings"
+                    className="text-[10px] font-bold text-[#3B4FBF] hover:underline shrink-0"
+                  >
+                    Change
+                  </Link>
+                )}
               </div>
-            </>
-          ) : (
-            <div className="xl:col-span-4 flex flex-col justify-end">
-              <div className="px-2.5 py-1.5 rounded-[4px] border border-amber-300/80 bg-amber-50/75 text-[11px] font-medium text-[#010440] flex items-center justify-between gap-2">
-                <span>Changes save as Draft</span>
-                <span className="font-mono text-[10px] font-bold text-amber-900">
-                  Admin Head publishes
-                </span>
+              <div className="text-[10px] text-slate-600 font-medium truncate mt-0.5">
+                {matrix?.publication_meta?.initial_dispatched
+                  ? "Only edited teachers will be notified"
+                  : scheduleDate > todayIst && !matrix?.publication_meta?.cutoff_passed
+                  ? matrix?.publication_meta?.auto_publish_enabled === false
+                    ? "Queued on Publish (manual cutoff)"
+                    : `Auto-sends at ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`
+                  : "Publishes & notifies affected teachers"}
               </div>
             </div>
-          )}
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handlePublish("AUTO")}
+                disabled={publishing}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                title={matrix?.publication_meta?.auto_stage_reason || "Publish wing schedule"}
+              >
+                <Send className="w-3.5 h-3.5" />
+                {publishing
+                  ? "Publishing..."
+                  : matrix?.publication_meta?.initial_dispatched
+                  ? (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+                    ? `Publish Edited (${matrix?.publication_meta?.unpublished_changes_count})`
+                    : "Republish Wing"
+                  : scheduleDate > todayIst && !matrix?.publication_meta?.cutoff_passed
+                  ? `Publish Wing (Queue ${matrix?.publication_meta?.daily_publish_time || "18:00"})`
+                  : (matrix?.publication_meta?.unpublished_changes_count || 0) > 0
+                  ? `Publish (${matrix?.publication_meta?.unpublished_changes_count})`
+                  : "Publish & Alert"}
+              </button>
+
+              {Boolean(user.is_super_admin) &&
+                scheduleDate > todayIst &&
+                !matrix?.publication_meta?.cutoff_passed &&
+                !matrix?.publication_meta?.initial_dispatched && (
+                  <button
+                    type="button"
+                    onClick={() => void handlePublish("IMMEDIATE")}
+                    disabled={publishing}
+                    className="inline-flex items-center justify-center px-2.5 py-1.5 rounded-[4px] border border-[#010440] bg-white hover:bg-[#010440] hover:text-white text-[#010440] text-[11px] font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                    title="Send teacher alerts immediately before Super Admin daily cutoff time"
+                  >
+                    Alert Now
+                  </button>
+                )}
+            </div>
+          </div>
         </div>
+
+        {(matrix?.publication_meta?.wing_publications || []).length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/50 text-[10px]">
+            <span className="font-bold uppercase tracking-wide text-[#4B71BF] mr-1">
+              Wing Status:
+            </span>
+            {(matrix?.publication_meta?.wing_publications || []).map((wp) => {
+              const badgeCls =
+                wp.status === "DISPATCHED"
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                  : wp.status === "QUEUED_FOR_CUTOFF"
+                  ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#010440]"
+                  : wp.status === "EDITS_PENDING" || wp.status === "DRAFT_PENDING"
+                  ? "bg-amber-50 border-amber-300 text-amber-950"
+                  : "bg-slate-50 border-slate-200 text-slate-500";
+              return (
+                <span
+                  key={wp.campus_id}
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border font-medium tabular-nums ${badgeCls}`}
+                >
+                  <span className="font-mono font-bold">{wp.campus_code}</span>
+                  {wp.status === "DISPATCHED" && (
+                    <span>
+                      Dispatched {wp.notifications_dispatched_at_ist || wp.published_at_ist || ""}
+                      {wp.is_auto_dispatched ? " (Auto)" : ""}
+                    </span>
+                  )}
+                  {wp.status === "QUEUED_FOR_CUTOFF" && (
+                    <span>
+                      Published {wp.published_at_ist || ""} · Alerts at {wp.scheduled_dispatch_at_ist || `${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`}
+                    </span>
+                  )}
+                  {wp.status === "EDITS_PENDING" && (
+                    <span>
+                      {wp.published_at_ist ? `Last ${wp.published_at_ist} · ` : ""}
+                      {wp.unpublished_changes_count} Edited (Republish sends to edited only)
+                    </span>
+                  )}
+                  {wp.status === "DRAFT_PENDING" && (
+                    <span>
+                      {wp.unpublished_changes_count > 0
+                        ? `${wp.unpublished_changes_count} Draft pending`
+                        : `${wp.total_slots} slots (Unpublished)`}
+                    </span>
+                  )}
+                  {wp.status === "NO_SLOTS" && <span>No slots</span>}
+                </span>
+              );
+            })}
+          </div>
+        )}
 
         {/* Search, View Toggle & Text Set Controls */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/50">
@@ -1735,7 +1700,9 @@ export default function OcsMatrixPage() {
                   tabIndex={-1}
                   className="pointer-events-none w-3 h-3 sm:w-3.5 sm:h-3.5 rounded border-slate-300 accent-[#99A637] shrink-0"
                 />
-                <span className="truncate">Show Empty Rooms</span>
+                <span className="truncate">
+                  Show Empty Rooms{emptyRoomsCount > 0 ? ` (${emptyRoomsCount})` : ""}
+                </span>
               </button>
             </div>
           </div>
@@ -1748,16 +1715,6 @@ export default function OcsMatrixPage() {
               >
                 <Plus className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Add Slot
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void openWingConfigDrawer()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
-                title="Add/Remove per-wing standard time slots and wing lunch break"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                Wing Slots &amp; Lunch
               </button>
 
               <button
@@ -2569,7 +2526,9 @@ export default function OcsMatrixPage() {
                     onClick={() => setShowEmptyRooms(true)}
                     className="text-xs font-semibold text-[#3B4FBF] hover:underline"
                   >
-                    Show empty rooms to assign new slots
+                    {emptyRoomsCount > 0
+                      ? `Show ${emptyRoomsCount} empty room(s) to assign new slots`
+                      : "Show empty rooms to assign new slots"}
                   </button>
                   <span className="text-slate-300">·</span>
                   <button
@@ -2962,13 +2921,12 @@ export default function OcsMatrixPage() {
                         "Wing"}
                       )
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => void openWingConfigDrawer(activeDrawerDivision?.campus_id)}
-                      className="text-[11px] font-semibold text-[#3B4FBF] hover:underline bg-transparent border-0"
+                    <Link
+                      href="/settings"
+                      className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
                     >
-                      Manage Slots
-                    </button>
+                      Configure in Settings →
+                    </Link>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {drawerWingTimeSlots.map((wts) => {
@@ -3057,11 +3015,11 @@ export default function OcsMatrixPage() {
                   <option value="">-- Select Faculty --</option>
                   {eligibleDrawerFaculty.map((f) => {
                     const scopeBadge =
-                      f.visibility_mode === "WING_SCOPED"
-                        ? `Wing-Scoped: ${(f.visible_campus_ids || [])
+                      f.visibility_mode === "GLOBAL"
+                        ? "Global"
+                        : `Wing-Scoped: ${(f.visible_campus_ids || [])
                             .map((cid) => meta?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
-                            .join("/")}`
-                        : "Global";
+                            .join("/")}`;
                     return (
                       <option key={f.id} value={f.id}>
                         {f.faculty_code} — {f.name} ({f.subject || "General"}) [
@@ -3448,15 +3406,11 @@ export default function OcsMatrixPage() {
 
                   {(user.role === "ADMIN_HEAD" || Boolean(user.is_super_admin)) && (
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
-                      <select
-                        value={textPublishStage}
-                        onChange={(e) => setTextPublishStage(e.target.value)}
-                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440] font-medium"
-                      >
-                        <option value="TARGET_5PM">5:00 PM Target Publish</option>
-                        <option value="FINAL_10PM">10:00 PM Final Cutoff</option>
-                        <option value="MORNING_EMERGENCY">Morning Emergency Update</option>
-                      </select>
+                      <div className="flex-1 text-[11px] text-slate-600 font-medium">
+                        {matrix?.publication_meta?.initial_dispatched
+                          ? "Initial timetable dispatched — Save & Publish alerts ONLY teachers whose slots changed."
+                          : `Follows Super Admin ${matrix?.publication_meta?.daily_publish_time || "18:00"} IST cutoff policy (queues alerts before cutoff).`}
+                      </div>
 
                       <button
                         type="button"
@@ -3465,7 +3419,9 @@ export default function OcsMatrixPage() {
                         className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        Save &amp; Publish
+                        {matrix?.publication_meta?.initial_dispatched
+                          ? "Save & Alert Edited"
+                          : "Save & Publish Wing"}
                       </button>
                     </div>
                   )}
@@ -3573,207 +3529,6 @@ export default function OcsMatrixPage() {
                 </div>
               </div>
             )}
-        </div>
-      </SideDrawer>
-
-      {/* Per-Wing Standard Time Slots & Wing Lunch Break Drawer */}
-      <SideDrawer
-        open={wingCfgOpen}
-        onClose={() => setWingCfgOpen(false)}
-        title="Wing Slots & Lunch Configuration"
-        subtitle="Each wing keeps independent time slots and lunch break windows (never shared globally)"
-        widthClass="max-w-lg"
-      >
-        <div className="space-y-5 text-xs">
-          <div className="space-y-1">
-            <span className="font-semibold text-[#010440] block">Active Wing / Campus</span>
-            {user?.wing_restricted_campus_id ? (
-              <div className="px-3 py-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
-                {meta?.campuses.find((c) => c.id === (wingCfgCampusId || user.wing_restricted_campus_id))
-                  ?.code || "Assigned Wing"} — Isolated Scope
-              </div>
-            ) : (
-              <select
-                value={wingCfgCampusId}
-                onChange={(e) => {
-                  const nextId = Number(e.target.value);
-                  setWingCfgCampusId(nextId);
-                  if (nextId > 0) void loadWingConfig(nextId);
-                }}
-                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
-              >
-                {(meta?.campuses || []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} — {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          {wingCfgMsg && (
-            <div
-              className={`p-2.5 rounded-[4px] border text-xs font-medium ${
-                wingCfgMsg.type === "ok"
-                  ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                  : "bg-rose-50 border-rose-200 text-rose-900"
-              }`}
-            >
-              {wingCfgMsg.text}
-            </div>
-          )}
-
-          {wingCfgLoading ? (
-            <LoadingState label="Loading wing configuration..." compact />
-          ) : (
-            <>
-              {/* Wing Standard Time Slots */}
-              <div className="p-3.5 rounded-lg border border-slate-200 bg-white space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-bold text-[#010440]">
-                    <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                    <span>Standard Wing Time Slots ({wingCfgSlots.length})</span>
-                  </div>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-slate-600">
-                    Per-Wing Only
-                  </span>
-                </div>
-
-                {wingCfgSlots.length === 0 ? (
-                  <div className="p-2.5 rounded bg-[#F6F8FA] border border-dashed border-slate-200 text-slate-500 text-[11px]">
-                    No fixed wing slots saved yet. Add your wing&apos;s class periods below so they appear cleanly in this wing&apos;s OCS matrix.
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-                    {wingCfgSlots.map((wts) => (
-                      <div
-                        key={wts.id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono font-bold text-[#010440] tabular-nums">
-                            {wts.time_key}
-                          </span>
-                          {wts.label && (
-                            <span className="text-slate-600 truncate">· {wts.label}</span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={wingCfgBusy}
-                          onClick={() => void handleDeleteWingTimeSlot(wts.id)}
-                          title="Remove this wing time slot"
-                          className="p-1 rounded border border-slate-200 bg-white text-slate-500 hover:text-rose-700 hover:border-rose-300 btn-tactile disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <form onSubmit={handleAddWingTimeSlot} className="pt-2 border-t border-slate-100 space-y-2">
-                  <div className="grid grid-cols-3 gap-2">
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-semibold text-slate-600 block">Start</span>
-                      <input
-                        type="time"
-                        value={newSlotStart}
-                        onChange={(e) => setNewSlotStart(e.target.value)}
-                        required
-                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] tabular-nums"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-semibold text-slate-600 block">End</span>
-                      <input
-                        type="time"
-                        value={newSlotEnd}
-                        onChange={(e) => setNewSlotEnd(e.target.value)}
-                        required
-                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] tabular-nums"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-semibold text-slate-600 block">Label</span>
-                      <input
-                        type="text"
-                        value={newSlotLabel}
-                        onChange={(e) => setNewSlotLabel(e.target.value)}
-                        placeholder="Slot 1"
-                        className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px]"
-                      />
-                    </label>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={wingCfgBusy}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Time Slot to Wing
-                  </button>
-                </form>
-              </div>
-
-              {/* Wing Lunch Break */}
-              <div className="p-3.5 rounded-lg border border-amber-200 bg-amber-50/40 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-bold text-[#010440]">
-                    Wing Lunch Break Window
-                  </div>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-950">
-                    {wingCfgIsOverride ? "Custom Wing Override" : "Using Default Policy"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Only visible inside this wing&apos;s OCS matrix and printouts. Never leaks into other wings.
-                </p>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="space-y-1">
-                    <span className="text-[10px] font-semibold text-slate-700 block">Lunch Start</span>
-                    <input
-                      type="time"
-                      value={wingCfgLunchStart}
-                      onChange={(e) => setWingCfgLunchStart(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[10px] font-semibold text-slate-700 block">Lunch End</span>
-                    <input
-                      type="time"
-                      value={wingCfgLunchEnd}
-                      onChange={(e) => setWingCfgLunchEnd(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
-                    />
-                  </label>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                  {wingCfgIsOverride && (
-                    <button
-                      type="button"
-                      disabled={wingCfgBusy}
-                      onClick={() => void handleSaveWingLunch(true)}
-                      className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 btn-tactile disabled:opacity-60"
-                    >
-                      Use Default
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={wingCfgBusy}
-                    onClick={() => void handleSaveWingLunch(false)}
-                    className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                  >
-                    Save Wing Lunch
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
         </div>
       </SideDrawer>
 

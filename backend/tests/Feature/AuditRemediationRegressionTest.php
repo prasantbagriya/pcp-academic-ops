@@ -136,10 +136,10 @@ final class AuditRemediationRegressionTest extends TestCase
             'name' => 'Global Staff',
             'email' => 'gstaff@pcp.edu',
             'password' => 'Pcp@2026',
-            'visibility_mode' => 'GLOBAL',
         ]);
         $globalStaff->role = UserRole::BUILDING_INCHARGE;
         $globalStaff->campus_id = $this->parc->id;
+        $globalStaff->visibility_mode = 'GLOBAL';
         $globalStaff->save();
 
         $this->putJson("/api/v1/profiles/user/{$globalStaff->id}", [

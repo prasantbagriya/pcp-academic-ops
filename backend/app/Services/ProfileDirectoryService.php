@@ -88,6 +88,10 @@ final class ProfileDirectoryService
             ? collect()
             : Faculty::query()
                 ->with(['homeCampus', 'campusAssignments.campus'])
+                ->where(function ($q): void {
+                    $q->whereNull('user_id')
+                        ->orWhereHas('user', fn ($uq) => $uq->where('is_active', true));
+                })
                 ->when(
                     count($linkedFacultyIds) > 0,
                     fn ($q) => $q->whereNotIn('id', $linkedFacultyIds)
@@ -136,7 +140,7 @@ final class ProfileDirectoryService
                     UserRole::FLOOR_INCHARGE->value,
                     UserRole::BUILDING_INCHARGE->value,
                     UserRole::SCHEDULER->value,
-                ], true) && strtoupper((string) ($p['visibility_mode'] ?? 'GLOBAL')) === 'GLOBAL';
+                ], true) && strtoupper((string) ($p['visibility_mode'] ?? 'WING_SCOPED')) === 'GLOBAL';
                 $visibleIds = array_map('intval', $p['visible_campus_ids'] ?? []);
                 $homeMatch = ($p['home_campus']['id'] ?? null) === $campusId;
                 $assignedMatch = collect($p['assigned_campuses'] ?? [])
@@ -270,7 +274,7 @@ final class ProfileDirectoryService
         ];
 
         if ($includeStats) {
-            $payload['stats'] = $this->buildProfileStats($user, $faculty);
+            $payload['stats'] = $this->buildProfileStats($user, $faculty, $viewer->wingRestrictedCampusId());
         }
 
         return $payload;
@@ -325,7 +329,7 @@ final class ProfileDirectoryService
                 'code' => $homeCampus->code,
                 'name' => $homeCampus->name,
             ] : null,
-            'visibility_mode' => strtoupper((string) ($faculty->visibility_mode ?: 'GLOBAL')),
+            'visibility_mode' => strtoupper((string) ($faculty->visibility_mode ?: 'WING_SCOPED')),
             'visible_campus_ids' => $faculty->visibleCampusIds(),
             'assigned_campuses' => $this->serializeAssignedCampuses($faculty, $homeCampus),
             'default_shift_start' => $faculty->default_shift_start ? substr((string) $faculty->default_shift_start, 0, 5) : null,
@@ -341,7 +345,7 @@ final class ProfileDirectoryService
         ];
 
         if ($includeStats) {
-            $payload['stats'] = $this->buildProfileStats(null, $faculty);
+            $payload['stats'] = $this->buildProfileStats(null, $faculty, $viewer->wingRestrictedCampusId());
         }
 
         return $payload;
@@ -408,7 +412,7 @@ final class ProfileDirectoryService
     /**
      * @return array<string, int>
      */
-    private function buildProfileStats(?User $user, ?Faculty $faculty): array
+    private function buildProfileStats(?User $user, ?Faculty $faculty, ?int $viewerWingCampusId = null): array
     {
         if ($faculty === null) {
             return [
@@ -422,19 +426,31 @@ final class ProfileDirectoryService
         $tasksCount = FacultyDprTask::query()
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($viewerWingCampusId !== null, fn ($q) => $q->where('campus_id', $viewerWingCampusId))
             ->count();
 
         $eodCount = EodTeachingLog::query()
             ->where('faculty_id', $faculty->id)
+            ->when($viewerWingCampusId !== null, fn ($q) => $q->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $viewerWingCampusId)))
             ->count();
 
         $openResolutions = PunctualityObjection::query()
             ->where('faculty_id', $faculty->id)
             ->where('status', 'PENDING_AH')
+            ->when($viewerWingCampusId !== null, function ($q) use ($viewerWingCampusId): void {
+                $q->where(function ($sub) use ($viewerWingCampusId): void {
+                    $sub->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $viewerWingCampusId))
+                        ->orWhere(function ($oq) use ($viewerWingCampusId): void {
+                            $oq->whereNull('dpr_task_id')
+                                ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $viewerWingCampusId));
+                        });
+                });
+            })
             ->count();
 
         $noticesCount = TeacherNotice::query()
             ->where('faculty_id', $faculty->id)
+            ->when($viewerWingCampusId !== null, fn ($q) => $q->visibleInWing($viewerWingCampusId))
             ->count();
 
         return [

@@ -185,6 +185,33 @@ final class RoomFloorResolver
         ];
     }
 
+    public static function canonicalFloorLabel(string $label): string
+    {
+        $trimmed = trim(preg_replace('/\s+/', ' ', $label) ?? '');
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $lower = strtolower($trimmed);
+        if (in_array($lower, ['0', 'g', 'gf', 'ground', 'ground floor'], true)) {
+            return 'Ground Floor';
+        }
+        if (in_array($lower, ['-1', 'b', 'basement'], true)) {
+            return 'Basement';
+        }
+        if (preg_match('/^(\d+)(?:st|nd|rd|th)?(?:\s*floor)?$/i', $trimmed, $m)) {
+            $num = (int) $m[1];
+            if ($num === 0) {
+                return 'Ground Floor';
+            }
+            if ($num > 0 && $num <= 30) {
+                return self::ordinalFloorLabel($num);
+            }
+        }
+
+        return $trimmed;
+    }
+
     public static function floorNumberForLabel(string $label): int
     {
         $norm = strtolower(trim($label));

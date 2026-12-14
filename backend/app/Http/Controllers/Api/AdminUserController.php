@@ -451,6 +451,20 @@ final class AdminUserController extends Controller
                 $nextCampusId = $bld->campus_id;
             }
         }
+        $actorWingId = $request->user()->wingRestrictedCampusId();
+        if ($actorWingId !== null && $nextBuildingIds !== []) {
+            $foreignBuildingExists = Building::query()
+                ->whereIn('id', $nextBuildingIds)
+                ->where('campus_id', '!=', $actorWingId)
+                ->exists();
+            if ($foreignBuildingExists) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot assign buildings belonging to another wing.',
+                ], 403);
+            }
+        }
+
         $nextSuperAdmin = array_key_exists('is_super_admin', $validated)
             ? (bool) $validated['is_super_admin']
             : (bool) $targetUser->is_super_admin;
@@ -968,6 +982,7 @@ final class AdminUserController extends Controller
         }
 
         $isWingDefaultRole = in_array($role, [
+            UserRole::TEACHER,
             UserRole::FLOOR_INCHARGE,
             UserRole::BUILDING_INCHARGE,
             UserRole::SCHEDULER,
@@ -975,7 +990,7 @@ final class AdminUserController extends Controller
 
         $mode = strtoupper(trim((string) ($rawMode ?? '')));
         if (! in_array($mode, ['GLOBAL', 'WING_SCOPED'], true)) {
-            $mode = ($isWingDefaultRole && ($fallbackCampusId !== null || $buildingIds !== []))
+            $mode = ($isWingDefaultRole || $fallbackCampusId !== null || $buildingIds !== [])
                 ? 'WING_SCOPED'
                 : 'GLOBAL';
         }
@@ -1019,9 +1034,9 @@ final class AdminUserController extends Controller
         array $campusIds,
         ?int $fallbackCampusId = null,
     ): void {
-        $mode = strtoupper(trim((string) ($rawMode ?: $faculty->visibility_mode ?: 'GLOBAL')));
+        $mode = strtoupper(trim((string) ($rawMode ?: $faculty->visibility_mode ?: 'WING_SCOPED')));
         if (! in_array($mode, ['GLOBAL', 'WING_SCOPED'], true)) {
-            $mode = 'GLOBAL';
+            $mode = 'WING_SCOPED';
         }
 
         $cleanIds = array_values(array_unique(array_filter(
@@ -1126,7 +1141,7 @@ final class AdminUserController extends Controller
                 'emp_code' => $u->faculty->emp_code,
                 'name' => $u->faculty->name,
                 'subject' => $u->faculty->subject,
-                'visibility_mode' => strtoupper((string) ($u->faculty->visibility_mode ?: 'GLOBAL')),
+                'visibility_mode' => strtoupper((string) ($u->faculty->visibility_mode ?: 'WING_SCOPED')),
                 'visible_campus_ids' => $u->faculty->visibleCampusIds(),
             ] : null,
             'created_at' => $u->created_at?->toIso8601String(),

@@ -113,13 +113,6 @@ final class ReportBuilderService
         if ($facultyId !== null) {
             $objectionsQuery->where('faculty_id', $facultyId);
             $noticesQuery->where('faculty_id', $facultyId);
-            if ($campusId !== null) {
-                $objectionsQuery->where(function ($q) use ($campusId): void {
-                    $q->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $campusId))
-                        ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId));
-                });
-                $noticesQuery->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId));
-            }
         } elseif ($campusId !== null) {
             $campusFacultyIds = $faculties->keys()->all();
             if ($campusFacultyIds === []) {
@@ -127,6 +120,17 @@ final class ReportBuilderService
             }
             $objectionsQuery->whereIn('faculty_id', $campusFacultyIds);
             $noticesQuery->whereIn('faculty_id', $campusFacultyIds);
+        }
+
+        if ($campusId !== null) {
+            $objectionsQuery->where(function ($q) use ($campusId): void {
+                $q->whereHas('dprTask', fn ($tq) => $tq->where('campus_id', $campusId))
+                    ->orWhere(function ($oq) use ($campusId): void {
+                        $oq->whereNull('dpr_task_id')
+                            ->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId));
+                    });
+            });
+            $noticesQuery->visibleInWing($campusId);
         }
 
         $objections = $objectionsQuery->get();
@@ -259,7 +263,8 @@ final class ReportBuilderService
                     ->when($wingCampusId !== null, function ($fq) use ($wingCampusId): void {
                         $fq->where(function ($q) use ($wingCampusId): void {
                             $q->where('home_campus_id', $wingCampusId)
-                                ->orWhereHas('campusAssignments', fn ($ca) => $ca->where('campus_id', $wingCampusId));
+                                ->orWhereHas('campusAssignments', fn ($ca) => $ca->where('campus_id', $wingCampusId))
+                                ->orWhereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'");
                         });
                     })
                     ->orderBy('faculty_code')

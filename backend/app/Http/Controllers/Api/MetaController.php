@@ -48,9 +48,13 @@ final class MetaController extends Controller
         $wingCampusId = $user->wingRestrictedCampusId();
 
         $globalPolicy = OperationalPolicy::current();
+        $visibleCampusIds = (! $user->isSuperAdmin() && ! $user->isSupportOwner() && ! $user->isGlobalVisibility())
+            ? $user->visibleCampusIds()
+            : [];
         $campuses = Campus::query()
             ->where('is_active', true)
             ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
+            ->when($wingCampusId === null && $visibleCampusIds !== [], fn ($q) => $q->whereIn('id', $visibleCampusIds))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
@@ -139,6 +143,7 @@ final class MetaController extends Controller
             ? Batch::query()
                 ->with(['campus:id,code', 'ocsDivision:id,code,name'])
                 ->where('is_active', true)
+                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
                 ->orderBy('short_class_label')
                 ->orderBy('name')
                 ->get()
@@ -192,7 +197,7 @@ final class MetaController extends Controller
             ->values()
             ->all();
 
-        $shareableCampuses = ($canViewDirectoryData || $canViewTopology)
+        $shareableCampuses = ($user->isSuperAdmin() || $user->hasPermission('ocs_scheduler', 'faculty_dpr'))
             ? Campus::query()
                 ->where('is_active', true)
                 ->orderBy('sort_order')

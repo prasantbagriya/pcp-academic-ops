@@ -20,7 +20,17 @@ final class OperationalPolicy extends Model
         'weekly_late_total_minutes_threshold',
         'weekly_flag_require_both',
         'floor_submission_window_minutes',
+        'daily_publish_time',
+        'auto_publish_enabled',
         'updated_by_user_id',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    protected $hidden = [
+        'web_push_vapid_private_key',
+        'web_push_vapid_public_key',
     ];
 
     protected function casts(): array
@@ -34,6 +44,7 @@ final class OperationalPolicy extends Model
             'weekly_late_total_minutes_threshold' => 'integer',
             'weekly_flag_require_both' => 'boolean',
             'floor_submission_window_minutes' => 'integer',
+            'auto_publish_enabled' => 'boolean',
         ];
     }
 
@@ -55,6 +66,8 @@ final class OperationalPolicy extends Model
             'weekly_late_total_minutes_threshold' => 8,
             'weekly_flag_require_both' => false,
             'floor_submission_window_minutes' => 30,
+            'daily_publish_time' => '18:00',
+            'auto_publish_enabled' => true,
         ]);
     }
 

@@ -834,6 +834,13 @@ final class TeacherPortalController extends Controller
             $faculty = $user->faculty;
         } elseif ($requestedFacultyId !== null && $user->hasPermission('faculty_dpr', 'reports_all_faculty')) {
             $faculty = Faculty::query()->with('user.pushSubscriptions')->findOrFail($requestedFacultyId);
+            $wingCampusId = $user->wingRestrictedCampusId();
+            if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot submit EOD reports for faculty outside their assigned wing.',
+                ], 403);
+            }
         } elseif ($user->faculty !== null) {
             $faculty = $user->faculty;
         } else {

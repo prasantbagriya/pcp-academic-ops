@@ -324,7 +324,7 @@ export default function ProfileAndDirectoryPage() {
                   />
                 </div>
 
-                {canFullDirectory && (
+                {canFullDirectory && !user?.wing_restricted_campus_id && campuses.length > 1 && (
                   <select
                     value={campusId}
                     onChange={(e) => setCampusId(e.target.value)}

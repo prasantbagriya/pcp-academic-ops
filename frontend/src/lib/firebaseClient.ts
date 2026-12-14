@@ -17,8 +17,8 @@ let cachedClientConfig: ClientConfigResponse | null = null;
 let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
 let analyticsInitStarted = false;
 
-export async function fetchClientConfig(): Promise<ClientConfigResponse> {
-  if (cachedClientConfig) return cachedClientConfig;
+export async function fetchClientConfig(forceRefresh = false): Promise<ClientConfigResponse> {
+  if (cachedClientConfig && !forceRefresh) return cachedClientConfig;
   const res = await apiRequest<{ success: boolean; data: ClientConfigResponse }>(
     "/auth/client-config"
   );
@@ -42,8 +42,8 @@ export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null
     serverCfg?.sender_id ||
     DEFAULT_SENDER_ID;
   const vapidKey =
-    process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY ||
     serverCfg?.vapid_public_key ||
+    process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY ||
     DEFAULT_VAPID_PUBLIC_KEY;
 
   return {
@@ -124,14 +124,91 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function isIosNonStandalone(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!isIos) return false;
+  const navWithStandalone = window.navigator as Navigator & { standalone?: boolean };
+  const isStandalone =
+    Boolean(navWithStandalone.standalone) ||
+    window.matchMedia?.("(display-mode: standalone)")?.matches;
+  return !isStandalone;
+}
+
+export async function syncGrantedMobilePushSilently(): Promise<boolean> {
+  if (
+    typeof window === "undefined" ||
+    typeof Notification === "undefined" ||
+    Notification.permission !== "granted" ||
+    !("serviceWorker" in navigator)
+  ) {
+    return false;
+  }
+
+  try {
+    const clientCfg = await fetchClientConfig(true);
+    const resolved = resolveFirebaseWebConfig(clientCfg.firebase);
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    if (!("pushManager" in registration)) return false;
+
+    const expectedAppKey = urlBase64ToUint8Array(resolved.vapidKey);
+    let sub = await registration.pushManager.getSubscription();
+    if (sub && !isSameVapidKey(sub, expectedAppKey)) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+    if (!sub) {
+      sub = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: expectedAppKey,
+      });
+    }
+    const subJson = sub.toJSON();
+    if (!sub.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+      return false;
+    }
+
+    await apiRequest("/push-subscriptions", {
+      method: "POST",
+      body: JSON.stringify({
+        endpoint: sub.endpoint,
+        content_encoding: "aes128gcm",
+        keys: {
+          p256dh: subJson.keys.p256dh,
+          auth: subJson.keys.auth,
+        },
+      }),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function subscribeBrowserAndFcmPush(): Promise<{
   mode: "fcm" | "vapid" | "in_app";
   message: string;
 }> {
-  const clientCfg = await fetchClientConfig().catch(() => null);
+  if (isIosNonStandalone()) {
+    throw new Error(
+      "On iPhone/iPad: first tap Share → Add to Home Screen, open the PCP Ops app icon, then tap Enable Device Push."
+    );
+  }
+
+  if (typeof window !== "undefined" && !window.isSecureContext) {
+    throw new Error("Mobile Web Push requires HTTPS. Open the HTTPS site URL to enable phone alerts.");
+  }
+
+  const clientCfg = await fetchClientConfig(true).catch(() => null);
   const resolved = resolveFirebaseWebConfig(clientCfg?.firebase);
 
-  if (typeof Notification !== "undefined" && Notification.permission !== "granted") {
+  if (typeof Notification === "undefined") {
+    throw new Error("This browser does not support Web Push notifications. Install the PWA on Chrome/Safari.");
+  }
+
+  if (Notification.permission !== "granted") {
     const perm = await Notification.requestPermission();
     if (perm !== "granted") {
       throw new Error("Notification permission was denied in this browser.");
@@ -146,25 +223,8 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
     const registration = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;
 
-    // 1. Try Firebase Messaging token if full Firebase Web config is present
-    const fbApp = getOrInitFirebaseApp(clientCfg?.firebase);
-    if (fbApp) {
-      try {
-        const messaging = getMessaging(fbApp);
-        const token = await getToken(messaging, {
-          vapidKey: resolved.vapidKey,
-          serviceWorkerRegistration: registration,
-        });
-        if (token) {
-          fcmToken = token;
-        }
-      } catch {
-        // Fallback to native PushManager VAPID below
-      }
-    }
-
-    // 2. Native Web Push PushManager subscription with Web Push Certificate VAPID key
-    if (!fcmToken && "pushManager" in registration) {
+    // 1. Native RFC 8291 Web Push PushManager subscription (works on Android Chrome PWA, iOS 16.4+ Safari PWA & Desktop)
+    if ("pushManager" in registration) {
       try {
         const expectedAppKey = urlBase64ToUint8Array(resolved.vapidKey);
         let sub = await registration.pushManager.getSubscription();
@@ -179,40 +239,58 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
           });
         }
         const subJson = sub.toJSON();
-        endpoint = sub.endpoint;
-        keys = {
-          p256dh: subJson.keys?.p256dh,
-          auth: subJson.keys?.auth,
-        };
+        if (sub.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+          endpoint = sub.endpoint;
+          keys = {
+            p256dh: subJson.keys.p256dh,
+            auth: subJson.keys.auth,
+          };
+        }
       } catch {
-        // Browser may restrict PushManager on local HTTP or private mode; fall back cleanly
+        // Fallback below
+      }
+    }
+
+    // 2. Also use Firebase Messaging ONLY when server FCM v1 service account is configured
+    const fbApp = !endpoint && clientCfg?.fcm_v1_ready ? getOrInitFirebaseApp(clientCfg?.firebase) : null;
+    if (fbApp) {
+      try {
+        const messaging = getMessaging(fbApp);
+        const token = await getToken(messaging, {
+          vapidKey: resolved.vapidKey,
+          serviceWorkerRegistration: registration,
+        });
+        if (token) {
+          fcmToken = token;
+        }
+      } catch {
+        // Fallback below
       }
     }
   }
 
-  const uid = getStoredUser()?.id ?? "guest";
-  const finalEndpoint =
-    endpoint ||
-    (fcmToken
-      ? `https://fcm.googleapis.com/fcm/send/${fcmToken}`
-      : `${window.location.origin}/push-device/in-app/${uid}`);
+  if (!endpoint && !fcmToken) {
+    throw new Error(
+      "Mobile push service unavailable in this browser session. Install as Home Screen PWA on Chrome/Safari HTTPS and retry."
+    );
+  }
+
+  const finalEndpoint = endpoint || `https://fcm.googleapis.com/fcm/send/${fcmToken}`;
 
   await apiRequest("/push-subscriptions", {
     method: "POST",
     body: JSON.stringify({
       endpoint: finalEndpoint,
       fcm_token: fcmToken || null,
-      keys: keys || { p256dh: resolved.vapidKey, auth: "vapid-registered" },
+      content_encoding: fcmToken ? "fcm" : "aes128gcm",
+      keys,
     }),
   });
 
   if (fcmToken) {
-    return { mode: "fcm", message: "FCM v1 & VAPID push alerts enabled on this device." };
+    return { mode: "fcm", message: "Mobile FCM push alerts enabled on this device." };
   }
-  if (endpoint) {
-    return { mode: "vapid", message: "Browser Web Push (VAPID) registered on this device." };
-  }
-  return { mode: "in_app", message: "In-app push & audit feed enabled on this device." };
+  return { mode: "vapid", message: "Mobile PWA Web Push alerts enabled on this device." };
 }
 
 export async function unsubscribeBrowserAndFcmPush(): Promise<void> {

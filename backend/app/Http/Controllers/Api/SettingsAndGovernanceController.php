@@ -31,13 +31,14 @@ final class SettingsAndGovernanceController extends Controller
         private readonly DualNotificationService $notificationService,
     ) {}
 
-    public function showSettings(): JsonResponse
+    public function showSettings(Request $request): JsonResponse
     {
         $policy = OperationalPolicy::current()->loadMissing('updatedBy:id,name');
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
 
         return response()->json([
             'success' => true,
-            'data' => $this->serializePolicyResponse($policy),
+            'data' => $this->serializePolicyResponse($policy, $wingCampusId),
         ]);
     }
 
@@ -61,6 +62,8 @@ final class SettingsAndGovernanceController extends Controller
             'weekly_late_total_minutes_threshold' => ['required', 'integer', 'min:1', 'max:300'],
             'weekly_flag_require_both' => ['sometimes', 'boolean'],
             'floor_submission_window_minutes' => ['sometimes', 'integer', 'min:5', 'max:120'],
+            'daily_publish_time' => ['sometimes', 'date_format:H:i'],
+            'auto_publish_enabled' => ['sometimes', 'boolean'],
             'wing_policies' => ['sometimes', 'array'],
             'wing_policies.*.campus_id' => ['required_with:wing_policies', 'integer', 'exists:campuses,id'],
             'wing_policies.*.lunch_window_start' => ['nullable', 'date_format:H:i'],
@@ -109,6 +112,12 @@ final class SettingsAndGovernanceController extends Controller
                 'floor_submission_window_minutes' => array_key_exists('floor_submission_window_minutes', $data)
                     ? (int) $data['floor_submission_window_minutes']
                     : ($policy->floor_submission_window_minutes ?? 30),
+                'daily_publish_time' => array_key_exists('daily_publish_time', $data)
+                    ? (string) $data['daily_publish_time']
+                    : ($policy->daily_publish_time ?? '18:00'),
+                'auto_publish_enabled' => array_key_exists('auto_publish_enabled', $data)
+                    ? filter_var($data['auto_publish_enabled'], FILTER_VALIDATE_BOOLEAN)
+                    : ($policy->auto_publish_enabled ?? true),
                 'updated_by_user_id' => $request->user()->id,
             ])->save();
 
@@ -341,10 +350,11 @@ final class SettingsAndGovernanceController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function serializePolicyResponse(OperationalPolicy $policy): array
+    private function serializePolicyResponse(OperationalPolicy $policy, ?int $wingCampusId = null): array
     {
         $wingPolicies = Campus::query()
             ->where('is_active', true)
+            ->when($wingCampusId !== null && $wingCampusId > 0, fn ($q) => $q->where('id', $wingCampusId))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()

@@ -68,6 +68,12 @@ return [
         'service_account_json' => env('FIREBASE_SERVICE_ACCOUNT_JSON'),
     ],
 
+    'web_push' => [
+        'subject' => env('WEB_PUSH_VAPID_SUBJECT', 'mailto:noreply@coachingsinsikar.com'),
+        'public_key' => env('WEB_PUSH_VAPID_PUBLIC_KEY'),
+        'private_key' => env('WEB_PUSH_VAPID_PRIVATE_KEY'),
+    ],
+
     'monitoring' => [
         'edit_lock_grace_minutes' => (int) env('FLOOR_EDIT_LOCK_GRACE_MINUTES', 10),
     ],

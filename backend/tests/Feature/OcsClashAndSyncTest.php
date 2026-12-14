@@ -103,6 +103,33 @@ final class OcsClashAndSyncTest extends TestCase
             'short_class_label' => '11th NEET',
         ]);
 
+        // Default WING_SCOPED faculty from PARC cannot be scheduled in PIRC until explicitly shared
+        $unsharedAttempt = $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $pircDiv->id,
+            'schedule_date' => '2026-12-09',
+            'campus_id' => $pirc->id,
+            'building_id' => $pircEzh->id,
+            'room_id' => $pircRoom->id,
+            'batch_display' => 'N-Exponents Beta',
+            'short_class_label' => '12th NEET',
+            'faculty_id' => $rsz->id,
+            'subject' => 'Biology',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '10:00',
+            'end_time' => '12:00',
+        ]);
+        $unsharedAttempt->assertStatus(422);
+
+        // Once Academy Head / Primary Branch explicitly shares RSZ to PIRC, overlap still triggers 409 clash
+        \App\Models\FacultyCampusAssignment::query()->updateOrCreate(
+            ['faculty_id' => $rsz->id, 'campus_id' => $parc->id, 'division' => 'ALL'],
+            ['is_primary' => true],
+        );
+        \App\Models\FacultyCampusAssignment::query()->updateOrCreate(
+            ['faculty_id' => $rsz->id, 'campus_id' => $pirc->id, 'division' => 'ALL'],
+            ['is_primary' => false],
+        );
+
         // Now try overlapping PiRC slot for the exact same human RSZ (9322)
         $resClash = $this->postJson('/api/v1/ocs/slots', [
             'ocs_division_id' => $pircDiv->id,
@@ -203,6 +230,30 @@ final class OcsClashAndSyncTest extends TestCase
         ]);
 
         $parcDiv = OcsDivision::query()->where('code', 'PARC_NEET')->firstOrFail();
+
+        // Unshared wing-scoped MKPC (PIRC) cannot be scheduled in PARC studio until explicitly shared
+        $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $parcDiv->id,
+            'schedule_date' => '2026-12-10',
+            'campus_id' => $parc->id,
+            'building_id' => $studioB->id,
+            'room_id' => $studio1->id,
+            'faculty_id' => $mkpc->id,
+            'task_type' => TaskType::VIDEO_RECORDING->value,
+            'execution_campus_id' => $parc->id,
+            'start_time' => '09:00',
+            'end_time' => '12:00',
+        ])->assertStatus(422);
+
+        // Share MKPC to PARC and verify studio recording credits execution campus PARC
+        \App\Models\FacultyCampusAssignment::query()->updateOrCreate(
+            ['faculty_id' => $mkpc->id, 'campus_id' => $pirc->id, 'division' => 'ALL'],
+            ['is_primary' => true],
+        );
+        \App\Models\FacultyCampusAssignment::query()->updateOrCreate(
+            ['faculty_id' => $mkpc->id, 'campus_id' => $parc->id, 'division' => 'ALL'],
+            ['is_primary' => false],
+        );
 
         $this->postJson('/api/v1/ocs/slots', [
             'ocs_division_id' => $parcDiv->id,

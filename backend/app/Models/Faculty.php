@@ -44,6 +44,13 @@ final class Faculty extends Model
         'legacy_name_variants',
     ];
 
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'visibility_mode' => 'WING_SCOPED',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -75,7 +82,7 @@ final class Faculty extends Model
 
     public function isGlobalVisibility(): bool
     {
-        return strtoupper((string) ($this->visibility_mode ?: 'GLOBAL')) !== 'WING_SCOPED';
+        return strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
     }
 
     /**

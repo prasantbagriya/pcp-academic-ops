@@ -125,7 +125,8 @@ export default function AnalyticsPage() {
 
   // Import form
   const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [uploadCampus, setUploadCampus] = useState("PARC");
+  const [allowedCampuses, setAllowedCampuses] = useState<Array<{ id: number; code: string; name: string }>>([]);
+  const [uploadCampus, setUploadCampus] = useState("");
   const [uploadDiv, setUploadDiv] = useState("NEET");
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
 
@@ -149,7 +150,7 @@ export default function AnalyticsPage() {
     setBusy(true);
     setLoadErr(null);
     try {
-      const [aRes, nRes, iRes] = await Promise.all([
+      const [aRes, nRes, iRes, mRes] = await Promise.all([
         apiRequest<{ success: boolean; data: DailyAnalytics }>(
           `/analytics/daily?date=${encodeURIComponent(date)}`
         ),
@@ -157,16 +158,25 @@ export default function AnalyticsPage() {
           `/notifications?date=${encodeURIComponent(date)}`
         ),
         apiRequest<{ success: boolean; data: ImportRunItem[] }>("/imports"),
+        apiRequest<{
+          success: boolean;
+          data: { campuses: Array<{ id: number; code: string; name: string }> };
+        }>("/meta/bootstrap"),
       ]);
       setAnalytics(aRes.data);
       setNotifications(nRes.data);
       setImports(iRes.data);
+      const wingCampuses = mRes.data?.campuses || [];
+      setAllowedCampuses(wingCampuses);
+      setUploadCampus((prev) =>
+        prev && wingCampuses.some((c) => c.code === prev) ? prev : wingCampuses[0]?.code || user?.campus?.code || ""
+      );
     } catch (err) {
       setLoadErr(err instanceof Error ? err.message : "Failed to load analytics.");
     } finally {
       setBusy(false);
     }
-  }, [date]);
+  }, [date, user?.campus?.code]);
 
   useEffect(() => {
     if (!user) return;
@@ -181,7 +191,7 @@ export default function AnalyticsPage() {
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
-    if (!uploadFile || uploading) return;
+    if (!uploadFile || uploading || !uploadCampus) return;
     setUploading(true);
     setUploadMsg("Importing workbook...");
     const formData = new FormData();
@@ -516,7 +526,9 @@ export default function AnalyticsPage() {
                             ? "FAC + ROOM"
                             : c.has_fac_clash
                             ? "FAC CLASH"
-                            : "ROOM CLASH"}
+                            : c.has_room_clash
+                            ? "ROOM CLASH"
+                            : "BATCH CLASH"}
                         </span>
                       </td>
                     </tr>
@@ -651,12 +663,18 @@ export default function AnalyticsPage() {
                   <select
                     value={uploadCampus}
                     onChange={(e) => setUploadCampus(e.target.value)}
-                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                    disabled={Boolean(user.wing_restricted_campus_id) && allowedCampuses.length <= 1}
+                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white disabled:bg-slate-50"
                   >
-                    <option value="PARC">PaRC</option>
-                    <option value="PIRC">PiRC</option>
-                    <option value="PB">PB</option>
-                    <option value="JPR">JPR</option>
+                    {allowedCampuses.length > 0 ? (
+                      allowedCampuses.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name ? `${c.code} — ${c.name}` : c.code}
+                        </option>
+                      ))
+                    ) : user.campus?.code ? (
+                      <option value={user.campus.code}>{user.campus.code}</option>
+                    ) : null}
                   </select>
                 </div>
                 <div>

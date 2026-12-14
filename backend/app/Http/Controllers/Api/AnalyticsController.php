@@ -6,7 +6,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\ScheduleStatus;
 use App\Http\Controllers\Controller;
+use App\Models\Building;
 use App\Models\Campus;
+use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\ImportRun;
 use App\Models\NotificationLog;
@@ -94,6 +96,10 @@ final class AnalyticsController extends Controller
 
     public function notifications(Request $request): JsonResponse
     {
+        if (! app()->runningUnitTests() && \Illuminate\Support\Facades\Cache::add('ocs_daily_dispatch_web_pulse', 1, 50)) {
+            $this->publicationService->dispatchDueSchedules();
+        }
+
         $user = $request->user();
         if ($user->isSupportOwner()) {
             return response()->json([
@@ -281,17 +287,21 @@ final class AnalyticsController extends Controller
         if (! $user->hasPermission('audit_alerts') && ! $user->hasPermission('floor_manager')) {
             $user->loadMissing('faculty');
             $facultyId = $user->faculty?->id;
+            $tomorrowIst = now('Asia/Kolkata')->addDay()->toDateString();
             $logQuery->where(function ($q) use ($user, $facultyId): void {
                 $q->where('user_id', $user->id);
                 if ($facultyId !== null) {
                     $q->orWhere('faculty_id', $facultyId);
                 }
             });
-        } elseif ($user->isFloorIncharge() && $user->campus_id !== null && ! $user->hasPermission('audit_alerts')) {
-            $logQuery->where(function ($q) use ($user): void {
-                $q->where('user_id', $user->id)
-                    ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $user->campus_id));
-            });
+            if ($user->isTeacher()) {
+                $logQuery->where(function ($q) use ($tomorrowIst): void {
+                    $q->whereNull('schedule_date')
+                        ->orWhereDate('schedule_date', '<=', $tomorrowIst);
+                });
+            }
+        } elseif (($user->isFloorIncharge() || $user->isBuildingIncharge()) && ! $user->hasPermission('audit_alerts')) {
+            $logQuery->where('user_id', $user->id);
         } elseif ($user->wingRestrictedCampusId() !== null) {
             $wingCampusId = $user->wingRestrictedCampusId();
             $logQuery->where(function ($q) use ($user, $wingCampusId): void {
@@ -350,11 +360,28 @@ final class AnalyticsController extends Controller
         return $q->count();
     }
 
-    public function imports(): JsonResponse
+    public function imports(Request $request): JsonResponse
     {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $wingCode = $wingCampusId !== null
+            ? strtoupper((string) (Campus::query()->whereKey($wingCampusId)->value('code') ?? ''))
+            : '';
+
+        $runs = ImportRun::query()
+            ->when($wingCampusId !== null, function ($q) use ($wingCode): void {
+                if ($wingCode !== '') {
+                    $q->whereRaw('UPPER(COALESCE(campus_code, "")) = ?', [$wingCode]);
+                } else {
+                    $q->whereRaw('1 = 0');
+                }
+            })
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get();
+
         return response()->json([
             'success' => true,
-            'data' => ImportRun::query()->orderByDesc('id')->limit(25)->get(),
+            'data' => $runs,
         ]);
     }
 
@@ -412,6 +439,24 @@ final class AnalyticsController extends Controller
         $facultyFilterId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $buildingFilterId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         $buildingInchargeUserId = $request->filled('building_incharge_user_id') ? (int) $request->query('building_incharge_user_id') : null;
+        if ($wingCampusId !== null && $buildingFilterId !== null) {
+            $bldCampusId = Building::query()->whereKey($buildingFilterId)->value('campus_id');
+            if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin access is restricted to buildings within your assigned wing.',
+                ], 403);
+            }
+        }
+        if ($wingCampusId !== null && $facultyFilterId !== null) {
+            $fac = Faculty::query()->with('campusAssignments')->find($facultyFilterId);
+            if ($fac !== null && ! $fac->isVisibleInCampus($wingCampusId)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: selected teacher is outside your assigned wing.',
+                ], 403);
+            }
+        }
         $date = (string) ($request->query('date') ?? $request->query('date_to') ?? now('Asia/Kolkata')->toDateString());
         $from = (string) ($request->query('date_from') ?? $date);
         $to = (string) ($request->query('date_to') ?? $date);

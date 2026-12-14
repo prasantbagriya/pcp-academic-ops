@@ -499,6 +499,46 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
+        if (! empty($validated['building_id'])) {
+            $chkBuilding = Building::query()->find((int) $validated['building_id']);
+            if ($chkBuilding === null || (int) $chkBuilding->campus_id !== (int) $validated['campus_id']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Building does not belong to the specified Campus.',
+                ], 422);
+            }
+        }
+
+        if (! empty($validated['room_id'])) {
+            $chkRoom = Room::query()->find((int) $validated['room_id']);
+            if (
+                $chkRoom === null
+                || (int) $chkRoom->campus_id !== (int) $validated['campus_id']
+                || (! empty($validated['building_id']) && (int) $chkRoom->building_id !== (int) $validated['building_id'])
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Room does not belong to the specified Building/Campus.',
+                ], 422);
+            }
+        }
+
+        if (! empty($validated['batch_id'])) {
+            $chkBatch = Batch::query()->find((int) $validated['batch_id']);
+            if ($chkBatch === null || (int) $chkBatch->campus_id !== (int) $validated['campus_id']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Batch does not belong to the specified Campus.',
+                ], 422);
+            }
+        }
+
+        if (! empty($validated['faculty_id'])) {
+            if ($facultyErr = $this->validateFacultyAssignmentEligibility((int) $validated['faculty_id'], (int) $validated['campus_id'], (int) $validated['campus_id'])) {
+                return $facultyErr;
+            }
+        }
+
         $resolvedBatchId = isset($validated['batch_id']) ? (int) $validated['batch_id'] : null;
         $resolvedBatchDisplay = isset($validated['batch_display']) && trim((string) $validated['batch_display']) !== ''
             ? trim((string) $validated['batch_display'])
@@ -656,20 +696,22 @@ final class OcsMatrixController extends Controller
             $createChanges[] = ['field' => 'Clash Override', 'old' => 'None', 'new' => 'Allowed by Academic Head'];
         }
 
-        $this->notificationService->notifyChange(
-            faculty: $freshSlot?->faculty,
-            targetUser: $freshSlot?->faculty?->user,
-            scheduleDate: $slot->schedule_date->toDateString(),
-            eventType: 'SLOT_CREATED',
-            eventLabel: 'Slot Added',
-            title: "New OCS Slot Added ({$slot->schedule_date->toDateString()})",
-            reason: $allowClash && $clash['has_clash']
-                ? 'New OCS timetable slot added with clash override'
-                : 'New OCS timetable slot added to your schedule',
-            changes: $createChanges,
-            actor: $request->user(),
-            targetUrl: '/teacher?date='.$slot->schedule_date->toDateString(),
-        );
+        if ($slot->schedule_date->toDateString() <= now('Asia/Kolkata')->toDateString()) {
+            $this->notificationService->notifyChange(
+                faculty: $freshSlot?->faculty,
+                targetUser: $freshSlot?->faculty?->user,
+                scheduleDate: $slot->schedule_date->toDateString(),
+                eventType: 'SLOT_CREATED',
+                eventLabel: 'Slot Added',
+                title: "New OCS Slot Added ({$slot->schedule_date->toDateString()})",
+                reason: $allowClash && $clash['has_clash']
+                    ? 'New OCS timetable slot added with clash override'
+                    : 'New OCS timetable slot added to your schedule',
+                changes: $createChanges,
+                actor: $request->user(),
+                targetUrl: '/teacher?date='.$slot->schedule_date->toDateString(),
+            );
+        }
 
         return response()->json([
             'success' => true,
@@ -770,6 +812,24 @@ final class OcsMatrixController extends Controller
         $oldSubject = (string) ($oldSlot->subject ?: '—');
         $oldExecCampus = (string) ($oldSlot->executionCampus?->code ?? $oldSlot->campus?->code ?? '—');
 
+        $linkedTask = $ocsSlot->dprTask;
+        if (
+            $linkedTask !== null
+            && (
+                $linkedTask->monitoringLog()->exists()
+                || $linkedTask->eodTeachingLog()->exists()
+                || $linkedTask->objections()->exists()
+            )
+        ) {
+            $nextFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
+            if ($nextFacultyId !== $ocsSlot->faculty_id || $data['schedule_date'] !== $ocsSlot->schedule_date->toDateString()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Cannot reassign or clear faculty / change date on a slot with existing floor monitoring, EOD, or resolution history.',
+                ], 422);
+            }
+        }
+
         $ocsSlot->update([
             'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
             'schedule_date' => $data['schedule_date'],
@@ -847,35 +907,37 @@ final class OcsMatrixController extends Controller
         ]);
 
         $targetDate = $freshSlot?->schedule_date->toDateString() ?? $data['schedule_date'];
-        if ($oldFaculty !== null && $oldFaculty->id !== $newFaculty?->id) {
+        if ($targetDate <= now('Asia/Kolkata')->toDateString()) {
+            if ($oldFaculty !== null && $oldFaculty->id !== $newFaculty?->id) {
+                $this->notificationService->notifyChange(
+                    faculty: $oldFaculty,
+                    targetUser: $oldFaculty->user,
+                    scheduleDate: $targetDate,
+                    eventType: 'SLOT_REASSIGNED',
+                    eventLabel: 'Slot Reassigned',
+                    title: "OCS Slot Reassigned ({$targetDate})",
+                    reason: "Your {$oldTime} slot at {$oldLocation} was reassigned",
+                    changes: $changes,
+                    actor: $request->user(),
+                    targetUrl: '/teacher?date='.$targetDate,
+                );
+            }
+
             $this->notificationService->notifyChange(
-                faculty: $oldFaculty,
-                targetUser: $oldFaculty->user,
+                faculty: $newFaculty,
+                targetUser: $newFaculty?->user,
                 scheduleDate: $targetDate,
-                eventType: 'SLOT_REASSIGNED',
-                eventLabel: 'Slot Reassigned',
-                title: "OCS Slot Reassigned ({$targetDate})",
-                reason: "Your {$oldTime} slot at {$oldLocation} was reassigned",
+                eventType: 'SLOT_UPDATED',
+                eventLabel: 'Slot Updated',
+                title: "OCS Slot Updated ({$targetDate})",
+                reason: $oldFaculty?->id !== $newFaculty?->id
+                    ? "OCS slot assigned to you at {$newLocation} ({$newTime})"
+                    : 'OCS timetable slot updated',
                 changes: $changes,
                 actor: $request->user(),
                 targetUrl: '/teacher?date='.$targetDate,
             );
         }
-
-        $this->notificationService->notifyChange(
-            faculty: $newFaculty,
-            targetUser: $newFaculty?->user,
-            scheduleDate: $targetDate,
-            eventType: 'SLOT_UPDATED',
-            eventLabel: 'Slot Updated',
-            title: "OCS Slot Updated ({$targetDate})",
-            reason: $oldFaculty?->id !== $newFaculty?->id
-                ? "OCS slot assigned to you at {$newLocation} ({$newTime})"
-                : 'OCS timetable slot updated',
-            changes: $changes,
-            actor: $request->user(),
-            targetUrl: '/teacher?date='.$targetDate,
-        );
 
         return response()->json([
             'success' => true,
@@ -927,22 +989,27 @@ final class OcsMatrixController extends Controller
             'old_values' => $oldValues,
         ]);
 
-        $this->notificationService->notifyChange(
-            faculty: $faculty,
-            targetUser: $faculty?->user,
-            scheduleDate: $targetDate,
-            eventType: 'SLOT_REMOVED',
-            eventLabel: 'Slot Removed',
-            title: "OCS Slot Removed ({$targetDate})",
-            reason: 'OCS timetable slot cancelled/removed from schedule',
-            changes: [
-                ['field' => 'Time', 'old' => $oldTime, 'new' => 'Removed'],
-                ['field' => 'Room / Location', 'old' => $oldLocation, 'new' => 'Removed'],
-                ['field' => 'Batch', 'old' => $oldBatch, 'new' => 'Removed'],
-            ],
-            actor: $request->user(),
-            targetUrl: '/teacher?date='.$targetDate,
-        );
+        $wasLiveOrDispatched = $targetDate <= now('Asia/Kolkata')->toDateString()
+            || $this->publicationService->isInitialDispatchedFor($targetDate, (int) ($oldValues['campus_id'] ?? 0));
+
+        if ($wasLiveOrDispatched) {
+            $this->notificationService->notifyChange(
+                faculty: $faculty,
+                targetUser: $faculty?->user,
+                scheduleDate: $targetDate,
+                eventType: 'SLOT_REMOVED',
+                eventLabel: 'Slot Removed',
+                title: "OCS Slot Removed ({$targetDate})",
+                reason: 'OCS timetable slot cancelled/removed from schedule',
+                changes: [
+                    ['field' => 'Time', 'old' => $oldTime, 'new' => 'Removed'],
+                    ['field' => 'Room / Location', 'old' => $oldLocation, 'new' => 'Removed'],
+                    ['field' => 'Batch', 'old' => $oldBatch, 'new' => 'Removed'],
+                ],
+                actor: $request->user(),
+                targetUrl: '/teacher?date='.$targetDate,
+            );
+        }
 
         return response()->json([
             'success' => true,
@@ -962,15 +1029,30 @@ final class OcsMatrixController extends Controller
 
         $publication = $this->publicationService->publishForDate(
             scheduleDate: $data['schedule_date'],
-            stage: PublicationStage::from($data['stage']),
+            stage: isset($data['stage']) ? PublicationStage::from($data['stage']) : null,
             actorUserId: (int) $request->user()->id,
             campusId: $wingCampusId ?? $requestedCampusId,
             notes: $data['notes'] ?? null,
+            dispatchMode: (string) ($data['dispatch_mode'] ?? 'AUTO'),
         );
+
+        $publication->load(['campus', 'publisher']);
+        $pubIst = $publication->published_at?->copy()->setTimezone('Asia/Kolkata')?->format('h:i A').' IST';
+        $wingLabel = $publication->campus?->code ?: 'All Wings';
+
+        if (! $publication->notifications_dispatched) {
+            $schedIst = $publication->scheduled_dispatch_at?->copy()->setTimezone('Asia/Kolkata')?->format('H:i').' IST';
+            $message = "{$wingLabel} published at {$pubIst}. Teacher alerts queued for Super Admin dispatch time ({$schedIst}).";
+        } elseif ($publication->publish_kind === 'EDIT_DELTA') {
+            $message = "{$wingLabel} updates published at {$pubIst}. Alerts sent to {$publication->notified_teachers_count} edited teacher(s).";
+        } else {
+            $message = "{$wingLabel} published at {$pubIst}. Alerts dispatched to {$publication->notified_teachers_count} teacher(s).";
+        }
 
         return response()->json([
             'success' => true,
-            'data' => $publication->load(['campus', 'publisher']),
+            'message' => $message,
+            'data' => $publication,
         ]);
     }
 
@@ -1133,6 +1215,20 @@ final class OcsMatrixController extends Controller
         if (isset($data['room_id']) && $data['room_id'] !== null) {
             $room = Room::query()->find((int) $data['room_id']);
             if ($room === null || $room->building_id !== $building->id || $room->campus_id !== $campusId) {
+                return false;
+            }
+        }
+
+        if (! empty($data['ocs_division_id'])) {
+            $division = OcsDivision::query()->find((int) $data['ocs_division_id']);
+            if ($division === null || (int) $division->campus_id !== $campusId) {
+                return false;
+            }
+        }
+
+        if (! empty($data['batch_id'])) {
+            $batch = Batch::query()->find((int) $data['batch_id']);
+            if ($batch === null || (int) $batch->campus_id !== $campusId) {
                 return false;
             }
         }

@@ -50,6 +50,7 @@ final class User extends Authenticatable
     protected $attributes = [
         'is_active' => true,
         'is_super_admin' => false,
+        'visibility_mode' => 'WING_SCOPED',
     ];
 
     /**
@@ -141,7 +142,15 @@ final class User extends Authenticatable
 
     public function wingRestrictedCampusId(): ?int
     {
-        if ($this->isSuperAdmin() || $this->isSupportOwner() || $this->campus_id === null) {
+        if ($this->isSuperAdmin() || $this->isSupportOwner()) {
+            return null;
+        }
+
+        $effectiveCampusId = $this->campus_id !== null
+            ? (int) $this->campus_id
+            : ($this->visibleCampusIds()[0] ?? null);
+
+        if ($effectiveCampusId === null) {
             return null;
         }
 
@@ -156,6 +165,8 @@ final class User extends Authenticatable
                 'resolutions_approval',
                 'notices_dispatch',
                 'faculty_dpr',
+                'floor_manager',
+                'building_incharge',
             )
         ) {
             return null;
@@ -164,9 +175,15 @@ final class User extends Authenticatable
         if (
             ! $this->isGlobalVisibility()
             || $this->role === UserRole::SCHEDULER
-            || $this->hasPermission('ocs_scheduler', 'reports_all_faculty', 'audit_alerts')
+            || $this->hasPermission(
+                'ocs_scheduler',
+                'reports_all_faculty',
+                'audit_alerts',
+                'user_access_management',
+                'profile_directory',
+            )
         ) {
-            return (int) $this->campus_id;
+            return $effectiveCampusId;
         }
 
         return null;
@@ -186,7 +203,7 @@ final class User extends Authenticatable
             return $faculty->isGlobalVisibility();
         }
 
-        return strtoupper((string) ($this->visibility_mode ?: 'GLOBAL')) !== 'WING_SCOPED';
+        return strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) === 'GLOBAL';
     }
 
     /**

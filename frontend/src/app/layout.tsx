@@ -18,6 +18,19 @@ export const metadata: Metadata = {
   description:
     "Unified Academic Operations platform for PCP – Prince Eduhub, Sikar: OCS Matrix Grids, Teacher DPR PWA, Floor Incharge Monitoring, and Executive Audits.",
   manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "PCP Ops",
+  },
 };
 
 export const viewport: Viewport = {
