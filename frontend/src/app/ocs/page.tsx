@@ -1534,57 +1534,6 @@ export default function OcsMatrixPage() {
           </label>
         </div>
 
-        {(matrix?.publication_meta?.wing_publications || []).length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/50 text-[10px]">
-            <span className="font-bold uppercase tracking-wide text-[#4B71BF] mr-1">
-              Wing Status:
-            </span>
-            {(matrix?.publication_meta?.wing_publications || []).map((wp) => {
-              const badgeCls =
-                wp.status === "DISPATCHED"
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-900"
-                  : wp.status === "QUEUED_FOR_CUTOFF"
-                  ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#010440]"
-                  : wp.status === "EDITS_PENDING" || wp.status === "DRAFT_PENDING"
-                  ? "bg-amber-50 border-amber-300 text-amber-950"
-                  : "bg-slate-50 border-slate-200 text-slate-500";
-              return (
-                <span
-                  key={wp.campus_id}
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] border font-medium tabular-nums ${badgeCls}`}
-                >
-                  <span className="font-mono font-bold">{wp.campus_code}</span>
-                  {wp.status === "DISPATCHED" && (
-                    <span>
-                      Dispatched {wp.notifications_dispatched_at_ist || wp.published_at_ist || ""}
-                      {wp.is_auto_dispatched ? " (Auto)" : ""}
-                    </span>
-                  )}
-                  {wp.status === "QUEUED_FOR_CUTOFF" && (
-                    <span>
-                      Published {wp.published_at_ist || ""} · Alerts at {wp.scheduled_dispatch_at_ist || `${matrix?.publication_meta?.daily_publish_time || "18:00"} IST`}
-                    </span>
-                  )}
-                  {wp.status === "EDITS_PENDING" && (
-                    <span>
-                      {wp.published_at_ist ? `Last ${wp.published_at_ist} · ` : ""}
-                      {wp.unpublished_changes_count} Edited (Republish sends to edited only)
-                    </span>
-                  )}
-                  {wp.status === "DRAFT_PENDING" && (
-                    <span>
-                      {wp.unpublished_changes_count > 0
-                        ? `${wp.unpublished_changes_count} Draft pending`
-                        : `${wp.total_slots} slots (Unpublished)`}
-                    </span>
-                  )}
-                  {wp.status === "NO_SLOTS" && <span>No slots</span>}
-                </span>
-              );
-            })}
-          </div>
-        )}
-
         {/* Search, View Toggle & Text Set Controls */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-200/50">
           <div className="flex flex-wrap items-center gap-2 flex-1">
