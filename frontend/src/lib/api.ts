@@ -51,14 +51,21 @@ export class ApiError extends Error {
 }
 
 export function getApiBaseUrl(): string {
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    ["localhost", "127.0.0.1"].includes(window.location.hostname);
+
+  if (typeof window !== "undefined" && !isLocalHost) {
+    if (
+      ENV_API_BASE &&
+      !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(ENV_API_BASE)
+    ) {
+      return ENV_API_BASE;
+    }
+    return "/api/v1";
+  }
   if (ENV_API_BASE) {
     return ENV_API_BASE;
-  }
-  if (
-    typeof window !== "undefined" &&
-    !["localhost", "127.0.0.1"].includes(window.location.hostname)
-  ) {
-    return "/api/v1";
   }
   return "http://127.0.0.1:8010/api/v1";
 }
