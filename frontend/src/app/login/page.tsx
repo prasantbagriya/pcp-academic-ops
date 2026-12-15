@@ -6,9 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
-  CalendarRange,
-  CheckCircle2,
-  ClipboardCheck,
   Eye,
   EyeOff,
   KeyRound,
@@ -329,63 +326,22 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--surface-canvas)] flex flex-col justify-center p-3 sm:p-6 lg:p-8">
+    <div className="min-h-screen bg-[#F6F8FA] flex flex-col items-center justify-center p-4 sm:p-6">
       <div id="firebase-recaptcha-box" />
 
-      <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl border border-slate-200 overflow-hidden">
-        {/* Compact Mobile Top Header Strip (keeps form immediately above fold on 375x812) */}
-        <div className="md:hidden bg-[#010440] text-white px-4 py-3.5 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#99A637]">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
-              PCP Academic Ops
-            </div>
-            <h1 className="text-sm font-semibold text-white truncate mt-0.5">
-              Prince Eduhub Portal
-            </h1>
+      <div className="w-full max-w-[440px] mx-auto space-y-5">
+        {/* Clean Centered Brand Header */}
+        <div className="text-center space-y-1.5">
+          <div className="inline-flex items-center justify-center gap-2 px-3 py-1 rounded-full bg-white border border-slate-200 shadow-xs text-xs font-semibold text-[#010440]">
+            <ShieldCheck className="w-4 h-4 text-[#3B4FBF]" strokeWidth={1.8} />
+            <span>PCP Academic Ops</span>
           </div>
-          <span className="px-2 py-0.5 rounded bg-[#3B4FBF]/40 border border-white/15 text-[11px] font-mono text-[#CCD3D9] shrink-0">
-            Sikar
-          </span>
+          <p className="text-xs text-slate-500 font-medium">
+            Prince Eduhub · Sikar — Academic Schedule &amp; Operations
+          </p>
         </div>
 
-        {/* Clean Desktop Left Brand Panel */}
-        <div className="hidden md:flex md:col-span-5 bg-[#010440] text-white p-8 flex-col justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-[#3B4FBF]/30 border border-[#4B71BF]/40 text-[#CCD3D9] text-xs font-medium">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#99A637]" strokeWidth={1.6} />
-              PCP Academic Ops
-            </div>
-            <h1 className="text-2xl font-semibold mt-6 leading-snug heading-balance">
-              Academic Schedule &amp; Operations Portal
-            </h1>
-            <p className="text-xs text-[#CCD3D9]/85 mt-3 leading-relaxed">
-              Manage institutional timetables, room arrival tracking, teacher evening DPR reports,
-              and printable performance records in one workspace.
-            </p>
-            <div className="mt-8 space-y-3 text-xs text-[#CCD3D9]">
-              <div className="flex items-center gap-2.5">
-                <CalendarRange className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
-                <span>OCS Timetable Matrix &amp; Clash Shield</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-[#4B71BF] shrink-0" strokeWidth={1.6} />
-                <span>Live Floor Queue &amp; Duty Credit Accounting</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <ClipboardCheck className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
-                <span>Evening Time Table cum DPR &amp; PDF Reports</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-6 border-t border-white/10 text-xs text-[#CCD3D9]/75 flex items-center justify-between">
-            <span>Prince Eduhub · Sikar</span>
-            <span className="font-mono text-[#99A637]">Academic Desk</span>
-          </div>
-        </div>
-
-        <div className="md:col-span-7 p-5 sm:p-7 lg:p-9">
+        <div className="w-full bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-8">
           {mode === "login" ? (
             <>
               <div className="flex items-center justify-between gap-2">
