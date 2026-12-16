@@ -17,18 +17,33 @@ final class DspPlan extends Model
         'subject',
         'title',
         'start_date',
+        'target_end_date',
+        'forecast_end_date',
+        'plan_mode',
+        'default_minutes_per_lecture',
+        'owner_faculty_id',
+        'version_no',
         'total_lectures',
         'total_planned_days',
         'status',
         'uploaded_by_user_id',
+        'submitted_by_faculty_id',
+        'approved_by_user_id',
+        'approved_at',
+        'approval_note',
     ];
 
     protected function casts(): array
     {
         return [
             'start_date' => 'date',
+            'target_end_date' => 'date',
+            'forecast_end_date' => 'date',
+            'default_minutes_per_lecture' => 'integer',
+            'version_no' => 'integer',
             'total_lectures' => 'integer',
             'total_planned_days' => 'integer',
+            'approved_at' => 'datetime',
         ];
     }
 
@@ -50,5 +65,30 @@ final class DspPlan extends Model
     public function uploadedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by_user_id');
+    }
+
+    public function submittedByFaculty(): BelongsTo
+    {
+        return $this->belongsTo(Faculty::class, 'submitted_by_faculty_id');
+    }
+
+    public function approvedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by_user_id');
+    }
+
+    public function ownerFaculty(): BelongsTo
+    {
+        return $this->belongsTo(Faculty::class, 'owner_faculty_id');
+    }
+
+    public function sessions(): HasMany
+    {
+        return $this->hasMany(DspLectureSession::class, 'dsp_plan_id')->orderBy('schedule_date');
+    }
+
+    public function changeRequests(): HasMany
+    {
+        return $this->hasMany(DspChangeRequest::class, 'dsp_plan_id')->orderByDesc('id');
     }
 }

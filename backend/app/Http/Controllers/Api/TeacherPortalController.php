@@ -30,11 +30,13 @@ use App\Services\ProfileDirectoryService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherReportPdfService;
 use App\Support\DateFilter;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class TeacherPortalController extends Controller
 {
@@ -828,6 +830,8 @@ final class TeacherPortalController extends Controller
             ],
         );
 
+        app(\App\Services\DspTrackingEngineService::class)->syncSessionsFromEod($task, $eodLog, $data, $user);
+
         AuditTrail::query()->create([
             'actor_user_id' => $user->id,
             'entity_type' => 'EodTeachingLog',
@@ -972,7 +976,7 @@ final class TeacherPortalController extends Controller
                 $entryTask = $matchingTasks->get((int) $entry['dpr_task_id']);
                 $entryDspTarget = $entryTask !== null ? $this->dspService->resolveTargetForTask($entryTask) : null;
                 $entryDspFields = $this->resolveDspFieldsForEod($entry, $entryDspTarget, (string) $entry['eod_status']);
-                $logs[] = EodTeachingLog::query()->updateOrCreate(
+                $savedEntryLog = EodTeachingLog::query()->updateOrCreate(
                     ['dpr_task_id' => (int) $entry['dpr_task_id']],
                     [
                         'faculty_id' => $faculty->id,
@@ -990,6 +994,10 @@ final class TeacherPortalController extends Controller
                         'submitted_at' => $now,
                     ],
                 );
+                if ($entryTask !== null) {
+                    app(\App\Services\DspTrackingEngineService::class)->syncSessionsFromEod($entryTask, $savedEntryLog, $entry, $user);
+                }
+                $logs[] = $savedEntryLog;
             }
 
             if ($existingReport !== null) {
@@ -1198,5 +1206,188 @@ final class TeacherPortalController extends Controller
                 'task_type' => $o->dprTask->task_type,
             ] : null,
         ];
+    }
+
+    public function dspPlans(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing('faculty');
+        $faculty = $user->faculty;
+        if ($faculty === null) {
+            return response()->json(['success' => true, 'data' => ['plans' => []]]);
+        }
+
+        if (! Schema::hasTable('dsp_plans')) {
+            return response()->json(['success' => true, 'data' => ['plans' => []]]);
+        }
+
+        $hasSubCol = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
+        $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
+        $plans = \App\Models\DspPlan::query()
+            ->with(['campus:id,code,name', 'lectures'])
+            ->where(function ($q) use ($faculty, $hasSubCol, $hasPlanCols): void {
+                if ($hasPlanCols) {
+                    $q->where('owner_faculty_id', $faculty->id);
+                }
+                if ($hasSubCol) {
+                    $method = $hasPlanCols ? 'orWhere' : 'where';
+                    $q->{$method}('submitted_by_faculty_id', $faculty->id);
+                }
+                if ($faculty->home_campus_id !== null) {
+                    $method = ($hasSubCol || $hasPlanCols) ? 'orWhere' : 'where';
+                    $q->{$method}(function ($mq) use ($faculty): void {
+                        $mq->where('campus_id', $faculty->home_campus_id)
+                            ->where('status', 'ACTIVE');
+                    });
+                }
+            })
+            ->orderByRaw("CASE status WHEN 'ACTIVE' THEN 0 WHEN 'PENDING_APPROVAL' THEN 1 ELSE 2 END")
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get();
+
+        $myRequests = Schema::hasTable('dsp_change_requests')
+            ? \App\Models\DspChangeRequest::query()
+                ->with(['plan:id,title,batch_display,subject', 'lecture:id,lecture_no,topic_name'])
+                ->where('requested_by_faculty_id', $faculty->id)
+                ->orderByDesc('id')
+                ->limit(30)
+                ->get()
+                ->map(static fn ($cr): array => [
+                    'id' => $cr->id,
+                    'dsp_plan_id' => $cr->dsp_plan_id,
+                    'plan_label' => $cr->plan ? "{$cr->plan->batch_display} · {$cr->plan->subject}" : '',
+                    'lecture_label' => $cr->lecture ? "L{$cr->lecture->lecture_no} · {$cr->lecture->topic_name}" : null,
+                    'request_type' => $cr->request_type,
+                    'requested_extra_sessions' => $cr->requested_extra_sessions,
+                    'reason' => $cr->reason,
+                    'status' => $cr->status,
+                    'review_note' => $cr->review_note,
+                    'created_at' => $cr->created_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+                ])->values()->all()
+            : [];
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'plans' => $plans->map(fn ($p): array => [
+                    'id' => $p->id,
+                    'campus_id' => $p->campus_id,
+                    'campus_code' => $p->campus?->code,
+                    'batch_display' => $p->batch_display,
+                    'subject' => $p->subject,
+                    'title' => $p->title,
+                    'start_date' => $p->start_date->toDateString(),
+                    'target_end_date' => $hasPlanCols ? $p->target_end_date?->toDateString() : null,
+                    'forecast_end_date' => $hasPlanCols ? $p->forecast_end_date?->toDateString() : null,
+                    'total_lectures' => $p->total_lectures,
+                    'completed_lectures' => $hasLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
+                    'status' => $p->status,
+                    'is_mine' => $hasSubCol && (int) $p->submitted_by_faculty_id === (int) $faculty->id,
+                    'approval_note' => $hasSubCol ? $p->approval_note : null,
+                    'lectures' => $p->lectures->map(static fn ($l): array => [
+                        'id' => $l->id,
+                        'lecture_no' => $l->lecture_no,
+                        'week_no' => $hasLecCols ? (int) ($l->week_no ?: 1) : 1,
+                        'topic_name' => $l->topic_name,
+                        'subtopic' => $l->subtopic,
+                        'planned_sessions' => $hasLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
+                        'planned_minutes' => $hasLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
+                        'planned_start_date' => $hasLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
+                        'planned_end_date' => $hasLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
+                        'planned_date' => $l->planned_date?->toDateString(),
+                        'actual_sessions_count' => $hasLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
+                        'actual_minutes_spent' => $hasLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
+                        'completion_pct' => $hasLecCols ? (int) ($l->completion_pct ?? 0) : 0,
+                        'delay_days' => $hasLecCols ? (int) ($l->delay_days ?? 0) : 0,
+                        'status' => $hasLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
+                    ])->values()->all(),
+                ])->values()->all(),
+                'change_requests' => $myRequests,
+                'delay_reasons' => \App\Services\DspTrackingEngineService::DELAY_REASONS,
+            ],
+        ]);
+    }
+
+    public function submitDspPlan(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user->hasPermission('ocs_scheduler', 'user_access_management')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Master Lecture Plans are created by Academy Head / Scheduler. Please submit a Revision / Extension Request instead.',
+            ], 403);
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Use Governance -> Master Lecture Plans (POST /api/v1/governance/dsp) to create Master Lecture Plans.',
+        ], 422);
+    }
+
+    public function submitDspChangeRequest(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing('faculty');
+        $faculty = $user->faculty;
+        if ($faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Faculty profile must be linked to submit a lecture plan revision request.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'dsp_plan_id' => ['required', 'integer', 'exists:dsp_plans,id'],
+            'dsp_lecture_id' => ['nullable', 'integer', 'exists:dsp_lectures,id'],
+            'request_type' => ['required', 'string', \Illuminate\Validation\Rule::in(['EXTENSION', 'REORDER', 'PACE_ADJUST', 'OTHER'])],
+            'requested_extra_sessions' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $cr = \App\Models\DspChangeRequest::query()->create([
+            'dsp_plan_id' => (int) $data['dsp_plan_id'],
+            'dsp_lecture_id' => isset($data['dsp_lecture_id']) ? (int) $data['dsp_lecture_id'] : null,
+            'requested_by_faculty_id' => $faculty->id,
+            'request_type' => $data['request_type'],
+            'requested_extra_sessions' => (int) ($data['requested_extra_sessions'] ?? 1),
+            'reason' => trim($data['reason']),
+            'status' => 'PENDING',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Revision request sent to Academy Head for review.',
+            'data' => $cr,
+        ], 201);
+    }
+
+    public function downloadPenaltyNoticePdf(Request $request): \Illuminate\Http\Response|JsonResponse
+    {
+        $user = $request->user()->loadMissing('faculty');
+        $faculty = $user->faculty;
+        if ($faculty === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No linked faculty profile found for CL Notice PDF.',
+            ], 404);
+        }
+
+        $month = trim((string) $request->query('month', now('Asia/Kolkata')->format('Y-m')));
+        if (preg_match('/^\d{4}-\d{2}$/', $month) !== 1) {
+            $month = now('Asia/Kolkata')->format('Y-m');
+        }
+
+        $ledger = Schema::hasTable('faculty_penalty_monthly_ledgers')
+            ? \App\Models\FacultyPenaltyMonthlyLedger::query()
+                ->where('faculty_id', $faculty->id)
+                ->where('billing_month', $month)
+                ->first()
+            : null;
+
+        $data = app(\App\Services\PenaltyLedgerService::class)->buildNoticePdfData($faculty, $month, $ledger);
+        $pdf = Pdf::loadView('pdf.cl_deduction_notice', ['notice' => $data])->setPaper('a4', 'portrait');
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $faculty->faculty_code) ?: 'faculty';
+
+        return $pdf->download("PCP_CL_Notice_{$safeCode}_{$month}.pdf");
     }
 }

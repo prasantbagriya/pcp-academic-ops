@@ -1,0 +1,855 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Enums\ScheduleStatus;
+use App\Enums\UserRole;
+use App\Models\AcademicCalendarDay;
+use App\Models\DspChangeRequest;
+use App\Models\DspLecture;
+use App\Models\DspLectureSession;
+use App\Models\DspPlan;
+use App\Models\EodTeachingLog;
+use App\Models\FacultyDprTask;
+use App\Models\FacultyLeave;
+use App\Models\OperationalPolicy;
+use App\Models\User;
+use App\Support\DateFilter;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+final class DspTrackingEngineService
+{
+    public const DELAY_REASONS = [
+        'SLOW_PACE' => 'Topic took longer than planned',
+        'DOUBT_TIME' => 'Extra student doubts / revision',
+        'TEST_PREP' => 'Test discussion / exam preparation',
+        'TEACHER_LEAVE' => 'Teacher approved leave',
+        'NO_SUBSTITUTE' => 'No substitute arranged',
+        'HOLIDAY_SHIFT' => 'Holiday / exam day shift',
+        'CLASS_CANCELLED' => 'Class cancelled / admin event',
+        'OTHER' => 'Other operational reason',
+    ];
+
+    public function __construct(
+        private readonly DualNotificationService $notificationService,
+    ) {}
+
+    /**
+     * Recompute planned dates, weekly milestones, and forecast end date using real OFFLINE_CLASS slots,
+     * academic calendar holidays, and multi-session topic durations.
+     */
+    public function recomputePlanSchedule(DspPlan $plan): DspPlan
+    {
+        if (! Schema::hasTable('dsp_lectures')) {
+            return $plan;
+        }
+
+        $plan->loadMissing('lectures');
+        if ($plan->lectures->isEmpty()) {
+            return $plan;
+        }
+
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $shiftHolidays = (bool) ($policy?->dsp_auto_shift_holiday ?? true);
+        $hasNewCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
+
+        $holidayDates = [];
+        if ($shiftHolidays && Schema::hasTable('academic_calendar_days')) {
+            $holidayDates = AcademicCalendarDay::query()
+                ->where(function ($q) use ($plan): void {
+                    $q->whereNull('campus_id')->orWhere('campus_id', $plan->campus_id);
+                })
+                ->whereIn('day_type', ['HOLIDAY', 'EXAM_DAY', 'EVENT'])
+                ->get(['calendar_date'])
+                ->map(static fn ($d): string => $d->calendar_date->toDateString())
+                ->flip()
+                ->all();
+        }
+
+        $startStr = $plan->start_date->toDateString();
+        $actualSlotDates = FacultyDprTask::query()
+            ->where('campus_id', $plan->campus_id)
+            ->where('task_type', 'OFFLINE_CLASS')
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->whereRaw('LOWER(batch_display) = ?', [strtolower(trim((string) $plan->batch_display))])
+            ->whereRaw('LOWER(subject) = ?', [strtolower(trim((string) $plan->subject))])
+            ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $startStr))
+            ->orderBy('schedule_date')
+            ->orderBy('start_time')
+            ->get(['schedule_date'])
+            ->map(static fn ($t): string => $t->schedule_date->toDateString())
+            ->reject(static fn (string $d): bool => isset($holidayDates[$d]))
+            ->values()
+            ->all();
+
+        // Build expanded ordered session dates: actual published OCS dates first, then project Mon–Sat skipping holidays
+        $totalSessionsNeeded = 0;
+        foreach ($plan->lectures as $lec) {
+            $sess = $hasNewCols
+                ? max(1, (int) ($lec->planned_sessions ?: $lec->topic_planned_days ?: 1))
+                : max(1, (int) ($lec->topic_planned_days ?: 1));
+            $totalSessionsNeeded += $sess;
+        }
+
+        $sessionDates = $actualSlotDates;
+        $cursor = $sessionDates !== []
+            ? Carbon::parse(end($sessionDates), 'Asia/Kolkata')->addDay()
+            : Carbon::parse($startStr, 'Asia/Kolkata');
+
+        $guard = 0;
+        while (count($sessionDates) < max(1, $totalSessionsNeeded) && $guard < 730) {
+            $dStr = $cursor->toDateString();
+            if (! $cursor->isSunday() && ! isset($holidayDates[$dStr])) {
+                $sessionDates[] = $dStr;
+            }
+            $cursor->addDay();
+            $guard++;
+        }
+
+        $defaultMins = $hasPlanCols ? max(20, (int) ($plan->default_minutes_per_lecture ?: 80)) : 80;
+        $sessionIdx = 0;
+        $planStartCarbon = Carbon::parse($startStr, 'Asia/Kolkata');
+        $lastPlannedDateStr = $startStr;
+        $uncompletedExtraSessions = 0;
+
+        DB::transaction(function () use (
+            $plan,
+            $hasNewCols,
+            $hasPlanCols,
+            $sessionDates,
+            $defaultMins,
+            $planStartCarbon,
+            &$sessionIdx,
+            &$lastPlannedDateStr,
+            &$uncompletedExtraSessions
+        ): void {
+            foreach ($plan->lectures->sortBy('lecture_no') as $lec) {
+                $sessCount = $hasNewCols
+                    ? max(1, (int) ($lec->planned_sessions ?: $lec->topic_planned_days ?: 1))
+                    : max(1, (int) ($lec->topic_planned_days ?: 1));
+
+                $firstDate = $sessionDates[$sessionIdx] ?? $lastPlannedDateStr;
+                $endIdx = min(count($sessionDates) - 1, $sessionIdx + $sessCount - 1);
+                $endDate = $sessionDates[$endIdx] ?? $firstDate;
+
+                $weekNo = $hasNewCols && $lec->week_no !== null
+                    ? max(1, (int) $lec->week_no)
+                    : (int) max(1, floor($planStartCarbon->diffInDays(Carbon::parse($firstDate, 'Asia/Kolkata'), false) / 7) + 1);
+
+                $updates = [
+                    'topic_planned_days' => $sessCount,
+                    'planned_day_index' => $sessionIdx + 1,
+                    'planned_date' => $endDate,
+                ];
+                if ($hasNewCols) {
+                    $updates['planned_sessions'] = $sessCount;
+                    $updates['planned_minutes'] = $lec->planned_minutes > 0 ? (int) $lec->planned_minutes : ($sessCount * $defaultMins);
+                    $updates['planned_start_date'] = $firstDate;
+                    $updates['planned_end_date'] = $endDate;
+                    $updates['week_no'] = $weekNo;
+                    if (($lec->status ?? 'PENDING') !== 'COMPLETED') {
+                        $remainingFactor = max(0.0, (100 - (int) ($lec->completion_pct ?? 0)) / 100);
+                        $uncompletedExtraSessions += (int) ceil($sessCount * $remainingFactor);
+                    }
+                }
+                $lec->update($updates);
+
+                $lastPlannedDateStr = $endDate;
+                $sessionIdx += $sessCount;
+            }
+
+            $planUpdates = [
+                'total_lectures' => $plan->lectures->count(),
+                'total_planned_days' => $sessionIdx,
+            ];
+            if ($hasPlanCols) {
+                $forecast = $lastPlannedDateStr;
+                $extraDelaySessions = 0;
+                foreach ($plan->lectures as $l) {
+                    if ((int) ($l->delay_days ?? 0) > 0 && ($l->status ?? '') !== 'COMPLETED') {
+                        $extraDelaySessions += 1;
+                    }
+                }
+                if ($extraDelaySessions > 0) {
+                    $fc = Carbon::parse($lastPlannedDateStr, 'Asia/Kolkata');
+                    for ($i = 0; $i < $extraDelaySessions; $i++) {
+                        $fc->addDay();
+                        if ($fc->isSunday()) {
+                            $fc->addDay();
+                        }
+                    }
+                    $forecast = $fc->toDateString();
+                }
+                $planUpdates['forecast_end_date'] = $forecast;
+                if ($plan->target_end_date === null) {
+                    $planUpdates['target_end_date'] = $lastPlannedDateStr;
+                }
+            }
+            $plan->update($planUpdates);
+        });
+
+        return $plan->fresh('lectures');
+    }
+
+    /**
+     * Find matching active DSP plan for a FacultyDprTask.
+     */
+    public function findActivePlanForTask(FacultyDprTask $task): ?DspPlan
+    {
+        if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
+            return null;
+        }
+        $batch = trim((string) ($task->batch_display ?? ''));
+        $subject = trim((string) ($task->subject ?? ''));
+        if ($batch === '' || $subject === '') {
+            return null;
+        }
+
+        return DspPlan::query()
+            ->with('lectures')
+            ->where('campus_id', $task->campus_id)
+            ->where('status', 'ACTIVE')
+            ->whereRaw('LOWER(batch_display) = ?', [strtolower($batch)])
+            ->whereRaw('LOWER(subject) = ?', [strtolower($subject)])
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * Record & reconcile structured EOD check-in sessions against planned DSP lectures and Floor DPR status.
+     *
+     * @param  array<string, mixed>  $checkin
+     * @return list<DspLectureSession>
+     */
+    public function syncSessionsFromEod(
+        FacultyDprTask $task,
+        EodTeachingLog $eodLog,
+        array $checkin,
+        ?User $actor = null,
+    ): array {
+        if (! Schema::hasTable('dsp_lecture_sessions') || ! Schema::hasTable('dsp_plans')) {
+            return [];
+        }
+
+        $plan = $this->findActivePlanForTask($task);
+        if ($plan === null || $plan->lectures->isEmpty()) {
+            return [];
+        }
+
+        $task->loadMissing(['monitoringLog', 'faculty']);
+        $lecById = $plan->lectures->keyBy('id');
+
+        $selectedIds = array_values(array_unique(array_filter(array_map(
+            static fn ($id): int => (int) $id,
+            is_array($checkin['dsp_lecture_ids'] ?? null) ? $checkin['dsp_lecture_ids'] : [],
+        ), static fn (int $id): bool => isset($lecById[$id]))));
+
+        if ($selectedIds === []) {
+            $fallbackNo = $checkin['dsp_completed_lecture_no'] ?? $eodLog->dsp_completed_lecture_no ?? $eodLog->dsp_target_lecture_no;
+            if ($fallbackNo !== null) {
+                $found = $plan->lectures->firstWhere('lecture_no', (int) $fallbackNo);
+                if ($found !== null) {
+                    $selectedIds = [(int) $found->id];
+                }
+            }
+        }
+
+        if ($selectedIds === []) {
+            return [];
+        }
+
+        $eodStatus = strtoupper((string) ($eodLog->eod_status ?: 'PENDING'));
+        $rawOutcome = strtoupper(trim((string) ($checkin['session_outcome'] ?? '')));
+        $outcome = in_array($rawOutcome, ['COMPLETED', 'PARTIAL', 'CONTINUED', 'NOT_TAKEN', 'CANCELLED'], true)
+            ? $rawOutcome
+            : match ($eodStatus) {
+                'COMPLETED' => 'COMPLETED',
+                'IN_PROCESS' => 'PARTIAL',
+                'NOT_COMPLETED' => 'NOT_TAKEN',
+                default => 'CONTINUED',
+            };
+
+        $dprStatus = $task->monitoringLog?->status?->value ?? 'PENDING';
+        $subFacId = $task->monitoringLog?->substitute_faculty_id ?? $task->substitute_faculty_id;
+        $taughtById = $subFacId !== null ? (int) $subFacId : ($task->faculty_id !== null ? (int) $task->faculty_id : null);
+        $isSubSession = $subFacId !== null && (int) $subFacId !== (int) $task->faculty_id;
+
+        $actualMinutes = $this->resolveActualMinutes($task, $outcome, $dprStatus);
+        $perLecActualMinutes = (int) round($actualMinutes / max(1, count($selectedIds)));
+        $taskDateStr = $task->schedule_date->toDateString();
+
+        $ownerOnUnsortedLeave = $this->isOwnerOnUnsubstitutedLeave($task, $subFacId);
+        $mismatch = in_array($dprStatus, ['NAHI_HUA', 'CHHUTTI'], true)
+            && in_array($outcome, ['COMPLETED', 'PARTIAL', 'CONTINUED'], true);
+
+        $pctDelta = isset($checkin['progress_pct_delta']) && $checkin['progress_pct_delta'] !== null
+            ? max(0, min(100, (int) $checkin['progress_pct_delta']))
+            : ($outcome === 'COMPLETED' ? 100 : ($outcome === 'PARTIAL' ? 50 : ($outcome === 'CONTINUED' ? 25 : 0)));
+
+        $delayReasonCode = isset($checkin['delay_reason_code']) && trim((string) $checkin['delay_reason_code']) !== ''
+            ? strtoupper(trim((string) $checkin['delay_reason_code']))
+            : null;
+        $remainingSubtopic = isset($checkin['remaining_subtopic']) && trim((string) $checkin['remaining_subtopic']) !== ''
+            ? substr(trim((string) $checkin['remaining_subtopic']), 0, 255)
+            : null;
+
+        $targetNo = (int) ($eodLog->dsp_target_lecture_no ?? $plan->lectures->first()->lecture_no);
+        $savedSessions = [];
+
+        DB::transaction(function () use (
+            $plan,
+            $task,
+            $eodLog,
+            $lecById,
+            $selectedIds,
+            $taskDateStr,
+            $taughtById,
+            $isSubSession,
+            $perLecActualMinutes,
+            $outcome,
+            $pctDelta,
+            $remainingSubtopic,
+            $dprStatus,
+            $mismatch,
+            $ownerOnUnsortedLeave,
+            $delayReasonCode,
+            $targetNo,
+            &$savedSessions
+        ): void {
+            // Remove stale lecture links from this same task if teacher changed their selection
+            DspLectureSession::query()
+                ->where('dpr_task_id', $task->id)
+                ->whereNotIn('dsp_lecture_id', $selectedIds)
+                ->delete();
+
+            foreach ($selectedIds as $lecId) {
+                /** @var DspLecture $lec */
+                $lec = $lecById->get($lecId);
+                $plannedEnd = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString() ?? $taskDateStr;
+
+                $matchStatus = match (true) {
+                    $mismatch => 'DPR_MISMATCH',
+                    $ownerOnUnsortedLeave && $outcome === 'NOT_TAKEN' => 'EXCUSED_LEAVE',
+                    $outcome === 'COMPLETED' && ($lec->lecture_no > $targetNo || $taskDateStr < $plannedEnd) => 'AHEAD',
+                    $outcome === 'COMPLETED' && $taskDateStr <= $plannedEnd => 'MATCHED',
+                    $outcome === 'PARTIAL' && $taskDateStr <= $plannedEnd => 'MATCHED',
+                    $outcome === 'CONTINUED' && $taskDateStr <= $plannedEnd => 'MATCHED',
+                    default => 'BEHIND',
+                };
+
+                $sess = DspLectureSession::query()->updateOrCreate(
+                    [
+                        'dpr_task_id' => $task->id,
+                        'dsp_lecture_id' => $lecId,
+                    ],
+                    [
+                        'dsp_plan_id' => $plan->id,
+                        'eod_teaching_log_id' => $eodLog->id,
+                        'schedule_date' => $taskDateStr,
+                        'taught_by_faculty_id' => $taughtById,
+                        'is_substitute_session' => $isSubSession,
+                        'planned_minutes' => max(20, (int) ($lec->planned_minutes ?: $task->duration_minutes ?: 80)),
+                        'actual_minutes' => $perLecActualMinutes,
+                        'session_outcome' => $outcome,
+                        'progress_pct_delta' => $pctDelta,
+                        'remaining_subtopic' => $remainingSubtopic,
+                        'timeline_match_status' => $matchStatus,
+                        'dpr_status_snapshot' => $dprStatus,
+                        'mismatch_flag' => $mismatch,
+                        'delay_reason_code' => $delayReasonCode,
+                        'remarks' => $eodLog->remarks ? substr((string) $eodLog->remarks, 0, 255) : null,
+                    ],
+                );
+                $savedSessions[] = $sess;
+            }
+
+            $this->reaggregateLectures($plan->id, $selectedIds);
+        });
+
+        $this->recomputePlanSchedule($plan->fresh('lectures'));
+
+        if ($mismatch) {
+            $this->notifyAdminsOfMismatch($task, $plan, $dprStatus, $outcome, $actor);
+        }
+
+        return $savedSessions;
+    }
+
+    /**
+     * Keep linked DSP lecture sessions synced whenever Floor Manager logs HELD / NAHI_HUA / CHHUTTI / substitute / out-time.
+     */
+    public function syncFromMonitoringLog(FacultyDprTask $task): void
+    {
+        if (! Schema::hasTable('dsp_lecture_sessions')) {
+            return;
+        }
+
+        $sessions = DspLectureSession::query()->where('dpr_task_id', $task->id)->get();
+        if ($sessions->isEmpty()) {
+            return;
+        }
+
+        $task->loadMissing('monitoringLog');
+        $dprStatus = $task->monitoringLog?->status?->value ?? 'PENDING';
+        $subFacId = $task->monitoringLog?->substitute_faculty_id ?? $task->substitute_faculty_id;
+        $taughtById = $subFacId !== null ? (int) $subFacId : ($task->faculty_id !== null ? (int) $task->faculty_id : null);
+        $isSubSession = $subFacId !== null && (int) $subFacId !== (int) $task->faculty_id;
+
+        $perLecMinutes = (int) round(
+            $this->resolveActualMinutes($task, $sessions->first()->session_outcome, $dprStatus) / max(1, $sessions->count())
+        );
+
+        $affectedByPlan = [];
+        foreach ($sessions as $s) {
+            $mismatch = in_array($dprStatus, ['NAHI_HUA', 'CHHUTTI'], true)
+                && in_array($s->session_outcome, ['COMPLETED', 'PARTIAL', 'CONTINUED'], true);
+            $nextMatch = $mismatch
+                ? 'DPR_MISMATCH'
+                : ($s->timeline_match_status === 'DPR_MISMATCH' ? 'MATCHED' : $s->timeline_match_status);
+
+            $s->update([
+                'dpr_status_snapshot' => $dprStatus,
+                'taught_by_faculty_id' => $taughtById,
+                'is_substitute_session' => $isSubSession,
+                'actual_minutes' => $perLecMinutes,
+                'mismatch_flag' => $mismatch,
+                'timeline_match_status' => $nextMatch,
+            ]);
+            $affectedByPlan[(int) $s->dsp_plan_id][] = (int) $s->dsp_lecture_id;
+        }
+
+        foreach ($affectedByPlan as $planId => $lecIds) {
+            $this->reaggregateLectures($planId, array_values(array_unique($lecIds)));
+            $plan = DspPlan::query()->find($planId);
+            if ($plan !== null) {
+                $this->recomputePlanSchedule($plan);
+            }
+        }
+    }
+
+    /**
+     * Re-aggregate actual start/end dates, sessions, minutes, completion %, and delay_days on DspLecture rows.
+     *
+     * @param  list<int>  $lectureIds
+     */
+    public function reaggregateLectures(int $planId, array $lectureIds): void
+    {
+        if (! Schema::hasColumn('dsp_lectures', 'actual_sessions_count')) {
+            return;
+        }
+
+        $todayStr = now('Asia/Kolkata')->toDateString();
+        $lectures = DspLecture::query()
+            ->where('dsp_plan_id', $planId)
+            ->whereIn('id', $lectureIds)
+            ->get();
+
+        foreach ($lectures as $lec) {
+            $sess = DspLectureSession::query()
+                ->where('dsp_lecture_id', $lec->id)
+                ->orderBy('schedule_date')
+                ->orderBy('id')
+                ->get();
+
+            if ($sess->isEmpty()) {
+                $lec->update([
+                    'status' => 'PENDING',
+                    'actual_start_date' => null,
+                    'actual_end_date' => null,
+                    'actual_sessions_count' => 0,
+                    'actual_minutes_spent' => 0,
+                    'completion_pct' => 0,
+                    'delay_days' => 0,
+                ]);
+                continue;
+            }
+
+            $validSessions = $sess->reject(static fn (DspLectureSession $s): bool => $s->mismatch_flag && $s->dpr_status_snapshot !== 'HELD');
+            $actualStart = $sess->min(static fn (DspLectureSession $s): string => $s->schedule_date->toDateString());
+            $completedSess = $validSessions->where('session_outcome', 'COMPLETED');
+            $isCompleted = $completedSess->isNotEmpty() || (int) $validSessions->sum('progress_pct_delta') >= 100;
+            $actualEnd = $isCompleted
+                ? ($completedSess->max(static fn (DspLectureSession $s): string => $s->schedule_date->toDateString())
+                    ?? $sess->max(static fn (DspLectureSession $s): string => $s->schedule_date->toDateString()))
+                : null;
+
+            $totalPct = $isCompleted ? 100 : min(95, (int) $validSessions->sum('progress_pct_delta'));
+            $actualSessCount = $sess->whereIn('session_outcome', ['COMPLETED', 'PARTIAL', 'CONTINUED'])->count();
+            $actualMinutes = (int) $sess->sum('actual_minutes');
+
+            $plannedEndStr = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString();
+            $delayDays = 0;
+            if ($plannedEndStr !== null) {
+                $compareDate = $actualEnd ?? $todayStr;
+                $delayDays = (int) Carbon::parse($plannedEndStr, 'Asia/Kolkata')
+                    ->diffInDays(Carbon::parse($compareDate, 'Asia/Kolkata'), false);
+                if (! $isCompleted && $delayDays < 0) {
+                    $delayDays = 0;
+                }
+            }
+
+            $latestWithReason = $sess->sortByDesc('id')->first(static fn (DspLectureSession $s): bool => ! empty($s->delay_reason_code));
+
+            $lec->update([
+                'status' => $isCompleted ? 'COMPLETED' : ($actualSessCount > 0 ? 'IN_PROGRESS' : 'PENDING'),
+                'actual_start_date' => $actualStart,
+                'actual_end_date' => $actualEnd,
+                'actual_sessions_count' => $actualSessCount,
+                'actual_minutes_spent' => $actualMinutes,
+                'completion_pct' => $totalPct,
+                'delay_days' => $delayDays,
+                'delay_reason_code' => $latestWithReason?->delay_reason_code,
+                'delay_note' => $latestWithReason?->remaining_subtopic ?? $latestWithReason?->remarks,
+            ]);
+        }
+    }
+
+    /**
+     * Build comprehensive Daily / Weekly Pace / Topic Drift / Mismatch tracking report for /reports & /governance.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildTrackingReport(
+        ?int $campusId = null,
+        ?string $dateFrom = null,
+        ?string $dateTo = null,
+        ?string $batchDisplay = null,
+        ?int $facultyId = null,
+    ): array {
+        if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
+            return [
+                'summary' => [
+                    'active_plans_count' => 0,
+                    'on_track_count' => 0,
+                    'behind_count' => 0,
+                    'completed_count' => 0,
+                    'total_planned_lectures' => 0,
+                    'total_completed_lectures' => 0,
+                    'total_planned_minutes' => 0,
+                    'total_actual_minutes' => 0,
+                    'time_variance_minutes' => 0,
+                    'mismatch_count' => 0,
+                    'pending_change_requests_count' => 0,
+                ],
+                'plans' => [],
+                'weekly_pace' => [],
+                'topics' => [],
+                'mismatches' => [],
+                'batches_list' => [],
+                'delay_reasons' => self::DELAY_REASONS,
+            ];
+        }
+
+        $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
+        $hasNewCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
+
+        $plans = DspPlan::query()
+            ->with([
+                'campus:id,code,name',
+                'lectures',
+                ...($hasPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
+                ...($hasSessTable ? ['sessions.taughtByFaculty:id,faculty_code,name'] : []),
+            ])
+            ->where('status', 'ACTIVE')
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($batchDisplay !== null && $batchDisplay !== '' && $batchDisplay !== 'ALL', fn ($q) => $q->whereRaw('LOWER(batch_display) = ?', [strtolower($batchDisplay)]))
+            ->when($facultyId !== null && $facultyId > 0 && $hasPlanCols, function ($q) use ($facultyId): void {
+                $q->where(function ($fq) use ($facultyId): void {
+                    $fq->where('owner_faculty_id', $facultyId)
+                        ->orWhereHas('sessions', fn ($sq) => $sq->where('taught_by_faculty_id', $facultyId));
+                });
+            })
+            ->orderByDesc('id')
+            ->get();
+
+        $todayStr = now('Asia/Kolkata')->toDateString();
+        $planCards = [];
+        $weeklyBuckets = [];
+        $topicsRows = [];
+        $mismatchRows = [];
+        $batchesSet = [];
+
+        foreach ($plans as $plan) {
+            $batchesSet[$plan->batch_display] = true;
+            $planPlannedMins = 0;
+            $planActualMins = 0;
+            $planCompleted = 0;
+            $planDueCount = 0;
+            $planMaxDelay = 0;
+
+            $sessByLec = $hasSessTable ? $plan->sessions->groupBy('dsp_lecture_id') : collect();
+
+            foreach ($plan->lectures as $lec) {
+                $pStart = ($lec->planned_start_date ?? $lec->planned_date)?->toDateString();
+                $pEnd = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString();
+                $plannedSess = $hasNewCols ? max(1, (int) ($lec->planned_sessions ?: $lec->topic_planned_days ?: 1)) : max(1, (int) ($lec->topic_planned_days ?: 1));
+                $plannedMins = $hasNewCols ? (int) ($lec->planned_minutes ?: ($plannedSess * 80)) : ($plannedSess * 80);
+                $lecSessions = $sessByLec->get($lec->id, collect());
+                $actualSess = $hasNewCols ? (int) $lec->actual_sessions_count : $lecSessions->count();
+                $actualMins = $hasNewCols ? (int) $lec->actual_minutes_spent : (int) $lecSessions->sum('actual_minutes');
+                $status = $hasNewCols ? (string) ($lec->status ?: 'PENDING') : 'PENDING';
+                $delayDays = $hasNewCols ? (int) $lec->delay_days : 0;
+                $lecMismatches = $lecSessions->where('mismatch_flag', true);
+
+                if ($pEnd !== null && $pEnd <= $todayStr) {
+                    $planDueCount++;
+                }
+                if ($status === 'COMPLETED') {
+                    $planCompleted++;
+                }
+                $planPlannedMins += $plannedMins;
+                $planActualMins += $actualMins;
+                if ($delayDays > $planMaxDelay) {
+                    $planMaxDelay = $delayDays;
+                }
+
+                $taughtCodes = $lecSessions
+                    ->map(static fn ($s): ?string => $s->taughtByFaculty?->faculty_code
+                        ? ($s->is_substitute_session ? $s->taughtByFaculty->faculty_code.' (Sub)' : $s->taughtByFaculty->faculty_code)
+                        : null)
+                    ->filter()
+                    ->unique()
+                    ->implode(', ');
+
+                $topicsRows[] = [
+                    'dsp_plan_id' => $plan->id,
+                    'dsp_lecture_id' => $lec->id,
+                    'campus_code' => $plan->campus?->code ?? 'NA',
+                    'batch_display' => $plan->batch_display,
+                    'subject' => $plan->subject,
+                    'plan_title' => $plan->title,
+                    'week_no' => $hasNewCols ? (int) ($lec->week_no ?: 1) : 1,
+                    'lecture_no' => (int) $lec->lecture_no,
+                    'topic_name' => $lec->topic_name,
+                    'subtopic' => $lec->subtopic,
+                    'planned_sessions' => $plannedSess,
+                    'actual_sessions' => $actualSess,
+                    'planned_minutes' => $plannedMins,
+                    'actual_minutes' => $actualMins,
+                    'planned_start_date' => $pStart,
+                    'planned_end_date' => $pEnd,
+                    'actual_start_date' => $hasNewCols ? $lec->actual_start_date?->toDateString() : null,
+                    'actual_end_date' => $hasNewCols ? $lec->actual_end_date?->toDateString() : null,
+                    'completion_pct' => $hasNewCols ? (int) $lec->completion_pct : 0,
+                    'delay_days' => $delayDays,
+                    'status' => $status,
+                    'delay_reason_code' => $hasNewCols ? $lec->delay_reason_code : null,
+                    'delay_reason_label' => ($hasNewCols && $lec->delay_reason_code) ? (self::DELAY_REASONS[$lec->delay_reason_code] ?? $lec->delay_reason_code) : null,
+                    'delay_note' => $hasNewCols ? $lec->delay_note : null,
+                    'mismatch_count' => $lecMismatches->count(),
+                    'taught_by' => $taughtCodes !== '' ? $taughtCodes : '—',
+                ];
+
+                // Weekly Pace aggregation
+                if ($pStart !== null) {
+                    $wkStart = Carbon::parse($pStart, 'Asia/Kolkata')->startOfWeek(Carbon::MONDAY);
+                    $wkEnd = $wkStart->copy()->addDays(5);
+                    $wkKey = "{$plan->id}|{$wkStart->toDateString()}";
+                    if (! isset($weeklyBuckets[$wkKey])) {
+                        $weeklyBuckets[$wkKey] = [
+                            'week_key' => $wkKey,
+                            'week_start' => $wkStart->toDateString(),
+                            'week_end' => $wkEnd->toDateString(),
+                            'week_label' => $wkStart->format('d M').' – '.$wkEnd->format('d M Y'),
+                            'campus_code' => $plan->campus?->code ?? 'NA',
+                            'batch_display' => $plan->batch_display,
+                            'subject' => $plan->subject,
+                            'plan_title' => $plan->title,
+                            'planned_lectures' => 0,
+                            'completed_lectures' => 0,
+                            'planned_sessions' => 0,
+                            'actual_sessions' => 0,
+                            'planned_minutes' => 0,
+                            'actual_minutes' => 0,
+                            'delay_days_max' => 0,
+                            'behind_count' => 0,
+                            'mismatch_count' => 0,
+                        ];
+                    }
+                    $weeklyBuckets[$wkKey]['planned_lectures']++;
+                    if ($status === 'COMPLETED') {
+                        $weeklyBuckets[$wkKey]['completed_lectures']++;
+                    }
+                    $weeklyBuckets[$wkKey]['planned_sessions'] += $plannedSess;
+                    $weeklyBuckets[$wkKey]['actual_sessions'] += $actualSess;
+                    $weeklyBuckets[$wkKey]['planned_minutes'] += $plannedMins;
+                    $weeklyBuckets[$wkKey]['actual_minutes'] += $actualMins;
+                    $weeklyBuckets[$wkKey]['delay_days_max'] = max($weeklyBuckets[$wkKey]['delay_days_max'], $delayDays);
+                    if ($delayDays > 0 || ($pEnd !== null && $pEnd < $todayStr && $status !== 'COMPLETED')) {
+                        $weeklyBuckets[$wkKey]['behind_count']++;
+                    }
+                    $weeklyBuckets[$wkKey]['mismatch_count'] += $lecMismatches->count();
+                }
+
+                foreach ($lecMismatches as $mm) {
+                    $mismatchRows[] = [
+                        'session_id' => $mm->id,
+                        'date' => $mm->schedule_date->toDateString(),
+                        'campus_code' => $plan->campus?->code ?? 'NA',
+                        'batch_display' => $plan->batch_display,
+                        'subject' => $plan->subject,
+                        'lecture_label' => "L{$lec->lecture_no} · {$lec->topic_name}",
+                        'teacher_claim' => $mm->session_outcome,
+                        'dpr_status' => $mm->dpr_status_snapshot,
+                        'taught_by' => $mm->taughtByFaculty?->faculty_code ?? '—',
+                        'remarks' => $mm->remarks,
+                    ];
+                }
+            }
+
+            $totalLecs = $plan->lectures->count();
+            $lagLecs = max(0, $planDueCount - $planCompleted);
+            $planStatus = $planCompleted >= $totalLecs && $totalLecs > 0
+                ? 'COMPLETED'
+                : ($lagLecs === 0 && $planMaxDelay <= 0 ? 'ON_TRACK' : 'BEHIND');
+
+            $planCards[] = [
+                'id' => $plan->id,
+                'campus_code' => $plan->campus?->code ?? 'NA',
+                'batch_display' => $plan->batch_display,
+                'subject' => $plan->subject,
+                'title' => $plan->title,
+                'owner_faculty_name' => $hasPlanCols ? $plan->ownerFaculty?->name : null,
+                'start_date' => $plan->start_date->toDateString(),
+                'target_end_date' => $hasPlanCols ? $plan->target_end_date?->toDateString() : null,
+                'forecast_end_date' => $hasPlanCols ? $plan->forecast_end_date?->toDateString() : null,
+                'total_lectures' => $totalLecs,
+                'due_lectures' => $planDueCount,
+                'completed_lectures' => $planCompleted,
+                'completion_pct' => $totalLecs > 0 ? round(($planCompleted / $totalLecs) * 100, 1) : 0.0,
+                'lag_lectures' => $lagLecs,
+                'max_delay_days' => $planMaxDelay,
+                'planned_minutes' => $planPlannedMins,
+                'actual_minutes' => $planActualMins,
+                'status' => $planStatus,
+            ];
+        }
+
+        $weeklyRows = array_values(array_map(static function (array $w): array {
+            $status = $w['completed_lectures'] >= $w['planned_lectures'] && $w['planned_lectures'] > 0
+                ? 'COMPLETED'
+                : ($w['mismatch_count'] > 0
+                    ? 'MISMATCH'
+                    : ($w['behind_count'] > 0 ? 'BEHIND' : 'ON_TRACK'));
+
+            return array_merge($w, [
+                'time_variance_minutes' => $w['actual_minutes'] - $w['planned_minutes'],
+                'week_status' => $status,
+            ]);
+        }, $weeklyBuckets));
+
+        usort($weeklyRows, static fn (array $a, array $b): int => strcmp($b['week_start'], $a['week_start']));
+        $batchesList = array_keys($batchesSet);
+        sort($batchesList, SORT_NATURAL | SORT_FLAG_CASE);
+
+        $pendingCr = Schema::hasTable('dsp_change_requests')
+            ? DspChangeRequest::query()
+                ->where('status', 'PENDING')
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('plan', fn ($pq) => $pq->where('campus_id', $campusId)))
+                ->count()
+            : 0;
+
+        $colPlans = collect($planCards);
+        $totPlannedMin = (int) $colPlans->sum('planned_minutes');
+        $totActualMin = (int) $colPlans->sum('actual_minutes');
+
+        return [
+            'summary' => [
+                'active_plans_count' => count($planCards),
+                'on_track_count' => $colPlans->where('status', 'ON_TRACK')->count(),
+                'behind_count' => $colPlans->where('status', 'BEHIND')->count(),
+                'completed_count' => $colPlans->where('status', 'COMPLETED')->count(),
+                'total_planned_lectures' => (int) $colPlans->sum('total_lectures'),
+                'total_completed_lectures' => (int) $colPlans->sum('completed_lectures'),
+                'total_planned_minutes' => $totPlannedMin,
+                'total_actual_minutes' => $totActualMin,
+                'time_variance_minutes' => $totActualMin - $totPlannedMin,
+                'mismatch_count' => count($mismatchRows),
+                'pending_change_requests_count' => $pendingCr,
+            ],
+            'plans' => $planCards,
+            'weekly_pace' => $weeklyRows,
+            'topics' => $topicsRows,
+            'mismatches' => $mismatchRows,
+            'batches_list' => $batchesList,
+            'delay_reasons' => self::DELAY_REASONS,
+        ];
+    }
+
+    private function resolveActualMinutes(FacultyDprTask $task, string $outcome, string $dprStatus): int
+    {
+        if (in_array($dprStatus, ['NAHI_HUA', 'CHHUTTI'], true) || in_array($outcome, ['NOT_TAKEN', 'CANCELLED'], true)) {
+            return 0;
+        }
+        $log = $task->monitoringLog;
+        if ($log !== null && $log->actual_in_time !== null && $log->actual_out_time !== null) {
+            $in = Carbon::parse(substr((string) $log->actual_in_time, 0, 5), 'Asia/Kolkata');
+            $out = Carbon::parse(substr((string) $log->actual_out_time, 0, 5), 'Asia/Kolkata');
+            $diff = $in->diffInMinutes($out, false);
+            if ($diff > 0 && $diff <= 360) {
+                return (int) $diff;
+            }
+        }
+
+        return max(0, (int) ($task->duration_minutes ?: 80));
+    }
+
+    private function isOwnerOnUnsubstitutedLeave(FacultyDprTask $task, ?int $subFacId): bool
+    {
+        if ($subFacId !== null || $task->faculty_id === null || ! Schema::hasTable('faculty_leaves')) {
+            return false;
+        }
+        $dStr = $task->schedule_date->toDateString();
+
+        return FacultyLeave::query()
+            ->where('faculty_id', $task->faculty_id)
+            ->where('status', 'APPROVED')
+            ->tap(fn ($q) => DateFilter::range($q, 'leave_date', $dStr, $dStr))
+            ->get()
+            ->contains(fn (FacultyLeave $lv): bool => $lv->overlapsTimeWindow((string) $task->start_time, (string) $task->end_time));
+    }
+
+    private function notifyAdminsOfMismatch(
+        FacultyDprTask $task,
+        DspPlan $plan,
+        string $dprStatus,
+        string $outcome,
+        ?User $actor,
+    ): void {
+        $admins = User::query()
+            ->where('is_active', true)
+            ->where(function ($q) use ($plan): void {
+                $q->where('role', UserRole::ADMIN_HEAD->value)
+                    ->orWhere('is_super_admin', true)
+                    ->orWhere(function ($wq) use ($plan): void {
+                        $wq->where('role', UserRole::SCHEDULER->value)->where('campus_id', $plan->campus_id);
+                    });
+            })
+            ->get();
+
+        foreach ($admins as $admin) {
+            $this->notificationService->notifyChange(
+                faculty: $task->faculty,
+                targetUser: $admin,
+                scheduleDate: $task->schedule_date->toDateString(),
+                eventType: 'DSP_DPR_MISMATCH',
+                eventLabel: 'DSP / DPR Mismatch',
+                title: "Mismatch: {$plan->batch_display} · {$plan->subject}",
+                reason: "Teacher EOD reported {$outcome}, while Floor DPR recorded {$dprStatus}.",
+                changes: [
+                    ['field' => 'Floor DPR', 'old' => '—', 'new' => $dprStatus],
+                    ['field' => 'Teacher EOD', 'old' => '—', 'new' => $outcome],
+                ],
+                actor: $actor,
+                targetUrl: '/reports',
+            );
+        }
+    }
+}

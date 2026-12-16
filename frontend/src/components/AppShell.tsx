@@ -179,6 +179,15 @@ const NAV_ITEMS: NavItem[] = [
     ],
   },
   {
+    href: "/ca",
+    label: "CA / Accounts CL",
+    mobileLabel: "CA",
+    showOnMobileBar: true,
+    group: "Governance & Workflows",
+    icon: <FileText className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
+    permissions: ["ca_payroll_approval"],
+  },
+  {
     href: "/analytics",
     label: "Audit & Imports",
     mobileLabel: "Audit",

@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
-import { ApiError, apiRequest } from "@/lib/api";
+import { ApiError, apiRequest, downloadClNoticePdf } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
@@ -40,6 +40,9 @@ interface DspPlanItem {
   total_lectures: number;
   status: string;
   uploaded_by_name?: string | null;
+  submitted_by_faculty_code?: string | null;
+  submitted_by_faculty_name?: string | null;
+  approved_by_name?: string | null;
 }
 
 interface DspAdherenceItem {
@@ -219,6 +222,28 @@ export default function GovernancePage() {
   const [dspTitle, setDspTitle] = useState("");
   const [dspStartDate, setDspStartDate] = useState(todayIst);
   const [dspRawText, setDspRawText] = useState("");
+  const [calendarDays, setCalendarDays] = useState<
+    Array<{ id: number; calendar_date: string; campus_code: string; day_type: string; title: string }>
+  >([]);
+  const [calDate, setCalDate] = useState(todayIst);
+  const [calType, setCalType] = useState<"HOLIDAY" | "EXAM_DAY" | "EVENT" | "WORKING_OVERRIDE">("HOLIDAY");
+  const [calTitle, setCalTitle] = useState("");
+  const [dspChangeReqs, setDspChangeReqs] = useState<
+    Array<{
+      id: number;
+      campus_code?: string;
+      batch_display?: string;
+      subject?: string;
+      lecture_label?: string | null;
+      faculty_code?: string;
+      faculty_name?: string;
+      request_type: string;
+      requested_extra_sessions: number;
+      reason: string;
+      status: string;
+      created_at?: string;
+    }>
+  >([]);
 
   // Penalties state
   const [penaltyRules, setPenaltyRules] = useState<PenaltyRuleItem[]>([]);
@@ -275,12 +300,37 @@ export default function GovernancePage() {
     setBusy(true);
     try {
       if (tab === "dsp") {
-        const res = await apiRequest<{
-          success: boolean;
-          data: { plans: DspPlanItem[]; adherence: DspAdherenceItem[] };
-        }>("/governance/dsp");
+        const [res, calRes, crRes] = await Promise.all([
+          apiRequest<{
+            success: boolean;
+            data: { plans: DspPlanItem[]; adherence: DspAdherenceItem[] };
+          }>("/governance/dsp"),
+          apiRequest<{
+            success: boolean;
+            data: Array<{ id: number; calendar_date: string; campus_code: string; day_type: string; title: string }>;
+          }>("/governance/calendar-days"),
+          apiRequest<{
+            success: boolean;
+            data: Array<{
+              id: number;
+              campus_code?: string;
+              batch_display?: string;
+              subject?: string;
+              lecture_label?: string | null;
+              faculty_code?: string;
+              faculty_name?: string;
+              request_type: string;
+              requested_extra_sessions: number;
+              reason: string;
+              status: string;
+              created_at?: string;
+            }>;
+          }>("/governance/dsp-change-requests"),
+        ]);
         setDspPlans(res.data.plans || []);
         setDspAdherence(res.data.adherence || []);
+        setCalendarDays(calRes.data || []);
+        setDspChangeReqs(crRes.data || []);
       } else if (tab === "penalties" && canManagePenalties) {
         const res = await apiRequest<{
           success: boolean;
@@ -395,6 +445,36 @@ export default function GovernancePage() {
       await loadActiveTab();
     } catch (err) {
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Archive failed." });
+    }
+  }
+
+  async function handleApproveDsp(planId: number) {
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/approve`, {
+        method: "PUT",
+        body: JSON.stringify({ approval_note: "Approved by Academic Head / Scheduler" }),
+      });
+      setBanner({ type: "ok", text: res.message || "DSP plan approved & activated." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Approve failed." });
+    }
+  }
+
+  async function handleSendMonthToCa() {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/penalties/send-to-ca", {
+        method: "POST",
+        body: JSON.stringify({
+          billing_month: billingMonth,
+          dispatch_notices: dispatchNotices,
+        }),
+      });
+      setBanner({ type: "ok", text: res.message || `Sent ${billingMonth} statements to CA.` });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to send to CA." });
     }
   }
 
@@ -791,6 +871,76 @@ export default function GovernancePage() {
               </form>
             )}
 
+            {dspPlans.some((p) => p.status === "PENDING_APPROVAL") && (
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
+                  <span>
+                    Teacher-Submitted Lecture Plans — Pending Approval (
+                    {dspPlans.filter((p) => p.status === "PENDING_APPROVAL").length})
+                  </span>
+                  <span className="text-[10px] text-[#CCD3D9]">Approve to activate auto-tracking</span>
+                </div>
+                <div className="overflow-x-auto ocs-scroll">
+                  <table className="w-full text-xs text-left tabular-nums">
+                    <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
+                      <tr>
+                        <th className="px-3 py-2">Wing</th>
+                        <th className="px-3 py-2">Batch / Subject</th>
+                        <th className="px-3 py-2">Plan &amp; Start</th>
+                        <th className="px-3 py-2">Submitted By</th>
+                        <th className="px-3 py-2">Lectures</th>
+                        <th className="px-3 py-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {dspPlans
+                        .filter((p) => p.status === "PENDING_APPROVAL")
+                        .map((p) => (
+                          <tr key={p.id}>
+                            <td className="px-3 py-2 font-mono font-bold">{p.campus_code}</td>
+                            <td className="px-3 py-2 font-semibold text-[#010440]">
+                              {p.batch_display} · {p.subject}
+                            </td>
+                            <td className="px-3 py-2">
+                              <div>{p.title}</div>
+                              <div className="text-[10px] text-slate-500 font-mono">
+                                Starts: {p.start_date}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2">
+                              {p.submitted_by_faculty_code
+                                ? `${p.submitted_by_faculty_code} — ${p.submitted_by_faculty_name || ""}`
+                                : p.uploaded_by_name || "Faculty"}
+                            </td>
+                            <td className="px-3 py-2 font-mono">{p.total_lectures}</td>
+                            <td className="px-3 py-2 text-right space-x-1.5 whitespace-nowrap">
+                              {canCreateDsp && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleApproveDsp(p.id)}
+                                    className="px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleArchiveDsp(p.id)}
+                                    className="px-2 py-1 rounded-[4px] border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                  >
+                                    Archive
+                                  </button>
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
             <div className="card-clean rounded-md bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
                 DSP Adherence Overview ({dspAdherence.length})
@@ -830,15 +980,41 @@ export default function GovernancePage() {
                             {row.status} {row.lag_lectures > 0 ? `(-${row.lag_lectures})` : ""}
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
                           {canCreateDsp && (
-                            <button
-                              type="button"
-                              onClick={() => void handleArchiveDsp(row.id)}
-                              className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
-                            >
-                              Archive
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const r = await apiRequest<{ message?: string }>(
+                                      `/governance/dsp/${row.id}/recompute`,
+                                      { method: "POST" }
+                                    );
+                                    setBanner({
+                                      type: "ok",
+                                      text: r.message || "Timeline recomputed.",
+                                    });
+                                    await loadActiveTab();
+                                  } catch (err) {
+                                    setBanner({
+                                      type: "err",
+                                      text: err instanceof ApiError ? err.message : "Recompute failed.",
+                                    });
+                                  }
+                                }}
+                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
+                              >
+                                Sync
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleArchiveDsp(row.id)}
+                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                              >
+                                Archive
+                              </button>
+                            </>
                           )}
                         </td>
                       </tr>
@@ -852,6 +1028,167 @@ export default function GovernancePage() {
                     )}
                   </tbody>
                 </table>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Teacher Revision / Extension Requests Queue */}
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  Teacher Revision Requests ({dspChangeReqs.filter((r) => r.status === "PENDING").length} Pending)
+                </div>
+                <div className="p-3 space-y-2 text-xs max-h-72 overflow-y-auto ocs-scroll">
+                  {dspChangeReqs.length === 0 ? (
+                    <div className="text-slate-500 text-[11px] py-4 text-center">
+                      No revision requests from teachers yet.
+                    </div>
+                  ) : (
+                    dspChangeReqs.map((rq) => (
+                      <div
+                        key={rq.id}
+                        className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#010440]">
+                            {rq.batch_display} · {rq.subject}
+                            {rq.lecture_label ? ` (${rq.lecture_label})` : ""}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded border text-[10px] font-bold bg-white border-slate-200">
+                            {rq.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {rq.faculty_code} · {rq.request_type} (+{rq.requested_extra_sessions}s): {rq.reason}
+                        </div>
+                        {canCreateDsp && rq.status === "PENDING" && (
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiRequest(`/governance/dsp-change-requests/${rq.id}/review`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ decision: "APPROVED" }),
+                                });
+                                setBanner({ type: "ok", text: "Request approved & timeline updated." });
+                                await loadActiveTab();
+                              }}
+                              className="px-2.5 py-1 rounded border-0 bg-[#99A637] text-white text-[11px] font-semibold"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiRequest(`/governance/dsp-change-requests/${rq.id}/review`, {
+                                  method: "POST",
+                                  body: JSON.stringify({ decision: "REJECTED" }),
+                                });
+                                setBanner({ type: "ok", text: "Request rejected." });
+                                await loadActiveTab();
+                              }}
+                              className="px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-800 text-[11px] font-semibold"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Academic Calendar (Holidays & Exam Days) */}
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  Academic Calendar — Holidays &amp; Exam Days ({calendarDays.length})
+                </div>
+                <div className="p-3 space-y-2.5 text-xs">
+                  {canCreateDsp && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!calTitle.trim()) return;
+                        await apiRequest("/governance/calendar-days", {
+                          method: "POST",
+                          body: JSON.stringify({
+                            calendar_date: calDate,
+                            campus_id: dspCampusId || null,
+                            day_type: calType,
+                            title: calTitle.trim(),
+                          }),
+                        });
+                        setCalTitle("");
+                        setBanner({ type: "ok", text: "Calendar day saved & DSP timelines shifted." });
+                        await loadActiveTab();
+                      }}
+                      className="grid grid-cols-1 sm:grid-cols-4 gap-2"
+                    >
+                      <input
+                        type="date"
+                        required
+                        value={calDate}
+                        onChange={(e) => setCalDate(e.target.value)}
+                        className="px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono text-[11px]"
+                      />
+                      <select
+                        value={calType}
+                        onChange={(e) =>
+                          setCalType(e.target.value as "HOLIDAY" | "EXAM_DAY" | "EVENT" | "WORKING_OVERRIDE")
+                        }
+                        className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                      >
+                        <option value="HOLIDAY">Holiday</option>
+                        <option value="EXAM_DAY">Exam Day</option>
+                        <option value="EVENT">Event</option>
+                        <option value="WORKING_OVERRIDE">Working Day</option>
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        value={calTitle}
+                        onChange={(e) => setCalTitle(e.target.value)}
+                        placeholder="Title (e.g. Diwali)"
+                        className="px-2 py-1.5 border border-slate-200 rounded-[4px] text-[11px]"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] text-white text-[11px] font-semibold"
+                      >
+                        + Add Day
+                      </button>
+                    </form>
+                  )}
+                  <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto ocs-scroll">
+                    {calendarDays.map((cd) => (
+                      <div key={cd.id} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                        <div>
+                          <span className="font-mono font-bold text-[#3B4FBF] mr-1.5">
+                            {cd.calendar_date}
+                          </span>
+                          <span className="font-semibold text-[#010440]">{cd.title}</span>
+                          <span className="text-slate-500 ml-1">
+                            ({cd.day_type} · {cd.campus_code})
+                          </span>
+                        </div>
+                        {canCreateDsp && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiRequest(`/governance/calendar-days/${cd.id}`, {
+                                method: "DELETE",
+                              });
+                              await loadActiveTab();
+                            }}
+                            className="text-rose-600 hover:underline text-[10px] font-semibold"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -961,13 +1298,22 @@ export default function GovernancePage() {
                   <p className="text-[11px] text-slate-500">
                     Carries forward previous month remainder (e.g. 17 pts / 9 = <strong>0.5 CL</strong> + <strong>8 pts carry</strong>).
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleGenerateMonthly()}
-                    className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
-                  >
-                    Generate {billingMonth} CL Ledger
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateMonthly()}
+                      className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
+                    >
+                      Generate {billingMonth} Ledger
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSendMonthToCa()}
+                      className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#7d882c] text-white text-xs font-semibold btn-tactile"
+                    >
+                      Send {billingMonth} to CA
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -988,6 +1334,7 @@ export default function GovernancePage() {
                         <th className="px-3 py-2">CL Deducted</th>
                         <th className="px-3 py-2">Closing Carry</th>
                         <th className="px-3 py-2">Notice</th>
+                        <th className="px-3 py-2 text-right">PDF</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1000,7 +1347,16 @@ export default function GovernancePage() {
                           <td className="px-3 py-2 font-mono text-rose-700 font-bold">{l.cl_deducted} CL</td>
                           <td className="px-3 py-2 font-mono">{l.closing_carry_forward_points} pts</td>
                           <td className="px-3 py-2 text-[11px]">
-                            {l.notice_sent_at ? "Sent (CC: Accounts)" : "Pending"}
+                            {l.notice_sent_at ? "Sent (CC: CA)" : "Pending"}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => void downloadClNoticePdf(l.id, l.faculty_code, billingMonth)}
+                              className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold"
+                            >
+                              PDF
+                            </button>
                           </td>
                         </tr>
                       ))}

@@ -147,6 +147,11 @@ final class User extends Authenticatable
         return $this->role === UserRole::SCHEDULER;
     }
 
+    public function isCaAccounts(): bool
+    {
+        return $this->role === UserRole::CA_ACCOUNTS;
+    }
+
     public function wingRestrictedCampusId(): ?int
     {
         if ($this->isSuperAdmin() || $this->isSupportOwner()) {

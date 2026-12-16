@@ -898,18 +898,18 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           </div>
         ) : null}
 
-        {drawerWingTimeSlots.length > 0 && !isUnifiedRoomBreakManager && (
+        {drawerWingTimeSlots.length > 0 && !isBreakSlot && (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-[#4B71BF]">
                 Wing Standard Slots (
                 {meta.campuses.find((c) => c.id === activeCampusId)?.code || "Wing"})
               </span>
               <Link
                 href="/settings"
-                className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
+                className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
               >
-                Configure in Settings →
+                Manage in Settings →
               </Link>
             </div>
             <div className="flex flex-wrap gap-1.5">

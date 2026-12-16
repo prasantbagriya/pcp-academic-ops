@@ -4,6 +4,7 @@ export type UserRole =
   | "BUILDING_INCHARGE"
   | "FLOOR_INCHARGE"
   | "TEACHER"
+  | "CA_ACCOUNTS"
   | "PLATFORM_OWNER";
 
 export interface AssignedBuildingSummary {
@@ -472,15 +473,19 @@ export interface DspProgressMeta {
   batch_display: string;
   subject: string;
   total_lectures: number;
+  target_lecture_id?: number | null;
   target_lecture_no: number;
   target_topic?: string | null;
   target_subtopic?: string | null;
   completed_lecture_no: number;
+  completed_lectures_count?: number;
   lag_lectures: number;
   ahead_lectures: number;
   leaves_shifted_days: number;
   revised_end_date: string;
   adherence_status: "COMPLETED" | "ON_TRACK" | "SLIGHT_LAG" | "BEHIND" | string;
+  selectable_lectures?: DspSelectableLecture[];
+  delay_reasons?: Record<string, string>;
 }
 
 export interface PenaltyEntryItem {
@@ -507,12 +512,24 @@ export interface PenaltyEntryItem {
 export interface PenaltySummary {
   billing_month: string;
   points_per_half_cl: number;
+  penalty_cl_step?: number;
+  carry_forward_enabled?: boolean;
   cycle_day: number;
+  ca_dispatch_day?: number;
   opening_carry_forward_points: number;
   month_fault_points: number;
   gross_points: number;
   projected_cl_deduction: number;
   projected_carry_forward_points: number;
+  monthly_ledger?: {
+    id: number;
+    ca_status: "DRAFT" | "SENT_TO_CA" | "APPROVED" | "RETURNED";
+    sent_to_ca_at: string | null;
+    ca_reviewed_at: string | null;
+    ca_reviewed_by_name: string | null;
+    ca_remarks: string | null;
+    notice_sent_at: string | null;
+  } | null;
   entries: PenaltyEntryItem[];
 }
 
@@ -1053,7 +1070,12 @@ export interface ReportsOverviewData {
       remarks?: string | null;
       eod_status: EodStatus | "NOT_SUBMITTED" | "SUBMITTED" | "PENDING";
       submitted_at: string | null;
+      submitted_at_label?: string | null;
     }>;
+    batch_planned_vs_taken?: BatchPlannedVsTakenReport;
+    daily_dpr_compliance?: DailyDprComplianceReport;
+    penalty_cl_ledger?: CaMonthlyOverview;
+    dsp_tracking?: DspTrackingReport;
     governance_log: Array<{
       record_key: string;
       kind: "RESOLUTION" | "NOTICE";
@@ -1077,6 +1099,330 @@ export interface ReportsOverviewData {
     name: string;
     home_campus_code: string | null;
   }>;
+}
+
+export interface BatchLectureEntry {
+  task_id: number;
+  date: string;
+  time_slot: string;
+  room_no: string;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  substitute_faculty_code: string | null;
+  dpr_status: string;
+  eod_status: string;
+  topic_name: string | null;
+  lecture_no: string | null;
+  mismatch_flag: "HELD_NO_EOD" | "EOD_NOT_HELD" | null;
+}
+
+export interface BatchPlannedVsTakenRow {
+  group_key: string;
+  campus_id: number;
+  campus_code: string;
+  batch_display: string;
+  subject: string;
+  planned_source: "DSP" | "OCS";
+  dsp_plan_id: number | null;
+  dsp_title: string | null;
+  dsp_total_lectures: number;
+  dsp_planned_in_range: number;
+  dsp_target_lecture_no: number;
+  dsp_completed_lecture_no: number;
+  ocs_scheduled_lectures: number;
+  planned_lectures: number;
+  dpr_held_count: number;
+  held_regular_count: number;
+  held_substitute_count: number;
+  dpr_not_held_count: number;
+  dpr_leave_count: number;
+  dpr_pending_count: number;
+  dpr_status_sum: number;
+  dpr_reconciled: boolean;
+  eod_completed_count: number;
+  eod_in_process_count: number;
+  eod_not_completed_count: number;
+  eod_not_submitted_count: number;
+  held_without_eod_count: number;
+  eod_without_held_count: number;
+  status_mismatch_count: number;
+  variance_lectures: number;
+  taken_pct: number;
+  lecture_entries: BatchLectureEntry[];
+}
+
+export interface BatchPlannedVsTakenReport {
+  summary: {
+    batches_count: number;
+    rows_count: number;
+    planned_lectures: number;
+    ocs_scheduled_lectures: number;
+    dpr_held_count: number;
+    dpr_not_held_count: number;
+    dpr_leave_count: number;
+    dpr_pending_count: number;
+    eod_completed_count: number;
+    status_mismatch_count: number;
+    taken_pct: number;
+    all_reconciled: boolean;
+    batches_list: string[];
+  };
+  batches_summary: Array<{
+    batch_display: string;
+    campus_codes: string;
+    subjects_count: number;
+    planned_lectures: number;
+    ocs_scheduled_lectures: number;
+    dpr_held_count: number;
+    dpr_not_held_count: number;
+    dpr_leave_count: number;
+    dpr_pending_count: number;
+    eod_completed_count: number;
+    status_mismatch_count: number;
+    variance_lectures: number;
+    taken_pct: number;
+  }>;
+  rows: BatchPlannedVsTakenRow[];
+}
+
+export type DprComplianceBucket =
+  | "ON_TIME_FILLED"
+  | "LATE_FILLED"
+  | "PARTIAL"
+  | "NOT_FILLED"
+  | "ON_LEAVE";
+
+export interface DailyDprComplianceRow {
+  row_key: string;
+  date: string;
+  faculty_id: number;
+  faculty_code: string | null;
+  faculty_name: string;
+  campus_code: string;
+  expected_count: number;
+  offline_classes_count: number;
+  filled_count: number;
+  missing_count: number;
+  completed_count: number;
+  in_process_count: number;
+  not_completed_count: number;
+  daily_signoff_submitted: boolean;
+  submitted_at: string | null;
+  submitted_at_label: string | null;
+  cutoff_time: string;
+  cutoff_label: string;
+  late_by_minutes: number;
+  filled_pct: number;
+  compliance_bucket: DprComplianceBucket;
+  bucket_label: string;
+}
+
+export interface DailyDprComplianceReport {
+  summary: {
+    cutoff_time: string;
+    cutoff_label: string;
+    total_records: number;
+    active_faculty_days: number;
+    on_time_filled_count: number;
+    late_filled_count: number;
+    partial_count: number;
+    not_filled_count: number;
+    on_leave_count: number;
+    compliance_rate_pct: number;
+    filled_any_rate_pct: number;
+    available_dates: string[];
+  };
+  rows: DailyDprComplianceRow[];
+}
+
+export interface DspSelectableLecture {
+  id: number;
+  lecture_no: number;
+  week_no: number;
+  topic_name: string;
+  subtopic: string | null;
+  planned_sessions: number;
+  planned_minutes: number;
+  completion_pct: number;
+  status: string;
+  planned_start_date: string | null;
+  planned_end_date: string | null;
+}
+
+export interface DspTrackingPlanCard {
+  id: number;
+  campus_code: string;
+  batch_display: string;
+  subject: string;
+  title: string;
+  owner_faculty_name: string | null;
+  start_date: string;
+  target_end_date: string | null;
+  forecast_end_date: string | null;
+  total_lectures: number;
+  due_lectures: number;
+  completed_lectures: number;
+  completion_pct: number;
+  lag_lectures: number;
+  max_delay_days: number;
+  planned_minutes: number;
+  actual_minutes: number;
+  status: "COMPLETED" | "ON_TRACK" | "BEHIND";
+}
+
+export interface DspWeeklyPaceRow {
+  week_key: string;
+  week_start: string;
+  week_end: string;
+  week_label: string;
+  campus_code: string;
+  batch_display: string;
+  subject: string;
+  plan_title: string;
+  planned_lectures: number;
+  completed_lectures: number;
+  planned_sessions: number;
+  actual_sessions: number;
+  planned_minutes: number;
+  actual_minutes: number;
+  time_variance_minutes: number;
+  delay_days_max: number;
+  behind_count: number;
+  mismatch_count: number;
+  week_status: "COMPLETED" | "ON_TRACK" | "BEHIND" | "MISMATCH";
+}
+
+export interface DspTopicDriftRow {
+  dsp_plan_id: number;
+  dsp_lecture_id: number;
+  campus_code: string;
+  batch_display: string;
+  subject: string;
+  plan_title: string;
+  week_no: number;
+  lecture_no: number;
+  topic_name: string;
+  subtopic: string | null;
+  planned_sessions: number;
+  actual_sessions: number;
+  planned_minutes: number;
+  actual_minutes: number;
+  planned_start_date: string | null;
+  planned_end_date: string | null;
+  actual_start_date: string | null;
+  actual_end_date: string | null;
+  completion_pct: number;
+  delay_days: number;
+  status: string;
+  delay_reason_code: string | null;
+  delay_reason_label: string | null;
+  delay_note: string | null;
+  mismatch_count: number;
+  taught_by: string;
+}
+
+export interface DspMismatchRow {
+  session_id: number;
+  date: string;
+  campus_code: string;
+  batch_display: string;
+  subject: string;
+  lecture_label: string;
+  teacher_claim: string;
+  dpr_status: string | null;
+  taught_by: string;
+  remarks: string | null;
+}
+
+export interface DspTrackingReport {
+  summary: {
+    active_plans_count: number;
+    on_track_count: number;
+    behind_count: number;
+    completed_count: number;
+    total_planned_lectures: number;
+    total_completed_lectures: number;
+    total_planned_minutes: number;
+    total_actual_minutes: number;
+    time_variance_minutes: number;
+    mismatch_count: number;
+    pending_change_requests_count: number;
+  };
+  plans: DspTrackingPlanCard[];
+  weekly_pace: DspWeeklyPaceRow[];
+  topics: DspTopicDriftRow[];
+  mismatches: DspMismatchRow[];
+  batches_list: string[];
+  delay_reasons: Record<string, string>;
+}
+
+export interface CaLedgerFaultEntry {
+  id: number;
+  entry_date: string;
+  rule_code: string;
+  rule_name: string;
+  source: string;
+  points: number;
+  quantity: number;
+  total_points: number;
+  status: string;
+  reason: string | null;
+  waived_reason: string | null;
+}
+
+export interface CaMonthlyLedgerRow {
+  id: number;
+  faculty_id: number;
+  faculty_code: string | null;
+  emp_code: string | null;
+  faculty_name: string;
+  department: string;
+  campus_id: number | null;
+  campus_code: string;
+  billing_month: string;
+  opening_carry_forward_points: number;
+  month_fault_points: number;
+  gross_points: number;
+  points_per_half_cl: number;
+  half_cl_units: number;
+  cl_deducted: number;
+  closing_carry_forward_points: number;
+  reasons_summary: string;
+  entries_count: number;
+  active_entries_count: number;
+  ca_status: "DRAFT" | "SENT_TO_CA" | "APPROVED" | "RETURNED";
+  sent_to_ca_at: string | null;
+  sent_to_ca_by_name: string | null;
+  ca_reviewed_at: string | null;
+  ca_reviewed_by_name: string | null;
+  ca_remarks: string | null;
+  custom_ah_note: string | null;
+  notice_sent_at: string | null;
+  entries: CaLedgerFaultEntry[];
+}
+
+export interface CaMonthlyOverview {
+  billing_month: string;
+  summary: {
+    total_faculty: number;
+    total_opening_carry: number;
+    total_month_fault_points: number;
+    total_gross_points: number;
+    total_cl_deducted: number;
+    total_closing_carry: number;
+    draft_count: number;
+    sent_to_ca_count: number;
+    approved_count: number;
+    returned_count: number;
+    points_per_half_cl: number;
+    cl_step: number;
+    carry_forward_enabled: boolean;
+    ca_dispatch_day: number;
+    ca_dispatch_time: string;
+    auto_send_ca_enabled: boolean;
+    available_months: string[];
+  };
+  rows: CaMonthlyLedgerRow[];
 }
 
 export interface WingPolicyOverride {
@@ -1112,9 +1458,21 @@ export interface OperationalPolicySettings {
   weekly_flag_require_both: boolean;
   floor_submission_window_minutes: number;
   daily_publish_time?: string;
+  eod_on_time_cutoff?: string;
   auto_publish_enabled?: boolean;
   penalty_points_per_half_cl?: number;
+  penalty_cl_step?: number;
+  penalty_carry_forward_enabled?: boolean;
   penalty_cycle_day?: number;
+  ca_dispatch_day?: number;
+  ca_dispatch_time?: string;
+  auto_send_ca_enabled?: boolean;
+  dsp_slip_alert_lectures?: number;
+  dsp_slip_alert_days?: number;
+  dsp_require_delay_reason?: boolean;
+  dsp_auto_shift_holiday?: boolean;
+  dsp_auto_shift_leave?: boolean;
+  dsp_penalize_unexcused_lag?: boolean;
   show_emp_in_pdf?: boolean;
   require_room_to_publish?: boolean;
   updated_at?: string | null;

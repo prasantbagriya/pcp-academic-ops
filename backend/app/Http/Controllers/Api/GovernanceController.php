@@ -62,10 +62,17 @@ final class GovernanceController extends Controller
         $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
 
+        $hasDspApprovalCols = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
         $plans = DspPlan::query()
-            ->with(['campus:id,code,name', 'uploadedBy:id,name', 'lectures'])
+            ->with([
+                'campus:id,code,name',
+                'uploadedBy:id,name',
+                'lectures',
+                ...($hasDspApprovalCols ? ['submittedByFaculty:id,faculty_code,name', 'approvedBy:id,name'] : []),
+            ])
             ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
-            ->when(in_array($statusFilter, ['ACTIVE', 'ARCHIVED'], true), fn ($q) => $q->where('status', $statusFilter))
+            ->when(in_array($statusFilter, ['ACTIVE', 'ARCHIVED', 'PENDING_APPROVAL'], true), fn ($q) => $q->where('status', $statusFilter))
+            ->orderByRaw("CASE status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'ACTIVE' THEN 1 ELSE 2 END")
             ->orderByDesc('id')
             ->limit(100)
             ->get();
@@ -89,6 +96,11 @@ final class GovernanceController extends Controller
                     'total_planned_days' => $p->total_planned_days,
                     'status' => $p->status,
                     'uploaded_by_name' => $p->uploadedBy?->name,
+                    'submitted_by_faculty_code' => $hasDspApprovalCols ? $p->submittedByFaculty?->faculty_code : null,
+                    'submitted_by_faculty_name' => $hasDspApprovalCols ? $p->submittedByFaculty?->name : null,
+                    'approved_by_name' => $hasDspApprovalCols ? $p->approvedBy?->name : null,
+                    'approved_at' => $hasDspApprovalCols ? $p->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($p->approved_at ? ' IST' : '') : null,
+                    'approval_note' => $hasDspApprovalCols ? $p->approval_note : null,
                     'lectures' => $p->lectures->map(static fn ($l): array => [
                         'id' => $l->id,
                         'lecture_no' => $l->lecture_no,
@@ -131,12 +143,18 @@ final class GovernanceController extends Controller
             'subject' => ['required', 'string', 'max:80'],
             'title' => ['required', 'string', 'max:160'],
             'start_date' => ['required', 'date_format:Y-m-d'],
+            'target_end_date' => ['nullable', 'date_format:Y-m-d'],
+            'default_minutes_per_lecture' => ['nullable', 'integer', 'min:20', 'max:240'],
+            'owner_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'raw_text' => ['nullable', 'string', 'max:50000'],
             'lectures' => ['nullable', 'array'],
             'lectures.*.lecture_no' => ['required_with:lectures', 'integer', 'min:1', 'max:2000'],
+            'lectures.*.week_no' => ['nullable', 'integer', 'min:1', 'max:104'],
             'lectures.*.topic_name' => ['required_with:lectures', 'string', 'max:160'],
             'lectures.*.subtopic' => ['nullable', 'string', 'max:255'],
             'lectures.*.topic_planned_days' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'lectures.*.planned_sessions' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'lectures.*.planned_minutes' => ['nullable', 'integer', 'min:20', 'max:600'],
         ]);
 
         $wingCampusId = $user->wingRestrictedCampusId();
@@ -167,6 +185,11 @@ final class GovernanceController extends Controller
             startDate: $data['start_date'],
             lectures: $lectures,
             actorUserId: $user->id,
+            status: 'ACTIVE',
+            submittedByFacultyId: null,
+            ownerFacultyId: isset($data['owner_faculty_id']) ? (int) $data['owner_faculty_id'] : null,
+            defaultMinutesPerLecture: (int) ($data['default_minutes_per_lecture'] ?? 80),
+            targetEndDate: $data['target_end_date'] ?? null,
         );
 
         return response()->json([
@@ -174,6 +197,92 @@ final class GovernanceController extends Controller
             'message' => "DSP plan created with {$plan->total_lectures} lecture(s).",
             'data' => $plan->load(['campus:id,code,name', 'lectures']),
         ], 201);
+    }
+
+    public function approveDsp(Request $request, DspPlan $plan): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can approve DSP plans only for their assigned wing.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'approval_note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $updates = ['status' => 'ACTIVE'];
+        if (Schema::hasColumn('dsp_plans', 'approved_by_user_id')) {
+            $updates['approved_by_user_id'] = $user->id;
+            $updates['approved_at'] = now();
+            $updates['approval_note'] = isset($data['approval_note']) ? trim((string) $data['approval_note']) : null;
+        }
+        $plan->update($updates);
+
+        if (Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id') && $plan->submitted_by_faculty_id) {
+            $subFac = Faculty::query()->with('user')->find($plan->submitted_by_faculty_id);
+            if ($subFac !== null) {
+                $this->notificationService->notifyChange(
+                    faculty: $subFac,
+                    targetUser: $subFac->user,
+                    scheduleDate: $plan->start_date->toDateString(),
+                    eventType: 'DSP_PLAN_APPROVED',
+                    eventLabel: 'DSP Approved',
+                    title: "Lecture Plan Approved: {$plan->batch_display} · {$plan->subject}",
+                    reason: $plan->approval_note ?: "Your submitted DSP '{$plan->title}' is now ACTIVE.",
+                    changes: [
+                        ['field' => 'Status', 'old' => 'PENDING_APPROVAL', 'new' => 'ACTIVE'],
+                        ['field' => 'Lectures', 'old' => '—', 'new' => "{$plan->total_lectures} lectures"],
+                    ],
+                    actor: $user,
+                    targetUrl: '/teacher',
+                );
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "DSP plan '{$plan->title}' approved & activated.",
+            'data' => $plan->fresh(['campus:id,code,name', 'lectures']),
+        ]);
+    }
+
+    public function sendMonthlyToCa(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! PenaltyLedgerService::canManagePenalties($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can send monthly CL statements to CA.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'billing_month' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'dispatch_notices' => ['sometimes', 'boolean'],
+            'custom_ah_note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $campusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null);
+
+        $result = $this->penaltyService->dispatchMonthToCa(
+            billingMonth: $data['billing_month'],
+            actor: $user,
+            campusId: $campusId,
+            dispatchNotices: (bool) ($data['dispatch_notices'] ?? true),
+            customAhNote: $data['custom_ah_note'] ?? null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Sent {$result['dispatched_count']} CL deduction statement(s) for {$result['billing_month']} to CA / Accounts ({$result['ca_users_notified']} CA user(s) notified).",
+            'data' => $result,
+        ]);
     }
 
     public function archiveDsp(Request $request, DspPlan $plan): JsonResponse
@@ -192,6 +301,205 @@ final class GovernanceController extends Controller
             'success' => true,
             'message' => 'DSP plan archived safely (historical logs preserved).',
             'data' => $plan->fresh(),
+        ]);
+    }
+
+    public function dspTracking(Request $request): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => app(\App\Services\DspTrackingEngineService::class)->buildTrackingReport(
+                campusId: $wingCampusId ?? $requestedCampusId,
+                dateFrom: $request->query('date_from') ? (string) $request->query('date_from') : null,
+                dateTo: $request->query('date_to') ? (string) $request->query('date_to') : null,
+                batchDisplay: $request->query('batch_display') ? (string) $request->query('batch_display') : null,
+                facultyId: $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null,
+            ),
+        ]);
+    }
+
+    public function recomputeDsp(Request $request, DspPlan $plan): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $fresh = app(\App\Services\DspTrackingEngineService::class)->recomputePlanSchedule($plan);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Recomputed timeline for '{$fresh->title}' using live OCS sessions & holidays.",
+            'data' => $fresh,
+        ]);
+    }
+
+    public function indexCalendarDays(Request $request): JsonResponse
+    {
+        if (! Schema::hasTable('academic_calendar_days')) {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $days = \App\Models\AcademicCalendarDay::query()
+            ->with('campus:id,code,name')
+            ->when($wingCampusId !== null, fn ($q) => $q->where(function ($wq) use ($wingCampusId): void {
+                $wq->whereNull('campus_id')->orWhere('campus_id', $wingCampusId);
+            }))
+            ->orderByDesc('calendar_date')
+            ->limit(150)
+            ->get()
+            ->map(static fn ($d): array => [
+                'id' => $d->id,
+                'calendar_date' => $d->calendar_date->toDateString(),
+                'campus_id' => $d->campus_id,
+                'campus_code' => $d->campus?->code ?? 'ALL WINGS',
+                'day_type' => $d->day_type,
+                'title' => $d->title,
+            ])->values()->all();
+
+        return response()->json(['success' => true, 'data' => $days]);
+    }
+
+    public function storeCalendarDay(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'calendar_date' => ['required', 'date_format:Y-m-d'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'day_type' => ['required', 'string', Rule::in(['HOLIDAY', 'EXAM_DAY', 'EVENT', 'WORKING_OVERRIDE'])],
+            'title' => ['required', 'string', 'max:160'],
+        ]);
+
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (! isset($data['campus_id']) || (int) $data['campus_id'] !== $wingCampusId)) {
+            return response()->json(['success' => false, 'message' => 'Wing Admin can add calendar days only for their wing.'], 403);
+        }
+
+        $day = \App\Models\AcademicCalendarDay::query()->create([
+            'calendar_date' => $data['calendar_date'],
+            'campus_id' => $data['campus_id'] ?? null,
+            'day_type' => $data['day_type'],
+            'title' => trim($data['title']),
+            'created_by_user_id' => $user->id,
+        ]);
+
+        // Recompute affected active DSP plans so timelines shift immediately
+        $engine = app(\App\Services\DspTrackingEngineService::class);
+        DspPlan::query()
+            ->where('status', 'ACTIVE')
+            ->when($day->campus_id !== null, fn ($q) => $q->where('campus_id', $day->campus_id))
+            ->get()
+            ->each(fn (DspPlan $p) => $engine->recomputePlanSchedule($p));
+
+        return response()->json([
+            'success' => true,
+            'message' => "Calendar day '{$day->title}' saved & active DSP timelines adjusted.",
+            'data' => $day,
+        ], 201);
+    }
+
+    public function destroyCalendarDay(Request $request, \App\Models\AcademicCalendarDay $calendarDay): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $calendarDay->campus_id !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $cid = $calendarDay->campus_id;
+        $calendarDay->delete();
+
+        $engine = app(\App\Services\DspTrackingEngineService::class);
+        DspPlan::query()
+            ->where('status', 'ACTIVE')
+            ->when($cid !== null, fn ($q) => $q->where('campus_id', $cid))
+            ->get()
+            ->each(fn (DspPlan $p) => $engine->recomputePlanSchedule($p));
+
+        return response()->json(['success' => true, 'message' => 'Calendar day removed & timelines updated.']);
+    }
+
+    public function indexDspChangeRequests(Request $request): JsonResponse
+    {
+        if (! Schema::hasTable('dsp_change_requests')) {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $rows = \App\Models\DspChangeRequest::query()
+            ->with(['plan.campus:id,code', 'lecture:id,lecture_no,topic_name', 'requestedByFaculty:id,faculty_code,name', 'reviewedBy:id,name'])
+            ->when($wingCampusId !== null, fn ($q) => $q->whereHas('plan', fn ($pq) => $pq->where('campus_id', $wingCampusId)))
+            ->orderByRaw("CASE status WHEN 'PENDING' THEN 0 ELSE 1 END")
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get()
+            ->map(static fn ($cr): array => [
+                'id' => $cr->id,
+                'dsp_plan_id' => $cr->dsp_plan_id,
+                'campus_code' => $cr->plan?->campus?->code,
+                'batch_display' => $cr->plan?->batch_display,
+                'subject' => $cr->plan?->subject,
+                'plan_title' => $cr->plan?->title,
+                'lecture_label' => $cr->lecture ? "L{$cr->lecture->lecture_no} · {$cr->lecture->topic_name}" : null,
+                'faculty_code' => $cr->requestedByFaculty?->faculty_code,
+                'faculty_name' => $cr->requestedByFaculty?->name,
+                'request_type' => $cr->request_type,
+                'requested_extra_sessions' => $cr->requested_extra_sessions,
+                'reason' => $cr->reason,
+                'status' => $cr->status,
+                'reviewed_by_name' => $cr->reviewedBy?->name,
+                'review_note' => $cr->review_note,
+                'created_at' => $cr->created_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+            ])->values()->all();
+
+        return response()->json(['success' => true, 'data' => $rows]);
+    }
+
+    public function reviewDspChangeRequest(Request $request, \App\Models\DspChangeRequest $changeRequest): JsonResponse
+    {
+        $user = $request->user();
+        $changeRequest->loadMissing(['plan', 'lecture']);
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) ($changeRequest->plan?->campus_id ?? 0) !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $data = $request->validate([
+            'decision' => ['required', 'string', Rule::in(['APPROVED', 'REJECTED'])],
+            'review_note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $changeRequest->update([
+            'status' => $data['decision'],
+            'reviewed_by_user_id' => $user->id,
+            'reviewed_at' => now(),
+            'review_note' => $data['review_note'] ?? null,
+        ]);
+
+        if ($data['decision'] === 'APPROVED' && $changeRequest->request_type === 'EXTENSION' && $changeRequest->lecture !== null) {
+            $extra = max(1, (int) $changeRequest->requested_extra_sessions);
+            $nextSess = max(1, (int) ($changeRequest->lecture->planned_sessions ?: $changeRequest->lecture->topic_planned_days ?: 1)) + $extra;
+            $changeRequest->lecture->update([
+                'planned_sessions' => $nextSess,
+                'topic_planned_days' => $nextSess,
+            ]);
+            if ($changeRequest->plan !== null) {
+                app(\App\Services\DspTrackingEngineService::class)->recomputePlanSchedule($changeRequest->plan);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $data['decision'] === 'APPROVED'
+                ? 'Revision request approved & Master Plan timeline updated.'
+                : 'Revision request rejected.',
+            'data' => $changeRequest->fresh(),
         ]);
     }
 

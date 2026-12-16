@@ -100,6 +100,12 @@ final class PermissionCatalog
                 'category' => 'Administration',
                 'description' => 'Add or remove users, assign roles, and configure module access permissions.',
             ],
+            [
+                'key' => 'ca_payroll_approval',
+                'label' => 'CA / Accounts CL & Payroll Approval',
+                'category' => 'Payroll & Accounts',
+                'description' => 'Review monthly teacher penalty-to-CL deduction statements, download PDF notices, and approve or return monthly payroll deductions.',
+            ],
         ];
     }
 
@@ -141,6 +147,9 @@ final class PermissionCatalog
                 'resolutions_self',
                 'notices_self',
                 'reports_self',
+            ],
+            UserRole::CA_ACCOUNTS => [
+                'ca_payroll_approval',
             ],
             UserRole::PLATFORM_OWNER => [
                 'support_owner_panel',

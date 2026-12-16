@@ -64,9 +64,21 @@ final class SettingsAndGovernanceController extends Controller
             'weekly_flag_require_both' => ['sometimes', 'boolean'],
             'floor_submission_window_minutes' => ['sometimes', 'integer', 'min:5', 'max:120'],
             'daily_publish_time' => ['sometimes', 'date_format:H:i'],
+            'eod_on_time_cutoff' => ['sometimes', 'date_format:H:i'],
             'auto_publish_enabled' => ['sometimes', 'boolean'],
             'penalty_points_per_half_cl' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            'penalty_cl_step' => ['sometimes', 'numeric', 'min:0.25', 'max:5'],
+            'penalty_carry_forward_enabled' => ['sometimes', 'boolean'],
             'penalty_cycle_day' => ['sometimes', 'integer', 'min:1', 'max:28'],
+            'ca_dispatch_day' => ['sometimes', 'integer', 'min:1', 'max:28'],
+            'ca_dispatch_time' => ['sometimes', 'date_format:H:i'],
+            'auto_send_ca_enabled' => ['sometimes', 'boolean'],
+            'dsp_slip_alert_lectures' => ['sometimes', 'integer', 'min:1', 'max:20'],
+            'dsp_slip_alert_days' => ['sometimes', 'integer', 'min:1', 'max:30'],
+            'dsp_require_delay_reason' => ['sometimes', 'boolean'],
+            'dsp_auto_shift_holiday' => ['sometimes', 'boolean'],
+            'dsp_auto_shift_leave' => ['sometimes', 'boolean'],
+            'dsp_penalize_unexcused_lag' => ['sometimes', 'boolean'],
             'show_emp_in_pdf' => ['sometimes', 'boolean'],
             'require_room_to_publish' => ['sometimes', 'boolean'],
             'wing_policies' => ['sometimes', 'array'],
@@ -124,15 +136,75 @@ final class SettingsAndGovernanceController extends Controller
                 'daily_publish_time' => array_key_exists('daily_publish_time', $data)
                     ? (string) $data['daily_publish_time']
                     : ($policy->daily_publish_time ?? '18:00'),
+                'eod_on_time_cutoff' => Schema::hasColumn('operational_policies', 'eod_on_time_cutoff')
+                    ? (array_key_exists('eod_on_time_cutoff', $data)
+                        ? (string) $data['eod_on_time_cutoff']
+                        : ($policy->eod_on_time_cutoff ?? '23:59'))
+                    : ($policy->eod_on_time_cutoff ?? '23:59'),
                 'auto_publish_enabled' => array_key_exists('auto_publish_enabled', $data)
                     ? filter_var($data['auto_publish_enabled'], FILTER_VALIDATE_BOOLEAN)
                     : ($policy->auto_publish_enabled ?? true),
                 'penalty_points_per_half_cl' => array_key_exists('penalty_points_per_half_cl', $data)
                     ? (int) $data['penalty_points_per_half_cl']
                     : ($policy->penalty_points_per_half_cl ?? 9),
+                'penalty_cl_step' => Schema::hasColumn('operational_policies', 'penalty_cl_step')
+                    ? (array_key_exists('penalty_cl_step', $data)
+                        ? round((float) $data['penalty_cl_step'], 2)
+                        : (float) ($policy->penalty_cl_step ?? 0.50))
+                    : 0.50,
+                'penalty_carry_forward_enabled' => Schema::hasColumn('operational_policies', 'penalty_carry_forward_enabled')
+                    ? (array_key_exists('penalty_carry_forward_enabled', $data)
+                        ? filter_var($data['penalty_carry_forward_enabled'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->penalty_carry_forward_enabled ?? true))
+                    : true,
                 'penalty_cycle_day' => array_key_exists('penalty_cycle_day', $data)
                     ? (int) $data['penalty_cycle_day']
                     : ($policy->penalty_cycle_day ?? 10),
+                'ca_dispatch_day' => Schema::hasColumn('operational_policies', 'ca_dispatch_day')
+                    ? (array_key_exists('ca_dispatch_day', $data)
+                        ? (int) $data['ca_dispatch_day']
+                        : (int) ($policy->ca_dispatch_day ?? 1))
+                    : 1,
+                'ca_dispatch_time' => Schema::hasColumn('operational_policies', 'ca_dispatch_time')
+                    ? (array_key_exists('ca_dispatch_time', $data)
+                        ? (string) $data['ca_dispatch_time']
+                        : (string) ($policy->ca_dispatch_time ?? '09:00'))
+                    : '09:00',
+                'auto_send_ca_enabled' => Schema::hasColumn('operational_policies', 'auto_send_ca_enabled')
+                    ? (array_key_exists('auto_send_ca_enabled', $data)
+                        ? filter_var($data['auto_send_ca_enabled'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->auto_send_ca_enabled ?? true))
+                    : true,
+                'dsp_slip_alert_lectures' => Schema::hasColumn('operational_policies', 'dsp_slip_alert_lectures')
+                    ? (array_key_exists('dsp_slip_alert_lectures', $data)
+                        ? (int) $data['dsp_slip_alert_lectures']
+                        : (int) ($policy->dsp_slip_alert_lectures ?? 2))
+                    : 2,
+                'dsp_slip_alert_days' => Schema::hasColumn('operational_policies', 'dsp_slip_alert_days')
+                    ? (array_key_exists('dsp_slip_alert_days', $data)
+                        ? (int) $data['dsp_slip_alert_days']
+                        : (int) ($policy->dsp_slip_alert_days ?? 2))
+                    : 2,
+                'dsp_require_delay_reason' => Schema::hasColumn('operational_policies', 'dsp_require_delay_reason')
+                    ? (array_key_exists('dsp_require_delay_reason', $data)
+                        ? filter_var($data['dsp_require_delay_reason'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->dsp_require_delay_reason ?? true))
+                    : true,
+                'dsp_auto_shift_holiday' => Schema::hasColumn('operational_policies', 'dsp_auto_shift_holiday')
+                    ? (array_key_exists('dsp_auto_shift_holiday', $data)
+                        ? filter_var($data['dsp_auto_shift_holiday'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->dsp_auto_shift_holiday ?? true))
+                    : true,
+                'dsp_auto_shift_leave' => Schema::hasColumn('operational_policies', 'dsp_auto_shift_leave')
+                    ? (array_key_exists('dsp_auto_shift_leave', $data)
+                        ? filter_var($data['dsp_auto_shift_leave'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->dsp_auto_shift_leave ?? true))
+                    : true,
+                'dsp_penalize_unexcused_lag' => Schema::hasColumn('operational_policies', 'dsp_penalize_unexcused_lag')
+                    ? (array_key_exists('dsp_penalize_unexcused_lag', $data)
+                        ? filter_var($data['dsp_penalize_unexcused_lag'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->dsp_penalize_unexcused_lag ?? false))
+                    : false,
                 'show_emp_in_pdf' => array_key_exists('show_emp_in_pdf', $data)
                     ? filter_var($data['show_emp_in_pdf'], FILTER_VALIDATE_BOOLEAN)
                     : (bool) ($policy->show_emp_in_pdf ?? false),
@@ -408,6 +480,18 @@ final class SettingsAndGovernanceController extends Controller
             ->all();
 
         return array_merge($policy->toArray(), [
+            'eod_on_time_cutoff' => $policy->eod_on_time_cutoff ?? '23:59',
+            'penalty_cl_step' => (float) ($policy->penalty_cl_step ?? 0.50),
+            'penalty_carry_forward_enabled' => (bool) ($policy->penalty_carry_forward_enabled ?? true),
+            'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),
+            'ca_dispatch_time' => (string) ($policy->ca_dispatch_time ?? '09:00'),
+            'auto_send_ca_enabled' => (bool) ($policy->auto_send_ca_enabled ?? true),
+            'dsp_slip_alert_lectures' => (int) ($policy->dsp_slip_alert_lectures ?? 2),
+            'dsp_slip_alert_days' => (int) ($policy->dsp_slip_alert_days ?? 2),
+            'dsp_require_delay_reason' => (bool) ($policy->dsp_require_delay_reason ?? true),
+            'dsp_auto_shift_holiday' => (bool) ($policy->dsp_auto_shift_holiday ?? true),
+            'dsp_auto_shift_leave' => (bool) ($policy->dsp_auto_shift_leave ?? true),
+            'dsp_penalize_unexcused_lag' => (bool) ($policy->dsp_penalize_unexcused_lag ?? false),
             'updated_by' => $policy->updatedBy ? [
                 'id' => $policy->updatedBy->id,
                 'name' => $policy->updatedBy->name,

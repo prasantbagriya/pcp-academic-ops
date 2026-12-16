@@ -196,6 +196,18 @@ final class ReportController extends Controller
             'yearly' => $tables['yearly_summary'],
             'subject_summary', 'subjects' => $tables['subject_summary'] ?? [],
             'batch_summary', 'batches' => $tables['batch_summary'] ?? [],
+            'batch_planned_vs_taken', 'planned_vs_taken', 'batch_lectures' => $this->flattenBatchPlannedVsTakenForCsv(
+                $tables['batch_planned_vs_taken'] ?? [],
+                trim((string) $request->query('batch_display', '')),
+            ),
+            'daily_dpr_compliance', 'dpr_compliance' => $this->flattenDailyDprComplianceForCsv(
+                $tables['daily_dpr_compliance'] ?? [],
+                trim((string) $request->query('compliance_date', '')),
+                strtoupper(trim((string) $request->query('bucket', ''))),
+            ),
+            'penalty_cl_ledger', 'cl_ledger' => $this->flattenPenaltyClLedgerForCsv($tables['penalty_cl_ledger'] ?? []),
+            'dsp_weekly_pace' => $tables['dsp_tracking']['weekly_pace'] ?? [],
+            'dsp_topic_drift' => $tables['dsp_tracking']['topics'] ?? [],
             'room_utilization', 'rooms' => array_map(
                 static fn (array $r): array => [
                     'campus_code' => $r['campus_code'],
@@ -433,6 +445,119 @@ final class ReportController extends Controller
                 'scheduled_minutes' => $room['scheduled_minutes'] ?? 0,
                 'credited_minutes' => $room['credited_minutes'] ?? 0,
                 'utilization_pct' => $room['utilization_pct'] ?? 0,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, mixed>  $report
+     * @return list<array<string, mixed>>
+     */
+    private function flattenBatchPlannedVsTakenForCsv(array $report, string $batchFilter): array
+    {
+        $rows = [];
+        $needle = strtolower($batchFilter);
+        foreach ($report['rows'] ?? [] as $r) {
+            if ($needle !== '' && strtolower((string) ($r['batch_display'] ?? '')) !== $needle) {
+                continue;
+            }
+            $rows[] = [
+                'campus_code' => $r['campus_code'] ?? 'NA',
+                'batch_display' => $r['batch_display'] ?? '',
+                'subject' => $r['subject'] ?? '',
+                'planned_source' => $r['planned_source'] ?? 'OCS',
+                'dsp_total_lectures' => $r['dsp_total_lectures'] ?? 0,
+                'dsp_planned_in_range' => $r['dsp_planned_in_range'] ?? 0,
+                'ocs_scheduled_lectures' => $r['ocs_scheduled_lectures'] ?? 0,
+                'planned_lectures' => $r['planned_lectures'] ?? 0,
+                'dpr_held_count' => $r['dpr_held_count'] ?? 0,
+                'held_regular_count' => $r['held_regular_count'] ?? 0,
+                'held_substitute_count' => $r['held_substitute_count'] ?? 0,
+                'dpr_not_held_count' => $r['dpr_not_held_count'] ?? 0,
+                'dpr_leave_count' => $r['dpr_leave_count'] ?? 0,
+                'dpr_pending_count' => $r['dpr_pending_count'] ?? 0,
+                'dpr_reconciled' => (bool) ($r['dpr_reconciled'] ?? true),
+                'eod_completed_count' => $r['eod_completed_count'] ?? 0,
+                'eod_in_process_count' => $r['eod_in_process_count'] ?? 0,
+                'eod_not_completed_count' => $r['eod_not_completed_count'] ?? 0,
+                'eod_not_submitted_count' => $r['eod_not_submitted_count'] ?? 0,
+                'held_without_eod_count' => $r['held_without_eod_count'] ?? 0,
+                'eod_without_held_count' => $r['eod_without_held_count'] ?? 0,
+                'status_mismatch_count' => $r['status_mismatch_count'] ?? 0,
+                'variance_lectures' => $r['variance_lectures'] ?? 0,
+                'taken_pct' => $r['taken_pct'] ?? 0,
+                'dsp_target_lecture_no' => $r['dsp_target_lecture_no'] ?? 0,
+                'dsp_completed_lecture_no' => $r['dsp_completed_lecture_no'] ?? 0,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, mixed>  $report
+     * @return list<array<string, mixed>>
+     */
+    private function flattenDailyDprComplianceForCsv(array $report, string $dateFilter, string $bucketFilter): array
+    {
+        $rows = [];
+        foreach ($report['rows'] ?? [] as $r) {
+            if ($dateFilter !== '' && (string) ($r['date'] ?? '') !== $dateFilter) {
+                continue;
+            }
+            if ($bucketFilter !== '' && $bucketFilter !== 'ALL' && strtoupper((string) ($r['compliance_bucket'] ?? '')) !== $bucketFilter) {
+                continue;
+            }
+            $rows[] = [
+                'date' => $r['date'] ?? '',
+                'campus_code' => $r['campus_code'] ?? 'NA',
+                'faculty_code' => $r['faculty_code'] ?? '',
+                'faculty_name' => $r['faculty_name'] ?? '',
+                'expected_tasks' => $r['expected_count'] ?? 0,
+                'offline_classes' => $r['offline_classes_count'] ?? 0,
+                'filled_entries' => $r['filled_count'] ?? 0,
+                'missing_entries' => $r['missing_count'] ?? 0,
+                'completed_entries' => $r['completed_count'] ?? 0,
+                'in_process_entries' => $r['in_process_count'] ?? 0,
+                'not_completed_entries' => $r['not_completed_count'] ?? 0,
+                'filled_pct' => $r['filled_pct'] ?? 0,
+                'daily_signoff_submitted' => (bool) ($r['daily_signoff_submitted'] ?? false),
+                'submitted_at_ist' => $r['submitted_at_label'] ?? '—',
+                'cutoff_ist' => $r['cutoff_label'] ?? '11:59 PM IST',
+                'late_by_minutes' => $r['late_by_minutes'] ?? 0,
+                'status_at_eod' => $r['bucket_label'] ?? '',
+                'bucket_code' => $r['compliance_bucket'] ?? '',
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, mixed>  $ledgerReport
+     * @return list<array<string, mixed>>
+     */
+    private function flattenPenaltyClLedgerForCsv(array $ledgerReport): array
+    {
+        $rows = [];
+        foreach ($ledgerReport['rows'] ?? [] as $r) {
+            $rows[] = [
+                'billing_month' => $r['billing_month'] ?? '',
+                'campus_code' => $r['campus_code'] ?? 'NA',
+                'faculty_code' => $r['faculty_code'] ?? '',
+                'faculty_name' => $r['faculty_name'] ?? '',
+                'opening_carry_pts' => $r['opening_carry_forward_points'] ?? 0,
+                'month_fault_pts' => $r['month_fault_points'] ?? 0,
+                'gross_pts' => $r['gross_points'] ?? 0,
+                'cl_deducted' => $r['cl_deducted'] ?? 0,
+                'closing_carry_pts' => $r['closing_carry_forward_points'] ?? 0,
+                'reasons_summary' => $r['reasons_summary'] ?? '',
+                'ca_status' => $r['ca_status'] ?? 'DRAFT',
+                'ca_reviewed_by' => $r['ca_reviewed_by_name'] ?? '',
+                'ca_reviewed_at' => $r['ca_reviewed_at'] ?? '',
+                'ca_remarks' => $r['ca_remarks'] ?? '',
             ];
         }
 

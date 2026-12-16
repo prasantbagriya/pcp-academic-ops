@@ -205,9 +205,13 @@ final class PenaltyLedgerService
         User $actor,
         ?int $campusId = null,
         bool $dispatchNotices = false,
+        bool $preserveApproved = true,
     ): array {
         $policy = OperationalPolicy::current();
         $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
+        $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
+        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
+        $hasCaCols = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$billingMonth}-01", 'Asia/Kolkata')
             ->subMonth()
             ->format('Y-m');
@@ -219,12 +223,28 @@ final class PenaltyLedgerService
             ->get();
 
         $results = [];
-        DB::transaction(function () use ($faculties, $billingMonth, $prevMonth, $threshold, $actor, $dispatchNotices, &$results): void {
+        DB::transaction(function () use ($faculties, $billingMonth, $prevMonth, $threshold, $clStep, $carryEnabled, $hasCaCols, $preserveApproved, $actor, $dispatchNotices, &$results): void {
             foreach ($faculties as $faculty) {
-                $openingCarry = (int) (FacultyPenaltyMonthlyLedger::query()
+                $existing = FacultyPenaltyMonthlyLedger::query()
                     ->where('faculty_id', $faculty->id)
-                    ->where('billing_month', $prevMonth)
-                    ->value('closing_carry_forward_points') ?? 0);
+                    ->where('billing_month', $billingMonth)
+                    ->first();
+
+                if ($preserveApproved && $existing !== null && $hasCaCols && ($existing->ca_status ?? 'DRAFT') === 'APPROVED') {
+                    $results[] = array_merge($existing->toArray(), [
+                        'faculty_code' => $faculty->faculty_code,
+                        'faculty_name' => $faculty->name,
+                        'campus_code' => $faculty->homeCampus?->code,
+                    ]);
+                    continue;
+                }
+
+                $openingCarry = $carryEnabled
+                    ? (int) (FacultyPenaltyMonthlyLedger::query()
+                        ->where('faculty_id', $faculty->id)
+                        ->where('billing_month', $prevMonth)
+                        ->value('closing_carry_forward_points') ?? 0)
+                    : 0;
 
                 $monthPoints = (int) FacultyPenaltyEntry::query()
                     ->where('faculty_id', $faculty->id)
@@ -232,41 +252,49 @@ final class PenaltyLedgerService
                     ->where('status', 'ACTIVE')
                     ->sum('total_points');
 
-                if ($openingCarry === 0 && $monthPoints === 0) {
+                if ($openingCarry === 0 && $monthPoints === 0 && $existing === null) {
                     continue;
                 }
 
                 $gross = $openingCarry + $monthPoints;
                 $halfClUnits = intdiv($gross, $threshold);
-                $clDeducted = round($halfClUnits * 0.5, 2);
-                $closingCarry = $gross % $threshold;
+                $clDeducted = round($halfClUnits * $clStep, 2);
+                $closingCarry = $carryEnabled ? ($gross % $threshold) : 0;
+
+                $payload = [
+                    'opening_carry_forward_points' => $openingCarry,
+                    'month_fault_points' => $monthPoints,
+                    'gross_points' => $gross,
+                    'points_per_half_cl' => $threshold,
+                    'half_cl_units' => $halfClUnits,
+                    'cl_deducted' => $clDeducted,
+                    'closing_carry_forward_points' => $closingCarry,
+                    'cc_accounts' => true,
+                    'generated_by_user_id' => $actor->id,
+                ];
+                if ($hasCaCols && $existing === null) {
+                    $payload['ca_status'] = 'DRAFT';
+                }
 
                 $ledger = FacultyPenaltyMonthlyLedger::query()->updateOrCreate(
                     [
                         'faculty_id' => $faculty->id,
                         'billing_month' => $billingMonth,
                     ],
-                    [
-                        'opening_carry_forward_points' => $openingCarry,
-                        'month_fault_points' => $monthPoints,
-                        'gross_points' => $gross,
-                        'points_per_half_cl' => $threshold,
-                        'half_cl_units' => $halfClUnits,
-                        'cl_deducted' => $clDeducted,
-                        'closing_carry_forward_points' => $closingCarry,
-                        'cc_accounts' => true,
-                        'generated_by_user_id' => $actor->id,
-                    ],
+                    $payload,
                 );
 
                 if ($dispatchNotices && $halfClUnits > 0 && $ledger->notice_sent_at === null) {
+                    $carryLine = $carryEnabled
+                        ? "Carry-Forward to Next Month: {$closingCarry} pts\n\n"
+                        : "Carry-Forward: Disabled by policy\n\n";
                     $noticeBody = "Monthly Fault Point Statement ({$billingMonth}):\n"
                         ."Opening Carry-Forward: {$openingCarry} pts\n"
                         ."Current Month Fault Points: {$monthPoints} pts\n"
-                        ."Gross Total: {$gross} pts (Rule: {$threshold} pts = 0.5 CL)\n"
+                        ."Gross Total: {$gross} pts (Rule: {$threshold} pts = {$clStep} CL)\n"
                         ."CL Deduction Recommended: {$clDeducted} CL\n"
-                        ."Carry-Forward to Next Month: {$closingCarry} pts\n\n"
-                        ."CC: Accounts Department (Payroll / CL Deduction Record)";
+                        .$carryLine
+                        .'CC: Accounts / CA Department (Payroll & CL Deduction Review)';
 
                     $noticeDateStr = now('Asia/Kolkata')->toDateString();
                     TeacherNotice::query()->create([
@@ -276,7 +304,7 @@ final class PenaltyLedgerService
                         'week_start_date' => Carbon::parse($noticeDateStr, 'Asia/Kolkata')->startOfWeek(Carbon::MONDAY)->toDateString(),
                         'category' => 'CL_DEDUCTION_NOTICE',
                         'severity' => 'WARNING',
-                        'title' => "Half-CL Deduction Notice — {$billingMonth} ({$clDeducted} CL, CC: Accounts)",
+                        'title' => "CL Deduction Notice — {$billingMonth} ({$clDeducted} CL, CC: CA / Accounts)",
                         'message' => $noticeBody,
                         'email_status' => 'SKIPPED',
                         'push_status' => 'IN_APP_READY',
@@ -291,14 +319,14 @@ final class PenaltyLedgerService
                         eventType: 'CL_DEDUCTION_NOTICE',
                         eventLabel: 'Monthly CL Deduction',
                         title: "{$clDeducted} CL Deduction Notice ({$billingMonth})",
-                        reason: "Gross {$gross} fault pts ({$threshold} pts = 0.5 CL). Carry-forward: {$closingCarry} pts. CC: Accounts.",
+                        reason: "Gross {$gross} fault pts ({$threshold} pts = {$clStep} CL). Carry-forward: {$closingCarry} pts. CC: CA / Accounts.",
                         changes: [
                             ['field' => 'Gross Fault Pts', 'old' => (string) $openingCarry, 'new' => (string) $gross],
                             ['field' => 'CL Deducted', 'old' => '0', 'new' => "{$clDeducted} CL"],
                             ['field' => 'Next Carry-Forward', 'old' => '—', 'new' => "{$closingCarry} pts"],
                         ],
                         actor: $actor,
-                        targetUrl: '/notices',
+                        targetUrl: '/teacher',
                     );
                 }
 
@@ -314,6 +342,382 @@ final class PenaltyLedgerService
     }
 
     /**
+     * Dispatch a billing month's CL deduction & carry-forward statement to CA / Accounts.
+     *
+     * @return array<string, mixed>
+     */
+    public function dispatchMonthToCa(
+        string $billingMonth,
+        User $actor,
+        ?int $campusId = null,
+        bool $dispatchNotices = true,
+        ?string $customAhNote = null,
+    ): array {
+        $generated = $this->generateMonthlyLedgers(
+            billingMonth: $billingMonth,
+            actor: $actor,
+            campusId: $campusId,
+            dispatchNotices: $dispatchNotices,
+            preserveApproved: true,
+        );
+
+        $hasCaCols = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
+        $dispatchedCount = 0;
+
+        if ($hasCaCols) {
+            $ledgerQuery = FacultyPenaltyMonthlyLedger::query()
+                ->where('billing_month', $billingMonth)
+                ->whereIn('ca_status', ['DRAFT', 'RETURNED'])
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)));
+
+            $nowTs = now();
+            foreach ($ledgerQuery->get() as $ledger) {
+                $updates = [
+                    'ca_status' => 'SENT_TO_CA',
+                    'sent_to_ca_at' => $nowTs,
+                    'sent_to_ca_by_user_id' => $actor->id,
+                    'cc_accounts' => true,
+                ];
+                if ($customAhNote !== null && trim($customAhNote) !== '') {
+                    $updates['custom_ah_note'] = trim($customAhNote);
+                }
+                $ledger->update($updates);
+                $dispatchedCount++;
+            }
+        }
+
+        $caUsers = User::query()
+            ->where('role', UserRole::CA_ACCOUNTS->value)
+            ->where('is_active', true)
+            ->get();
+
+        $totalCl = round((float) array_sum(array_column($generated, 'cl_deducted')), 2);
+        $totalCarry = (int) array_sum(array_column($generated, 'closing_carry_forward_points'));
+
+        if ($dispatchedCount > 0 && $caUsers->isNotEmpty()) {
+            foreach ($caUsers as $caUser) {
+                $this->notificationService->notifyChange(
+                    faculty: null,
+                    targetUser: $caUser,
+                    scheduleDate: now('Asia/Kolkata')->toDateString(),
+                    eventType: 'CA_MONTHLY_LEDGER_READY',
+                    eventLabel: 'Monthly CA Review',
+                    title: "CA Review Ready: {$billingMonth} ({$dispatchedCount} faculty · {$totalCl} CL)",
+                    reason: $customAhNote ? trim($customAhNote) : "Monthly teacher CL deduction & carry-forward statement for {$billingMonth} is ready for verification & approval.",
+                    changes: [
+                        ['field' => 'Billing Month', 'old' => '—', 'new' => $billingMonth],
+                        ['field' => 'Statements Sent', 'old' => '0', 'new' => (string) $dispatchedCount],
+                        ['field' => 'Total CL Deducted', 'old' => '0', 'new' => "{$totalCl} CL"],
+                    ],
+                    actor: $actor,
+                    targetUrl: '/ca',
+                );
+            }
+        }
+
+        return [
+            'billing_month' => $billingMonth,
+            'ledgers_count' => count($generated),
+            'dispatched_count' => $dispatchedCount,
+            'ca_users_notified' => $dispatchedCount > 0 ? $caUsers->count() : 0,
+            'total_cl_deducted' => $totalCl,
+            'total_carry_forward_points' => $totalCarry,
+        ];
+    }
+
+    /**
+     * Build complete monthly CA / Accounts & Reports CL Deduction overview with itemized fault reasons.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildCaOverview(
+        string $billingMonth,
+        ?int $campusId = null,
+        ?string $caStatus = null,
+        ?int $facultyId = null,
+    ): array {
+        if (! Schema::hasTable('faculty_penalty_monthly_ledgers')) {
+            return [
+                'billing_month' => $billingMonth,
+                'summary' => [
+                    'total_faculty' => 0,
+                    'total_opening_carry' => 0,
+                    'total_month_fault_points' => 0,
+                    'total_gross_points' => 0,
+                    'total_cl_deducted' => 0,
+                    'total_closing_carry' => 0,
+                    'draft_count' => 0,
+                    'sent_to_ca_count' => 0,
+                    'approved_count' => 0,
+                    'returned_count' => 0,
+                    'points_per_half_cl' => 9,
+                    'cl_step' => 0.5,
+                    'carry_forward_enabled' => true,
+                    'ca_dispatch_day' => 1,
+                    'ca_dispatch_time' => '09:00',
+                    'auto_send_ca_enabled' => true,
+                    'available_months' => [$billingMonth],
+                ],
+                'rows' => [],
+            ];
+        }
+
+        $policy = OperationalPolicy::current();
+        $hasCaCols = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
+
+        $ledgersQuery = FacultyPenaltyMonthlyLedger::query()
+            ->with([
+                'faculty.homeCampus',
+                'generatedBy:id,name',
+                ...($hasCaCols ? ['sentToCaBy:id,name', 'caReviewedBy:id,name'] : []),
+            ])
+            ->where('billing_month', $billingMonth)
+            ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)))
+            ->orderByDesc('cl_deducted')
+            ->orderByDesc('gross_points');
+
+        $allMonthLedgers = $ledgersQuery->get();
+
+        $facIds = $allMonthLedgers->pluck('faculty_id')->filter()->unique()->values()->all();
+        $entriesByFac = $facIds !== [] && Schema::hasTable('faculty_penalty_entries')
+            ? FacultyPenaltyEntry::query()
+                ->whereIn('faculty_id', $facIds)
+                ->where('billing_month', $billingMonth)
+                ->orderBy('entry_date')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('faculty_id')
+            : collect();
+
+        $rows = [];
+        foreach ($allMonthLedgers as $ledger) {
+            $status = $hasCaCols ? strtoupper((string) ($ledger->ca_status ?: 'DRAFT')) : 'DRAFT';
+            if ($caStatus !== null && $caStatus !== '' && $caStatus !== 'ALL' && $status !== strtoupper($caStatus)) {
+                continue;
+            }
+
+            $fEntries = $entriesByFac->get($ledger->faculty_id, collect());
+            $activeEntries = $fEntries->where('status', 'ACTIVE')->values();
+            $reasonSummary = $activeEntries
+                ->groupBy('rule_name')
+                ->map(static fn ($grp, $ruleName): string => "{$ruleName}: +{$grp->sum('total_points')} pt".($grp->count() > 1 ? " ({$grp->count()}×)" : ''))
+                ->values()
+                ->implode('; ');
+
+            $rows[] = [
+                'id' => $ledger->id,
+                'faculty_id' => $ledger->faculty_id,
+                'faculty_code' => $ledger->faculty?->faculty_code,
+                'emp_code' => $ledger->faculty?->emp_code,
+                'faculty_name' => $ledger->faculty?->name ?? "Faculty #{$ledger->faculty_id}",
+                'department' => $ledger->faculty?->department ?: ($ledger->faculty?->subject ?: 'General'),
+                'campus_id' => $ledger->faculty?->home_campus_id,
+                'campus_code' => $ledger->faculty?->homeCampus?->code ?? 'NA',
+                'billing_month' => $ledger->billing_month,
+                'opening_carry_forward_points' => (int) $ledger->opening_carry_forward_points,
+                'month_fault_points' => (int) $ledger->month_fault_points,
+                'gross_points' => (int) $ledger->gross_points,
+                'points_per_half_cl' => (int) $ledger->points_per_half_cl,
+                'half_cl_units' => (int) $ledger->half_cl_units,
+                'cl_deducted' => (float) $ledger->cl_deducted,
+                'closing_carry_forward_points' => (int) $ledger->closing_carry_forward_points,
+                'reasons_summary' => $reasonSummary !== '' ? $reasonSummary : ($ledger->opening_carry_forward_points > 0 ? 'Previous month carry-forward' : '—'),
+                'entries_count' => $fEntries->count(),
+                'active_entries_count' => $activeEntries->count(),
+                'ca_status' => $status,
+                'sent_to_ca_at' => $hasCaCols ? $ledger->sent_to_ca_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($ledger->sent_to_ca_at ? ' IST' : '') : null,
+                'sent_to_ca_by_name' => $hasCaCols ? $ledger->sentToCaBy?->name : null,
+                'ca_reviewed_at' => $hasCaCols ? $ledger->ca_reviewed_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($ledger->ca_reviewed_at ? ' IST' : '') : null,
+                'ca_reviewed_by_name' => $hasCaCols ? $ledger->caReviewedBy?->name : null,
+                'ca_remarks' => $hasCaCols ? $ledger->ca_remarks : null,
+                'custom_ah_note' => $hasCaCols ? $ledger->custom_ah_note : null,
+                'notice_sent_at' => $ledger->notice_sent_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($ledger->notice_sent_at ? ' IST' : ''),
+                'entries' => $fEntries->map(static fn (FacultyPenaltyEntry $e): array => [
+                    'id' => $e->id,
+                    'entry_date' => $e->entry_date->toDateString(),
+                    'rule_code' => $e->rule_code,
+                    'rule_name' => $e->rule_name,
+                    'source' => $e->source,
+                    'points' => (int) $e->points,
+                    'quantity' => (int) $e->quantity,
+                    'total_points' => (int) $e->total_points,
+                    'status' => $e->status,
+                    'reason' => $e->reason,
+                    'waived_reason' => $e->waived_reason,
+                ])->values()->all(),
+            ];
+        }
+
+        $availMonths = FacultyPenaltyMonthlyLedger::query()
+            ->select('billing_month')
+            ->distinct()
+            ->orderByDesc('billing_month')
+            ->pluck('billing_month')
+            ->all();
+        if (! in_array($billingMonth, $availMonths, true)) {
+            array_unshift($availMonths, $billingMonth);
+        }
+
+        $colAll = $allMonthLedgers;
+
+        return [
+            'billing_month' => $billingMonth,
+            'summary' => [
+                'total_faculty' => count($rows),
+                'total_opening_carry' => (int) array_sum(array_column($rows, 'opening_carry_forward_points')),
+                'total_month_fault_points' => (int) array_sum(array_column($rows, 'month_fault_points')),
+                'total_gross_points' => (int) array_sum(array_column($rows, 'gross_points')),
+                'total_cl_deducted' => round((float) array_sum(array_column($rows, 'cl_deducted')), 2),
+                'total_closing_carry' => (int) array_sum(array_column($rows, 'closing_carry_forward_points')),
+                'draft_count' => $hasCaCols ? $colAll->filter(fn ($l): bool => ($l->ca_status ?: 'DRAFT') === 'DRAFT')->count() : $colAll->count(),
+                'sent_to_ca_count' => $hasCaCols ? $colAll->where('ca_status', 'SENT_TO_CA')->count() : 0,
+                'approved_count' => $hasCaCols ? $colAll->where('ca_status', 'APPROVED')->count() : 0,
+                'returned_count' => $hasCaCols ? $colAll->where('ca_status', 'RETURNED')->count() : 0,
+                'points_per_half_cl' => (int) ($policy->penalty_points_per_half_cl ?? 9),
+                'cl_step' => (float) ($policy->penalty_cl_step ?? 0.50),
+                'carry_forward_enabled' => (bool) ($policy->penalty_carry_forward_enabled ?? true),
+                'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),
+                'ca_dispatch_time' => (string) ($policy->ca_dispatch_time ?? '09:00'),
+                'auto_send_ca_enabled' => (bool) ($policy->auto_send_ca_enabled ?? true),
+                'available_months' => array_values(array_unique($availMonths)),
+            ],
+            'rows' => $rows,
+        ];
+    }
+
+    public function reviewLedgerByCa(
+        FacultyPenaltyMonthlyLedger $ledger,
+        string $decision,
+        ?string $remarks,
+        User $actor,
+    ): FacultyPenaltyMonthlyLedger {
+        $normalized = strtoupper(trim($decision)) === 'RETURNED' ? 'RETURNED' : 'APPROVED';
+        $old = $ledger->toArray();
+
+        $ledger->update([
+            'ca_status' => $normalized,
+            'ca_reviewed_by_user_id' => $actor->id,
+            'ca_reviewed_at' => now(),
+            'ca_remarks' => $remarks !== null && trim($remarks) !== '' ? trim($remarks) : ($normalized === 'APPROVED' ? 'Verified and approved for monthly payroll / CL.' : null),
+        ]);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $actor->id,
+            'entity_type' => 'FacultyPenaltyMonthlyLedger',
+            'entity_id' => $ledger->id,
+            'action' => $normalized === 'APPROVED' ? 'CA_APPROVE_CL_LEDGER' : 'CA_RETURN_CL_LEDGER',
+            'old_values' => $old,
+            'new_values' => $ledger->fresh()->toArray(),
+            'reason' => $ledger->ca_remarks,
+            'created_at' => now(),
+        ]);
+
+        $ledger->loadMissing('faculty.user');
+        if ($ledger->faculty !== null) {
+            $title = $normalized === 'APPROVED'
+                ? "CA Approved CL Statement ({$ledger->billing_month}) — {$ledger->cl_deducted} CL"
+                : "CA Query on CL Statement ({$ledger->billing_month})";
+            $this->notificationService->notifyChange(
+                faculty: $ledger->faculty,
+                targetUser: $ledger->faculty->user,
+                scheduleDate: now('Asia/Kolkata')->toDateString(),
+                eventType: $normalized === 'APPROVED' ? 'CA_CL_APPROVED' : 'CA_CL_RETURNED',
+                eventLabel: $normalized === 'APPROVED' ? 'CA Approved' : 'CA Returned',
+                title: $title,
+                reason: $ledger->ca_remarks ?? $title,
+                changes: [
+                    ['field' => 'Billing Month', 'old' => '—', 'new' => $ledger->billing_month],
+                    ['field' => 'CL Deducted', 'old' => '—', 'new' => "{$ledger->cl_deducted} CL"],
+                    ['field' => 'Carry-Forward', 'old' => '—', 'new' => "{$ledger->closing_carry_forward_points} pts"],
+                    ['field' => 'CA Status', 'old' => 'SENT_TO_CA', 'new' => $normalized],
+                ],
+                actor: $actor,
+                targetUrl: '/teacher',
+            );
+        }
+
+        return $ledger->fresh(['faculty.homeCampus', 'caReviewedBy:id,name', 'sentToCaBy:id,name']);
+    }
+
+    /**
+     * Build complete DomPDF view data for an individual teacher's CL Deduction & Carry-Forward Notice PDF.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildNoticePdfData(Faculty $faculty, string $billingMonth, ?FacultyPenaltyMonthlyLedger $ledger = null): array
+    {
+        $faculty->loadMissing(['homeCampus']);
+        $policy = OperationalPolicy::current();
+        $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
+        $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
+        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
+        $prevMonth = Carbon::createFromFormat('Y-m-d', "{$billingMonth}-01", 'Asia/Kolkata')->subMonth()->format('Y-m');
+
+        $entries = FacultyPenaltyEntry::query()
+            ->where('faculty_id', $faculty->id)
+            ->where('billing_month', $billingMonth)
+            ->orderBy('entry_date')
+            ->orderBy('id')
+            ->get();
+
+        if ($ledger !== null) {
+            $ledger->loadMissing(['caReviewedBy:id,name', 'sentToCaBy:id,name', 'generatedBy:id,name']);
+            $openingCarry = (int) $ledger->opening_carry_forward_points;
+            $monthPts = (int) $ledger->month_fault_points;
+            $gross = (int) $ledger->gross_points;
+            $clDeducted = (float) $ledger->cl_deducted;
+            $closingCarry = (int) $ledger->closing_carry_forward_points;
+            $ruleThreshold = (int) $ledger->points_per_half_cl;
+            $caStatus = strtoupper((string) ($ledger->ca_status ?? 'DRAFT'));
+        } else {
+            $openingCarry = $carryEnabled
+                ? (int) (FacultyPenaltyMonthlyLedger::query()
+                    ->where('faculty_id', $faculty->id)
+                    ->where('billing_month', $prevMonth)
+                    ->value('closing_carry_forward_points') ?? 0)
+                : 0;
+            $monthPts = (int) $entries->where('status', 'ACTIVE')->sum('total_points');
+            $gross = $openingCarry + $monthPts;
+            $halfUnits = intdiv($gross, $threshold);
+            $clDeducted = round($halfUnits * $clStep, 2);
+            $closingCarry = $carryEnabled ? ($gross % $threshold) : 0;
+            $ruleThreshold = $threshold;
+            $caStatus = 'PROVISIONAL';
+        }
+
+        return [
+            'faculty' => [
+                'code' => $faculty->faculty_code,
+                'emp_code' => $faculty->emp_code,
+                'name' => $faculty->name,
+                'subject' => $faculty->subject,
+                'department' => $faculty->department ?: $faculty->subject,
+                'campus_code' => $faculty->homeCampus?->code ?? 'NA',
+                'campus_name' => $faculty->homeCampus?->name ?? 'Main Wing',
+            ],
+            'billing_month' => $billingMonth,
+            'opening_carry_forward_points' => $openingCarry,
+            'month_fault_points' => $monthPts,
+            'gross_points' => $gross,
+            'points_per_half_cl' => $ruleThreshold,
+            'cl_step' => $clStep,
+            'carry_forward_enabled' => $carryEnabled,
+            'cl_deducted' => $clDeducted,
+            'closing_carry_forward_points' => $closingCarry,
+            'ca_status' => $caStatus,
+            'sent_to_ca_at' => $ledger?->sent_to_ca_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($ledger?->sent_to_ca_at ? ' IST' : ''),
+            'ca_reviewed_by' => $ledger?->caReviewedBy?->name,
+            'ca_reviewed_at' => $ledger?->ca_reviewed_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($ledger?->ca_reviewed_at ? ' IST' : ''),
+            'ca_remarks' => $ledger?->ca_remarks,
+            'custom_ah_note' => $ledger?->custom_ah_note,
+            'entries' => $entries->values()->all(),
+            'show_emp' => (bool) ($policy->show_emp_in_pdf ?? false),
+            'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+        ];
+    }
+
+    /**
      * Build live penalty summary for a single faculty member (Teacher Portal & Admin view).
      *
      * @return array<string, mixed>
@@ -324,11 +728,15 @@ final class PenaltyLedgerService
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$month}-01", 'Asia/Kolkata')->subMonth()->format('Y-m');
         $policy = OperationalPolicy::current();
         $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
+        $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
+        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
 
-        $openingCarry = (int) (FacultyPenaltyMonthlyLedger::query()
-            ->where('faculty_id', $facultyId)
-            ->where('billing_month', $prevMonth)
-            ->value('closing_carry_forward_points') ?? 0);
+        $openingCarry = $carryEnabled
+            ? (int) (FacultyPenaltyMonthlyLedger::query()
+                ->where('faculty_id', $facultyId)
+                ->where('billing_month', $prevMonth)
+                ->value('closing_carry_forward_points') ?? 0)
+            : 0;
 
         $entries = FacultyPenaltyEntry::query()
             ->where('faculty_id', $facultyId)
@@ -337,21 +745,44 @@ final class PenaltyLedgerService
             ->orderByDesc('id')
             ->get();
 
+        $savedLedger = Schema::hasTable('faculty_penalty_monthly_ledgers')
+            ? FacultyPenaltyMonthlyLedger::query()
+                ->with(Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status') ? ['caReviewedBy:id,name'] : [])
+                ->where('faculty_id', $facultyId)
+                ->where('billing_month', $month)
+                ->first()
+            : null;
+
         $activeMonthPts = (int) $entries->where('status', 'ACTIVE')->sum('total_points');
         $gross = $openingCarry + $activeMonthPts;
         $projectedHalfUnits = intdiv($gross, $threshold);
-        $projectedCl = round($projectedHalfUnits * 0.5, 2);
-        $projectedCarry = $gross % $threshold;
+        $projectedCl = round($projectedHalfUnits * $clStep, 2);
+        $projectedCarry = $carryEnabled ? ($gross % $threshold) : 0;
+
+        $hasCaCols = Schema::hasTable('faculty_penalty_monthly_ledgers')
+            && Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
 
         return [
             'billing_month' => $month,
             'points_per_half_cl' => $threshold,
+            'penalty_cl_step' => $clStep,
+            'carry_forward_enabled' => $carryEnabled,
             'cycle_day' => (int) ($policy->penalty_cycle_day ?? 10),
+            'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),
             'opening_carry_forward_points' => $openingCarry,
             'month_fault_points' => $activeMonthPts,
             'gross_points' => $gross,
             'projected_cl_deduction' => $projectedCl,
             'projected_carry_forward_points' => $projectedCarry,
+            'monthly_ledger' => $savedLedger ? [
+                'id' => $savedLedger->id,
+                'ca_status' => $hasCaCols ? ($savedLedger->ca_status ?: 'DRAFT') : 'DRAFT',
+                'sent_to_ca_at' => $hasCaCols ? $savedLedger->sent_to_ca_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($savedLedger->sent_to_ca_at ? ' IST' : '') : null,
+                'ca_reviewed_at' => $hasCaCols ? $savedLedger->ca_reviewed_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($savedLedger->ca_reviewed_at ? ' IST' : '') : null,
+                'ca_reviewed_by_name' => $hasCaCols ? $savedLedger->caReviewedBy?->name : null,
+                'ca_remarks' => $hasCaCols ? $savedLedger->ca_remarks : null,
+                'notice_sent_at' => $savedLedger->notice_sent_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($savedLedger->notice_sent_at ? ' IST' : ''),
+            ] : null,
             'entries' => $entries->values()->all(),
         ];
     }
@@ -359,5 +790,13 @@ final class PenaltyLedgerService
     public static function canManagePenalties(User $user): bool
     {
         return $user->isSuperAdmin() || $user->role === UserRole::ADMIN_HEAD;
+    }
+
+    public static function canAccessCaPortal(User $user): bool
+    {
+        return $user->isSuperAdmin()
+            || $user->role === UserRole::ADMIN_HEAD
+            || $user->isCaAccounts()
+            || $user->hasPermission('ca_payroll_approval');
     }
 }

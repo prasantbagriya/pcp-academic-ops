@@ -311,6 +311,11 @@ export async function downloadReportCsv(
     | "yearly"
     | "subject_summary"
     | "batch_summary"
+    | "batch_planned_vs_taken"
+    | "daily_dpr_compliance"
+    | "penalty_cl_ledger"
+    | "dsp_weekly_pace"
+    | "dsp_topic_drift"
     | "room_utilization"
     | "room_breaks"
     | "punctuality_proxy"
@@ -319,7 +324,16 @@ export async function downloadReportCsv(
     | "eod"
     | "staff_leaves"
     | "governance",
-  params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}
+  params: {
+    scope?: string;
+    facultyId?: number;
+    campusId?: number;
+    dateFrom?: string;
+    dateTo?: string;
+    batchDisplay?: string;
+    complianceDate?: string;
+    bucket?: string;
+  } = {}
 ): Promise<void> {
   const qs = new URLSearchParams({ report_type: reportType });
   if (params.scope) qs.set("scope", params.scope);
@@ -327,6 +341,9 @@ export async function downloadReportCsv(
   if (params.campusId) qs.set("campus_id", String(params.campusId));
   if (params.dateFrom) qs.set("date_from", params.dateFrom);
   if (params.dateTo) qs.set("date_to", params.dateTo);
+  if (params.batchDisplay) qs.set("batch_display", params.batchDisplay);
+  if (params.complianceDate) qs.set("compliance_date", params.complianceDate);
+  if (params.bucket) qs.set("bucket", params.bucket);
   return downloadAuthorizedFile(`/reports/export-csv?${qs.toString()}`, `PCP_Report_${reportType}.csv`);
 }
 
@@ -340,6 +357,56 @@ export async function downloadMasterReportPdf(
   if (params.dateFrom) qs.set("date_from", params.dateFrom);
   if (params.dateTo) qs.set("date_to", params.dateTo);
   return downloadAuthorizedFile(`/reports/master-pdf?${qs.toString()}`, `PCP_Master_Operations_Report.pdf`);
+}
+
+export async function downloadClNoticePdf(ledgerId: number, facultyCode?: string, billingMonth?: string): Promise<void> {
+  const safeCode = (facultyCode || "faculty").replace(/[^A-Za-z0-9_-]/g, "");
+  return downloadAuthorizedFile(
+    `/ca/ledgers/${ledgerId}/notice-pdf`,
+    `PCP_CL_Notice_${safeCode}_${billingMonth || "month"}.pdf`
+  );
+}
+
+export async function downloadTeacherClNoticePdf(month: string): Promise<void> {
+  const qs = new URLSearchParams({ month });
+  return downloadAuthorizedFile(
+    `/teacher/penalty-notice-pdf?${qs.toString()}`,
+    `PCP_CL_Notice_${month}.pdf`
+  );
+}
+
+export async function downloadCaSummaryPdf(params: {
+  billingMonth: string;
+  campusId?: number;
+  caStatus?: string;
+  includeReasons?: boolean;
+  includeCarry?: boolean;
+  includeRemarks?: boolean;
+  title?: string;
+}): Promise<void> {
+  const qs = new URLSearchParams({ billing_month: params.billingMonth });
+  if (params.campusId) qs.set("campus_id", String(params.campusId));
+  if (params.caStatus && params.caStatus !== "ALL") qs.set("ca_status", params.caStatus);
+  if (params.includeReasons !== undefined) qs.set("include_reasons", params.includeReasons ? "1" : "0");
+  if (params.includeCarry !== undefined) qs.set("include_carry", params.includeCarry ? "1" : "0");
+  if (params.includeRemarks !== undefined) qs.set("include_remarks", params.includeRemarks ? "1" : "0");
+  if (params.title) qs.set("title", params.title);
+  return downloadAuthorizedFile(`/ca/summary-pdf?${qs.toString()}`, `PCP_CA_CL_Statement_${params.billingMonth}.pdf`);
+}
+
+export async function downloadCaSummaryCsv(params: {
+  billingMonth: string;
+  campusId?: number;
+  caStatus?: string;
+  includeReasons?: boolean;
+  includeCarry?: boolean;
+}): Promise<void> {
+  const qs = new URLSearchParams({ billing_month: params.billingMonth });
+  if (params.campusId) qs.set("campus_id", String(params.campusId));
+  if (params.caStatus && params.caStatus !== "ALL") qs.set("ca_status", params.caStatus);
+  if (params.includeReasons !== undefined) qs.set("include_reasons", params.includeReasons ? "1" : "0");
+  if (params.includeCarry !== undefined) qs.set("include_carry", params.includeCarry ? "1" : "0");
+  return downloadAuthorizedFile(`/ca/export-csv?${qs.toString()}`, `PCP_CA_CL_Statement_${params.billingMonth}.csv`);
 }
 
 export interface FloorOversightQueryParams {

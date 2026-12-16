@@ -26,6 +26,7 @@ const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
   BUILDING_INCHARGE: ["building_incharge", "floor_manager", "reports_self"],
   FLOOR_INCHARGE: ["floor_manager", "reports_self"],
   TEACHER: ["teacher_portal", "resolutions_self", "notices_self", "reports_self"],
+  CA_ACCOUNTS: ["ca_payroll_approval"],
   PLATFORM_OWNER: ["support_owner_panel"],
 };
 
@@ -45,6 +46,7 @@ export function userHasPermission(user: AuthUser | null | undefined, ...required
 
 export function defaultRouteForRole(role: UserRole): string {
   if (role === "PLATFORM_OWNER") return "/support-admin";
+  if (role === "CA_ACCOUNTS") return "/ca";
   if (role === "TEACHER") return "/teacher";
   if (role === "BUILDING_INCHARGE") return "/reports";
   if (role === "FLOOR_INCHARGE") return "/floor";
@@ -55,10 +57,12 @@ export function defaultRouteForUser(user: AuthUser): string {
   if (user.role === "PLATFORM_OWNER" || userHasPermission(user, "support_owner_panel")) {
     return "/support-admin";
   }
+  if (user.role === "CA_ACCOUNTS") return "/ca";
   if (userHasPermission(user, "ocs_scheduler")) return "/ocs";
   if (userHasPermission(user, "building_incharge")) return "/reports";
   if (userHasPermission(user, "floor_manager")) return "/floor";
   if (userHasPermission(user, "teacher_portal")) return "/teacher";
+  if (userHasPermission(user, "ca_payroll_approval")) return "/ca";
   if (userHasPermission(user, "reports_self", "reports_all_faculty")) return "/reports";
   return "/profile";
 }

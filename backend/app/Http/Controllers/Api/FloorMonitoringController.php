@@ -1072,6 +1072,10 @@ final class FloorMonitoringController extends Controller
         if ($freshLog !== null) {
             $this->governanceService->syncAndAlertForMonitoringLog($task, $freshLog, $user);
         }
+        $taskWithFreshLog = $task->fresh('monitoringLog');
+        if ($taskWithFreshLog !== null) {
+            app(\App\Services\DspTrackingEngineService::class)->syncFromMonitoringLog($taskWithFreshLog);
+        }
         $task->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'room']);
         $targetDate = $task->schedule_date->toDateString();
 

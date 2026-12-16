@@ -500,6 +500,7 @@ export default function UsersAccessControlPage() {
                 { id: "BUILDING_INCHARGE", label: "Building Incharges" },
                 { id: "FLOOR_INCHARGE", label: "Floor Managers" },
                 { id: "TEACHER", label: "Teachers" },
+                { id: "CA_ACCOUNTS", label: "CA / Accounts" },
               ].map((chip) => (
                 <button
                   key={chip.id}

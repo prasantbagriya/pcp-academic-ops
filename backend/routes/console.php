@@ -11,3 +11,7 @@ Artisan::command('inspire', function () {
 Schedule::command('ocs:dispatch-daily-publish')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('penalties:dispatch-monthly-ca')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

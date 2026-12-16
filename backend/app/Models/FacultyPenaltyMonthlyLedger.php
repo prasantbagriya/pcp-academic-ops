@@ -20,6 +20,13 @@ final class FacultyPenaltyMonthlyLedger extends Model
         'cl_deducted',
         'closing_carry_forward_points',
         'cc_accounts',
+        'ca_status',
+        'sent_to_ca_at',
+        'sent_to_ca_by_user_id',
+        'ca_reviewed_by_user_id',
+        'ca_reviewed_at',
+        'ca_remarks',
+        'custom_ah_note',
         'notice_sent_at',
         'generated_by_user_id',
     ];
@@ -35,6 +42,8 @@ final class FacultyPenaltyMonthlyLedger extends Model
             'cl_deducted' => 'float',
             'closing_carry_forward_points' => 'integer',
             'cc_accounts' => 'boolean',
+            'sent_to_ca_at' => 'datetime',
+            'ca_reviewed_at' => 'datetime',
             'notice_sent_at' => 'datetime',
         ];
     }
@@ -47,5 +56,15 @@ final class FacultyPenaltyMonthlyLedger extends Model
     public function generatedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'generated_by_user_id');
+    }
+
+    public function sentToCaBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'sent_to_ca_by_user_id');
+    }
+
+    public function caReviewedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'ca_reviewed_by_user_id');
     }
 }

@@ -29,6 +29,7 @@ import { SideDrawer } from "@/components/SideDrawer";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import {
   apiRequest,
+  downloadTeacherClNoticePdf,
   downloadTeacherReportPdf,
   navigateClientHref,
 } from "@/lib/api";
@@ -228,6 +229,11 @@ export default function TeacherPortalPage() {
   const [eodTestName, setEodTestName] = useState("");
   const [eodStudentsCount, setEodStudentsCount] = useState("");
   const [eodSlotRemarks, setEodSlotRemarks] = useState("");
+  const [eodSelectedLectureIds, setEodSelectedLectureIds] = useState<number[]>([]);
+  const [eodSessionOutcome, setEodSessionOutcome] = useState<"COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN">("COMPLETED");
+  const [eodPctDelta, setEodPctDelta] = useState("100");
+  const [eodRemainingSubtopic, setEodRemainingSubtopic] = useState("");
+  const [eodDelayReasonCode, setEodDelayReasonCode] = useState("");
   const [eodSlotBusy, setEodSlotBusy] = useState(false);
 
   // Resolution Request Drawer state (Teacher only)
@@ -253,7 +259,152 @@ export default function TeacherPortalPage() {
   const [leaveReason, setLeaveReason] = useState("");
   const [leaveSaving, setLeaveSaving] = useState(false);
 
+  // Teacher read-only Master Lecture Plan (DSP) & Revision Request state
+  const [dspDrawerOpen, setDspDrawerOpen] = useState(false);
+  const [dspPlans, setDspPlans] = useState<
+    Array<{
+      id: number;
+      campus_code?: string;
+      batch_display: string;
+      subject: string;
+      title: string;
+      start_date: string;
+      target_end_date?: string | null;
+      forecast_end_date?: string | null;
+      total_lectures: number;
+      completed_lectures?: number;
+      status: string;
+      lectures?: Array<{
+        id: number;
+        lecture_no: number;
+        week_no?: number;
+        topic_name: string;
+        subtopic?: string | null;
+        planned_sessions?: number;
+        planned_minutes?: number;
+        planned_start_date?: string | null;
+        planned_end_date?: string | null;
+        actual_sessions_count?: number;
+        actual_minutes_spent?: number;
+        completion_pct?: number;
+        delay_days?: number;
+        status?: string;
+      }>;
+    }>
+  >([]);
+  const [dspRequests, setDspRequests] = useState<
+    Array<{
+      id: number;
+      plan_label: string;
+      lecture_label: string | null;
+      request_type: string;
+      requested_extra_sessions: number;
+      reason: string;
+      status: string;
+      review_note?: string | null;
+      created_at?: string;
+    }>
+  >([]);
+  const [crPlanId, setCrPlanId] = useState<number>(0);
+  const [crLectureId, setCrLectureId] = useState<string>("");
+  const [crType, setCrType] = useState<"EXTENSION" | "REORDER" | "PACE_ADJUST" | "OTHER">("EXTENSION");
+  const [crExtraSessions, setCrExtraSessions] = useState("1");
+  const [crReason, setCrReason] = useState("");
+  const [dspSaving, setDspSaving] = useState(false);
+
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const loadTeacherDspPlans = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: {
+          plans: Array<{
+            id: number;
+            campus_code?: string;
+            batch_display: string;
+            subject: string;
+            title: string;
+            start_date: string;
+            target_end_date?: string | null;
+            forecast_end_date?: string | null;
+            total_lectures: number;
+            completed_lectures?: number;
+            status: string;
+            lectures?: Array<{
+              id: number;
+              lecture_no: number;
+              week_no?: number;
+              topic_name: string;
+              subtopic?: string | null;
+              planned_sessions?: number;
+              planned_minutes?: number;
+              planned_start_date?: string | null;
+              planned_end_date?: string | null;
+              actual_sessions_count?: number;
+              actual_minutes_spent?: number;
+              completion_pct?: number;
+              delay_days?: number;
+              status?: string;
+            }>;
+          }>;
+          change_requests?: Array<{
+            id: number;
+            plan_label: string;
+            lecture_label: string | null;
+            request_type: string;
+            requested_extra_sessions: number;
+            reason: string;
+            status: string;
+            review_note?: string | null;
+            created_at?: string;
+          }>;
+        };
+      }>("/teacher/dsp-plans");
+      const list = res.data.plans || [];
+      setDspPlans(list);
+      setDspRequests(res.data.change_requests || []);
+      if (list.length > 0) {
+        setCrPlanId((prev) => prev || list[0].id);
+      }
+    } catch {
+      setDspPlans([]);
+    }
+  }, []);
+
+  async function handleSubmitDspRevisionRequest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!crPlanId) return;
+    setDspSaving(true);
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>("/teacher/dsp-change-requests", {
+        method: "POST",
+        body: JSON.stringify({
+          dsp_plan_id: crPlanId,
+          dsp_lecture_id: crLectureId ? Number(crLectureId) : null,
+          request_type: crType,
+          requested_extra_sessions: Number(crExtraSessions || 1),
+          reason: crReason.trim(),
+        }),
+      });
+      setCrReason("");
+      setCrLectureId("");
+      setCrExtraSessions("1");
+      setBanner({
+        type: "ok",
+        text: res.message || "Revision request sent to Academy Head.",
+      });
+      await loadTeacherDspPlans();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to submit revision request.",
+      });
+    } finally {
+      setDspSaving(false);
+    }
+  }
 
   const canPreviewFaculty = user
     ? userHasPermission(user, "faculty_dpr", "ocs_scheduler")
@@ -476,6 +627,12 @@ export default function TeacherPortalPage() {
         : ""
     );
     setEodSlotRemarks(t.eod_teaching_log?.remarks || "");
+    const targetId = t.dsp_progress?.target_lecture_id;
+    setEodSelectedLectureIds(targetId ? [targetId] : []);
+    setEodSessionOutcome("COMPLETED");
+    setEodPctDelta("100");
+    setEodRemainingSubtopic("");
+    setEodDelayReasonCode("");
   }
 
   async function handlePdfDownload(layout: "timetable_daily" | "timetable_weekly" | "full") {
@@ -516,6 +673,15 @@ export default function TeacherPortalPage() {
               ? Number(eodStudentsCount)
               : null,
           remarks: eodSlotRemarks.trim() || null,
+          ...(eodSelectedLectureIds.length > 0
+            ? {
+                dsp_lecture_ids: eodSelectedLectureIds,
+                session_outcome: eodSessionOutcome,
+                progress_pct_delta: Number(eodPctDelta || 100),
+                remaining_subtopic: eodRemainingSubtopic.trim() || null,
+                delay_reason_code: eodDelayReasonCode || null,
+              }
+            : {}),
         }),
       });
       setEodTask(null);
@@ -1125,14 +1291,58 @@ export default function TeacherPortalPage() {
                 {schedule.penalty_summary && (
                   <div className="card-clean rounded-xl p-3.5 bg-white space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-[#010440]">
-                        Fault Point Ledger ({schedule.penalty_summary.billing_month})
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        {schedule.penalty_summary.points_per_half_cl} pts = 0.5 CL · Cycle Day{" "}
-                        {schedule.penalty_summary.cycle_day} · Negative-Only
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#010440]">
+                          Fault Point Ledger ({schedule.penalty_summary.billing_month})
+                        </span>
+                        {schedule.penalty_summary.monthly_ledger && (
+                          <span
+                            className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                              schedule.penalty_summary.monthly_ledger.ca_status === "APPROVED"
+                                ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                : schedule.penalty_summary.monthly_ledger.ca_status === "RETURNED"
+                                  ? "bg-rose-50 border-rose-300 text-rose-800"
+                                  : "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
+                            }`}
+                          >
+                            CA: {schedule.penalty_summary.monthly_ledger.ca_status.replace(/_/g, " ")}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] text-slate-500">
+                          {schedule.penalty_summary.points_per_half_cl} pts ={" "}
+                          {schedule.penalty_summary.penalty_cl_step ?? 0.5} CL · Carry-Forward:{" "}
+                          {schedule.penalty_summary.carry_forward_enabled !== false ? "ON" : "OFF"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadTeacherClNoticePdf(
+                              schedule.penalty_summary!.billing_month
+                            ).catch((err) =>
+                              setBanner({
+                                type: "err",
+                                text:
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Failed to download CL notice PDF.",
+                              })
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                        >
+                          <Download className="w-3 h-3 text-[#3B4FBF]" />
+                          CL Notice PDF
+                        </button>
+                      </div>
                     </div>
+                    {schedule.penalty_summary.monthly_ledger?.ca_remarks && (
+                      <div className="px-2.5 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-700">
+                        <strong className="text-[#010440]">CA Remark:</strong>{" "}
+                        {schedule.penalty_summary.monthly_ledger.ca_remarks}
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
                       <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
                         <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Opening Carry</div>
@@ -1172,8 +1382,8 @@ export default function TeacherPortalPage() {
                       </div>
                     </div>
                     {schedule.penalty_summary.entries.length > 0 && (
-                      <div className="divide-y divide-slate-100 border-t border-slate-200/70 pt-1">
-                        {schedule.penalty_summary.entries.slice(0, 5).map((pe) => (
+                      <div className="divide-y divide-slate-100 border-t border-slate-200/70 pt-1 max-h-60 overflow-y-auto ocs-scroll">
+                        {schedule.penalty_summary.entries.map((pe) => (
                           <div
                             key={pe.id}
                             className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
@@ -1196,6 +1406,186 @@ export default function TeacherPortalPage() {
                         ))}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {dspDrawerOpen && (
+                  <SideDrawer
+                    open={dspDrawerOpen}
+                    onClose={() => setDspDrawerOpen(false)}
+                    title="My Lecture Plan (DSP) & Revision Requests"
+                    subtitle="Master Lecture Plans are set by Academy Head. Review progress or request extra sessions below."
+                  >
+                    <div className="space-y-4 text-xs">
+                      <div className="space-y-2">
+                        <div className="text-[11px] font-bold text-[#010440]">
+                          Active Master Plans ({dspPlans.length})
+                        </div>
+                        {dspPlans.length === 0 ? (
+                          <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-500">
+                            Academy Head has not published an active Master Lecture Plan for your wing yet.
+                          </div>
+                        ) : (
+                          <div className="space-y-2 max-h-60 overflow-y-auto ocs-scroll">
+                            {dspPlans.map((p) => (
+                              <div
+                                key={p.id}
+                                className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="font-semibold text-[#010440] truncate">
+                                    {p.batch_display} · {p.subject} — {p.title}
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded-[4px] border bg-[#99A637]/20 border-[#99A637] text-[#010440] text-[10px] font-bold shrink-0">
+                                    {p.completed_lectures ?? 0}/{p.total_lectures}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-500 font-mono">
+                                  Start: {p.start_date}
+                                  {p.target_end_date ? ` · Target: ${p.target_end_date}` : ""}
+                                  {p.forecast_end_date ? ` · Forecast: ${p.forecast_end_date}` : ""}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {dspPlans.length > 0 && (
+                        <form
+                          onSubmit={handleSubmitDspRevisionRequest}
+                          className="pt-3 border-t border-slate-200 space-y-2.5"
+                        >
+                          <div className="text-[11px] font-bold text-[#010440]">
+                            Request Revision / Extra Session (To Academy Head)
+                          </div>
+                          <select
+                            required
+                            value={crPlanId}
+                            onChange={(e) => {
+                              setCrPlanId(Number(e.target.value));
+                              setCrLectureId("");
+                            }}
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                          >
+                            {dspPlans.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.batch_display} · {p.subject} — {p.title}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={crLectureId}
+                            onChange={(e) => setCrLectureId(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                          >
+                            <option value="">Entire plan (or pick specific lecture)</option>
+                            {(dspPlans.find((p) => p.id === crPlanId)?.lectures || []).map((l) => (
+                              <option key={l.id} value={l.id}>
+                                L{l.lecture_no} · {l.topic_name} ({l.status || "PENDING"})
+                              </option>
+                            ))}
+                          </select>
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={crType}
+                              onChange={(e) =>
+                                setCrType(
+                                  e.target.value as "EXTENSION" | "REORDER" | "PACE_ADJUST" | "OTHER"
+                                )
+                              }
+                              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                            >
+                              <option value="EXTENSION">Extra Session Needed</option>
+                              <option value="PACE_ADJUST">Pace Adjustment</option>
+                              <option value="REORDER">Reorder Topics</option>
+                              <option value="OTHER">Other</option>
+                            </select>
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={crExtraSessions}
+                              onChange={(e) => setCrExtraSessions(e.target.value)}
+                              placeholder="Extra sessions"
+                              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                            />
+                          </div>
+                          <textarea
+                            required
+                            rows={2}
+                            value={crReason}
+                            onChange={(e) => setCrReason(e.target.value)}
+                            placeholder="Explain why revision/extra session is needed..."
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                          />
+                          <button
+                            type="submit"
+                            disabled={dspSaving}
+                            className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold disabled:opacity-60"
+                          >
+                            {dspSaving ? "Sending..." : "Send Request to Academy Head"}
+                          </button>
+                        </form>
+                      )}
+
+                      {dspRequests.length > 0 && (
+                        <div className="pt-3 border-t border-slate-200 space-y-1.5">
+                          <div className="text-[11px] font-bold text-[#010440]">
+                            Your Recent Requests ({dspRequests.length})
+                          </div>
+                          {dspRequests.slice(0, 6).map((rq) => (
+                            <div
+                              key={rq.id}
+                              className="p-2 rounded-[4px] border border-slate-200 bg-white flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold truncate">
+                                  {rq.plan_label}
+                                  {rq.lecture_label ? ` · ${rq.lecture_label}` : ""}
+                                </div>
+                                <div className="text-slate-500 truncate">{rq.reason}</div>
+                              </div>
+                              <span
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 ${
+                                  rq.status === "APPROVED"
+                                    ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                    : rq.status === "REJECTED"
+                                      ? "bg-rose-50 border-rose-200 text-rose-800"
+                                      : "bg-amber-50 border-amber-200 text-amber-900"
+                                }`}
+                              >
+                                {rq.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </SideDrawer>
+                )}
+
+                {schedule.is_teacher_owner && (
+                  <div className="card-clean rounded-xl p-3 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <BookOpenCheck className="w-4 h-4 text-[#3B4FBF] shrink-0" />
+                      <div>
+                        <div className="font-bold text-[#010440]">My Lecture Plan (DSP)</div>
+                        <div className="text-[11px] text-slate-500">
+                          View Academy Head&apos;s Master Plan, weekly targets &amp; request extra sessions if needed.
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDspDrawerOpen(true);
+                        void loadTeacherDspPlans();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                    >
+                      Open My Plan
+                    </button>
                   </div>
                 )}
 
@@ -2438,6 +2828,111 @@ export default function TeacherPortalPage() {
       >
         {eodTask && (
           <form onSubmit={submitEod} className="space-y-3.5">
+            {eodTask.dsp_progress && (eodTask.dsp_progress.selectable_lectures?.length || 0) > 0 && (
+              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="font-bold text-[#010440]">
+                    DSP Check-In · Target L{eodTask.dsp_progress.target_lecture_no}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#3B4FBF]">
+                    {eodTask.dsp_progress.completed_lectures_count ?? 0}/{eodTask.dsp_progress.total_lectures} done
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                    Select planned lecture(s) covered today
+                  </div>
+                  <div className="space-y-1 max-h-32 overflow-y-auto ocs-scroll">
+                    {(eodTask.dsp_progress.selectable_lectures || []).map((lec) => {
+                      const checked = eodSelectedLectureIds.includes(lec.id);
+                      return (
+                        <label
+                          key={lec.id}
+                          className={`flex items-start gap-2 p-1.5 rounded-[4px] border cursor-pointer text-[11px] ${
+                            checked
+                              ? "bg-white border-[#3B4FBF]"
+                              : "bg-white/60 border-slate-200"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setEodSelectedLectureIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, lec.id]
+                                  : prev.filter((x) => x !== lec.id)
+                              );
+                              if (e.target.checked && !topicName.trim()) {
+                                setTopicName(lec.topic_name);
+                                setLectureNo(`L${lec.lecture_no}`);
+                              }
+                            }}
+                            className="mt-0.5"
+                          />
+                          <span className="min-w-0">
+                            <strong>L{lec.lecture_no}</strong> · {lec.topic_name}
+                            <span className="block text-[10px] text-slate-500 font-mono">
+                              Wk {lec.week_no} · {lec.planned_sessions}s ({lec.planned_minutes}m) · {lec.completion_pct}% done
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={eodSessionOutcome}
+                    onChange={(e) => {
+                      const v = e.target.value as "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
+                      setEodSessionOutcome(v);
+                      setEodPctDelta(v === "COMPLETED" ? "100" : v === "PARTIAL" ? "50" : v === "CONTINUED" ? "25" : "0");
+                    }}
+                    className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-semibold"
+                  >
+                    <option value="COMPLETED">Completed as Planned</option>
+                    <option value="PARTIAL">Partial (Remaining left)</option>
+                    <option value="CONTINUED">Continued / Slow Pace</option>
+                    <option value="NOT_TAKEN">Could Not Cover</option>
+                  </select>
+                  <select
+                    value={eodPctDelta}
+                    onChange={(e) => setEodPctDelta(e.target.value)}
+                    className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-mono"
+                  >
+                    <option value="100">100% covered</option>
+                    <option value="75">75% covered</option>
+                    <option value="50">50% covered</option>
+                    <option value="25">25% covered</option>
+                    <option value="0">0% covered</option>
+                  </select>
+                </div>
+                {eodSessionOutcome !== "COMPLETED" && (
+                  <div className="space-y-1.5">
+                    <select
+                      value={eodDelayReasonCode}
+                      onChange={(e) => setEodDelayReasonCode(e.target.value)}
+                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                    >
+                      <option value="">Select delay reason...</option>
+                      {Object.entries(eodTask.dsp_progress.delay_reasons || {}).map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={eodRemainingSubtopic}
+                      onChange={(e) => setEodRemainingSubtopic(e.target.value)}
+                      placeholder="Remaining subtopic to cover next class"
+                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             <div>
               <label className="block text-xs font-semibold text-[#010440] mb-1">
                 Status @ EOD

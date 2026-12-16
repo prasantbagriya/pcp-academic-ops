@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Building2,
@@ -26,8 +26,10 @@ import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightV
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
+import Link from "next/link";
 import {
   apiRequest,
+  downloadClNoticePdf,
   downloadExcelExport,
   downloadMasterReportPdf,
   downloadReportCsv,
@@ -51,11 +53,15 @@ type ReportSubTab =
   | "monthly"
   | "subject_summary"
   | "batch_summary"
+  | "batch_planned_vs_taken"
+  | "dsp_tracking"
   | "room_utilization"
   | "punctuality_proxy"
   | "wing_breaks"
   | "late_flags"
   | "eod"
+  | "daily_dpr_compliance"
+  | "penalty_cl_ledger"
   | "staff_leaves"
   | "governance";
 
@@ -405,6 +411,13 @@ export function ReportsWorkspace({
   >("ALL");
   const [leaveRoleFilter, setLeaveRoleFilter] = useState<string>("ALL");
   const [leaveCoverageFilter, setLeaveCoverageFilter] = useState<string>("ALL");
+  const [selectedLectureBatch, setSelectedLectureBatch] = useState<string>("ALL");
+  const [expandedLectureGroupKey, setExpandedLectureGroupKey] = useState<string | null>(null);
+  const [dspBatchFilter, setDspBatchFilter] = useState<string>("ALL");
+  const [complianceDateFilter, setComplianceDateFilter] = useState<string>("ALL");
+  const [complianceBucketFilter, setComplianceBucketFilter] = useState<
+    "ALL" | "ON_TIME_FILLED" | "LATE_FILLED" | "PARTIAL" | "NOT_FILLED" | "ON_LEAVE"
+  >("ALL");
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedTableSearch(tableSearch), 180);
@@ -600,6 +613,126 @@ export function ReportsWorkspace({
     );
   }, [data, queryTerm]);
 
+  const batchLectureReport = data?.tables.batch_planned_vs_taken;
+  const availableLectureBatches = useMemo(
+    () => batchLectureReport?.summary.batches_list || [],
+    [batchLectureReport]
+  );
+  const effectiveLectureBatch =
+    selectedLectureBatch !== "ALL" && availableLectureBatches.includes(selectedLectureBatch)
+      ? selectedLectureBatch
+      : "ALL";
+
+  const filteredLectureRows = useMemo(() => {
+    const rows = batchLectureReport?.rows || [];
+    return rows.filter((r) => {
+      if (effectiveLectureBatch !== "ALL" && r.batch_display !== effectiveLectureBatch) {
+        return false;
+      }
+      if (!queryTerm) return true;
+      return `${r.campus_code} ${r.batch_display} ${r.subject} ${r.dsp_title || ""} ${r.planned_source}`
+        .toLowerCase()
+        .includes(queryTerm);
+    });
+  }, [batchLectureReport, effectiveLectureBatch, queryTerm]);
+
+  const lectureKpis = useMemo(() => {
+    const planned = filteredLectureRows.reduce((acc, r) => acc + r.planned_lectures, 0);
+    const ocs = filteredLectureRows.reduce((acc, r) => acc + r.ocs_scheduled_lectures, 0);
+    const held = filteredLectureRows.reduce((acc, r) => acc + r.dpr_held_count, 0);
+    const heldReg = filteredLectureRows.reduce((acc, r) => acc + r.held_regular_count, 0);
+    const heldSub = filteredLectureRows.reduce((acc, r) => acc + r.held_substitute_count, 0);
+    const notHeld = filteredLectureRows.reduce((acc, r) => acc + r.dpr_not_held_count, 0);
+    const leave = filteredLectureRows.reduce((acc, r) => acc + r.dpr_leave_count, 0);
+    const pending = filteredLectureRows.reduce((acc, r) => acc + r.dpr_pending_count, 0);
+    const eodDone = filteredLectureRows.reduce((acc, r) => acc + r.eod_completed_count, 0);
+    const mismatch = filteredLectureRows.reduce((acc, r) => acc + r.status_mismatch_count, 0);
+    const allReconciled = filteredLectureRows.every((r) => r.dpr_reconciled);
+    return {
+      planned,
+      ocs,
+      held,
+      heldReg,
+      heldSub,
+      notHeld,
+      leave,
+      pending,
+      eodDone,
+      mismatch,
+      allReconciled,
+      takenPct: planned > 0 ? Math.round((held / planned) * 1000) / 10 : 0,
+    };
+  }, [filteredLectureRows]);
+
+  const singleBatchEntries = useMemo(() => {
+    if (effectiveLectureBatch === "ALL") return [];
+    return filteredLectureRows
+      .flatMap((r) =>
+        r.lecture_entries.map((entry) => ({
+          ...entry,
+          subject: r.subject,
+          campus_code: r.campus_code,
+        }))
+      )
+      .sort((a, b) => `${a.date} ${a.time_slot}`.localeCompare(`${b.date} ${b.time_slot}`));
+  }, [effectiveLectureBatch, filteredLectureRows]);
+
+  const complianceReport = data?.tables.daily_dpr_compliance;
+  const availableComplianceDates = useMemo(
+    () => complianceReport?.summary.available_dates || [],
+    [complianceReport]
+  );
+  const effectiveComplianceDate =
+    complianceDateFilter !== "ALL" && availableComplianceDates.includes(complianceDateFilter)
+      ? complianceDateFilter
+      : "ALL";
+
+  const complianceDateScopedRows = useMemo(() => {
+    const rows = complianceReport?.rows || [];
+    return rows.filter((r) => {
+      if (effectiveComplianceDate !== "ALL" && r.date !== effectiveComplianceDate) {
+        return false;
+      }
+      if (!queryTerm) return true;
+      return `${r.date} ${r.campus_code} ${r.faculty_code || ""} ${r.faculty_name} ${r.bucket_label}`
+        .toLowerCase()
+        .includes(queryTerm);
+    });
+  }, [complianceReport, effectiveComplianceDate, queryTerm]);
+
+  const complianceKpis = useMemo(() => {
+    let onTime = 0;
+    let late = 0;
+    let partial = 0;
+    let notFilled = 0;
+    let onLeave = 0;
+    for (const r of complianceDateScopedRows) {
+      if (r.compliance_bucket === "ON_TIME_FILLED") onTime++;
+      else if (r.compliance_bucket === "LATE_FILLED") late++;
+      else if (r.compliance_bucket === "PARTIAL") partial++;
+      else if (r.compliance_bucket === "NOT_FILLED") notFilled++;
+      else if (r.compliance_bucket === "ON_LEAVE") onLeave++;
+    }
+    const active = Math.max(0, complianceDateScopedRows.length - onLeave);
+    return {
+      total: complianceDateScopedRows.length,
+      active,
+      onTime,
+      late,
+      partial,
+      notFilled,
+      onLeave,
+      onTimeRatePct: active > 0 ? Math.round((onTime / active) * 1000) / 10 : 100,
+    };
+  }, [complianceDateScopedRows]);
+
+  const filteredComplianceRows = useMemo(() => {
+    if (complianceBucketFilter === "ALL") return complianceDateScopedRows;
+    return complianceDateScopedRows.filter(
+      (r) => r.compliance_bucket === complianceBucketFilter
+    );
+  }, [complianceDateScopedRows, complianceBucketFilter]);
+
   const filteredRoomRows = useMemo(() => {
     const rows = data?.tables.room_utilization || [];
     if (!queryTerm) return rows;
@@ -623,6 +756,41 @@ export function ReportsWorkspace({
     if (!queryTerm) return rows;
     return rows.filter((r) =>
       `${r.faculty_code} ${r.faculty_name} ${r.home_campus_code} ${r.wings_covered}`
+        .toLowerCase()
+        .includes(queryTerm)
+    );
+  }, [data, queryTerm]);
+
+  const dspTracking = data?.tables.dsp_tracking;
+  const dspBatchesList = useMemo(() => dspTracking?.batches_list || [], [dspTracking]);
+  const effectiveDspBatch =
+    dspBatchFilter !== "ALL" && dspBatchesList.includes(dspBatchFilter) ? dspBatchFilter : "ALL";
+  const filteredDspWeekly = useMemo(() => {
+    const rows = dspTracking?.weekly_pace || [];
+    return rows.filter((r) => {
+      if (effectiveDspBatch !== "ALL" && r.batch_display !== effectiveDspBatch) return false;
+      if (!queryTerm) return true;
+      return `${r.week_label} ${r.campus_code} ${r.batch_display} ${r.subject} ${r.week_status}`
+        .toLowerCase()
+        .includes(queryTerm);
+    });
+  }, [dspTracking, effectiveDspBatch, queryTerm]);
+  const filteredDspTopics = useMemo(() => {
+    const rows = dspTracking?.topics || [];
+    return rows.filter((r) => {
+      if (effectiveDspBatch !== "ALL" && r.batch_display !== effectiveDspBatch) return false;
+      if (!queryTerm) return true;
+      return `${r.batch_display} ${r.subject} ${r.topic_name} ${r.status} ${r.taught_by} ${r.delay_reason_label || ""}`
+        .toLowerCase()
+        .includes(queryTerm);
+    });
+  }, [dspTracking, effectiveDspBatch, queryTerm]);
+
+  const filteredClLedgerRows = useMemo(() => {
+    const rows = data?.tables.penalty_cl_ledger?.rows || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.billing_month} ${r.campus_code} ${r.faculty_code || ""} ${r.faculty_name} ${r.reasons_summary} ${r.ca_status}`
         .toLowerCase()
         .includes(queryTerm)
     );
@@ -685,9 +853,13 @@ export function ReportsWorkspace({
       { id: "monthly", label: `Monthly (${filteredMonthlyRows.length})` },
       { id: "subject_summary", label: `Subjects (${filteredSubjectRows.length})` },
       { id: "batch_summary", label: `Batches (${filteredBatchRows.length})` },
+      { id: "batch_planned_vs_taken", label: `Planned vs Taken (${filteredLectureRows.length})` },
+      { id: "dsp_tracking", label: `Lecture Plan Tracking (${filteredDspWeekly.length})` },
       { id: "room_utilization", label: `Rooms (${filteredRoomRows.length})` },
       { id: "punctuality_proxy", label: `Punctuality (${filteredPunctualityRows.length})` },
       { id: "eod", label: `EOD (${filteredEodRows.length})` },
+      { id: "daily_dpr_compliance", label: `DPR Compliance (${filteredComplianceRows.length})` },
+      { id: "penalty_cl_ledger", label: `CL & Carry-Forward (${filteredClLedgerRows.length})` },
       { id: "staff_leaves", label: `Leaves & Cover (${filteredStaffLeaveRows.length})` },
       { id: "governance", label: `Governance (${filteredGovernanceRows.length})` },
     ];
@@ -731,9 +903,13 @@ export function ReportsWorkspace({
     filteredMonthlyRows.length,
     filteredSubjectRows.length,
     filteredBatchRows.length,
+    filteredLectureRows.length,
+    filteredDspWeekly.length,
     filteredRoomRows.length,
     filteredPunctualityRows.length,
     filteredEodRows.length,
+    filteredComplianceRows.length,
+    filteredClLedgerRows.length,
     filteredStaffLeaveRows.length,
     filteredGovernanceRows.length,
   ]);
@@ -1454,7 +1630,7 @@ export function ReportsWorkspace({
                           </select>
                         )}
 
-                        {currentTab === "staff_leaves" && (
+                    {currentTab === "staff_leaves" && (
                           <>
                             <select
                               value={leaveRoleFilter}
@@ -1480,9 +1656,97 @@ export function ReportsWorkspace({
                           </>
                         )}
 
+                        {currentTab === "batch_planned_vs_taken" && (
+                          <select
+                            value={effectiveLectureBatch}
+                            onChange={(e) => {
+                              setSelectedLectureBatch(e.target.value);
+                              setExpandedLectureGroupKey(null);
+                            }}
+                            className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
+                          >
+                            <option value="ALL">All Batches ({availableLectureBatches.length})</option>
+                            {availableLectureBatches.map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {currentTab === "daily_dpr_compliance" && (
+                          <>
+                            <select
+                              value={effectiveComplianceDate}
+                              onChange={(e) => setComplianceDateFilter(e.target.value)}
+                              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold font-mono"
+                            >
+                              <option value="ALL">All Days ({availableComplianceDates.length})</option>
+                              {availableComplianceDates.map((d) => (
+                                <option key={d} value={d}>
+                                  {d}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={complianceBucketFilter}
+                              onChange={(e) =>
+                                setComplianceBucketFilter(
+                                  e.target.value as typeof complianceBucketFilter
+                                )
+                              }
+                              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
+                            >
+                              <option value="ALL">All Statuses</option>
+                              <option value="ON_TIME_FILLED">On Time Filled</option>
+                              <option value="LATE_FILLED">Late Filled</option>
+                              <option value="PARTIAL">Some Entries Filled</option>
+                              <option value="NOT_FILLED">Not Filled at All</option>
+                              <option value="ON_LEAVE">On Leave</option>
+                            </select>
+                          </>
+                        )}
+
+                        {currentTab === "dsp_tracking" && (
+                          <select
+                            value={effectiveDspBatch}
+                            onChange={(e) => setDspBatchFilter(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
+                          >
+                            <option value="ALL">All Batches ({dspBatchesList.length})</option>
+                            {dspBatchesList.map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() => void runDownload(() => downloadReportCsv(currentTab, exportParams))}
+                          onClick={() =>
+                            void runDownload(() =>
+                              downloadReportCsv(
+                                currentTab === "dsp_tracking" ? "dsp_weekly_pace" : currentTab,
+                                {
+                                ...exportParams,
+                                ...(currentTab === "batch_planned_vs_taken" &&
+                                effectiveLectureBatch !== "ALL"
+                                  ? { batchDisplay: effectiveLectureBatch }
+                                  : {}),
+                                ...(currentTab === "daily_dpr_compliance"
+                                  ? {
+                                      ...(effectiveComplianceDate !== "ALL"
+                                        ? { complianceDate: effectiveComplianceDate }
+                                        : {}),
+                                      ...(complianceBucketFilter !== "ALL"
+                                        ? { bucket: complianceBucketFilter }
+                                        : {}),
+                                    }
+                                  : {}),
+                              })
+                            )
+                          }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -1842,6 +2106,607 @@ export function ReportsWorkspace({
                       </div>
                     )}
 
+                    {currentTab === "batch_planned_vs_taken" && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs tabular-nums">
+                          <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                              Planned Lectures
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {lectureKpis.planned}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              OCS scheduled: {lectureKpis.ocs}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-[#495113]">
+                              Taken (DPR Held)
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {lectureKpis.held}{" "}
+                              <span className="text-xs font-semibold text-[#495113]">
+                                ({lectureKpis.takenPct}%)
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {lectureKpis.heldReg} Reg · {lectureKpis.heldSub} Sub
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-rose-700">
+                              Not Held / Leave
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {lectureKpis.notHeld} / {lectureKpis.leave}
+                            </div>
+                            <div className="text-[10px] text-slate-500">DPR status entries</div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-amber-800">
+                              DPR Pending
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {lectureKpis.pending}
+                            </div>
+                            <div className="text-[10px] text-slate-500">Awaiting floor log</div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">
+                              EOD Completed
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {lectureKpis.eodDone}
+                            </div>
+                            <div className="text-[10px] text-slate-500">Faculty self-logs</div>
+                          </div>
+                          <div
+                            className={`p-2.5 rounded-[4px] bg-white border ${
+                              lectureKpis.mismatch > 0
+                                ? "border-rose-300"
+                                : "border-slate-200"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                lectureKpis.mismatch > 0 ? "text-rose-700" : "text-[#495113]"
+                              }`}
+                            >
+                              DPR ↔ EOD Audit
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {lectureKpis.mismatch === 0 ? "Exact" : `${lectureKpis.mismatch} Diff`}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {lectureKpis.allReconciled
+                                ? "Counts sum to OCS"
+                                : "Check status sum"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                          <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
+                            <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                              <tr>
+                                <th className="px-3 py-2 whitespace-nowrap">Batch</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Wing · Subject</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Planned Source</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Planned / OCS</th>
+                                <th className="px-3 py-2 whitespace-nowrap">DPR Held (Reg/Sub)</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Not Held / Leave / Pend</th>
+                                <th className="px-3 py-2 whitespace-nowrap">EOD Done</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Check</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Taken %</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#CCD3D9]/60">
+                              {filteredLectureRows.length === 0 ? (
+                                <tr>
+                                  <td colSpan={9} className="px-3 py-8 text-center text-slate-500">
+                                    No offline class lectures or active DSP plans found in this date range.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredLectureRows.map((row) => {
+                                  const isExpanded = expandedLectureGroupKey === row.group_key;
+                                  return (
+                                    <Fragment key={row.group_key}>
+                                      <tr
+                                        onClick={() =>
+                                          setExpandedLectureGroupKey((prev) =>
+                                            prev === row.group_key ? null : row.group_key
+                                          )
+                                        }
+                                        className="hover:bg-[#F6F8FA] cursor-pointer"
+                                      >
+                                        <td className="px-3 py-2 font-bold text-[#010440]">
+                                          <div className="flex items-center gap-1.5">
+                                            {isExpanded ? (
+                                              <ChevronDown className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
+                                            ) : (
+                                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                            )}
+                                            <span className="cell-2line max-w-[180px]">
+                                              {row.batch_display}
+                                            </span>
+                                          </div>
+                                        </td>
+                                        <td className="px-3 py-2">
+                                          <span className="font-mono font-bold text-[#3B4FBF]">
+                                            {row.campus_code}
+                                          </span>{" "}
+                                          · {row.subject}
+                                          {row.dsp_title && (
+                                            <div className="text-[10px] text-slate-500 truncate max-w-[200px]">
+                                              DSP: {row.dsp_title} (L{row.dsp_completed_lecture_no}/L
+                                              {row.dsp_target_lecture_no})
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="px-3 py-2 whitespace-nowrap">
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                              row.planned_source === "DSP"
+                                                ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                                : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                            }`}
+                                          >
+                                            {row.planned_source}
+                                          </span>
+                                        </td>
+                                        <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                          <strong>{row.planned_lectures}</strong> /{" "}
+                                          {row.ocs_scheduled_lectures}
+                                        </td>
+                                        <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                          <strong className="text-[#010440]">
+                                            {row.dpr_held_count}
+                                          </strong>{" "}
+                                          <span className="text-slate-500">
+                                            ({row.held_regular_count}/{row.held_substitute_count})
+                                          </span>
+                                        </td>
+                                        <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                          {row.dpr_not_held_count} / {row.dpr_leave_count} /{" "}
+                                          {row.dpr_pending_count}
+                                        </td>
+                                        <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                          {row.eod_completed_count}
+                                        </td>
+                                        <td className="px-3 py-2 whitespace-nowrap">
+                                          {row.status_mismatch_count > 0 ? (
+                                            <span className="px-2 py-0.5 rounded-[4px] border bg-rose-50 border-rose-300 text-rose-800 text-[10px] font-bold">
+                                              {row.status_mismatch_count} Diff
+                                            </span>
+                                          ) : row.dpr_reconciled ? (
+                                            <span className="px-2 py-0.5 rounded-[4px] border bg-[#99A637]/15 border-[#99A637]/60 text-[#010440] text-[10px] font-bold">
+                                              Match
+                                            </span>
+                                          ) : (
+                                            <span className="px-2 py-0.5 rounded-[4px] border bg-amber-50 border-amber-300 text-amber-900 text-[10px] font-bold">
+                                              Check
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
+                                          {row.taken_pct}%
+                                        </td>
+                                      </tr>
+                                      {isExpanded && (
+                                        <tr className="bg-[#F6F8FA]/80">
+                                          <td colSpan={9} className="px-3 py-2.5">
+                                            {row.lecture_entries.length === 0 ? (
+                                              <div className="text-[11px] text-slate-500">
+                                                DSP lectures planned in this range, but no OCS slots scheduled yet.
+                                              </div>
+                                            ) : (
+                                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px] bg-white">
+                                                <table className="w-full min-w-[640px] text-[11px] text-left tabular-nums">
+                                                  <thead className="bg-slate-100 text-[#010440] font-semibold">
+                                                    <tr>
+                                                      <th className="px-2.5 py-1.5">Date</th>
+                                                      <th className="px-2.5 py-1.5">Slot</th>
+                                                      <th className="px-2.5 py-1.5">Room</th>
+                                                      <th className="px-2.5 py-1.5">Faculty</th>
+                                                      <th className="px-2.5 py-1.5">DPR Status</th>
+                                                      <th className="px-2.5 py-1.5">EOD Status</th>
+                                                      <th className="px-2.5 py-1.5">Topic / Lec #</th>
+                                                      <th className="px-2.5 py-1.5">Audit</th>
+                                                    </tr>
+                                                  </thead>
+                                                  <tbody className="divide-y divide-slate-100">
+                                                    {row.lecture_entries.map((en) => (
+                                                      <tr key={en.task_id}>
+                                                        <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                                          {en.date}
+                                                        </td>
+                                                        <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                                          {en.time_slot}
+                                                        </td>
+                                                        <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                                          {en.room_no}
+                                                        </td>
+                                                        <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                                          <span className="font-mono font-bold text-[#3B4FBF]">
+                                                            {en.faculty_code || "—"}
+                                                          </span>
+                                                          {en.substitute_faculty_code
+                                                            ? ` (Sub: ${en.substitute_faculty_code})`
+                                                            : ""}
+                                                        </td>
+                                                        <td className="px-2.5 py-1.5 font-mono font-bold whitespace-nowrap">
+                                                          {en.dpr_status}
+                                                        </td>
+                                                        <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                                          {en.eod_status}
+                                                        </td>
+                                                        <td className="px-2.5 py-1.5">
+                                                          {[en.lecture_no, en.topic_name]
+                                                            .filter(Boolean)
+                                                            .join(" · ") || "—"}
+                                                        </td>
+                                                        <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                                          {en.mismatch_flag ? (
+                                                            <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-300 text-rose-800 text-[10px] font-bold">
+                                                              {en.mismatch_flag === "HELD_NO_EOD"
+                                                                ? "Held / No EOD"
+                                                                : "EOD / Not Held"}
+                                                            </span>
+                                                          ) : (
+                                                            <span className="text-[#495113] font-semibold">
+                                                              OK
+                                                            </span>
+                                                          )}
+                                                        </td>
+                                                      </tr>
+                                                    ))}
+                                                  </tbody>
+                                                </table>
+                                              </div>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </Fragment>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {effectiveLectureBatch !== "ALL" && singleBatchEntries.length > 0 && (
+                          <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
+                            <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 text-xs font-bold text-[#010440]">
+                              DPR Lecture-by-Lecture Verification Ledger — {effectiveLectureBatch} (
+                              {singleBatchEntries.length} entries)
+                            </div>
+                            <div className="overflow-x-auto ocs-scroll">
+                              <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
+                                <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                  <tr>
+                                    <th className="px-3 py-2">Date</th>
+                                    <th className="px-3 py-2">Slot</th>
+                                    <th className="px-3 py-2">Subject</th>
+                                    <th className="px-3 py-2">Room</th>
+                                    <th className="px-3 py-2">Faculty</th>
+                                    <th className="px-3 py-2">DPR Status</th>
+                                    <th className="px-3 py-2">EOD Status</th>
+                                    <th className="px-3 py-2">Audit</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#CCD3D9]/60">
+                                  {singleBatchEntries.map((en) => (
+                                    <tr key={`sb-${en.task_id}`} className="hover:bg-[#F6F8FA]">
+                                      <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                        {en.date}
+                                      </td>
+                                      <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                        {en.time_slot}
+                                      </td>
+                                      <td className="px-3 py-1.5 whitespace-nowrap">
+                                        {en.campus_code} · {en.subject}
+                                      </td>
+                                      <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                        {en.room_no}
+                                      </td>
+                                      <td className="px-3 py-1.5 whitespace-nowrap">
+                                        <span className="font-mono font-bold text-[#3B4FBF]">
+                                          {en.faculty_code || "—"}
+                                        </span>
+                                        {en.substitute_faculty_code
+                                          ? ` (Sub: ${en.substitute_faculty_code})`
+                                          : ""}
+                                      </td>
+                                      <td className="px-3 py-1.5 font-mono font-bold whitespace-nowrap">
+                                        {en.dpr_status}
+                                      </td>
+                                      <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                        {en.eod_status}
+                                      </td>
+                                      <td className="px-3 py-1.5 whitespace-nowrap">
+                                        {en.mismatch_flag ? (
+                                          <span className="px-2 py-0.5 rounded-[4px] border bg-rose-50 border-rose-300 text-rose-800 text-[10px] font-bold">
+                                            {en.mismatch_flag === "HELD_NO_EOD"
+                                              ? "Held / No EOD"
+                                              : "EOD / Not Held"}
+                                          </span>
+                                        ) : (
+                                          <span className="text-[#495113] font-semibold">OK</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {currentTab === "dsp_tracking" && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs tabular-nums">
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Active Plans</div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {dspTracking?.summary.active_plans_count ?? 0}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-[#495113]">On Track / Done</div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {(dspTracking?.summary.on_track_count ?? 0) +
+                                (dspTracking?.summary.completed_count ?? 0)}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-amber-800">Behind Pace</div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {dspTracking?.summary.behind_count ?? 0}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Lectures Done</div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {dspTracking?.summary.total_completed_lectures ?? 0} /{" "}
+                              {dspTracking?.summary.total_planned_lectures ?? 0}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[4px] bg-white border border-slate-200">
+                            <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Time Variance</div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {(dspTracking?.summary.time_variance_minutes ?? 0) > 0 ? "+" : ""}
+                              {dspTracking?.summary.time_variance_minutes ?? 0}m
+                            </div>
+                          </div>
+                          <div
+                            className={`p-2.5 rounded-[4px] bg-white border ${
+                              (dspTracking?.summary.mismatch_count ?? 0) > 0
+                                ? "border-rose-300"
+                                : "border-slate-200"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                (dspTracking?.summary.mismatch_count ?? 0) > 0
+                                  ? "text-rose-700"
+                                  : "text-[#495113]"
+                              }`}
+                            >
+                              DPR Mismatches
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {dspTracking?.summary.mismatch_count ?? 0}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
+                          <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-[#010440]">
+                              Weekly Pace &amp; Delay Report ({filteredDspWeekly.length})
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runDownload(() =>
+                                    downloadReportCsv("dsp_weekly_pace", exportParams)
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold"
+                              >
+                                Weekly CSV
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runDownload(() =>
+                                    downloadReportCsv("dsp_topic_drift", exportParams)
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold"
+                              >
+                                Topic Drift CSV
+                              </button>
+                            </div>
+                          </div>
+                          <div className="overflow-x-auto ocs-scroll">
+                            <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
+                              <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                <tr>
+                                  <th className="px-3 py-2">Week</th>
+                                  <th className="px-3 py-2">Batch · Subject</th>
+                                  <th className="px-3 py-2">Lectures Done / Planned</th>
+                                  <th className="px-3 py-2">Sessions Act / Plan</th>
+                                  <th className="px-3 py-2">Time Act / Plan</th>
+                                  <th className="px-3 py-2">Variance</th>
+                                  <th className="px-3 py-2">Max Delay</th>
+                                  <th className="px-3 py-2">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[#CCD3D9]/60">
+                                {filteredDspWeekly.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                                      No active Lecture Plan (DSP) weekly records yet.
+                                    </td>
+                                  </tr>
+                                ) : (
+                                  filteredDspWeekly.map((wp) => (
+                                    <tr key={wp.week_key} className="hover:bg-[#F6F8FA]">
+                                      <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                        {wp.week_label}
+                                      </td>
+                                      <td className="px-3 py-2">
+                                        <strong className="text-[#010440]">{wp.batch_display}</strong>{" "}
+                                        · {wp.campus_code} · {wp.subject}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">
+                                        {wp.completed_lectures} / {wp.planned_lectures}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">
+                                        {wp.actual_sessions} / {wp.planned_sessions}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">
+                                        {wp.actual_minutes}m / {wp.planned_minutes}m
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">
+                                        {wp.time_variance_minutes > 0 ? "+" : ""}
+                                        {wp.time_variance_minutes}m
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">
+                                        {wp.delay_days_max > 0 ? `+${wp.delay_days_max}d` : "0d"}
+                                      </td>
+                                      <td className="px-3 py-2">
+                                        <span
+                                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                            wp.week_status === "COMPLETED" ||
+                                            wp.week_status === "ON_TRACK"
+                                              ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                              : wp.week_status === "MISMATCH"
+                                                ? "bg-rose-50 border-rose-300 text-rose-800"
+                                                : "bg-amber-100 border-amber-300 text-amber-950"
+                                          }`}
+                                        >
+                                          {wp.week_status}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
+                          <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 text-xs font-bold text-[#010440]">
+                            Topic-by-Topic Drift Ledger ({filteredDspTopics.length})
+                          </div>
+                          <div className="overflow-x-auto ocs-scroll">
+                            <table className="w-full min-w-[820px] lg:min-w-0 text-xs text-left tabular-nums">
+                              <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                <tr>
+                                  <th className="px-3 py-2">Wk · Lec</th>
+                                  <th className="px-3 py-2">Batch · Topic</th>
+                                  <th className="px-3 py-2">Planned Dates</th>
+                                  <th className="px-3 py-2">Actual Dates</th>
+                                  <th className="px-3 py-2">Sess / Min</th>
+                                  <th className="px-3 py-2">Delay</th>
+                                  <th className="px-3 py-2">Taught By</th>
+                                  <th className="px-3 py-2">Status / Reason</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[#CCD3D9]/60">
+                                {filteredDspTopics.slice(0, 150).map((tp) => (
+                                  <tr key={tp.dsp_lecture_id} className="hover:bg-[#F6F8FA]">
+                                    <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                      W{tp.week_no} · L{tp.lecture_no}
+                                    </td>
+                                    <td className="px-3 py-1.5">
+                                      <div className="font-semibold text-[#010440]">
+                                        {tp.batch_display} · {tp.subject}
+                                      </div>
+                                      <div className="text-[11px] text-slate-600">{tp.topic_name}</div>
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono text-[11px] whitespace-nowrap">
+                                      {tp.planned_start_date || "—"} → {tp.planned_end_date || "—"}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono text-[11px] whitespace-nowrap">
+                                      {tp.actual_start_date || "—"} → {tp.actual_end_date || "—"}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                      {tp.actual_sessions}/{tp.planned_sessions}s · {tp.actual_minutes}/
+                                      {tp.planned_minutes}m
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                      {tp.delay_days > 0 ? (
+                                        <span className="text-rose-700 font-bold">
+                                          +{tp.delay_days}d
+                                        </span>
+                                      ) : tp.delay_days < 0 ? (
+                                        <span className="text-[#495113] font-bold">
+                                          {tp.delay_days}d
+                                        </span>
+                                      ) : (
+                                        "0d"
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono text-[11px] whitespace-nowrap">
+                                      {tp.taught_by}
+                                    </td>
+                                    <td className="px-3 py-1.5">
+                                      <span className="font-bold text-[10px]">
+                                        {tp.status} ({tp.completion_pct}%)
+                                      </span>
+                                      {tp.delay_reason_label && (
+                                        <div className="text-[10px] text-amber-800">
+                                          {tp.delay_reason_label}
+                                        </div>
+                                      )}
+                                      {tp.mismatch_count > 0 && (
+                                        <div className="text-[10px] text-rose-700 font-bold">
+                                          DPR Mismatch ({tp.mismatch_count})
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        {(dspTracking?.mismatches.length ?? 0) > 0 && (
+                          <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
+                            <div className="px-3 py-2 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
+                              <span>DPR ↔ EOD Mismatch Queue ({dspTracking?.mismatches.length})</span>
+                              <span className="text-[10px] text-[#CCD3D9]">Requires verification</span>
+                            </div>
+                            <div className="divide-y divide-slate-100 text-xs">
+                              {dspTracking?.mismatches.map((mm) => (
+                                <div key={mm.session_id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F6F8FA]">
+                                  <div>
+                                    <span className="font-mono font-bold text-[#3B4FBF] mr-1.5">{mm.date}</span>
+                                    <strong className="text-[#010440]">{mm.batch_display}</strong> · {mm.subject} — {mm.lecture_label}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-rose-700">
+                                    Teacher: <strong>{mm.teacher_claim}</strong> vs Floor DPR:{" "}
+                                    <strong>{mm.dpr_status}</strong> ({mm.taught_by})
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {currentTab === "room_utilization" && (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -2123,6 +2988,7 @@ export function ReportsWorkspace({
                               <th className="px-3 py-2 whitespace-nowrap">Slot</th>
                               <th className="px-3 py-2 whitespace-nowrap">Topic / Work Done</th>
                               <th className="px-3 py-2 whitespace-nowrap">Lect / Test / Students</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Submitted At</th>
                               <th className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
                             </tr>
                           </thead>
@@ -2168,6 +3034,9 @@ export function ReportsWorkspace({
                                       .join(" · ") || "—"}
                                   </div>
                                 </td>
+                                <td className="px-3 py-2 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                                  {r.submitted_at_label || "—"}
+                                </td>
                                 <td className="px-3 py-2 whitespace-nowrap">
                                   <span
                                     className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
@@ -2187,6 +3056,405 @@ export function ReportsWorkspace({
                             ))}
                           </tbody>
                         </table>
+                      </div>
+                    )}
+
+                    {currentTab === "daily_dpr_compliance" && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs tabular-nums">
+                          <button
+                            type="button"
+                            onClick={() => setComplianceBucketFilter("ALL")}
+                            className={`text-left p-2.5 rounded-[4px] border btn-tactile ${
+                              complianceBucketFilter === "ALL"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-[#F6F8FA] text-[#010440] border-slate-200"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                complianceBucketFilter === "ALL"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-[#4B71BF]"
+                              }`}
+                            >
+                              On-Time Rate
+                            </div>
+                            <div className="text-base font-bold mt-0.5">
+                              {complianceKpis.onTimeRatePct}%
+                            </div>
+                            <div
+                              className={`text-[10px] ${
+                                complianceBucketFilter === "ALL"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              Cutoff: {complianceReport?.summary.cutoff_label || "11:59 PM IST"}
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setComplianceBucketFilter("ON_TIME_FILLED")}
+                            className={`text-left p-2.5 rounded-[4px] border btn-tactile ${
+                              complianceBucketFilter === "ON_TIME_FILLED"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                complianceBucketFilter === "ON_TIME_FILLED"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-[#495113]"
+                              }`}
+                            >
+                              On Time Filled
+                            </div>
+                            <div className="text-base font-bold mt-0.5">
+                              {complianceKpis.onTime}
+                            </div>
+                            <div
+                              className={`text-[10px] ${
+                                complianceBucketFilter === "ON_TIME_FILLED"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              All entries before cutoff
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setComplianceBucketFilter("LATE_FILLED")}
+                            className={`text-left p-2.5 rounded-[4px] border btn-tactile ${
+                              complianceBucketFilter === "LATE_FILLED"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                complianceBucketFilter === "LATE_FILLED"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-[#3B4FBF]"
+                              }`}
+                            >
+                              Late Filled
+                            </div>
+                            <div className="text-base font-bold mt-0.5">
+                              {complianceKpis.late}
+                            </div>
+                            <div
+                              className={`text-[10px] ${
+                                complianceBucketFilter === "LATE_FILLED"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              All entries after cutoff
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setComplianceBucketFilter("PARTIAL")}
+                            className={`text-left p-2.5 rounded-[4px] border btn-tactile ${
+                              complianceBucketFilter === "PARTIAL"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                complianceBucketFilter === "PARTIAL"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-amber-800"
+                              }`}
+                            >
+                              Some Filled
+                            </div>
+                            <div className="text-base font-bold mt-0.5">
+                              {complianceKpis.partial}
+                            </div>
+                            <div
+                              className={`text-[10px] ${
+                                complianceBucketFilter === "PARTIAL"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              Partial entries only
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setComplianceBucketFilter("NOT_FILLED")}
+                            className={`text-left p-2.5 rounded-[4px] border btn-tactile ${
+                              complianceBucketFilter === "NOT_FILLED"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                complianceBucketFilter === "NOT_FILLED"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-rose-700"
+                              }`}
+                            >
+                              Not Filled
+                            </div>
+                            <div className="text-base font-bold mt-0.5">
+                              {complianceKpis.notFilled}
+                            </div>
+                            <div
+                              className={`text-[10px] ${
+                                complianceBucketFilter === "NOT_FILLED"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              0 entries submitted
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setComplianceBucketFilter("ON_LEAVE")}
+                            className={`text-left p-2.5 rounded-[4px] border btn-tactile ${
+                              complianceBucketFilter === "ON_LEAVE"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-bold uppercase ${
+                                complianceBucketFilter === "ON_LEAVE"
+                                  ? "text-[#CCD3D9]"
+                                  : "text-slate-600"
+                              }`}
+                            >
+                              On Leave
+                            </div>
+                            <div className="text-base font-bold text-[#010440] mt-0.5">
+                              {complianceKpis.onLeave}
+                            </div>
+                            <div className="text-[10px] text-slate-500">Approved full-day off</div>
+                          </button>
+                        </div>
+
+                        <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                          <table className="w-full min-w-[720px] lg:min-w-0 text-xs text-left tabular-nums">
+                            <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                              <tr>
+                                <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Filled / Expected</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Done / In Proc / Inc</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Submitted At (IST)</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Status @ EOD</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#CCD3D9]/60">
+                              {filteredComplianceRows.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                                    No DPR compliance records match the selected date or status filter.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredComplianceRows.slice(0, 200).map((r) => (
+                                  <tr key={r.row_key} className="hover:bg-[#F6F8FA]">
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      {r.date}
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <div className="cell-2line max-w-[220px]">
+                                        <span className="font-mono font-bold text-[#3B4FBF]">
+                                          {r.faculty_code || "—"}
+                                        </span>{" "}
+                                        <span className="font-semibold text-[#010440]">
+                                          {r.faculty_name}
+                                        </span>
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      {r.campus_code}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      <strong>{r.filled_count}</strong> / {r.expected_count}{" "}
+                                      <span className="text-slate-500">({r.filled_pct}%)</span>
+                                    </td>
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      {r.completed_count} / {r.in_process_count} /{" "}
+                                      {r.not_completed_count}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">
+                                      {r.submitted_at_label || "—"}
+                                      {r.late_by_minutes > 0 && (
+                                        <span className="ml-1.5 text-rose-700 font-bold">
+                                          +{r.late_by_minutes}m
+                                        </span>
+                                      )}
+                                      {r.daily_signoff_submitted && (
+                                        <span className="ml-1.5 text-[10px] text-[#495113] font-semibold">
+                                          Signed
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      <span
+                                        className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
+                                          r.compliance_bucket === "ON_TIME_FILLED"
+                                            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                            : r.compliance_bucket === "LATE_FILLED"
+                                              ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
+                                              : r.compliance_bucket === "PARTIAL"
+                                                ? "bg-amber-100 border-amber-300 text-amber-950"
+                                                : r.compliance_bucket === "NOT_FILLED"
+                                                  ? "bg-rose-50 border-rose-300 text-rose-800"
+                                                  : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                        }`}
+                                      >
+                                        {r.bucket_label}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {currentTab === "penalty_cl_ledger" && (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="text-slate-600">
+                            Month:{" "}
+                            <strong className="font-mono text-[#010440]">
+                              {data?.tables.penalty_cl_ledger?.billing_month || activeDateTo.slice(0, 7)}
+                            </strong>{" "}
+                            · Rule:{" "}
+                            <strong>
+                              {data?.tables.penalty_cl_ledger?.summary.points_per_half_cl ?? 9} pts ={" "}
+                              {data?.tables.penalty_cl_ledger?.summary.cl_step ?? 0.5} CL
+                            </strong>{" "}
+                            · Total CL:{" "}
+                            <strong className="text-rose-700">
+                              {data?.tables.penalty_cl_ledger?.summary.total_cl_deducted ?? 0} CL
+                            </strong>{" "}
+                            · Carry-Forward:{" "}
+                            <strong className="text-[#010440]">
+                              {data?.tables.penalty_cl_ledger?.summary.total_closing_carry ?? 0} pts
+                            </strong>
+                          </div>
+                          {canAllFaculty && (
+                            <Link
+                              href="/ca"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#3B4FBF]"
+                            >
+                              Open CA / Accounts Portal →
+                            </Link>
+                          )}
+                        </div>
+                        <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                          <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
+                            <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                              <tr>
+                                <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Open Carry</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Month Pts</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Gross</th>
+                                <th className="px-3 py-2 whitespace-nowrap">CL Deducted</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Next Carry</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Reasons Breakdown</th>
+                                <th className="px-3 py-2 whitespace-nowrap">CA Status</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Notice</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#CCD3D9]/60">
+                              {filteredClLedgerRows.length === 0 ? (
+                                <tr>
+                                  <td colSpan={10} className="px-3 py-8 text-center text-slate-500">
+                                    No CL deduction statements generated for this month yet.
+                                  </td>
+                                </tr>
+                              ) : (
+                                filteredClLedgerRows.map((cl) => (
+                                  <tr key={cl.id} className="hover:bg-[#F6F8FA]">
+                                    <td className="px-3 py-2">
+                                      <span className="font-mono font-bold text-[#3B4FBF]">
+                                        {cl.faculty_code}
+                                      </span>{" "}
+                                      <span className="font-semibold text-[#010440]">
+                                        {cl.faculty_name}
+                                      </span>
+                                    </td>
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      {cl.campus_code}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      {cl.opening_carry_forward_points}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      +{cl.month_fault_points}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono font-bold whitespace-nowrap">
+                                      {cl.gross_points}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono font-bold text-rose-700 whitespace-nowrap">
+                                      {cl.cl_deducted} CL
+                                    </td>
+                                    <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                      {cl.closing_carry_forward_points} pts
+                                    </td>
+                                    <td className="px-3 py-2 max-w-[220px]">
+                                      <div className="cell-2line text-[11px]">{cl.reasons_summary}</div>
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      <span
+                                        className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                          cl.ca_status === "APPROVED"
+                                            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                            : cl.ca_status === "RETURNED"
+                                              ? "bg-rose-50 border-rose-300 text-rose-800"
+                                              : "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
+                                        }`}
+                                      >
+                                        {cl.ca_status.replace(/_/g, " ")}
+                                      </span>
+                                    </td>
+                                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void runDownload(() =>
+                                            downloadClNoticePdf(
+                                              cl.id,
+                                              cl.faculty_code || undefined,
+                                              cl.billing_month
+                                            )
+                                          )
+                                        }
+                                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold"
+                                      >
+                                        PDF
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
 

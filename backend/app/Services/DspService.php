@@ -72,9 +72,33 @@ final class DspService
         string $startDate,
         array $lectures,
         int $actorUserId,
+        string $status = 'ACTIVE',
+        ?int $submittedByFacultyId = null,
+        ?int $ownerFacultyId = null,
+        int $defaultMinutesPerLecture = 80,
+        ?string $targetEndDate = null,
     ): DspPlan {
-        return DB::transaction(function () use ($campusId, $batchId, $batchDisplay, $subject, $title, $startDate, $lectures, $actorUserId): DspPlan {
-            $plan = DspPlan::query()->create([
+        $hasPlanCols = Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture');
+        $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+
+        $plan = DB::transaction(function () use (
+            $campusId,
+            $batchId,
+            $batchDisplay,
+            $subject,
+            $title,
+            $startDate,
+            $lectures,
+            $actorUserId,
+            $status,
+            $submittedByFacultyId,
+            $ownerFacultyId,
+            $defaultMinutesPerLecture,
+            $targetEndDate,
+            $hasPlanCols,
+            $hasLecCols
+        ): DspPlan {
+            $payload = [
                 'campus_id' => $campusId,
                 'batch_id' => $batchId,
                 'batch_display' => trim($batchDisplay),
@@ -83,35 +107,62 @@ final class DspService
                 'start_date' => $startDate,
                 'total_lectures' => count($lectures),
                 'total_planned_days' => count($lectures),
-                'status' => 'ACTIVE',
+                'status' => $status,
                 'uploaded_by_user_id' => $actorUserId,
-            ]);
+            ];
+            if ($submittedByFacultyId !== null && Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id')) {
+                $payload['submitted_by_faculty_id'] = $submittedByFacultyId;
+            }
+            if ($hasPlanCols) {
+                $payload['owner_faculty_id'] = $ownerFacultyId;
+                $payload['default_minutes_per_lecture'] = max(20, min(240, $defaultMinutesPerLecture));
+                $payload['target_end_date'] = $targetEndDate;
+            }
+            $plan = DspPlan::query()->create($payload);
 
             $cursor = Carbon::parse($startDate, 'Asia/Kolkata');
             $dayIndex = 1;
             usort($lectures, static fn (array $a, array $b): int => $a['lecture_no'] <=> $b['lecture_no']);
 
             foreach ($lectures as $lec) {
+                $plannedSess = max(1, (int) ($lec['planned_sessions'] ?? $lec['topic_planned_days'] ?? 1));
                 if ($dayIndex > 1) {
                     $cursor->addDay();
                     if ($cursor->isSunday()) {
                         $cursor->addDay();
                     }
                 }
-                DspLecture::query()->create([
+                $lecStart = $cursor->toDateString();
+                for ($s = 1; $s < $plannedSess; $s++) {
+                    $cursor->addDay();
+                    if ($cursor->isSunday()) {
+                        $cursor->addDay();
+                    }
+                }
+                $lecData = [
                     'dsp_plan_id' => $plan->id,
                     'lecture_no' => (int) $lec['lecture_no'],
                     'topic_name' => trim($lec['topic_name']),
                     'subtopic' => isset($lec['subtopic']) && trim((string) $lec['subtopic']) !== '' ? trim((string) $lec['subtopic']) : null,
-                    'topic_planned_days' => max(1, (int) ($lec['topic_planned_days'] ?? 1)),
+                    'topic_planned_days' => $plannedSess,
                     'planned_day_index' => $dayIndex,
                     'planned_date' => $cursor->toDateString(),
-                ]);
-                $dayIndex++;
+                ];
+                if ($hasLecCols) {
+                    $lecData['planned_sessions'] = $plannedSess;
+                    $lecData['planned_minutes'] = max(20, (int) ($lec['planned_minutes'] ?? ($plannedSess * max(20, $defaultMinutesPerLecture))));
+                    $lecData['week_no'] = isset($lec['week_no']) && $lec['week_no'] !== null ? max(1, (int) $lec['week_no']) : null;
+                    $lecData['planned_start_date'] = $lecStart;
+                    $lecData['planned_end_date'] = $cursor->toDateString();
+                }
+                DspLecture::query()->create($lecData);
+                $dayIndex += $plannedSess;
             }
 
             return $plan->fresh('lectures');
         });
+
+        return app(DspTrackingEngineService::class)->recomputePlanSchedule($plan);
     }
 
     /**
@@ -194,21 +245,50 @@ final class DspService
             default => 'BEHIND',
         };
 
+        $hasNewLecCols = Schema::hasColumn('dsp_lectures', 'status');
+        $completedFromSessions = $hasNewLecCols
+            ? $plan->lectures->where('status', 'COMPLETED')->count()
+            : 0;
+        $selectableLectures = $plan->lectures
+            ->sortBy('lecture_no')
+            ->reject(static fn (DspLecture $l): bool => $hasNewLecCols && ($l->status ?? 'PENDING') === 'COMPLETED')
+            ->take(5)
+            ->values();
+        if ($selectableLectures->isEmpty()) {
+            $selectableLectures = $plan->lectures->sortByDesc('lecture_no')->take(2)->values();
+        }
+
         return [
             'dsp_plan_id' => $plan->id,
             'title' => $plan->title,
             'batch_display' => $plan->batch_display,
             'subject' => $plan->subject,
             'total_lectures' => $plan->total_lectures,
+            'target_lecture_id' => $targetLecture?->id,
             'target_lecture_no' => $targetNo,
             'target_topic' => $targetLecture?->topic_name,
             'target_subtopic' => $targetLecture?->subtopic,
             'completed_lecture_no' => $completedLectureNo,
+            'completed_lectures_count' => $hasNewLecCols ? $completedFromSessions : $completedLectureNo,
             'lag_lectures' => max(0, $lag),
             'ahead_lectures' => max(0, -$lag),
             'leaves_shifted_days' => $approvedLeaveDays,
             'revised_end_date' => $revisedEndDate->toDateString(),
             'adherence_status' => $adherenceStatus,
+            'selectable_lectures' => $selectableLectures->map(static fn (DspLecture $l): array => [
+                'id' => $l->id,
+                'lecture_no' => (int) $l->lecture_no,
+                'week_no' => $hasNewLecCols ? (int) ($l->week_no ?: 1) : 1,
+                'topic_name' => $l->topic_name,
+                'subtopic' => $l->subtopic,
+                'planned_sessions' => $hasNewLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
+                'planned_minutes' => $hasNewLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
+                'completion_pct' => $hasNewLecCols ? (int) ($l->completion_pct ?? 0) : 0,
+                'status' => $hasNewLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
+                'planned_start_date' => $hasNewLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
+                'planned_end_date' => $hasNewLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
+            ])->all(),
+            'delay_reasons' => DspTrackingEngineService::DELAY_REASONS,
         ];
     }
 

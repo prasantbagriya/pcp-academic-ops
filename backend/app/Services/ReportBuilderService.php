@@ -8,14 +8,17 @@ use App\Enums\MonitoringStatus;
 use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
 use App\Models\Campus;
+use App\Models\DspPlan;
 use App\Models\EodTeachingLog;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\FacultyLeave;
 use App\Models\FloorCoverageOverride;
+use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
 use App\Models\StaffCoverageOverride;
 use App\Models\TaskTypeOption;
+use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Support\DateFilter;
@@ -187,6 +190,21 @@ final class ReportBuilderService
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
         $batchRows = $this->buildBatchSummaryRows($reportableTasks);
+        $batchPlannedVsTaken = $this->buildBatchPlannedVsTakenReport($reportableTasks, $campusId, $dateFrom, $dateTo, $effectiveScope);
+        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId);
+        $penaltyClLedger = app(PenaltyLedgerService::class)->buildCaOverview(
+            billingMonth: substr($dateTo, 0, 7),
+            campusId: $campusId,
+            caStatus: null,
+            facultyId: $facultyId,
+        );
+        $dspTracking = app(DspTrackingEngineService::class)->buildTrackingReport(
+            campusId: $campusId,
+            dateFrom: $dateFrom,
+            dateTo: $dateTo,
+            batchDisplay: null,
+            facultyId: $facultyId,
+        );
         $roomRows = $this->buildRoomUtilizationRows($reportableTasks, $tasks, $dateFrom, $dateTo);
         $roomBreaksReport = $this->buildRoomBreaksDeepDownReport($reportableTasks, $tasks, $campusId, $dateFrom, $dateTo);
         $punctualityRows = $this->buildPunctualityAndProxyRows($reportableTasks);
@@ -287,6 +305,10 @@ final class ReportBuilderService
                 'yearly_summary' => $yearlyRows,
                 'subject_summary' => $subjectRows,
                 'batch_summary' => $batchRows,
+                'batch_planned_vs_taken' => $batchPlannedVsTaken,
+                'daily_dpr_compliance' => $dailyDprCompliance,
+                'penalty_cl_ledger' => $penaltyClLedger,
+                'dsp_tracking' => $dspTracking,
                 'room_utilization' => $roomRows,
                 'room_breaks_report' => $roomBreaksReport,
                 'punctuality_proxy' => $punctualityRows,
@@ -894,6 +916,9 @@ final class ReportBuilderService
                     'students_count' => $eod?->students_count,
                     'remarks' => $eod?->remarks,
                     'submitted_at' => $eod?->submitted_at?->toIso8601String(),
+                    'submitted_at_label' => $eod?->submitted_at
+                        ? $eod->submitted_at->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST'
+                        : null,
                 ];
             })
             ->values()
@@ -1589,5 +1614,614 @@ final class ReportBuilderService
                 'missed_before_next_class' => (bool) ($log?->missed_before_next_class ?? false),
             ];
         })->values()->all();
+    }
+
+    /**
+     * Build Batch x Subject Planned vs Taken Lectures reconciliation matched directly against DPR status & EOD entries.
+     *
+     * @param  Collection<int, FacultyDprTask>  $reportableTasks
+     * @return array<string, mixed>
+     */
+    private function buildBatchPlannedVsTakenReport(
+        Collection $reportableTasks,
+        ?int $campusId,
+        string $dateFrom,
+        string $dateTo,
+        string $effectiveScope,
+    ): array {
+        $lectureTasks = $reportableTasks
+            ->where('task_type', 'OFFLINE_CLASS')
+            ->values();
+
+        $dspPlansByKey = [];
+        $hasDspTables = Schema::hasTable('dsp_plans') && Schema::hasTable('dsp_lectures');
+        $activeDspPlans = collect();
+
+        if ($hasDspTables) {
+            $activeDspPlans = DspPlan::query()
+                ->with(['campus:id,code,name', 'lectures'])
+                ->where('status', 'ACTIVE')
+                ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+                ->orderByDesc('id')
+                ->get();
+
+            foreach ($activeDspPlans as $plan) {
+                $k = implode('|', [
+                    (int) $plan->campus_id,
+                    strtolower(trim((string) $plan->batch_display)),
+                    strtolower(trim((string) $plan->subject)),
+                ]);
+                if (! isset($dspPlansByKey[$k])) {
+                    $dspPlansByKey[$k] = $plan;
+                }
+            }
+        }
+
+        /** @var array<string, array{campus_id: int, campus_code: string, batch_display: string, subject: string, tasks: list<FacultyDprTask>, dsp_plan: ?DspPlan}> $groups */
+        $groups = [];
+
+        foreach ($lectureTasks as $t) {
+            $batch = trim((string) ($t->batch_display ?: $t->short_class_label ?: 'Unassigned Batch'));
+            $subject = trim((string) ($t->subject ?: $t->faculty?->subject ?: 'General'));
+            $cId = (int) ($t->campus_id ?? 0);
+            $k = implode('|', [$cId, strtolower($batch), strtolower($subject)]);
+
+            if (! isset($groups[$k])) {
+                $groups[$k] = [
+                    'campus_id' => $cId,
+                    'campus_code' => $t->campus?->code ?? 'NA',
+                    'batch_display' => $batch,
+                    'subject' => $subject,
+                    'tasks' => [],
+                    'dsp_plan' => $dspPlansByKey[$k] ?? null,
+                ];
+            }
+            $groups[$k]['tasks'][] = $t;
+        }
+
+        if ($effectiveScope === 'ALL' && $hasDspTables) {
+            foreach ($activeDspPlans as $plan) {
+                $hasInRange = $plan->lectures->contains(function ($lec) use ($dateFrom, $dateTo): bool {
+                    $pd = $lec->planned_date?->toDateString();
+
+                    return $pd !== null && $pd >= $dateFrom && $pd <= $dateTo;
+                });
+                if (! $hasInRange) {
+                    continue;
+                }
+                $batch = trim((string) $plan->batch_display);
+                $subject = trim((string) $plan->subject);
+                $cId = (int) $plan->campus_id;
+                $k = implode('|', [$cId, strtolower($batch), strtolower($subject)]);
+                if (! isset($groups[$k])) {
+                    $groups[$k] = [
+                        'campus_id' => $cId,
+                        'campus_code' => $plan->campus?->code ?? 'NA',
+                        'batch_display' => $batch,
+                        'subject' => $subject,
+                        'tasks' => [],
+                        'dsp_plan' => $plan,
+                    ];
+                }
+            }
+        }
+
+        $matchedPlanIds = [];
+        foreach ($groups as $g) {
+            if ($g['dsp_plan'] !== null) {
+                $matchedPlanIds[] = (int) $g['dsp_plan']->id;
+            }
+        }
+        $dspCompletedMaxByPlan = [];
+        if ($matchedPlanIds !== [] && Schema::hasTable('eod_teaching_logs') && Schema::hasColumn('eod_teaching_logs', 'dsp_plan_id')) {
+            $dspCompletedMaxByPlan = EodTeachingLog::query()
+                ->selectRaw('dsp_plan_id, MAX(dsp_completed_lecture_no) as max_lec')
+                ->whereIn('dsp_plan_id', array_values(array_unique($matchedPlanIds)))
+                ->where('eod_status', 'COMPLETED')
+                ->groupBy('dsp_plan_id')
+                ->pluck('max_lec', 'dsp_plan_id')
+                ->map(static fn ($v): int => (int) ($v ?? 0))
+                ->all();
+        }
+
+        $rows = [];
+        $batchesAgg = [];
+
+        foreach ($groups as $g) {
+            $gTasks = collect($g['tasks'])->sortBy(static fn (FacultyDprTask $t): string => $t->schedule_date->toDateString().' '.$t->start_time)->values();
+            $plan = $g['dsp_plan'];
+
+            $ocsScheduled = $gTasks->count();
+            $dspTotal = (int) ($plan?->total_lectures ?? 0);
+            $dspPlannedInRange = 0;
+            $dspTargetLectureNo = 0;
+            if ($plan !== null) {
+                foreach ($plan->lectures as $lec) {
+                    $pd = $lec->planned_date?->toDateString();
+                    if ($pd === null) {
+                        continue;
+                    }
+                    if ($pd >= $dateFrom && $pd <= $dateTo) {
+                        $dspPlannedInRange++;
+                    }
+                    if ($pd <= $dateTo) {
+                        $dspTargetLectureNo = max($dspTargetLectureNo, (int) $lec->lecture_no);
+                    }
+                }
+            }
+
+            $plannedLectures = $dspPlannedInRange > 0 ? $dspPlannedInRange : $ocsScheduled;
+            $plannedSource = $dspPlannedInRange > 0 ? 'DSP' : 'OCS';
+
+            $heldCount = 0;
+            $heldRegularCount = 0;
+            $heldSubstituteCount = 0;
+            $notHeldCount = 0;
+            $leaveCount = 0;
+            $pendingCount = 0;
+
+            $eodCompleted = 0;
+            $eodInProcess = 0;
+            $eodNotCompleted = 0;
+            $eodNotSubmitted = 0;
+            $heldWithoutEod = 0;
+            $eodWithoutHeld = 0;
+
+            $entries = [];
+            foreach ($gTasks as $t) {
+                $statusVal = $t->monitoringLog?->status?->value ?? 'PENDING';
+                $subCode = $t->monitoringLog?->substituteFaculty?->faculty_code ?? $t->substituteFaculty?->faculty_code;
+                $isSub = ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id) !== null
+                    && (int) ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id) !== (int) $t->faculty_id;
+
+                if ($statusVal === 'HELD') {
+                    $heldCount++;
+                    if ($isSub) {
+                        $heldSubstituteCount++;
+                    } else {
+                        $heldRegularCount++;
+                    }
+                } elseif ($statusVal === 'NAHI_HUA') {
+                    $notHeldCount++;
+                } elseif ($statusVal === 'CHHUTTI') {
+                    $leaveCount++;
+                } else {
+                    $pendingCount++;
+                }
+
+                $eod = $t->eodTeachingLog;
+                $eodStatus = $eod !== null ? strtoupper((string) ($eod->eod_status ?: 'COMPLETED')) : 'NOT_SUBMITTED';
+                if ($eodStatus === 'COMPLETED' || $eodStatus === 'SUBMITTED') {
+                    $eodCompleted++;
+                } elseif ($eodStatus === 'IN_PROCESS') {
+                    $eodInProcess++;
+                } elseif ($eodStatus === 'NOT_COMPLETED') {
+                    $eodNotCompleted++;
+                } else {
+                    $eodNotSubmitted++;
+                }
+
+                $mismatchFlag = null;
+                if ($statusVal === 'HELD' && ! in_array($eodStatus, ['COMPLETED', 'SUBMITTED'], true)) {
+                    $heldWithoutEod++;
+                    $mismatchFlag = 'HELD_NO_EOD';
+                } elseif (in_array($eodStatus, ['COMPLETED', 'SUBMITTED'], true) && in_array($statusVal, ['NAHI_HUA', 'CHHUTTI'], true)) {
+                    $eodWithoutHeld++;
+                    $mismatchFlag = 'EOD_NOT_HELD';
+                }
+
+                if (count($entries) < 150) {
+                    $entries[] = [
+                        'task_id' => $t->id,
+                        'date' => $t->schedule_date->toDateString(),
+                        'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+                        'room_no' => $t->room?->room_no ?? 'COMMON',
+                        'faculty_code' => $t->faculty?->faculty_code,
+                        'faculty_name' => $t->faculty?->name,
+                        'substitute_faculty_code' => $subCode,
+                        'dpr_status' => $statusVal,
+                        'eod_status' => $eodStatus,
+                        'topic_name' => $eod?->topic_name,
+                        'lecture_no' => $eod?->lecture_no,
+                        'mismatch_flag' => $mismatchFlag,
+                    ];
+                }
+            }
+
+            $statusSum = $heldCount + $notHeldCount + $leaveCount + $pendingCount;
+            $statusMismatchCount = $heldWithoutEod + $eodWithoutHeld;
+            $takenPct = $plannedLectures > 0 ? round(($heldCount / $plannedLectures) * 100, 1) : 0.0;
+            $variance = $heldCount - $plannedLectures;
+
+            $row = [
+                'group_key' => implode('|', [$g['campus_code'], $g['batch_display'], $g['subject']]),
+                'campus_id' => $g['campus_id'],
+                'campus_code' => $g['campus_code'],
+                'batch_display' => $g['batch_display'],
+                'subject' => $g['subject'],
+                'planned_source' => $plannedSource,
+                'dsp_plan_id' => $plan?->id,
+                'dsp_title' => $plan?->title,
+                'dsp_total_lectures' => $dspTotal,
+                'dsp_planned_in_range' => $dspPlannedInRange,
+                'dsp_target_lecture_no' => $dspTargetLectureNo,
+                'dsp_completed_lecture_no' => $plan !== null ? ($dspCompletedMaxByPlan[$plan->id] ?? 0) : 0,
+                'ocs_scheduled_lectures' => $ocsScheduled,
+                'planned_lectures' => $plannedLectures,
+                'dpr_held_count' => $heldCount,
+                'held_regular_count' => $heldRegularCount,
+                'held_substitute_count' => $heldSubstituteCount,
+                'dpr_not_held_count' => $notHeldCount,
+                'dpr_leave_count' => $leaveCount,
+                'dpr_pending_count' => $pendingCount,
+                'dpr_status_sum' => $statusSum,
+                'dpr_reconciled' => $statusSum === $ocsScheduled,
+                'eod_completed_count' => $eodCompleted,
+                'eod_in_process_count' => $eodInProcess,
+                'eod_not_completed_count' => $eodNotCompleted,
+                'eod_not_submitted_count' => $eodNotSubmitted,
+                'held_without_eod_count' => $heldWithoutEod,
+                'eod_without_held_count' => $eodWithoutHeld,
+                'status_mismatch_count' => $statusMismatchCount,
+                'variance_lectures' => $variance,
+                'taken_pct' => $takenPct,
+                'lecture_entries' => $entries,
+            ];
+            $rows[] = $row;
+
+            $bKey = $g['batch_display'];
+            if (! isset($batchesAgg[$bKey])) {
+                $batchesAgg[$bKey] = [
+                    'batch_display' => $bKey,
+                    'campus_codes' => [],
+                    'subjects_count' => 0,
+                    'planned_lectures' => 0,
+                    'ocs_scheduled_lectures' => 0,
+                    'dpr_held_count' => 0,
+                    'dpr_not_held_count' => 0,
+                    'dpr_leave_count' => 0,
+                    'dpr_pending_count' => 0,
+                    'eod_completed_count' => 0,
+                    'status_mismatch_count' => 0,
+                ];
+            }
+            $batchesAgg[$bKey]['campus_codes'][$g['campus_code']] = true;
+            $batchesAgg[$bKey]['subjects_count']++;
+            $batchesAgg[$bKey]['planned_lectures'] += $plannedLectures;
+            $batchesAgg[$bKey]['ocs_scheduled_lectures'] += $ocsScheduled;
+            $batchesAgg[$bKey]['dpr_held_count'] += $heldCount;
+            $batchesAgg[$bKey]['dpr_not_held_count'] += $notHeldCount;
+            $batchesAgg[$bKey]['dpr_leave_count'] += $leaveCount;
+            $batchesAgg[$bKey]['dpr_pending_count'] += $pendingCount;
+            $batchesAgg[$bKey]['eod_completed_count'] += $eodCompleted;
+            $batchesAgg[$bKey]['status_mismatch_count'] += $statusMismatchCount;
+        }
+
+        usort($rows, static function (array $a, array $b): int {
+            $cmp = strcasecmp((string) $a['batch_display'], (string) $b['batch_display']);
+
+            return $cmp !== 0 ? $cmp : strcasecmp((string) $a['subject'], (string) $b['subject']);
+        });
+
+        $batchesList = array_keys($batchesAgg);
+        sort($batchesList, SORT_NATURAL | SORT_FLAG_CASE);
+
+        $batchesSummary = array_values(array_map(static function (array $b): array {
+            $planned = (int) $b['planned_lectures'];
+            $held = (int) $b['dpr_held_count'];
+
+            return [
+                'batch_display' => $b['batch_display'],
+                'campus_codes' => implode(', ', array_keys($b['campus_codes'])),
+                'subjects_count' => $b['subjects_count'],
+                'planned_lectures' => $planned,
+                'ocs_scheduled_lectures' => $b['ocs_scheduled_lectures'],
+                'dpr_held_count' => $held,
+                'dpr_not_held_count' => $b['dpr_not_held_count'],
+                'dpr_leave_count' => $b['dpr_leave_count'],
+                'dpr_pending_count' => $b['dpr_pending_count'],
+                'eod_completed_count' => $b['eod_completed_count'],
+                'status_mismatch_count' => $b['status_mismatch_count'],
+                'variance_lectures' => $held - $planned,
+                'taken_pct' => $planned > 0 ? round(($held / $planned) * 100, 1) : 0.0,
+            ];
+        }, $batchesAgg));
+        usort($batchesSummary, static fn (array $a, array $b): int => strcasecmp((string) $a['batch_display'], (string) $b['batch_display']));
+
+        $totPlanned = array_sum(array_column($rows, 'planned_lectures'));
+        $totOcs = array_sum(array_column($rows, 'ocs_scheduled_lectures'));
+        $totHeld = array_sum(array_column($rows, 'dpr_held_count'));
+
+        return [
+            'summary' => [
+                'batches_count' => count($batchesList),
+                'rows_count' => count($rows),
+                'planned_lectures' => $totPlanned,
+                'ocs_scheduled_lectures' => $totOcs,
+                'dpr_held_count' => $totHeld,
+                'dpr_not_held_count' => array_sum(array_column($rows, 'dpr_not_held_count')),
+                'dpr_leave_count' => array_sum(array_column($rows, 'dpr_leave_count')),
+                'dpr_pending_count' => array_sum(array_column($rows, 'dpr_pending_count')),
+                'eod_completed_count' => array_sum(array_column($rows, 'eod_completed_count')),
+                'status_mismatch_count' => array_sum(array_column($rows, 'status_mismatch_count')),
+                'taken_pct' => $totPlanned > 0 ? round(($totHeld / $totPlanned) * 100, 1) : 0.0,
+                'all_reconciled' => ! in_array(false, array_column($rows, 'dpr_reconciled'), true),
+                'batches_list' => $batchesList,
+            ],
+            'batches_summary' => $batchesSummary,
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * Build Daily Faculty DPR/EOD Compliance report classifying each faculty per day into:
+     * ON_TIME_FILLED, LATE_FILLED, PARTIAL (some entries filled only), NOT_FILLED, or ON_LEAVE.
+     *
+     * @param  Collection<int, FacultyDprTask>  $reportableTasks
+     * @param  Collection<int, Faculty>  $faculties
+     * @param  Collection<int, FacultyLeave>  $approvedLeaves
+     * @return array<string, mixed>
+     */
+    private function buildDailyDprComplianceReport(
+        Collection $reportableTasks,
+        Collection $faculties,
+        Collection $approvedLeaves,
+        string $dateFrom,
+        string $dateTo,
+        string $effectiveScope,
+        ?int $focusFacultyId,
+    ): array {
+        $rawCutoff = Schema::hasTable('operational_policies') && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff')
+            ? (string) (OperationalPolicy::current()->eod_on_time_cutoff ?? '23:59')
+            : '23:59';
+        $cutoffTime = preg_match('/^\d{2}:\d{2}$/', $rawCutoff) === 1 ? $rawCutoff : '23:59';
+        $cutoffLabel = Carbon::createFromFormat('H:i', $cutoffTime, 'Asia/Kolkata')->format('h:i A').' IST';
+
+        $leavesByFacDate = [];
+        $fullDayLeaveByFacDate = [];
+        foreach ($approvedLeaves as $lv) {
+            if ($lv->faculty_id === null) {
+                continue;
+            }
+            $k = "{$lv->faculty_id}|{$lv->leave_date->toDateString()}";
+            $leavesByFacDate[$k][] = $lv;
+            if ($lv->dayWeight() >= 1.0) {
+                $fullDayLeaveByFacDate[$k] = $lv;
+            }
+        }
+
+        /** @var array<string, array{date: string, faculty_id: int, tasks: list<FacultyDprTask>, campus_code: ?string}> $buckets */
+        $buckets = [];
+        $neededFacIds = [];
+
+        foreach ($reportableTasks as $t) {
+            $dStr = $t->schedule_date->toDateString();
+            $ownerId = (int) ($t->faculty_id ?? 0);
+            $subId = (int) ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id ?? 0);
+
+            $ownerOnLeave = false;
+            if ($ownerId > 0 && isset($leavesByFacDate["{$ownerId}|{$dStr}"])) {
+                foreach ($leavesByFacDate["{$ownerId}|{$dStr}"] as $candLeave) {
+                    if ($candLeave->overlapsTimeWindow((string) $t->start_time, (string) $t->end_time)) {
+                        $ownerOnLeave = true;
+                        break;
+                    }
+                }
+            }
+
+            if ($ownerOnLeave && $subId > 0 && $subId !== $ownerId) {
+                $effectiveFacId = $subId;
+            } elseif ($ownerOnLeave) {
+                // Unsubstituted leave task: do not penalize faculty EOD compliance for an approved leave slot.
+                continue;
+            } else {
+                $effectiveFacId = $ownerId;
+            }
+
+            if ($effectiveFacId <= 0) {
+                continue;
+            }
+            if ($effectiveScope === 'INDIVIDUAL' && $focusFacultyId !== null && $effectiveFacId !== $focusFacultyId) {
+                continue;
+            }
+
+            $neededFacIds[$effectiveFacId] = true;
+            $k = "{$dStr}|{$effectiveFacId}";
+            if (! isset($buckets[$k])) {
+                $buckets[$k] = [
+                    'date' => $dStr,
+                    'faculty_id' => $effectiveFacId,
+                    'tasks' => [],
+                    'campus_code' => $t->campus?->code,
+                ];
+            }
+            $buckets[$k]['tasks'][] = $t;
+        }
+
+        $scopedFacultyIds = $faculties->keys()->map(static fn ($id): int => (int) $id)->all();
+        foreach ($fullDayLeaveByFacDate as $facDateKey => $lv) {
+            [$facIdStr, $dStr] = explode('|', $facDateKey);
+            $fId = (int) $facIdStr;
+            if ($effectiveScope === 'INDIVIDUAL' && $focusFacultyId !== null && $fId !== $focusFacultyId) {
+                continue;
+            }
+            if ($scopedFacultyIds !== [] && ! in_array($fId, $scopedFacultyIds, true)) {
+                continue;
+            }
+            $k = "{$dStr}|{$fId}";
+            if (! isset($buckets[$k])) {
+                $neededFacIds[$fId] = true;
+                $buckets[$k] = [
+                    'date' => $dStr,
+                    'faculty_id' => $fId,
+                    'tasks' => [],
+                    'campus_code' => $lv->faculty?->homeCampus?->code,
+                ];
+            }
+        }
+
+        $missingFacIds = array_values(array_diff(array_keys($neededFacIds), $scopedFacultyIds));
+        $extraFaculties = $missingFacIds !== []
+            ? Faculty::query()->with('homeCampus')->whereIn('id', $missingFacIds)->get()->keyBy('id')
+            : collect();
+
+        $dailyReportsByFacDate = [];
+        if ($neededFacIds !== [] && Schema::hasTable('teacher_daily_eod_reports')) {
+            $reportsQuery = TeacherDailyEodReport::query()
+                ->whereIn('faculty_id', array_keys($neededFacIds));
+            DateFilter::range($reportsQuery, 'schedule_date', $dateFrom, $dateTo);
+            foreach ($reportsQuery->get() as $rep) {
+                $dailyReportsByFacDate["{$rep->schedule_date->toDateString()}|{$rep->faculty_id}"] = $rep;
+            }
+        }
+
+        $rows = [];
+        $availableDates = [];
+
+        foreach ($buckets as $k => $b) {
+            $dStr = $b['date'];
+            $fId = $b['faculty_id'];
+            $availableDates[$dStr] = true;
+
+            /** @var Faculty|null $fac */
+            $fac = $faculties->get($fId) ?? $extraFaculties->get($fId);
+            $bTasks = collect($b['tasks']);
+            $expectedCount = $bTasks->count();
+            $offlineCount = $bTasks->where('task_type', 'OFFLINE_CLASS')->count();
+
+            $filledCount = 0;
+            $completedCount = 0;
+            $inProcessCount = 0;
+            $notCompletedCount = 0;
+            $latestLogSubmittedAt = null;
+
+            foreach ($bTasks as $t) {
+                $eod = $t->eodTeachingLog;
+                if ($eod === null) {
+                    continue;
+                }
+                $status = strtoupper((string) ($eod->eod_status ?? ''));
+                $isFilled = $eod->submitted_at !== null || ! in_array($status, ['', 'NOT_SUBMITTED', 'PENDING'], true);
+                if ($isFilled) {
+                    $filledCount++;
+                }
+                if ($status === 'COMPLETED' || $status === 'SUBMITTED') {
+                    $completedCount++;
+                } elseif ($status === 'IN_PROCESS') {
+                    $inProcessCount++;
+                } elseif ($status === 'NOT_COMPLETED') {
+                    $notCompletedCount++;
+                }
+                if ($eod->submitted_at !== null) {
+                    $cand = $eod->submitted_at->copy()->setTimezone('Asia/Kolkata');
+                    if ($latestLogSubmittedAt === null || $cand->greaterThan($latestLogSubmittedAt)) {
+                        $latestLogSubmittedAt = $cand;
+                    }
+                }
+            }
+
+            /** @var TeacherDailyEodReport|null $dailySignoff */
+            $dailySignoff = $dailyReportsByFacDate[$k] ?? null;
+            $submittedAtIst = $dailySignoff?->submitted_at
+                ? $dailySignoff->submitted_at->copy()->setTimezone('Asia/Kolkata')
+                : $latestLogSubmittedAt;
+
+            $cutoffAt = Carbon::createFromFormat('Y-m-d H:i:s', "{$dStr} {$cutoffTime}:59", 'Asia/Kolkata');
+            $lateByMinutes = 0;
+
+            if ($expectedCount === 0) {
+                $bucket = 'ON_LEAVE';
+                $bucketLabel = 'On Leave';
+            } elseif ($filledCount === 0) {
+                $bucket = 'NOT_FILLED';
+                $bucketLabel = 'Not Filled at All';
+            } elseif ($filledCount < $expectedCount) {
+                $bucket = 'PARTIAL';
+                $bucketLabel = 'Some Entries Filled';
+            } elseif ($submittedAtIst !== null && $submittedAtIst->lessThanOrEqualTo($cutoffAt)) {
+                $bucket = 'ON_TIME_FILLED';
+                $bucketLabel = 'On Time Filled';
+            } else {
+                $bucket = 'LATE_FILLED';
+                $bucketLabel = 'Late Filled';
+                if ($submittedAtIst !== null && $submittedAtIst->greaterThan($cutoffAt)) {
+                    $lateByMinutes = (int) max(1, (int) round($cutoffAt->diffInSeconds($submittedAtIst) / 60));
+                }
+            }
+
+            $rows[] = [
+                'row_key' => $k,
+                'date' => $dStr,
+                'faculty_id' => $fId,
+                'faculty_code' => $fac?->faculty_code,
+                'faculty_name' => $fac?->name ?? "Faculty #{$fId}",
+                'campus_code' => $b['campus_code'] ?? ($fac?->homeCampus?->code ?? 'NA'),
+                'expected_count' => $expectedCount,
+                'offline_classes_count' => $offlineCount,
+                'filled_count' => $filledCount,
+                'missing_count' => max(0, $expectedCount - $filledCount),
+                'completed_count' => $completedCount,
+                'in_process_count' => $inProcessCount,
+                'not_completed_count' => $notCompletedCount,
+                'daily_signoff_submitted' => $dailySignoff !== null,
+                'submitted_at' => $submittedAtIst?->toIso8601String(),
+                'submitted_at_label' => $submittedAtIst !== null ? $submittedAtIst->format('d M Y, h:i A').' IST' : null,
+                'cutoff_time' => $cutoffTime,
+                'cutoff_label' => $cutoffLabel,
+                'late_by_minutes' => $lateByMinutes,
+                'filled_pct' => $expectedCount > 0 ? round(($filledCount / $expectedCount) * 100, 1) : 100.0,
+                'compliance_bucket' => $bucket,
+                'bucket_label' => $bucketLabel,
+            ];
+        }
+
+        $bucketOrder = [
+            'NOT_FILLED' => 0,
+            'PARTIAL' => 1,
+            'LATE_FILLED' => 2,
+            'ON_TIME_FILLED' => 3,
+            'ON_LEAVE' => 4,
+        ];
+        usort($rows, static function (array $a, array $b) use ($bucketOrder): int {
+            if ($a['date'] !== $b['date']) {
+                return strcmp((string) $b['date'], (string) $a['date']);
+            }
+            $ba = $bucketOrder[$a['compliance_bucket']] ?? 9;
+            $bb = $bucketOrder[$b['compliance_bucket']] ?? 9;
+            if ($ba !== $bb) {
+                return $ba <=> $bb;
+            }
+
+            return strcasecmp((string) ($a['faculty_code'] ?? ''), (string) ($b['faculty_code'] ?? ''));
+        });
+
+        $col = collect($rows);
+        $onTimeCount = $col->where('compliance_bucket', 'ON_TIME_FILLED')->count();
+        $lateCount = $col->where('compliance_bucket', 'LATE_FILLED')->count();
+        $partialCount = $col->where('compliance_bucket', 'PARTIAL')->count();
+        $notFilledCount = $col->where('compliance_bucket', 'NOT_FILLED')->count();
+        $onLeaveCount = $col->where('compliance_bucket', 'ON_LEAVE')->count();
+        $activeDenom = max(0, count($rows) - $onLeaveCount);
+
+        $dateKeys = array_keys($availableDates);
+        rsort($dateKeys);
+
+        return [
+            'summary' => [
+                'cutoff_time' => $cutoffTime,
+                'cutoff_label' => $cutoffLabel,
+                'total_records' => count($rows),
+                'active_faculty_days' => $activeDenom,
+                'on_time_filled_count' => $onTimeCount,
+                'late_filled_count' => $lateCount,
+                'partial_count' => $partialCount,
+                'not_filled_count' => $notFilledCount,
+                'on_leave_count' => $onLeaveCount,
+                'compliance_rate_pct' => $activeDenom > 0 ? round(($onTimeCount / $activeDenom) * 100, 1) : 100.0,
+                'filled_any_rate_pct' => $activeDenom > 0 ? round((($onTimeCount + $lateCount + $partialCount) / $activeDenom) * 100, 1) : 100.0,
+                'available_dates' => $dateKeys,
+            ],
+            'rows' => $rows,
+        ];
     }
 }

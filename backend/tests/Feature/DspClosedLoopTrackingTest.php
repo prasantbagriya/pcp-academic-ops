@@ -1,0 +1,242 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Enums\MonitoringStatus;
+use App\Enums\TaskType;
+use App\Enums\UserRole;
+use App\Models\Campus;
+use App\Models\DspLecture;
+use App\Models\DspLectureSession;
+use App\Models\DspPlan;
+use App\Models\Faculty;
+use App\Models\FacultyDprTask;
+use App\Models\MonitoringLog;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+final class DspClosedLoopTrackingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Campus $parc;
+
+    private User $ah;
+
+    private User $floor;
+
+    private User $teacherUser;
+
+    private Faculty $facPrimary;
+
+    private Faculty $facSub;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->parc = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PaRC', 'sort_order' => 1]);
+
+        $this->ah = User::query()->create(['name' => 'AH', 'email' => 'ah@pcp.edu', 'password' => 'Pcp@2026']);
+        $this->ah->role = UserRole::ADMIN_HEAD;
+        $this->ah->is_super_admin = true;
+        $this->ah->save();
+
+        $this->floor = User::query()->create(['name' => 'Floor', 'email' => 'floor@pcp.edu', 'password' => 'Pcp@2026']);
+        $this->floor->role = UserRole::FLOOR_INCHARGE;
+        $this->floor->campus_id = $this->parc->id;
+        $this->floor->save();
+
+        $this->teacherUser = User::query()->create(['name' => 'Teacher', 'email' => 't@pcp.edu', 'password' => 'Pcp@2026']);
+        $this->teacherUser->role = UserRole::TEACHER;
+        $this->teacherUser->campus_id = $this->parc->id;
+        $this->teacherUser->save();
+
+        $this->facPrimary = Faculty::query()->create([
+            'user_id' => $this->teacherUser->id,
+            'faculty_code' => 'FP1',
+            'name' => 'Primary Teacher',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->parc->id,
+            'min_daily_duty_minutes' => 480,
+        ]);
+
+        $this->facSub = Faculty::query()->create([
+            'faculty_code' => 'FSUB',
+            'name' => 'Sub Teacher',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->parc->id,
+            'min_daily_duty_minutes' => 480,
+        ]);
+    }
+
+    public function test_closed_loop_multi_session_holiday_shift_substitute_mismatch_and_weekly_report(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+
+        // Schedule 2 real OFFLINE_CLASS tasks for NEET-A1 Physics on today (slot 1 & slot 2)
+        $task1 = FacultyDprTask::query()->create([
+            'schedule_date' => $today,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $task2 = FacultyDprTask::query()->create([
+            'schedule_date' => $today,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '10:00:00',
+            'end_time' => '11:30:00',
+            'duration_minutes' => 90,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // AH adds a holiday tomorrow + creates Master Plan with 2-session Topic 1
+        Sanctum::actingAs($this->ah);
+        $this->postJson('/api/v1/governance/calendar-days', [
+            'calendar_date' => now('Asia/Kolkata')->addDay()->toDateString(),
+            'campus_id' => $this->parc->id,
+            'day_type' => 'HOLIDAY',
+            'title' => 'Institute Holiday',
+        ])->assertCreated();
+
+        $planRes = $this->postJson('/api/v1/governance/dsp', [
+            'campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'title' => 'Mechanics Master Plan',
+            'start_date' => $today,
+            'owner_faculty_id' => $this->facPrimary->id,
+            'default_minutes_per_lecture' => 80,
+            'lectures' => [
+                ['lecture_no' => 1, 'topic_name' => 'Kinematics', 'planned_sessions' => 2, 'planned_minutes' => 160],
+                ['lecture_no' => 2, 'topic_name' => 'Laws of Motion', 'planned_sessions' => 1, 'planned_minutes' => 80],
+            ],
+        ])->assertCreated();
+
+        $planId = (int) $planRes->json('data.id');
+        $lec1 = DspLecture::query()->where('dsp_plan_id', $planId)->where('lecture_no', 1)->firstOrFail();
+        $lec2 = DspLecture::query()->where('dsp_plan_id', $planId)->where('lecture_no', 2)->firstOrFail();
+        // L2 skips tomorrow's holiday automatically!
+        $this->assertNotSame(now('Asia/Kolkata')->addDay()->toDateString(), $lec2->planned_start_date?->toDateString());
+
+        // Teacher cannot create Master Plans directly
+        Sanctum::actingAs($this->teacherUser);
+        $this->postJson('/api/v1/teacher/dsp-plans', ['title' => 'Illegal'])->assertForbidden();
+
+        // Floor logs task1 HELD (80m) and task2 NAHI_HUA initially
+        MonitoringLog::query()->create([
+            'dpr_task_id' => $task1->id,
+            'logged_by_user_id' => $this->floor->id,
+            'credit_faculty_id' => $this->facPrimary->id,
+            'status' => MonitoringStatus::HELD->value,
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:00:00',
+            'actual_out_time' => '09:20:00',
+            'credit_minutes' => 80,
+        ]);
+        MonitoringLog::query()->create([
+            'dpr_task_id' => $task2->id,
+            'logged_by_user_id' => $this->floor->id,
+            'credit_faculty_id' => $this->facSub->id,
+            'substitute_faculty_id' => $this->facSub->id,
+            'status' => MonitoringStatus::NAHI_HUA->value,
+            'hui_activity' => 'AS_SCHEDULED',
+            'credit_minutes' => 0,
+        ]);
+
+        // Teacher submits structured EOD: L1 partial (50%) on task1
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$task1->id}/eod", [
+            'eod_status' => 'IN_PROCESS',
+            'topic_name' => 'Kinematics',
+            'dsp_lecture_ids' => [$lec1->id],
+            'session_outcome' => 'PARTIAL',
+            'progress_pct_delta' => 50,
+            'delay_reason_code' => 'DOUBT_TIME',
+            'remaining_subtopic' => 'Projectile motion',
+        ])->assertOk();
+
+        $lec1->refresh();
+        $this->assertSame('IN_PROGRESS', $lec1->status);
+        $this->assertSame(50, $lec1->completion_pct);
+        $this->assertSame(80, $lec1->actual_minutes_spent);
+
+        // Teacher claims COMPLETED on task2 while DPR says NAHI_HUA -> DPR_MISMATCH flagged!
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$task2->id}/eod", [
+            'eod_status' => 'COMPLETED',
+            'topic_name' => 'Kinematics',
+            'dsp_lecture_ids' => [$lec1->id],
+            'session_outcome' => 'COMPLETED',
+            'progress_pct_delta' => 50,
+        ])->assertOk();
+
+        $sess2 = DspLectureSession::query()
+            ->where('dpr_task_id', $task2->id)
+            ->where('dsp_lecture_id', $lec1->id)
+            ->firstOrFail();
+        $this->assertTrue($sess2->mismatch_flag);
+        $this->assertSame('DPR_MISMATCH', $sess2->timeline_match_status);
+
+        // Floor corrects task2 to HELD by substitute (90m) -> mismatch clears & L1 completes!
+        MonitoringLog::query()->where('dpr_task_id', $task2->id)->update([
+            'status' => MonitoringStatus::HELD->value,
+            'actual_in_time' => '10:00:00',
+            'actual_out_time' => '11:30:00',
+            'credit_minutes' => 90,
+        ]);
+        app(\App\Services\DspTrackingEngineService::class)->syncFromMonitoringLog($task2->fresh('monitoringLog'));
+
+        $sess2->refresh();
+        $lec1->refresh();
+        $this->assertFalse($sess2->mismatch_flag);
+        $this->assertTrue($sess2->is_substitute_session);
+        $this->assertSame('COMPLETED', $lec1->status);
+        $this->assertSame(100, $lec1->completion_pct);
+        $this->assertSame(170, $lec1->actual_minutes_spent);
+
+        // Teacher submits revision request -> AH approves -> L2 extends from 1 to 2 sessions!
+        $crId = (int) $this->postJson('/api/v1/teacher/dsp-change-requests', [
+            'dsp_plan_id' => $planId,
+            'dsp_lecture_id' => $lec2->id,
+            'request_type' => 'EXTENSION',
+            'requested_extra_sessions' => 1,
+            'reason' => 'Students need extra numerical practice',
+        ])->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($this->ah);
+        $this->postJson("/api/v1/governance/dsp-change-requests/{$crId}/review", [
+            'decision' => 'APPROVED',
+            'review_note' => 'Approved 1 extra session',
+        ])->assertOk();
+        $this->assertSame(2, $lec2->fresh()->planned_sessions);
+
+        // Reports tracking endpoint + CSV exports return complete weekly pace & topic drift
+        $this->getJson("/api/v1/reports/overview?scope=ALL&date_from={$today}&date_to={$today}")
+            ->assertOk()
+            ->assertJsonPath('data.tables.dsp_tracking.summary.total_completed_lectures', 1)
+            ->assertJsonPath('data.tables.dsp_tracking.summary.mismatch_count', 0)
+            ->assertJsonPath('data.tables.dsp_tracking.weekly_pace.0.actual_minutes', 170);
+
+        $this->get("/api/v1/reports/export-csv?report_type=dsp_weekly_pace&date_from={$today}&date_to={$today}")
+            ->assertOk();
+        $this->get("/api/v1/reports/export-csv?report_type=dsp_topic_drift&date_from={$today}&date_to={$today}")
+            ->assertOk();
+
+        $this->assertSame('ACTIVE', DspPlan::query()->find($planId)?->status);
+    }
+}

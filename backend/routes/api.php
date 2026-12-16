@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AnalyticsController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BatchController;
+use App\Http\Controllers\Api\CaAccountsController;
 use App\Http\Controllers\Api\FacultyDprController;
 use App\Http\Controllers\Api\FloorMonitoringController;
 use App\Http\Controllers\Api\GovernanceController;
@@ -219,6 +220,14 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('perm:notices_self,reports_self,notices_dispatch,teacher_portal,ocs_scheduler,faculty_dpr');
             Route::get('/penalties', [GovernanceController::class, 'teacherPenalties'])
                 ->middleware('perm:teacher_portal,reports_self,resolutions_approval,faculty_dpr');
+            Route::get('/penalty-notice-pdf', [TeacherPortalController::class, 'downloadPenaltyNoticePdf'])
+                ->middleware('perm:teacher_portal,reports_self,notices_self,resolutions_approval');
+            Route::get('/dsp-plans', [TeacherPortalController::class, 'dspPlans'])
+                ->middleware('perm:teacher_portal,faculty_dpr');
+            Route::post('/dsp-plans', [TeacherPortalController::class, 'submitDspPlan'])
+                ->middleware('perm:teacher_portal');
+            Route::post('/dsp-change-requests', [TeacherPortalController::class, 'submitDspChangeRequest'])
+                ->middleware('perm:teacher_portal');
             Route::get('/weekly-grid', [TeacherPortalController::class, 'weeklyGrid'])
                 ->middleware('perm:teacher_portal,faculty_dpr,ocs_scheduler,resolutions_approval,reports_self');
             Route::post('/dpr-tasks/{task}/eod', [TeacherPortalController::class, 'submitEod'])
@@ -253,10 +262,18 @@ Route::prefix('v1')->group(function (): void {
             Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management')->group(function (): void {
                 Route::get('/dsp', [GovernanceController::class, 'indexDsp']);
                 Route::get('/dsp/adherence', [GovernanceController::class, 'dspAdherence']);
+                Route::get('/dsp/tracking', [GovernanceController::class, 'dspTracking']);
+                Route::get('/dsp-change-requests', [GovernanceController::class, 'indexDspChangeRequests']);
+                Route::get('/calendar-days', [GovernanceController::class, 'indexCalendarDays']);
             });
             Route::middleware('perm:ocs_scheduler,user_access_management')->group(function (): void {
                 Route::post('/dsp', [GovernanceController::class, 'storeDsp']);
+                Route::put('/dsp/{plan}/approve', [GovernanceController::class, 'approveDsp']);
                 Route::put('/dsp/{plan}/archive', [GovernanceController::class, 'archiveDsp']);
+                Route::post('/dsp/{plan}/recompute', [GovernanceController::class, 'recomputeDsp']);
+                Route::post('/dsp-change-requests/{changeRequest}/review', [GovernanceController::class, 'reviewDspChangeRequest']);
+                Route::post('/calendar-days', [GovernanceController::class, 'storeCalendarDay']);
+                Route::delete('/calendar-days/{calendarDay}', [GovernanceController::class, 'destroyCalendarDay']);
             });
 
             Route::middleware('perm:resolutions_approval,user_access_management')->group(function (): void {
@@ -267,6 +284,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::post('/penalties', [GovernanceController::class, 'storePenalty']);
                 Route::post('/penalties/{entry}/waive', [GovernanceController::class, 'waivePenalty']);
                 Route::post('/penalties/monthly-generate', [GovernanceController::class, 'generateMonthlyPenalties']);
+                Route::post('/penalties/send-to-ca', [GovernanceController::class, 'sendMonthlyToCa']);
             });
 
             Route::middleware('perm:ocs_scheduler,building_incharge,user_access_management,reports_all_faculty')->group(function (): void {
@@ -284,6 +302,22 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('perm:ocs_scheduler,reports_all_faculty,audit_alerts,user_access_management');
             Route::get('/birthdays', [GovernanceController::class, 'birthdays'])
                 ->middleware('perm:ocs_scheduler,reports_all_faculty,audit_alerts,user_access_management,profile_directory');
+        });
+
+        // CA / Accounts Monthly CL Deduction Review, Carry-Forward Verification & Approval
+        Route::prefix('ca')->group(function (): void {
+            Route::get('/ledgers', [CaAccountsController::class, 'indexLedgers'])
+                ->middleware('perm:ca_payroll_approval,reports_all_faculty');
+            Route::post('/ledgers/{ledger}/review', [CaAccountsController::class, 'reviewLedger'])
+                ->middleware('perm:ca_payroll_approval');
+            Route::post('/ledgers/approve-month', [CaAccountsController::class, 'approveMonth'])
+                ->middleware('perm:ca_payroll_approval');
+            Route::get('/ledgers/{ledger}/notice-pdf', [CaAccountsController::class, 'downloadNoticePdf'])
+                ->middleware('perm:ca_payroll_approval,teacher_portal,notices_self,reports_self,reports_all_faculty');
+            Route::get('/summary-pdf', [CaAccountsController::class, 'downloadSummaryPdf'])
+                ->middleware('perm:ca_payroll_approval,reports_all_faculty');
+            Route::get('/export-csv', [CaAccountsController::class, 'exportCsv'])
+                ->middleware('perm:ca_payroll_approval,reports_all_faculty');
         });
     });
 

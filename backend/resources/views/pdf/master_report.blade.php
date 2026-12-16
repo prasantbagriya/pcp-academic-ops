@@ -348,5 +348,150 @@
             </tbody>
         </table>
     @endif
+
+    @if(!empty($overview['tables']['batch_planned_vs_taken']['rows']))
+        <h2>9. Planned vs Taken Lectures (Batch × Subject DPR Reconciliation)</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Batch</th>
+                    <th>Wing · Subject</th>
+                    <th>Source</th>
+                    <th>Planned / OCS</th>
+                    <th>DPR Held (Reg/Sub)</th>
+                    <th>Not Held / Leave / Pend</th>
+                    <th>EOD Done / Mismatch</th>
+                    <th>Taken %</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($overview['tables']['batch_planned_vs_taken']['rows'] as $bp)
+                    <tr>
+                        <td><strong>{{ $bp['batch_display'] }}</strong></td>
+                        <td>{{ $bp['campus_code'] }} · {{ $bp['subject'] }}</td>
+                        <td>{{ $bp['planned_source'] }}</td>
+                        <td>{{ $bp['planned_lectures'] }} / {{ $bp['ocs_scheduled_lectures'] }}</td>
+                        <td>{{ $bp['dpr_held_count'] }} ({{ $bp['held_regular_count'] }}/{{ $bp['held_substitute_count'] }})</td>
+                        <td>{{ $bp['dpr_not_held_count'] }} / {{ $bp['dpr_leave_count'] }} / {{ $bp['dpr_pending_count'] }}</td>
+                        <td>
+                            {{ $bp['eod_completed_count'] }} /
+                            <span class="{{ ($bp['status_mismatch_count'] ?? 0) > 0 ? 'badge-warn' : 'badge-ok' }}">
+                                {{ $bp['status_mismatch_count'] ?? 0 }}
+                            </span>
+                        </td>
+                        <td>{{ $bp['taken_pct'] }}%</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if(!empty($overview['tables']['daily_dpr_compliance']['rows']))
+        <h2>10. Daily DPR / EOD Compliance (Cutoff: {{ $overview['tables']['daily_dpr_compliance']['summary']['cutoff_label'] ?? '11:59 PM IST' }})</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Faculty</th>
+                    <th>Wing</th>
+                    <th>Filled / Expected</th>
+                    <th>Completed / In Proc</th>
+                    <th>Submitted At (IST)</th>
+                    <th>Status @ EOD</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach(array_slice($overview['tables']['daily_dpr_compliance']['rows'], 0, 120) as $dc)
+                    <tr>
+                        <td>{{ $dc['date'] }}</td>
+                        <td><strong>{{ $dc['faculty_code'] ?? '—' }}</strong> {{ $dc['faculty_name'] }}</td>
+                        <td>{{ $dc['campus_code'] }}</td>
+                        <td>{{ $dc['filled_count'] }} / {{ $dc['expected_count'] }} ({{ $dc['filled_pct'] }}%)</td>
+                        <td>{{ $dc['completed_count'] }} / {{ $dc['in_process_count'] }}</td>
+                        <td>{{ $dc['submitted_at_label'] ?? '—' }}</td>
+                        <td>
+                            <span class="{{ in_array($dc['compliance_bucket'], ['ON_TIME_FILLED', 'ON_LEAVE'], true) ? 'badge-ok' : 'badge-warn' }}">
+                                {{ $dc['bucket_label'] }}
+                            </span>
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if(!empty($overview['tables']['penalty_cl_ledger']['rows']))
+        <h2>11. Monthly CL Deduction, Fault Reasons &amp; Carry-Forward ({{ $overview['tables']['penalty_cl_ledger']['billing_month'] }})</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Faculty</th>
+                    <th>Wing</th>
+                    <th>Open Carry</th>
+                    <th>Month Pts</th>
+                    <th>Gross</th>
+                    <th>CL Deducted</th>
+                    <th>Next Carry</th>
+                    <th>Reasons Breakdown</th>
+                    <th>CA Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($overview['tables']['penalty_cl_ledger']['rows'] as $cl)
+                    <tr>
+                        <td><strong>{{ $cl['faculty_code'] }}</strong> {{ $cl['faculty_name'] }}</td>
+                        <td>{{ $cl['campus_code'] }}</td>
+                        <td>{{ $cl['opening_carry_forward_points'] }}</td>
+                        <td>+{{ $cl['month_fault_points'] }}</td>
+                        <td><strong>{{ $cl['gross_points'] }}</strong></td>
+                        <td style="color: #9f1239; font-weight: bold;">{{ $cl['cl_deducted'] }} CL</td>
+                        <td>{{ $cl['closing_carry_forward_points'] }} pts</td>
+                        <td>{{ $cl['reasons_summary'] }}</td>
+                        <td>
+                            <span class="{{ $cl['ca_status'] === 'APPROVED' ? 'badge-ok' : 'badge-warn' }}">
+                                {{ $cl['ca_status'] }}
+                            </span>
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if(!empty($overview['tables']['dsp_tracking']['weekly_pace']))
+        <h2>12. Lecture Plan (DSP) Weekly Pace &amp; Delay Summary</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Week</th>
+                    <th>Batch · Subject</th>
+                    <th>Lectures Done / Planned</th>
+                    <th>Sessions Actual / Planned</th>
+                    <th>Time Actual / Planned</th>
+                    <th>Max Delay</th>
+                    <th>Mismatches</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($overview['tables']['dsp_tracking']['weekly_pace'] as $wp)
+                    <tr>
+                        <td>{{ $wp['week_label'] }}</td>
+                        <td><strong>{{ $wp['batch_display'] }}</strong> · {{ $wp['campus_code'] }} · {{ $wp['subject'] }}</td>
+                        <td>{{ $wp['completed_lectures'] }} / {{ $wp['planned_lectures'] }}</td>
+                        <td>{{ $wp['actual_sessions'] }} / {{ $wp['planned_sessions'] }}</td>
+                        <td>{{ $wp['actual_minutes'] }}m / {{ $wp['planned_minutes'] }}m</td>
+                        <td>{{ $wp['delay_days_max'] > 0 ? '+'.$wp['delay_days_max'].'d' : '0d' }}</td>
+                        <td>{{ $wp['mismatch_count'] }}</td>
+                        <td>
+                            <span class="{{ in_array($wp['week_status'], ['COMPLETED', 'ON_TRACK'], true) ? 'badge-ok' : 'badge-warn' }}">
+                                {{ $wp['week_status'] }}
+                            </span>
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
 </body>
 </html>

@@ -1021,7 +1021,7 @@ final class AdminUserController extends Controller
         ?int $fallbackCampusId,
         array $buildingIds,
     ): array {
-        if ($isSuperAdmin || $role === UserRole::ADMIN_HEAD || $role === UserRole::PLATFORM_OWNER) {
+        if ($isSuperAdmin || $role === UserRole::ADMIN_HEAD || $role === UserRole::PLATFORM_OWNER || ($role === UserRole::CA_ACCOUNTS && $campusId === null)) {
             return ['mode' => 'GLOBAL', 'campus_ids' => []];
         }
 
