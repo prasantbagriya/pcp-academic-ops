@@ -47,26 +47,17 @@ final class PenaltyLedgerService
             ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
             ->first();
 
-        if ($lateMins < 5) {
+        $rule = PenaltyRule::resolveAutoLateRuleForMinutes($lateMins);
+        if ($rule === null) {
             if ($activeExisting !== null) {
                 $activeExisting->update([
                     'status' => 'WAIVED',
-                    'waived_reason' => 'Auto-reversed after on-time verification or approved resolution.',
+                    'waived_reason' => 'Auto-reversed after on-time verification, approved resolution, or updated late-minute range.',
                     'waived_by_user_id' => $actor->id,
                     'waived_at' => now(),
                 ]);
             }
 
-            return null;
-        }
-
-        $ruleCode = match (true) {
-            $lateMins >= 20 => 'LATE_20M',
-            $lateMins >= 10 => 'LATE_10M',
-            default => 'LATE_5M',
-        };
-        $rule = PenaltyRule::query()->where('code', $ruleCode)->first();
-        if ($rule === null || ! $rule->is_active) {
             return null;
         }
 

@@ -897,9 +897,28 @@ final class GovernanceController extends Controller
             'name' => ['sometimes', 'string', 'max:120'],
             'category' => ['sometimes', 'string', Rule::in(['PUNCTUALITY', 'DISCIPLINE', 'ACADEMIC', 'DUTY', 'OTHER'])],
             'default_points' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            'min_late_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:180'],
+            'max_late_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:240'],
             'description' => ['nullable', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
+
+        if ($penaltyRule->is_automated && PenaltyRule::hasMinuteRangeColumns()) {
+            $nextMin = array_key_exists('min_late_minutes', $data)
+                ? $data['min_late_minutes']
+                : $penaltyRule->min_late_minutes;
+            $nextMax = array_key_exists('max_late_minutes', $data)
+                ? $data['max_late_minutes']
+                : $penaltyRule->max_late_minutes;
+            if ($nextMin !== null && $nextMax !== null && (int) $nextMax < (int) $nextMin) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Max late minutes must be greater than or equal to Min late minutes.',
+                ], 422);
+            }
+        } else {
+            unset($data['min_late_minutes'], $data['max_late_minutes']);
+        }
 
         $penaltyRule->fill($data)->save();
 

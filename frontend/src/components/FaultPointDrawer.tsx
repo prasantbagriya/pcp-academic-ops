@@ -68,11 +68,12 @@ export function FaultPointDrawer({
   }, [open, ruleId]);
 
   const selectedRule = rules.find((r) => String(r.id) === ruleId);
+  const safeQty = Math.max(1, Math.min(100, Number(qty) || 1));
   const unitPts =
     pointsOverride.trim() !== ""
       ? Math.max(1, Math.min(50, Number(pointsOverride) || 1))
       : selectedRule?.default_points || 2;
-  const totalPts = unitPts * Math.max(1, Number(qty) || 1);
+  const totalPts = unitPts * safeQty;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,8 +96,8 @@ export function FaultPointDrawer({
             faculty_id: facultyId,
             penalty_rule_id: mode === "RULE" ? Number(ruleId) : null,
             custom_rule_name: mode === "CUSTOM" ? customRuleName.trim() : null,
-            quantity: Math.max(1, Number(qty) || 1),
-            points_override: pointsOverride.trim() !== "" ? Number(pointsOverride) : undefined,
+            quantity: safeQty,
+            points_override: pointsOverride.trim() !== "" ? unitPts : undefined,
             entry_date: entryDate || defaultDate,
             reason: reason.trim() || null,
           }),
@@ -130,62 +131,65 @@ export function FaultPointDrawer({
           : `${facultyName} · Submitted for Academic Head approval (does not affect teacher ledger until approved)`
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        <div
-          className={`px-3 py-2 rounded-[4px] border flex items-start gap-2 text-[11px] ${
-            isAcademicHead
-              ? "bg-[#F3F5E4] border-[#99A637]/60 text-[#3F4A0E]"
-              : "bg-amber-50 border-amber-300 text-amber-950"
-          }`}
-        >
-          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>
-            {isAcademicHead
-              ? "As Academic Head / Super Admin, this fault point will be immediately approved and linked to the teacher's Fault Point Ledger."
-              : "Your submission will be sent to the Academic Head Approval Queue with your name attached. It only counts toward CL and the teacher's portal after approval."}
-          </span>
-        </div>
-
-        {err && (
-          <div className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 font-semibold">
-            {err}
+      <div className="space-y-4">
+        <form onSubmit={handleSubmit} className="card-clean rounded-md p-4 bg-white space-y-4">
+          <div
+            className={`px-3 py-2 rounded-[4px] border flex items-start gap-2 text-[11px] font-medium ${
+              isAcademicHead
+                ? "bg-[#F3F5E4] border-[#99A637]/60 text-[#3F4A0E]"
+                : "bg-amber-50 border-amber-300 text-amber-950"
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              {isAcademicHead
+                ? "As Academic Head / Super Admin, this entry is immediately approved and linked to the teacher's Fault Point Ledger."
+                : "Sent to the Academic Head Approval Queue with your name attached. Counts toward CL and the teacher portal only after approval."}
+            </span>
           </div>
-        )}
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setMode("RULE")}
-            className={`px-3 py-2 rounded-[4px] border text-xs font-semibold ${
-              mode === "RULE"
-                ? "bg-[#010440] text-white border-[#010440]"
-                : "bg-white text-[#010440] border-slate-200"
-            }`}
-          >
-            Select Catalog Rule
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("CUSTOM");
-              if (!pointsOverride) setPointsOverride("2");
-            }}
-            className={`px-3 py-2 rounded-[4px] border text-xs font-semibold ${
-              mode === "CUSTOM"
-                ? "bg-[#010440] text-white border-[#010440]"
-                : "bg-white text-[#010440] border-slate-200"
-            }`}
-          >
-            Custom Discipline Fault
-          </button>
-        </div>
+          {err && (
+            <div className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-xs font-medium text-rose-800">
+              {err}
+            </div>
+          )}
 
-        <div className="card-clean rounded-[4px] bg-white p-4 space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#010440] mb-1">Entry Type</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setMode("RULE")}
+                className={`px-3 py-2 rounded-[4px] border text-xs font-semibold btn-tactile ${
+                  mode === "RULE"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                Select Catalog Rule
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("CUSTOM");
+                  if (!pointsOverride) setPointsOverride("2");
+                }}
+                className={`px-3 py-2 rounded-[4px] border text-xs font-semibold btn-tactile ${
+                  mode === "CUSTOM"
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                Custom Discipline Fault
+              </button>
+            </div>
+          </div>
+
           {mode === "RULE" ? (
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                Fault Rule *
-              </span>
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">
+                Fault Rule <span className="text-rose-600">*</span>
+              </label>
               <FlatSelect
                 value={ruleId}
                 options={rules.map((r) => ({
@@ -206,10 +210,10 @@ export function FaultPointDrawer({
               />
             </div>
           ) : (
-            <label className="space-y-1 block">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                Custom Fault / Discipline Reason *
-              </span>
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">
+                Custom Fault / Discipline Reason <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="text"
                 required
@@ -217,89 +221,100 @@ export function FaultPointDrawer({
                 value={customRuleName}
                 onChange={(e) => setCustomRuleName(e.target.value)}
                 placeholder="e.g. Mobile phone use in class / Late dress compliance"
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
               />
-            </label>
+            </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="space-y-1 block">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Date *</span>
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">
+                Date <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="date"
                 required
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white font-mono"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
               />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Quantity</span>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">
+                Quantity (Times)
+              </label>
               <input
                 type="number"
                 min={1}
                 max={100}
                 value={qty}
                 onChange={(e) => setQty(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white font-mono"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
               />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                Points / Unit
-              </span>
+              <p className="text-[10px] text-slate-500 mt-1">
+                Count of errors or times (e.g., 3 errors).
+              </p>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">
+                Points (This Entry)
+              </label>
               <input
                 type="number"
                 min={1}
                 max={50}
                 value={pointsOverride}
                 onChange={(e) => setPointsOverride(e.target.value)}
-                className="w-full px-2.5 py-2 border border-[#3B4FBF]/50 rounded-[4px] bg-white font-mono font-bold text-[#010440]"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums font-semibold text-[#010440]"
               />
-            </label>
+              <p className="text-[10px] text-slate-500 mt-1">
+                This entry only — master rule stays unchanged.
+              </p>
+            </div>
           </div>
 
-          <label className="space-y-1 block">
-            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-              Remarks / Evidence Note
-            </span>
+          <div>
+            <label className="block text-xs font-semibold text-[#010440] mb-1">
+              Remarks / Evidence Note <span className="text-slate-400 font-normal">(optional)</span>
+            </label>
             <textarea
               rows={2}
               maxLength={1000}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Explain exact incident, batch/room, or error count..."
-              className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
             />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-          <span className="text-xs text-slate-600 tabular-nums">
-            Total Points: <strong className="font-mono text-rose-700">+{totalPts} pt</strong>
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] font-semibold"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
-            >
-              {saving
-                ? "Submitting..."
-                : isAcademicHead
-                  ? "Record & Approve"
-                  : "Submit for AH Approval"}
-            </button>
           </div>
-        </div>
-      </form>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200/60">
+            <span className="text-xs text-slate-600 tabular-nums">
+              Total: {safeQty} × {unitPts} pt ={" "}
+              <strong className="font-mono text-rose-700">+{totalPts} pt</strong>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold disabled:opacity-60 btn-tactile"
+              >
+                {saving
+                  ? "Submitting..."
+                  : isAcademicHead
+                    ? "Record & Approve"
+                    : "Submit for AH Approval"}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
     </SideDrawer>
   );
 }

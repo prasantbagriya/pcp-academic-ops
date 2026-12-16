@@ -169,24 +169,31 @@ export function FlatSelect({
             ? "border-slate-200 bg-[#F6F8FA] text-slate-600 cursor-not-allowed"
             : open
               ? "border-[#3B4FBF] bg-white text-[#010440]"
-              : "border-slate-200 hover:border-[#3B4FBF]/55 text-[#010440]"
+              : "border-slate-200 hover:border-[#3B4FBF]/45 text-[#010440]"
         }`}
       >
-        <span className={`truncate flex items-center gap-1.5 min-w-0 ${displayText ? "text-[#010440]" : "text-slate-400"}`}>
-          {selectedOption?.code ? (
+        <span
+          className={`truncate font-medium min-w-0 ${
+            displayText ? "text-[#010440]" : "text-slate-400"
+          }`}
+        >
+          {selectedOption ? (
             <>
-              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#EEF1FA] text-[#3B4FBF] font-mono text-[10px] font-bold shrink-0">
-                {selectedOption.code}
-              </span>
-              <span className="truncate font-medium">{selectedOption.label}</span>
-              {selectedOption.sublabel && (
-                <span className="text-[10px] text-slate-500 truncate hidden sm:inline">
-                  · {selectedOption.sublabel}
+              {selectedOption.code ? (
+                <span>
+                  <span className="font-mono text-[#010440]">{selectedOption.code}</span>
+                  {" — "}
+                  {selectedOption.label}
                 </span>
+              ) : (
+                selectedOption.label
               )}
+              {selectedOption.sublabel ? (
+                <span className="text-slate-500 font-normal"> · {selectedOption.sublabel}</span>
+              ) : null}
             </>
           ) : (
-            <span className="truncate font-medium">{displayText || placeholder}</span>
+            displayText || placeholder
           )}
         </span>
 
@@ -212,7 +219,7 @@ export function FlatSelect({
             </span>
           )}
           <ChevronDown
-            className={`w-3.5 h-3.5 text-[#4B71BF] transition-transform duration-150 ${
+            className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
               open ? "rotate-180" : ""
             }`}
           />
@@ -226,7 +233,7 @@ export function FlatSelect({
         >
           {showSearch && (
             <div className="p-1.5 bg-[#F6F8FA] border-b border-slate-200 flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5 text-[#4B71BF] shrink-0 ml-1" />
+              <Search className="w-3.5 h-3.5 text-slate-500 shrink-0 ml-1" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -236,7 +243,7 @@ export function FlatSelect({
                   setActiveIdx(0);
                 }}
                 placeholder={allowCustom ? "Search or type custom value..." : searchPlaceholder}
-                className="w-full px-1.5 py-1 bg-white border border-slate-200 rounded-[3px] text-[11px] text-[#010440] placeholder:text-slate-400"
+                className="w-full px-2 py-1 bg-white border border-slate-200 rounded-[4px] text-xs text-[#010440] placeholder:text-slate-400"
               />
               {query && (
                 <button
@@ -267,7 +274,7 @@ export function FlatSelect({
                   aria-selected={isSelected}
                   onMouseEnter={() => setActiveIdx(idx)}
                   onClick={() => selectValue(opt.value)}
-                  className={`w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 text-[11px] transition-colors ${
+                  className={`w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors ${
                     isSelected
                       ? "bg-[#EEF1FA] text-[#010440]"
                       : isActive
@@ -275,18 +282,19 @@ export function FlatSelect({
                         : "bg-white text-[#010440] hover:bg-[#F6F8FA]"
                   }`}
                 >
-                  <div className="min-w-0 flex items-center gap-2">
-                    {opt.code && (
-                      <span className="px-1.5 py-0.5 rounded-[3px] bg-[#010440]/5 border border-slate-200 font-mono text-[10px] font-bold text-[#010440] shrink-0">
-                        {opt.code}
-                      </span>
+                  <div className="min-w-0 truncate">
+                    <span className="font-medium text-[#010440]">
+                      {opt.code ? (
+                        <>
+                          <span className="font-mono font-semibold text-[#3B4FBF]">{opt.code}</span>
+                          {" — "}
+                        </>
+                      ) : null}
+                      {opt.label}
+                    </span>
+                    {opt.sublabel && (
+                      <div className="text-[11px] text-slate-500 truncate">{opt.sublabel}</div>
                     )}
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate">{opt.label}</div>
-                      {opt.sublabel && (
-                        <div className="text-[10px] text-slate-500 truncate">{opt.sublabel}</div>
-                      )}
-                    </div>
                   </div>
                   {isSelected && <Check className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />}
                 </button>
@@ -300,7 +308,7 @@ export function FlatSelect({
                 aria-selected={false}
                 onMouseEnter={() => setActiveIdx(filtered.length)}
                 onClick={() => selectValue(trimmedQuery)}
-                className={`w-full px-2.5 py-2 text-left text-[11px] font-semibold text-[#3B4FBF] ${
+                className={`w-full px-2.5 py-2 text-left text-xs font-semibold text-[#3B4FBF] ${
                   activeIdx === filtered.length ? "bg-[#EEF1FA]" : "bg-white hover:bg-[#F6F8FA]"
                 }`}
               >
@@ -309,7 +317,7 @@ export function FlatSelect({
             )}
 
             {filtered.length === 0 && !canCreateCustom && (
-              <div className="px-3 py-4 text-center text-[11px] text-slate-400">{emptyText}</div>
+              <div className="px-3 py-4 text-center text-xs text-slate-400">{emptyText}</div>
             )}
           </div>
         </div>

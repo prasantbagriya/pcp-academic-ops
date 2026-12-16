@@ -156,4 +156,104 @@ final class FaultPointApprovalWorkflowTest extends TestCase
         // 10. Zero hard deletes — all 3 entries remain in DB
         $this->assertSame(3, FacultyPenaltyEntry::query()->count());
     }
+
+    public function test_custom_auto_late_minute_thresholds_are_dynamic_and_validated(): void
+    {
+        PenaltyRule::ensureDefaults();
+
+        $wingA = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PARC', 'sort_order' => 1]);
+        $ah = User::query()->create(['name' => 'Academic Head', 'email' => 'ah.late@example.com', 'password' => Hash::make('Pcp@2026')]);
+        $ah->role = UserRole::ADMIN_HEAD;
+        $ah->is_super_admin = true;
+        $ah->is_active = true;
+        $ah->save();
+
+        $facA = Faculty::query()->create([
+            'faculty_code' => 'FL1',
+            'name' => 'Faculty Late',
+            'subject' => 'Maths',
+            'home_campus_id' => $wingA->id,
+            'min_daily_duty_minutes' => 480,
+        ]);
+
+        $task = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-16',
+            'faculty_id' => $facA->id,
+            'campus_id' => $wingA->id,
+            'credit_campus_id' => $wingA->id,
+            'batch_display' => 'JEE-A1',
+            'subject' => 'Maths',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $log = MonitoringLog::query()->create([
+            'dpr_task_id' => $task->id,
+            'logged_by_user_id' => $ah->id,
+            'status' => 'HELD',
+        ]);
+
+        $r5 = PenaltyRule::query()->where('code', 'LATE_5M')->firstOrFail();
+        $r10 = PenaltyRule::query()->where('code', 'LATE_10M')->firstOrFail();
+        $r20 = PenaltyRule::query()->where('code', 'LATE_20M')->firstOrFail();
+
+        Sanctum::actingAs($ah);
+
+        // Reject invalid range (max < min)
+        $this->putJson("/api/v1/governance/penalty-rules/{$r5->id}", [
+            'min_late_minutes' => 15,
+            'max_late_minutes' => 10,
+        ])->assertStatus(422);
+
+        // Configure custom ranges: 7–14, 15–29, 30+
+        $this->putJson("/api/v1/governance/penalty-rules/{$r5->id}", [
+            'name' => 'Late Arrival (7–14 min)',
+            'min_late_minutes' => 7,
+            'max_late_minutes' => 14,
+            'default_points' => 1,
+        ])->assertOk()->assertJsonPath('data.min_late_minutes', 7)->assertJsonPath('data.max_late_minutes', 14);
+
+        $this->putJson("/api/v1/governance/penalty-rules/{$r10->id}", [
+            'name' => 'Late Arrival (15–29 min)',
+            'min_late_minutes' => 15,
+            'max_late_minutes' => 29,
+            'default_points' => 4,
+        ])->assertOk();
+
+        $this->putJson("/api/v1/governance/penalty-rules/{$r20->id}", [
+            'name' => 'Late Arrival (30+ min)',
+            'min_late_minutes' => 30,
+            'max_late_minutes' => null,
+            'default_points' => 6,
+        ])->assertOk()->assertJsonPath('data.max_late_minutes', null);
+
+        // ensureDefaults must NOT overwrite customized ranges
+        PenaltyRule::ensureDefaults();
+        $this->assertSame(7, $r5->fresh()->min_late_minutes);
+        $this->assertSame(14, $r5->fresh()->max_late_minutes);
+
+        $svc = app(PenaltyLedgerService::class);
+        // 5m is below custom 7m minimum -> no auto penalty
+        $this->assertNull($svc->syncAutoLatePenalty($task, $log, 5, $ah));
+
+        // 8m -> LATE_5M (1 pt)
+        $e1 = $svc->syncAutoLatePenalty($task, $log, 8, $ah);
+        $this->assertNotNull($e1);
+        $this->assertSame('LATE_5M', $e1->rule_code);
+        $this->assertSame(1, $e1->total_points);
+
+        // 18m -> LATE_10M (4 pts)
+        $e2 = $svc->syncAutoLatePenalty($task, $log, 18, $ah);
+        $this->assertNotNull($e2);
+        $this->assertSame('LATE_10M', $e2->rule_code);
+        $this->assertSame(4, $e2->total_points);
+
+        // 35m -> LATE_20M (6 pts)
+        $e3 = $svc->syncAutoLatePenalty($task, $log, 35, $ah);
+        $this->assertNotNull($e3);
+        $this->assertSame('LATE_20M', $e3->rule_code);
+        $this->assertSame(6, $e3->total_points);
+    }
 }

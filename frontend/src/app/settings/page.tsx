@@ -79,6 +79,7 @@ export default function SettingsPage() {
   const [dspAutoShiftHoliday, setDspAutoShiftHoliday] = useState(true);
   const [dspAutoShiftLeave, setDspAutoShiftLeave] = useState(true);
   const [dspPenalizeUnexcusedLag, setDspPenalizeUnexcusedLag] = useState(false);
+  const [canEditPenaltyRules, setCanEditPenaltyRules] = useState(false);
   const [penaltyRules, setPenaltyRules] = useState<
     Array<{
       id: number;
@@ -87,6 +88,8 @@ export default function SettingsPage() {
       category: string;
       default_points: number;
       is_automated: boolean;
+      min_late_minutes?: number | null;
+      max_late_minutes?: number | null;
       description: string | null;
       is_active: boolean;
     }>
@@ -169,12 +172,16 @@ export default function SettingsPage() {
             category: string;
             default_points: number;
             is_automated: boolean;
+            min_late_minutes?: number | null;
+            max_late_minutes?: number | null;
             description: string | null;
             is_active: boolean;
           }>;
         }>("/governance/penalty-rules");
         setPenaltyRules(rulesRes.data || []);
+        setCanEditPenaltyRules(true);
       } catch {
+        setCanEditPenaltyRules(false);
         // Non-super-admin users won't edit penalty rules
       }
       setShowEmpInPdf(Boolean(p.show_emp_in_pdf ?? false));
@@ -1003,15 +1010,15 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Section 3B: Fault Point Rules Catalog (Super Admin) */}
-              {penaltyRules.length > 0 && (
+              {/* Section 3B: Fault Point Rules Catalog (Academic Head / Super Admin) */}
+              {(canEditPenaltyRules || penaltyRules.length > 0) && (
                 <div className="card-clean rounded-md bg-white overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-semibold">
                       Fault / Credit Point Rules Catalog ({penaltyRules.length})
                     </div>
                     <span className="text-[10px] text-[#CCD3D9]">
-                      Control exact points per fault rule (auto late rules + manual AH rules)
+                      Set custom Min–Max late minutes for AUTO rules (leave Max blank for open-ended like 20+ min)
                     </span>
                   </div>
                   <div className="p-4 space-y-3 text-xs">
@@ -1027,12 +1034,14 @@ export default function SettingsPage() {
                       </div>
                     )}
                     <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                      <table className="w-full min-w-[640px] text-xs text-left tabular-nums">
+                      <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
                         <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                           <tr>
-                            <th className="px-3 py-2">Code / Rule</th>
+                            <th className="px-3 py-2">Code</th>
+                            <th className="px-3 py-2">Rule Name</th>
                             <th className="px-3 py-2">Category</th>
                             <th className="px-3 py-2">Type</th>
+                            <th className="px-3 py-2">Minutes Range (Min – Max)</th>
                             <th className="px-3 py-2">Points</th>
                             <th className="px-3 py-2">Status</th>
                             <th className="px-3 py-2 text-right">Action</th>
@@ -1041,15 +1050,91 @@ export default function SettingsPage() {
                         <tbody className="divide-y divide-slate-100">
                           {penaltyRules.map((rule) => (
                             <tr key={rule.id}>
-                              <td className="px-3 py-2">
-                                <div className="font-mono font-bold text-[#3B4FBF] text-[10px]">
-                                  {rule.code}
-                                </div>
-                                <div className="font-semibold text-[#010440]">{rule.name}</div>
+                              <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] text-[11px] whitespace-nowrap">
+                                {rule.code}
                               </td>
-                              <td className="px-3 py-2 text-[11px]">{rule.category}</td>
-                              <td className="px-3 py-2 text-[10px] font-mono">
+                              <td className="px-3 py-2 min-w-[180px]">
+                                <input
+                                  type="text"
+                                  value={rule.name}
+                                  maxLength={120}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setPenaltyRules((prev) =>
+                                      prev.map((r) => (r.id === rule.id ? { ...r, name: val } : r))
+                                    );
+                                  }}
+                                  className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-xs text-[#010440]"
+                                />
+                              </td>
+                              <td className="px-3 py-2">
+                                <select
+                                  value={rule.category}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setPenaltyRules((prev) =>
+                                      prev.map((r) =>
+                                        r.id === rule.id ? { ...r, category: val } : r
+                                      )
+                                    );
+                                  }}
+                                  className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-xs text-[#010440]"
+                                >
+                                  <option value="PUNCTUALITY">PUNCTUALITY</option>
+                                  <option value="DISCIPLINE">DISCIPLINE</option>
+                                  <option value="ACADEMIC">ACADEMIC</option>
+                                  <option value="DUTY">DUTY</option>
+                                  <option value="OTHER">OTHER</option>
+                                </select>
+                              </td>
+                              <td className="px-3 py-2 text-[10px] font-mono whitespace-nowrap">
                                 {rule.is_automated ? "AUTO" : "MANUAL_AH"}
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap">
+                                {rule.is_automated ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={180}
+                                      value={rule.min_late_minutes ?? ""}
+                                      placeholder="Min"
+                                      aria-label={`${rule.code} min late minutes`}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        const val = raw === "" ? null : Math.max(1, Math.min(180, Number(raw) || 1));
+                                        setPenaltyRules((prev) =>
+                                          prev.map((r) =>
+                                            r.id === rule.id ? { ...r, min_late_minutes: val } : r
+                                          )
+                                        );
+                                      }}
+                                      className="w-14 px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white text-xs text-[#010440]"
+                                    />
+                                    <span className="text-slate-400">–</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={240}
+                                      value={rule.max_late_minutes ?? ""}
+                                      placeholder="∞"
+                                      aria-label={`${rule.code} max late minutes`}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        const val = raw === "" ? null : Math.max(1, Math.min(240, Number(raw) || 1));
+                                        setPenaltyRules((prev) =>
+                                          prev.map((r) =>
+                                            r.id === rule.id ? { ...r, max_late_minutes: val } : r
+                                          )
+                                        );
+                                      }}
+                                      className="w-14 px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white text-xs text-[#010440]"
+                                    />
+                                    <span className="text-[10px] text-slate-500">m</span>
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
                               </td>
                               <td className="px-3 py-2">
                                 <input
@@ -1058,17 +1143,17 @@ export default function SettingsPage() {
                                   max={50}
                                   value={rule.default_points}
                                   onChange={(e) => {
-                                    const val = Math.max(1, Number(e.target.value || 1));
+                                    const val = Math.max(1, Math.min(50, Number(e.target.value || 1)));
                                     setPenaltyRules((prev) =>
                                       prev.map((r) =>
                                         r.id === rule.id ? { ...r, default_points: val } : r
                                       )
                                     );
                                   }}
-                                  className="w-16 px-2 py-1 border border-slate-200 rounded-[4px] font-mono font-bold"
+                                  className="w-16 px-2 py-1 border border-slate-200 rounded-[4px] font-mono font-bold bg-white"
                                 />
                               </td>
-                              <td className="px-3 py-2">
+                              <td className="px-3 py-2 whitespace-nowrap">
                                 <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px]">
                                   <input
                                     type="checkbox"
@@ -1082,27 +1167,55 @@ export default function SettingsPage() {
                                       );
                                     }}
                                   />
-                                  {rule.is_active ? "Active" : "Off"}
+                                  {rule.is_active ? "Active" : "Paused"}
                                 </label>
                               </td>
-                              <td className="px-3 py-2 text-right">
+                              <td className="px-3 py-2 text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   disabled={ruleBusyId === rule.id}
                                   onClick={async () => {
+                                    if (!rule.name.trim()) {
+                                      setRuleMsg({ type: "err", text: "Rule name cannot be empty." });
+                                      return;
+                                    }
+                                    if (
+                                      rule.is_automated &&
+                                      rule.min_late_minutes != null &&
+                                      rule.max_late_minutes != null &&
+                                      rule.max_late_minutes < rule.min_late_minutes
+                                    ) {
+                                      setRuleMsg({
+                                        type: "err",
+                                        text: "Max late minutes must be greater than or equal to Min late minutes.",
+                                      });
+                                      return;
+                                    }
                                     setRuleBusyId(rule.id);
                                     setRuleMsg(null);
                                     try {
+                                      const payload: Record<string, unknown> = {
+                                        name: rule.name.trim(),
+                                        category: rule.category,
+                                        default_points: rule.default_points,
+                                        is_active: rule.is_active,
+                                      };
+                                      if (rule.is_automated) {
+                                        payload.min_late_minutes = rule.min_late_minutes ?? null;
+                                        payload.max_late_minutes = rule.max_late_minutes ?? null;
+                                      }
                                       await apiRequest(`/governance/penalty-rules/${rule.id}`, {
                                         method: "PUT",
-                                        body: JSON.stringify({
-                                          default_points: rule.default_points,
-                                          is_active: rule.is_active,
-                                        }),
+                                        body: JSON.stringify(payload),
                                       });
+                                      const rangeLabel = rule.is_automated
+                                        ? rule.min_late_minutes != null
+                                          ? `, ${rule.min_late_minutes}${rule.max_late_minutes != null ? `–${rule.max_late_minutes}` : "+"}m`
+                                          : ""
+                                        : "";
                                       setRuleMsg({
                                         type: "ok",
-                                        text: `Rule '${rule.name}' saved (${rule.default_points} pts, ${rule.is_active ? "Active" : "Off"}).`,
+                                        text: `Rule '${rule.name.trim()}' saved (${rule.category}${rangeLabel}, ${rule.default_points} pts, ${rule.is_active ? "Active" : "Paused"}).`,
                                       });
                                     } catch (err) {
                                       setRuleMsg({
