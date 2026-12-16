@@ -231,6 +231,7 @@ export default function TeacherPortalPage() {
   const [eodSlotRemarks, setEodSlotRemarks] = useState("");
   const [eodSelectedLectureIds, setEodSelectedLectureIds] = useState<number[]>([]);
   const [eodSessionOutcome, setEodSessionOutcome] = useState<"COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN">("COMPLETED");
+  const [eodActualMinutes, setEodActualMinutes] = useState("80");
   const [eodPctDelta, setEodPctDelta] = useState("100");
   const [eodRemainingSubtopic, setEodRemainingSubtopic] = useState("");
   const [eodDelayReasonCode, setEodDelayReasonCode] = useState("");
@@ -273,6 +274,12 @@ export default function TeacherPortalPage() {
       forecast_end_date?: string | null;
       total_lectures: number;
       completed_lectures?: number;
+      matched_lectures?: number;
+      flagged_lectures?: number;
+      planned_minutes?: number;
+      actual_minutes?: number;
+      owner_faculty_code?: string | null;
+      owner_faculty_name?: string | null;
       status: string;
       lectures?: Array<{
         id: number;
@@ -286,9 +293,12 @@ export default function TeacherPortalPage() {
         planned_end_date?: string | null;
         actual_sessions_count?: number;
         actual_minutes_spent?: number;
+        time_variance_minutes?: number;
         completion_pct?: number;
         delay_days?: number;
         status?: string;
+        verify_status?: "MATCHED" | "FLAGGED" | "PENDING" | string;
+        flag_reason?: string | null;
       }>;
     }>
   >([]);
@@ -630,6 +640,7 @@ export default function TeacherPortalPage() {
     const targetId = t.dsp_progress?.target_lecture_id;
     setEodSelectedLectureIds(targetId ? [targetId] : []);
     setEodSessionOutcome("COMPLETED");
+    setEodActualMinutes(String(t.duration_minutes > 0 ? t.duration_minutes : 80));
     setEodPctDelta("100");
     setEodRemainingSubtopic("");
     setEodDelayReasonCode("");
@@ -677,6 +688,10 @@ export default function TeacherPortalPage() {
             ? {
                 dsp_lecture_ids: eodSelectedLectureIds,
                 session_outcome: eodSessionOutcome,
+                actual_minutes:
+                  eodActualMinutes.trim() !== "" && !Number.isNaN(Number(eodActualMinutes))
+                    ? Math.max(0, Math.min(600, Number(eodActualMinutes)))
+                    : undefined,
                 progress_pct_delta: Number(eodPctDelta || 100),
                 remaining_subtopic: eodRemainingSubtopic.trim() || null,
                 delay_reason_code: eodDelayReasonCode || null,
@@ -1413,11 +1428,12 @@ export default function TeacherPortalPage() {
                   <SideDrawer
                     open={dspDrawerOpen}
                     onClose={() => setDspDrawerOpen(false)}
-                    title="My Lecture Plan (DSP) & Revision Requests"
-                    subtitle="Master Lecture Plans are set by Academy Head. Review progress or request extra sessions below."
+                    title="My Lecture Plan (DSP) &amp; Verification Table"
+                    subtitle="Week-by-week plan allotted by Academy Head. Compare allotted vs taken time and see match/flag status."
+                    widthClass="max-w-3xl"
                   >
                     <div className="space-y-4 text-xs">
-                      <div className="space-y-2">
+                      <div className="space-y-3">
                         <div className="text-[11px] font-bold text-[#010440]">
                           Active Master Plans ({dspPlans.length})
                         </div>
@@ -1426,24 +1442,106 @@ export default function TeacherPortalPage() {
                             Academy Head has not published an active Master Lecture Plan for your wing yet.
                           </div>
                         ) : (
-                          <div className="space-y-2 max-h-60 overflow-y-auto ocs-scroll">
+                          <div className="space-y-3 max-h-[55vh] overflow-y-auto ocs-scroll">
                             {dspPlans.map((p) => (
                               <div
                                 key={p.id}
-                                className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-1"
+                                className="border border-slate-200 rounded-[4px] bg-white overflow-hidden"
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="font-semibold text-[#010440] truncate">
-                                    {p.batch_display} · {p.subject} — {p.title}
+                                <div className="px-3 py-2 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <div className="font-semibold text-xs">
+                                      {p.batch_display} · {p.subject} — {p.title}
+                                    </div>
+                                    <div className="text-[10px] text-[#CCD3D9] font-mono">
+                                      Start: {p.start_date}
+                                      {p.owner_faculty_code ? ` · Teacher: ${p.owner_faculty_code}` : ""}
+                                      {p.target_end_date ? ` · Target: ${p.target_end_date}` : ""}
+                                      {p.forecast_end_date ? ` · Forecast: ${p.forecast_end_date}` : ""}
+                                    </div>
                                   </div>
-                                  <span className="px-2 py-0.5 rounded-[4px] border bg-[#99A637]/20 border-[#99A637] text-[#010440] text-[10px] font-bold shrink-0">
-                                    {p.completed_lectures ?? 0}/{p.total_lectures}
-                                  </span>
+                                  <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold">
+                                    <span className="px-2 py-0.5 rounded-[4px] bg-white/15 text-white">
+                                      {p.completed_lectures ?? 0}/{p.total_lectures} done
+                                    </span>
+                                    {(p.flagged_lectures ?? 0) > 0 && (
+                                      <span className="px-2 py-0.5 rounded-[4px] bg-rose-100 text-rose-800">
+                                        {p.flagged_lectures} Flagged
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
-                                <div className="text-[10px] text-slate-500 font-mono">
-                                  Start: {p.start_date}
-                                  {p.target_end_date ? ` · Target: ${p.target_end_date}` : ""}
-                                  {p.forecast_end_date ? ` · Forecast: ${p.forecast_end_date}` : ""}
+                                <div className="overflow-x-auto ocs-scroll">
+                                  <table className="w-full min-w-[560px] text-[11px] text-left tabular-nums">
+                                    <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
+                                      <tr>
+                                        <th className="px-2.5 py-1.5">Wk · Lec</th>
+                                        <th className="px-2.5 py-1.5">Topic / Subtopic</th>
+                                        <th className="px-2.5 py-1.5">Allotted</th>
+                                        <th className="px-2.5 py-1.5">Taken</th>
+                                        <th className="px-2.5 py-1.5">Var</th>
+                                        <th className="px-2.5 py-1.5">Verify</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                      {(p.lectures || []).map((l) => {
+                                        const vStat = l.verify_status || "PENDING";
+                                        const varMin = l.time_variance_minutes ?? 0;
+                                        return (
+                                          <tr key={l.id} className="hover:bg-[#F6F8FA]">
+                                            <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                              W{l.week_no ?? 1} · L{l.lecture_no}
+                                            </td>
+                                            <td className="px-2.5 py-1.5">
+                                              <div className="font-semibold text-[#010440]">
+                                                {l.topic_name}
+                                              </div>
+                                              {l.subtopic && (
+                                                <div className="text-[10px] text-slate-500">
+                                                  {l.subtopic}
+                                                </div>
+                                              )}
+                                            </td>
+                                            <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                              {l.planned_sessions ?? 1}s · {l.planned_minutes ?? 80}m
+                                            </td>
+                                            <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                              {l.actual_sessions_count ?? 0}s · {l.actual_minutes_spent ?? 0}m
+                                            </td>
+                                            <td
+                                              className={`px-2.5 py-1.5 font-mono font-bold whitespace-nowrap ${
+                                                varMin > 0
+                                                  ? "text-rose-700"
+                                                  : varMin < 0
+                                                    ? "text-[#495113]"
+                                                    : "text-slate-500"
+                                              }`}
+                                            >
+                                              {l.actual_minutes_spent ? `${varMin > 0 ? "+" : ""}${varMin}m` : "—"}
+                                            </td>
+                                            <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                              <span
+                                                className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                                  vStat === "FLAGGED"
+                                                    ? "bg-rose-50 border-rose-300 text-rose-800"
+                                                    : vStat === "MATCHED"
+                                                      ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                                      : "bg-[#F6F8FA] border-slate-200 text-slate-500"
+                                                }`}
+                                              >
+                                                {vStat}
+                                              </span>
+                                              {l.flag_reason && (
+                                                <div className="text-[9px] text-rose-700 mt-0.5">
+                                                  {l.flag_reason}
+                                                </div>
+                                              )}
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
                                 </div>
                               </div>
                             ))}
@@ -2881,6 +2979,64 @@ export default function TeacherPortalPage() {
                     })}
                   </div>
                 </div>
+                {(() => {
+                  const chosen = (eodTask.dsp_progress?.selectable_lectures || []).filter((l) =>
+                    eodSelectedLectureIds.includes(l.id)
+                  );
+                  const totalAllotted = chosen.reduce((a, l) => a + (l.planned_minutes || 80), 0);
+                  const alreadyTaken = chosen.reduce((a, l) => a + (l.actual_minutes_spent || 0), 0);
+                  const enteredMins = Math.max(0, Number(eodActualMinutes) || 0);
+                  const projectedTotal = alreadyTaken + enteredMins;
+                  const diff = totalAllotted > 0 ? projectedTotal - totalAllotted : 0;
+                  const willFlagTime =
+                    chosen.length > 0 && eodSessionOutcome !== "NOT_TAKEN" && diff > 0;
+                  return (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white">
+                          <div className="text-[9px] font-bold uppercase text-[#4B71BF]">
+                            Allotted Time
+                          </div>
+                          <div className="font-mono font-bold text-[#010440] text-xs">
+                            {totalAllotted > 0 ? `${totalAllotted} min` : "Select lecture"}
+                          </div>
+                        </div>
+                        <label className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white block">
+                          <span className="text-[9px] font-bold uppercase text-[#4B71BF] block">
+                            Time Taken (min)
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={600}
+                            step={5}
+                            value={eodActualMinutes}
+                            onChange={(e) => setEodActualMinutes(e.target.value)}
+                            className="w-full font-mono font-bold text-[#010440] text-xs bg-transparent outline-none"
+                          />
+                        </label>
+                      </div>
+                      {chosen.length > 0 && (
+                        <div
+                          className={`px-2 py-1 rounded-[4px] border text-[10px] font-bold flex items-center justify-between gap-2 ${
+                            willFlagTime
+                              ? "bg-rose-50 border-rose-200 text-rose-800"
+                              : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                          }`}
+                        >
+                          <span>
+                            {willFlagTime
+                              ? `Will Flag: OVER TIME (+${diff}m)`
+                              : `Will Verify: MATCHED (${projectedTotal}/${totalAllotted}m)`}
+                          </span>
+                          <span className="font-mono font-normal">
+                            Prev: {alreadyTaken}m
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={eodSessionOutcome}
@@ -2888,6 +3044,7 @@ export default function TeacherPortalPage() {
                       const v = e.target.value as "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
                       setEodSessionOutcome(v);
                       setEodPctDelta(v === "COMPLETED" ? "100" : v === "PARTIAL" ? "50" : v === "CONTINUED" ? "25" : "0");
+                      if (v === "NOT_TAKEN") setEodActualMinutes("0");
                     }}
                     className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-semibold"
                   >

@@ -987,6 +987,23 @@ export default function FacultyDprPage() {
                               {formatDurationMinutes(t.duration_minutes)}
                             </span>
                           </div>
+                          {t.dsp_sessions && t.dsp_sessions.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              {t.dsp_sessions.map((ds, dsIdx) => (
+                                <span
+                                  key={dsIdx}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold ${
+                                    ds.verify_status === "FLAGGED"
+                                      ? "bg-rose-50 border-rose-300 text-rose-800"
+                                      : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                  }`}
+                                  title={ds.topic_name || ""}
+                                >
+                                  W{ds.week_no}·L{ds.lecture_no ?? "?"} ({ds.actual_minutes}/{ds.planned_minutes}m) · {ds.verify_status}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           {clash && (
                             <div className="text-[11px] font-semibold text-rose-700">
                               {(t.clash_details?.faculty_clashes || []).map((c, idx) => (

@@ -465,11 +465,12 @@
                 <tr>
                     <th>Week</th>
                     <th>Batch · Subject</th>
-                    <th>Lectures Done / Planned</th>
-                    <th>Sessions Actual / Planned</th>
-                    <th>Time Actual / Planned</th>
-                    <th>Max Delay</th>
-                    <th>Mismatches</th>
+                    <th>Teacher</th>
+                    <th>Done / Planned</th>
+                    <th>Allotted Min</th>
+                    <th>Taken Min</th>
+                    <th>Variance</th>
+                    <th>Flagged</th>
                     <th>Status</th>
                 </tr>
             </thead>
@@ -478,11 +479,12 @@
                     <tr>
                         <td>{{ $wp['week_label'] }}</td>
                         <td><strong>{{ $wp['batch_display'] }}</strong> · {{ $wp['campus_code'] }} · {{ $wp['subject'] }}</td>
+                        <td>{{ $wp['owner_faculty_code'] ?? '—' }}</td>
                         <td>{{ $wp['completed_lectures'] }} / {{ $wp['planned_lectures'] }}</td>
-                        <td>{{ $wp['actual_sessions'] }} / {{ $wp['planned_sessions'] }}</td>
-                        <td>{{ $wp['actual_minutes'] }}m / {{ $wp['planned_minutes'] }}m</td>
-                        <td>{{ $wp['delay_days_max'] > 0 ? '+'.$wp['delay_days_max'].'d' : '0d' }}</td>
-                        <td>{{ $wp['mismatch_count'] }}</td>
+                        <td>{{ $wp['planned_minutes'] }}m</td>
+                        <td>{{ $wp['actual_minutes'] }}m</td>
+                        <td>{{ ($wp['time_variance_minutes'] ?? 0) > 0 ? '+'.($wp['time_variance_minutes'] ?? 0).'m' : ($wp['time_variance_minutes'] ?? 0).'m' }}</td>
+                        <td>{{ $wp['flagged_count'] ?? $wp['mismatch_count'] }}</td>
                         <td>
                             <span class="{{ in_array($wp['week_status'], ['COMPLETED', 'ON_TRACK'], true) ? 'badge-ok' : 'badge-warn' }}">
                                 {{ $wp['week_status'] }}

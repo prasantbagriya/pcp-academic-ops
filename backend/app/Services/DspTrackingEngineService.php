@@ -280,7 +280,12 @@ final class DspTrackingEngineService
         $taughtById = $subFacId !== null ? (int) $subFacId : ($task->faculty_id !== null ? (int) $task->faculty_id : null);
         $isSubSession = $subFacId !== null && (int) $subFacId !== (int) $task->faculty_id;
 
-        $actualMinutes = $this->resolveActualMinutes($task, $outcome, $dprStatus);
+        $teacherActualMinutes = isset($checkin['actual_minutes']) && $checkin['actual_minutes'] !== null && is_numeric($checkin['actual_minutes'])
+            ? max(0, min(600, (int) $checkin['actual_minutes']))
+            : null;
+        $actualMinutes = $teacherActualMinutes !== null && ! in_array($outcome, ['NOT_TAKEN', 'CANCELLED'], true)
+            ? $teacherActualMinutes
+            : $this->resolveActualMinutes($task, $outcome, $dprStatus);
         $perLecActualMinutes = (int) round($actualMinutes / max(1, count($selectedIds)));
         $taskDateStr = $task->schedule_date->toDateString();
 
@@ -333,10 +338,22 @@ final class DspTrackingEngineService
                 $lec = $lecById->get($lecId);
                 $plannedEnd = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString() ?? $taskDateStr;
 
+                $lecPlannedMins = max(20, (int) ($lec->planned_minutes ?: $task->duration_minutes ?: 80));
+                $existingOtherMins = (int) DspLectureSession::query()
+                    ->where('dsp_lecture_id', $lecId)
+                    ->where('dpr_task_id', '!=', $task->id)
+                    ->sum('actual_minutes');
+                $cumulativeActualMins = $existingOtherMins + $perLecActualMinutes;
+                $isTimeOverrun = ! in_array($outcome, ['NOT_TAKEN', 'CANCELLED'], true)
+                    && $cumulativeActualMins > $lecPlannedMins;
+                $isDateLate = $taskDateStr > $plannedEnd && ! $ownerOnUnsortedLeave;
+
                 $matchStatus = match (true) {
                     $mismatch => 'DPR_MISMATCH',
                     $ownerOnUnsortedLeave && $outcome === 'NOT_TAKEN' => 'EXCUSED_LEAVE',
+                    $isTimeOverrun => 'TIME_OVERRUN',
                     $outcome === 'COMPLETED' && ($lec->lecture_no > $targetNo || $taskDateStr < $plannedEnd) => 'AHEAD',
+                    $isDateLate => 'BEHIND',
                     $outcome === 'COMPLETED' && $taskDateStr <= $plannedEnd => 'MATCHED',
                     $outcome === 'PARTIAL' && $taskDateStr <= $plannedEnd => 'MATCHED',
                     $outcome === 'CONTINUED' && $taskDateStr <= $plannedEnd => 'MATCHED',
@@ -354,7 +371,7 @@ final class DspTrackingEngineService
                         'schedule_date' => $taskDateStr,
                         'taught_by_faculty_id' => $taughtById,
                         'is_substitute_session' => $isSubSession,
-                        'planned_minutes' => max(20, (int) ($lec->planned_minutes ?: $task->duration_minutes ?: 80)),
+                        'planned_minutes' => $lecPlannedMins,
                         'actual_minutes' => $perLecActualMinutes,
                         'session_outcome' => $outcome,
                         'progress_pct_delta' => $pctDelta,
@@ -535,6 +552,7 @@ final class DspTrackingEngineService
                     'total_actual_minutes' => 0,
                     'time_variance_minutes' => 0,
                     'mismatch_count' => 0,
+                    'flagged_count' => 0,
                     'pending_change_requests_count' => 0,
                 ],
                 'plans' => [],
@@ -618,6 +636,27 @@ final class DspTrackingEngineService
                     ->unique()
                     ->implode(', ');
 
+                $timeVariance = $actualMins > 0 ? ($actualMins - $plannedMins) : 0;
+                $isOverTime = $plannedMins > 0 && $actualMins > $plannedMins;
+                $flagParts = [];
+                if ($lecMismatches->isNotEmpty()) {
+                    $flagParts[] = 'DPR Mismatch ('.$lecMismatches->first()->dpr_status_snapshot.')';
+                }
+                if ($isOverTime) {
+                    $flagParts[] = 'Over Time (+'.($actualMins - $plannedMins).'m)';
+                }
+                if ($delayDays > 0) {
+                    $flagParts[] = "Delayed (+{$delayDays}d)";
+                }
+                $verifyStatus = match (true) {
+                    $flagParts !== [] => 'FLAGGED',
+                    $status === 'PENDING' && $actualMins === 0 => 'PENDING',
+                    default => 'MATCHED',
+                };
+                $flagReason = $flagParts !== [] ? implode(' · ', $flagParts) : null;
+                $ownerCode = $hasPlanCols ? $plan->ownerFaculty?->faculty_code : null;
+                $ownerName = $hasPlanCols ? $plan->ownerFaculty?->name : null;
+
                 $topicsRows[] = [
                     'dsp_plan_id' => $plan->id,
                     'dsp_lecture_id' => $lec->id,
@@ -625,6 +664,8 @@ final class DspTrackingEngineService
                     'batch_display' => $plan->batch_display,
                     'subject' => $plan->subject,
                     'plan_title' => $plan->title,
+                    'owner_faculty_code' => $ownerCode,
+                    'owner_faculty_name' => $ownerName,
                     'week_no' => $hasNewCols ? (int) ($lec->week_no ?: 1) : 1,
                     'lecture_no' => (int) $lec->lecture_no,
                     'topic_name' => $lec->topic_name,
@@ -633,6 +674,7 @@ final class DspTrackingEngineService
                     'actual_sessions' => $actualSess,
                     'planned_minutes' => $plannedMins,
                     'actual_minutes' => $actualMins,
+                    'time_variance_minutes' => $timeVariance,
                     'planned_start_date' => $pStart,
                     'planned_end_date' => $pEnd,
                     'actual_start_date' => $hasNewCols ? $lec->actual_start_date?->toDateString() : null,
@@ -640,11 +682,13 @@ final class DspTrackingEngineService
                     'completion_pct' => $hasNewCols ? (int) $lec->completion_pct : 0,
                     'delay_days' => $delayDays,
                     'status' => $status,
+                    'verify_status' => $verifyStatus,
+                    'flag_reason' => $flagReason,
                     'delay_reason_code' => $hasNewCols ? $lec->delay_reason_code : null,
                     'delay_reason_label' => ($hasNewCols && $lec->delay_reason_code) ? (self::DELAY_REASONS[$lec->delay_reason_code] ?? $lec->delay_reason_code) : null,
                     'delay_note' => $hasNewCols ? $lec->delay_note : null,
                     'mismatch_count' => $lecMismatches->count(),
-                    'taught_by' => $taughtCodes !== '' ? $taughtCodes : '—',
+                    'taught_by' => $taughtCodes !== '' ? $taughtCodes : ($ownerCode ?: '—'),
                 ];
 
                 // Weekly Pace aggregation
@@ -662,6 +706,8 @@ final class DspTrackingEngineService
                             'batch_display' => $plan->batch_display,
                             'subject' => $plan->subject,
                             'plan_title' => $plan->title,
+                            'owner_faculty_code' => $ownerCode,
+                            'owner_faculty_name' => $ownerName,
                             'planned_lectures' => 0,
                             'completed_lectures' => 0,
                             'planned_sessions' => 0,
@@ -671,6 +717,7 @@ final class DspTrackingEngineService
                             'delay_days_max' => 0,
                             'behind_count' => 0,
                             'mismatch_count' => 0,
+                            'flagged_count' => 0,
                         ];
                     }
                     $weeklyBuckets[$wkKey]['planned_lectures']++;
@@ -686,20 +733,45 @@ final class DspTrackingEngineService
                         $weeklyBuckets[$wkKey]['behind_count']++;
                     }
                     $weeklyBuckets[$wkKey]['mismatch_count'] += $lecMismatches->count();
+                    if ($verifyStatus === 'FLAGGED') {
+                        $weeklyBuckets[$wkKey]['flagged_count']++;
+                    }
                 }
 
                 foreach ($lecMismatches as $mm) {
                     $mismatchRows[] = [
                         'session_id' => $mm->id,
+                        'flag_type' => 'DPR_MISMATCH',
                         'date' => $mm->schedule_date->toDateString(),
                         'campus_code' => $plan->campus?->code ?? 'NA',
                         'batch_display' => $plan->batch_display,
                         'subject' => $plan->subject,
-                        'lecture_label' => "L{$lec->lecture_no} · {$lec->topic_name}",
+                        'lecture_label' => "W".($hasNewCols ? (int) ($lec->week_no ?: 1) : 1)." · L{$lec->lecture_no} · {$lec->topic_name}",
                         'teacher_claim' => $mm->session_outcome,
                         'dpr_status' => $mm->dpr_status_snapshot,
-                        'taught_by' => $mm->taughtByFaculty?->faculty_code ?? '—',
-                        'remarks' => $mm->remarks,
+                        'planned_minutes' => $plannedMins,
+                        'actual_minutes' => $actualMins,
+                        'time_variance_minutes' => $timeVariance,
+                        'taught_by' => $mm->taughtByFaculty?->faculty_code ?? ($ownerCode ?: '—'),
+                        'remarks' => $mm->remarks ?: 'Teacher EOD conflicts with Floor DPR.',
+                    ];
+                }
+                if ($lecMismatches->isEmpty() && ($isOverTime || $delayDays > 0)) {
+                    $mismatchRows[] = [
+                        'session_id' => -1 * (int) $lec->id,
+                        'flag_type' => $isOverTime ? 'TIME_OVERRUN' : 'DELAYED',
+                        'date' => ($hasNewCols ? ($lec->actual_end_date?->toDateString() ?? $lec->actual_start_date?->toDateString()) : null) ?? ($pEnd ?? $todayStr),
+                        'campus_code' => $plan->campus?->code ?? 'NA',
+                        'batch_display' => $plan->batch_display,
+                        'subject' => $plan->subject,
+                        'lecture_label' => "W".($hasNewCols ? (int) ($lec->week_no ?: 1) : 1)." · L{$lec->lecture_no} · {$lec->topic_name}",
+                        'teacher_claim' => $isOverTime ? "Taken {$actualMins}m vs {$plannedMins}m" : "Delayed +{$delayDays}d",
+                        'dpr_status' => $status,
+                        'planned_minutes' => $plannedMins,
+                        'actual_minutes' => $actualMins,
+                        'time_variance_minutes' => $timeVariance,
+                        'taught_by' => $taughtCodes !== '' ? $taughtCodes : ($ownerCode ?: '—'),
+                        'remarks' => $flagReason,
                     ];
                 }
             }
@@ -733,11 +805,13 @@ final class DspTrackingEngineService
         }
 
         $weeklyRows = array_values(array_map(static function (array $w): array {
-            $status = $w['completed_lectures'] >= $w['planned_lectures'] && $w['planned_lectures'] > 0
-                ? 'COMPLETED'
-                : ($w['mismatch_count'] > 0
-                    ? 'MISMATCH'
-                    : ($w['behind_count'] > 0 ? 'BEHIND' : 'ON_TRACK'));
+            $status = $w['mismatch_count'] > 0
+                ? 'MISMATCH'
+                : (($w['flagged_count'] ?? 0) > 0
+                    ? 'FLAGGED'
+                    : ($w['completed_lectures'] >= $w['planned_lectures'] && $w['planned_lectures'] > 0
+                        ? 'COMPLETED'
+                        : ($w['behind_count'] > 0 ? 'BEHIND' : 'ON_TRACK')));
 
             return array_merge($w, [
                 'time_variance_minutes' => $w['actual_minutes'] - $w['planned_minutes'],
@@ -771,7 +845,8 @@ final class DspTrackingEngineService
                 'total_planned_minutes' => $totPlannedMin,
                 'total_actual_minutes' => $totActualMin,
                 'time_variance_minutes' => $totActualMin - $totPlannedMin,
-                'mismatch_count' => count($mismatchRows),
+                'mismatch_count' => count(array_filter($mismatchRows, static fn (array $r): bool => ($r['flag_type'] ?? 'DPR_MISMATCH') === 'DPR_MISMATCH')),
+                'flagged_count' => count($mismatchRows),
                 'pending_change_requests_count' => $pendingCr,
             ],
             'plans' => $planCards,

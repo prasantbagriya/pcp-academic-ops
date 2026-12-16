@@ -63,11 +63,14 @@ final class GovernanceController extends Controller
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
 
         $hasDspApprovalCols = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
+        $hasDspPlanCols = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $hasDspLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $plans = DspPlan::query()
             ->with([
                 'campus:id,code,name',
                 'uploadedBy:id,name',
                 'lectures',
+                ...($hasDspPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
                 ...($hasDspApprovalCols ? ['submittedByFaculty:id,faculty_code,name', 'approvedBy:id,name'] : []),
             ])
             ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
@@ -91,9 +94,19 @@ final class GovernanceController extends Controller
                     'batch_display' => $p->batch_display,
                     'subject' => $p->subject,
                     'title' => $p->title,
+                    'owner_faculty_id' => $hasDspPlanCols ? $p->owner_faculty_id : null,
+                    'owner_faculty_code' => $hasDspPlanCols ? $p->ownerFaculty?->faculty_code : null,
+                    'owner_faculty_name' => $hasDspPlanCols ? $p->ownerFaculty?->name : null,
+                    'default_minutes_per_lecture' => $hasDspPlanCols ? (int) ($p->default_minutes_per_lecture ?: 80) : 80,
                     'start_date' => $p->start_date->toDateString(),
+                    'target_end_date' => $hasDspPlanCols ? $p->target_end_date?->toDateString() : null,
+                    'forecast_end_date' => $hasDspPlanCols ? $p->forecast_end_date?->toDateString() : null,
                     'total_lectures' => $p->total_lectures,
                     'total_planned_days' => $p->total_planned_days,
+                    'completed_lectures' => $hasDspLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
+                    'planned_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * 80),
+                    'actual_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
+                    'flagged_lectures' => $hasDspLecCols ? $p->lectures->filter(static fn ($l): bool => ((int) $l->actual_minutes_spent > (int) $l->planned_minutes && (int) $l->planned_minutes > 0) || (int) $l->delay_days > 0)->count() : 0,
                     'status' => $p->status,
                     'uploaded_by_name' => $p->uploadedBy?->name,
                     'submitted_by_faculty_code' => $hasDspApprovalCols ? $p->submittedByFaculty?->faculty_code : null,
@@ -104,10 +117,20 @@ final class GovernanceController extends Controller
                     'lectures' => $p->lectures->map(static fn ($l): array => [
                         'id' => $l->id,
                         'lecture_no' => $l->lecture_no,
+                        'week_no' => $hasDspLecCols ? (int) ($l->week_no ?: 1) : 1,
                         'topic_name' => $l->topic_name,
                         'subtopic' => $l->subtopic,
                         'topic_planned_days' => $l->topic_planned_days,
+                        'planned_sessions' => $hasDspLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
+                        'planned_minutes' => $hasDspLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
+                        'actual_sessions_count' => $hasDspLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
+                        'actual_minutes_spent' => $hasDspLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
+                        'completion_pct' => $hasDspLecCols ? (int) ($l->completion_pct ?? 0) : 0,
+                        'delay_days' => $hasDspLecCols ? (int) ($l->delay_days ?? 0) : 0,
+                        'status' => $hasDspLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
                         'planned_day_index' => $l->planned_day_index,
+                        'planned_start_date' => $hasDspLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
+                        'planned_end_date' => $hasDspLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
                         'planned_date' => $l->planned_date?->toDateString(),
                     ])->values()->all(),
                 ])->values()->all(),

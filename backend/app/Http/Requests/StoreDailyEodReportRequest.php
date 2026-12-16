@@ -38,6 +38,7 @@ final class StoreDailyEodReportRequest extends FormRequest
             'entries.*.dsp_lecture_ids' => ['nullable', 'array', 'max:10'],
             'entries.*.dsp_lecture_ids.*' => ['integer', 'exists:dsp_lectures,id'],
             'entries.*.session_outcome' => ['nullable', 'string', Rule::in(['COMPLETED', 'PARTIAL', 'CONTINUED', 'NOT_TAKEN', 'CANCELLED'])],
+            'entries.*.actual_minutes' => ['nullable', 'integer', 'min:0', 'max:600'],
             'entries.*.progress_pct_delta' => ['nullable', 'integer', 'min:0', 'max:100'],
             'entries.*.remaining_subtopic' => ['nullable', 'string', 'max:255'],
             'entries.*.delay_reason_code' => ['nullable', 'string', 'max:32'],

@@ -1224,7 +1224,12 @@ final class TeacherPortalController extends Controller
         $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
         $plans = \App\Models\DspPlan::query()
-            ->with(['campus:id,code,name', 'lectures'])
+            ->with([
+                'campus:id,code,name',
+                'lectures',
+                ...($hasPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
+                ...(Schema::hasTable('dsp_lecture_sessions') ? ['sessions:id,dsp_plan_id,dsp_lecture_id,mismatch_flag,dpr_status_snapshot,timeline_match_status,actual_minutes,planned_minutes'] : []),
+            ])
             ->where(function ($q) use ($faculty, $hasSubCol, $hasPlanCols): void {
                 if ($hasPlanCols) {
                     $q->where('owner_faculty_id', $faculty->id);
@@ -1270,39 +1275,88 @@ final class TeacherPortalController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'plans' => $plans->map(fn ($p): array => [
-                    'id' => $p->id,
-                    'campus_id' => $p->campus_id,
-                    'campus_code' => $p->campus?->code,
-                    'batch_display' => $p->batch_display,
-                    'subject' => $p->subject,
-                    'title' => $p->title,
-                    'start_date' => $p->start_date->toDateString(),
-                    'target_end_date' => $hasPlanCols ? $p->target_end_date?->toDateString() : null,
-                    'forecast_end_date' => $hasPlanCols ? $p->forecast_end_date?->toDateString() : null,
-                    'total_lectures' => $p->total_lectures,
-                    'completed_lectures' => $hasLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
-                    'status' => $p->status,
-                    'is_mine' => $hasSubCol && (int) $p->submitted_by_faculty_id === (int) $faculty->id,
-                    'approval_note' => $hasSubCol ? $p->approval_note : null,
-                    'lectures' => $p->lectures->map(static fn ($l): array => [
-                        'id' => $l->id,
-                        'lecture_no' => $l->lecture_no,
-                        'week_no' => $hasLecCols ? (int) ($l->week_no ?: 1) : 1,
-                        'topic_name' => $l->topic_name,
-                        'subtopic' => $l->subtopic,
-                        'planned_sessions' => $hasLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
-                        'planned_minutes' => $hasLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
-                        'planned_start_date' => $hasLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
-                        'planned_end_date' => $hasLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
-                        'planned_date' => $l->planned_date?->toDateString(),
-                        'actual_sessions_count' => $hasLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
-                        'actual_minutes_spent' => $hasLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
-                        'completion_pct' => $hasLecCols ? (int) ($l->completion_pct ?? 0) : 0,
-                        'delay_days' => $hasLecCols ? (int) ($l->delay_days ?? 0) : 0,
-                        'status' => $hasLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
-                    ])->values()->all(),
-                ])->values()->all(),
+                'plans' => $plans->map(function ($p) use ($hasPlanCols, $hasLecCols, $hasSubCol, $faculty): array {
+                    $ownerFac = $hasPlanCols ? $p->ownerFaculty : null;
+                    $sessionsByLec = $p->relationLoaded('sessions') ? $p->sessions->groupBy('dsp_lecture_id') : collect();
+                    $matchedCount = 0;
+                    $flaggedCount = 0;
+
+                    $lecturesArr = $p->lectures->map(static function ($l) use ($hasLecCols, $sessionsByLec, &$matchedCount, &$flaggedCount): array {
+                        $plannedMins = $hasLecCols ? (int) ($l->planned_minutes ?: 80) : 80;
+                        $actualMins = $hasLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0;
+                        $delayDays = $hasLecCols ? (int) ($l->delay_days ?? 0) : 0;
+                        $status = $hasLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING';
+                        $lecSess = $sessionsByLec->get($l->id, collect());
+                        $hasDprMismatch = $lecSess->where('mismatch_flag', true)->isNotEmpty();
+                        $isOverTime = $plannedMins > 0 && $actualMins > $plannedMins;
+                        $isDelayed = $delayDays > 0;
+                        $flagReasons = [];
+                        if ($hasDprMismatch) {
+                            $flagReasons[] = 'DPR Mismatch';
+                        }
+                        if ($isOverTime) {
+                            $flagReasons[] = 'Over Time (+'.($actualMins - $plannedMins).'m)';
+                        }
+                        if ($isDelayed) {
+                            $flagReasons[] = "Delayed (+{$delayDays}d)";
+                        }
+                        $verifyStatus = match (true) {
+                            $flagReasons !== [] => 'FLAGGED',
+                            $status === 'PENDING' && $actualMins === 0 => 'PENDING',
+                            default => 'MATCHED',
+                        };
+                        if ($verifyStatus === 'FLAGGED') {
+                            $flaggedCount++;
+                        } elseif ($verifyStatus === 'MATCHED') {
+                            $matchedCount++;
+                        }
+
+                        return [
+                            'id' => $l->id,
+                            'lecture_no' => $l->lecture_no,
+                            'week_no' => $hasLecCols ? (int) ($l->week_no ?: 1) : 1,
+                            'topic_name' => $l->topic_name,
+                            'subtopic' => $l->subtopic,
+                            'planned_sessions' => $hasLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
+                            'planned_minutes' => $plannedMins,
+                            'planned_start_date' => $hasLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
+                            'planned_end_date' => $hasLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
+                            'planned_date' => $l->planned_date?->toDateString(),
+                            'actual_sessions_count' => $hasLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
+                            'actual_minutes_spent' => $actualMins,
+                            'time_variance_minutes' => $actualMins > 0 ? ($actualMins - $plannedMins) : 0,
+                            'completion_pct' => $hasLecCols ? (int) ($l->completion_pct ?? 0) : 0,
+                            'delay_days' => $delayDays,
+                            'status' => $status,
+                            'verify_status' => $verifyStatus,
+                            'flag_reason' => $flagReasons !== [] ? implode(' · ', $flagReasons) : null,
+                        ];
+                    })->values()->all();
+
+                    return [
+                        'id' => $p->id,
+                        'campus_id' => $p->campus_id,
+                        'campus_code' => $p->campus?->code,
+                        'batch_display' => $p->batch_display,
+                        'subject' => $p->subject,
+                        'title' => $p->title,
+                        'owner_faculty_code' => $ownerFac?->faculty_code,
+                        'owner_faculty_name' => $ownerFac?->name,
+                        'start_date' => $p->start_date->toDateString(),
+                        'target_end_date' => $hasPlanCols ? $p->target_end_date?->toDateString() : null,
+                        'forecast_end_date' => $hasPlanCols ? $p->forecast_end_date?->toDateString() : null,
+                        'total_lectures' => $p->total_lectures,
+                        'completed_lectures' => $hasLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
+                        'matched_lectures' => $matchedCount,
+                        'flagged_lectures' => $flaggedCount,
+                        'planned_minutes' => $hasLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * 80),
+                        'actual_minutes' => $hasLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
+                        'status' => $p->status,
+                        'is_mine' => $hasSubCol && (int) $p->submitted_by_faculty_id === (int) $faculty->id,
+                        'approval_note' => $hasSubCol ? $p->approval_note : null,
+                        'lectures' => $lecturesArr,
+                    ];
+                })->values()->all(),
                 'change_requests' => $myRequests,
                 'delay_reasons' => \App\Services\DspTrackingEngineService::DELAY_REASONS,
             ],

@@ -87,6 +87,14 @@ final class FacultyDprController extends Controller
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time');
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        $dspSessionsByTask = collect();
+        if (\Illuminate\Support\Facades\Schema::hasTable('dsp_lecture_sessions') && $allFetchedTasks->isNotEmpty()) {
+            $dspSessionsByTask = \App\Models\DspLectureSession::query()
+                ->with('lecture:id,lecture_no,week_no,topic_name,planned_minutes,actual_minutes_spent,delay_days')
+                ->whereIn('dpr_task_id', $allFetchedTasks->pluck('id')->all())
+                ->get()
+                ->groupBy('dpr_task_id');
+        }
         $tasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
         $coveredTasks = $allFetchedTasks->where('faculty_id', '!=', $faculty->id)->values();
 
@@ -112,7 +120,7 @@ final class FacultyDprController extends Controller
             $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty): array {
+        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask): array {
             $rowLeave = $t->faculty_id !== null && ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
                 ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
                 : null;
@@ -120,6 +128,21 @@ final class FacultyDprController extends Controller
             $covStatus = $rowLeave === null
                 ? 'ON_SCHEDULE'
                 : ($hasSub ? 'COVERED' : 'NEEDS_SUBSTITUTE');
+            $dspSessRows = $dspSessionsByTask->get($t->id, collect())->map(static function ($s): array {
+                $pMins = (int) ($s->planned_minutes ?: $s->lecture?->planned_minutes ?: 80);
+                $aMins = (int) ($s->actual_minutes ?: 0);
+                $cumActual = (int) ($s->lecture?->actual_minutes_spent ?? $aMins);
+                $flagged = (bool) $s->mismatch_flag || ($pMins > 0 && $cumActual > $pMins) || (int) ($s->lecture?->delay_days ?? 0) > 0;
+                return [
+                    'lecture_no' => $s->lecture?->lecture_no,
+                    'week_no' => $s->lecture?->week_no ?? 1,
+                    'topic_name' => $s->lecture?->topic_name,
+                    'planned_minutes' => $pMins,
+                    'actual_minutes' => $aMins,
+                    'verify_status' => $flagged ? 'FLAGGED' : 'MATCHED',
+                    'timeline_match_status' => $s->timeline_match_status,
+                ];
+            })->values()->all();
 
             return [
                 'id' => $t->id,
@@ -165,6 +188,7 @@ final class FacultyDprController extends Controller
                 'clash_details' => $t->clash_details,
                 'monitoring_log' => $t->monitoringLog,
                 'eod_teaching_log' => $t->eodTeachingLog,
+                'dsp_sessions' => $dspSessRows,
             ];
         };
 

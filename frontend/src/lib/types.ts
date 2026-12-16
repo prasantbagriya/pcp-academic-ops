@@ -418,6 +418,7 @@ export interface DprTaskItem {
   has_room_clash: boolean;
   has_batch_clash?: boolean;
   clash_details: ClashDetails | null;
+  dsp_sessions?: DprTaskDspSession[];
   can_raise_resolution?: boolean;
   resolution_block_reason?: string | null;
   monitoring_log?: {
@@ -472,6 +473,10 @@ export interface DspProgressMeta {
   title: string;
   batch_display: string;
   subject: string;
+  owner_faculty_id?: number | null;
+  owner_faculty_code?: string | null;
+  owner_faculty_name?: string | null;
+  default_minutes_per_lecture?: number;
   total_lectures: number;
   target_lecture_id?: number | null;
   target_lecture_no: number;
@@ -1243,10 +1248,23 @@ export interface DspSelectableLecture {
   subtopic: string | null;
   planned_sessions: number;
   planned_minutes: number;
+  actual_sessions_count?: number;
+  actual_minutes_spent?: number;
+  delay_days?: number;
   completion_pct: number;
   status: string;
   planned_start_date: string | null;
   planned_end_date: string | null;
+}
+
+export interface DprTaskDspSession {
+  lecture_no: number | null;
+  week_no: number;
+  topic_name: string | null;
+  planned_minutes: number;
+  actual_minutes: number;
+  verify_status: "MATCHED" | "FLAGGED" | string;
+  timeline_match_status: string;
 }
 
 export interface DspTrackingPlanCard {
@@ -1279,6 +1297,8 @@ export interface DspWeeklyPaceRow {
   batch_display: string;
   subject: string;
   plan_title: string;
+  owner_faculty_code?: string | null;
+  owner_faculty_name?: string | null;
   planned_lectures: number;
   completed_lectures: number;
   planned_sessions: number;
@@ -1289,7 +1309,8 @@ export interface DspWeeklyPaceRow {
   delay_days_max: number;
   behind_count: number;
   mismatch_count: number;
-  week_status: "COMPLETED" | "ON_TRACK" | "BEHIND" | "MISMATCH";
+  flagged_count?: number;
+  week_status: "COMPLETED" | "ON_TRACK" | "BEHIND" | "MISMATCH" | "FLAGGED";
 }
 
 export interface DspTopicDriftRow {
@@ -1299,6 +1320,8 @@ export interface DspTopicDriftRow {
   batch_display: string;
   subject: string;
   plan_title: string;
+  owner_faculty_code?: string | null;
+  owner_faculty_name?: string | null;
   week_no: number;
   lecture_no: number;
   topic_name: string;
@@ -1307,6 +1330,7 @@ export interface DspTopicDriftRow {
   actual_sessions: number;
   planned_minutes: number;
   actual_minutes: number;
+  time_variance_minutes?: number;
   planned_start_date: string | null;
   planned_end_date: string | null;
   actual_start_date: string | null;
@@ -1314,6 +1338,8 @@ export interface DspTopicDriftRow {
   completion_pct: number;
   delay_days: number;
   status: string;
+  verify_status?: "MATCHED" | "FLAGGED" | "PENDING" | string;
+  flag_reason?: string | null;
   delay_reason_code: string | null;
   delay_reason_label: string | null;
   delay_note: string | null;
@@ -1323,6 +1349,7 @@ export interface DspTopicDriftRow {
 
 export interface DspMismatchRow {
   session_id: number;
+  flag_type?: "DPR_MISMATCH" | "TIME_OVERRUN" | "DELAYED" | string;
   date: string;
   campus_code: string;
   batch_display: string;
@@ -1330,6 +1357,9 @@ export interface DspMismatchRow {
   lecture_label: string;
   teacher_claim: string;
   dpr_status: string | null;
+  planned_minutes?: number;
+  actual_minutes?: number;
+  time_variance_minutes?: number;
   taught_by: string;
   remarks: string | null;
 }
@@ -1346,6 +1376,7 @@ export interface DspTrackingReport {
     total_actual_minutes: number;
     time_variance_minutes: number;
     mismatch_count: number;
+    flagged_count?: number;
     pending_change_requests_count: number;
   };
   plans: DspTrackingPlanCard[];

@@ -32,6 +32,7 @@ final class StoreEodLogRequest extends FormRequest
             'dsp_lecture_ids' => ['nullable', 'array', 'max:10'],
             'dsp_lecture_ids.*' => ['integer', 'exists:dsp_lectures,id'],
             'session_outcome' => ['nullable', 'string', Rule::in(['COMPLETED', 'PARTIAL', 'CONTINUED', 'NOT_TAKEN', 'CANCELLED'])],
+            'actual_minutes' => ['nullable', 'integer', 'min:0', 'max:600'],
             'progress_pct_delta' => ['nullable', 'integer', 'min:0', 'max:100'],
             'remaining_subtopic' => ['nullable', 'string', 'max:255'],
             'delay_reason_code' => ['nullable', 'string', 'max:32'],

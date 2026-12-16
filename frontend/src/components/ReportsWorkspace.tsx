@@ -2485,22 +2485,22 @@ export function ReportsWorkspace({
                           </div>
                           <div
                             className={`p-2.5 rounded-[4px] bg-white border ${
-                              (dspTracking?.summary.mismatch_count ?? 0) > 0
+                              (dspTracking?.summary.flagged_count ?? dspTracking?.summary.mismatch_count ?? 0) > 0
                                 ? "border-rose-300"
                                 : "border-slate-200"
                             }`}
                           >
                             <div
                               className={`text-[10px] font-bold uppercase ${
-                                (dspTracking?.summary.mismatch_count ?? 0) > 0
+                                (dspTracking?.summary.flagged_count ?? dspTracking?.summary.mismatch_count ?? 0) > 0
                                   ? "text-rose-700"
                                   : "text-[#495113]"
                               }`}
                             >
-                              DPR Mismatches
+                              Flagged / Mismatches
                             </div>
                             <div className="text-base font-bold text-[#010440] mt-0.5">
-                              {dspTracking?.summary.mismatch_count ?? 0}
+                              {dspTracking?.summary.flagged_count ?? dspTracking?.summary.mismatch_count ?? 0}
                             </div>
                           </div>
                         </div>
@@ -2541,18 +2541,19 @@ export function ReportsWorkspace({
                                 <tr>
                                   <th className="px-3 py-2">Week</th>
                                   <th className="px-3 py-2">Batch · Subject</th>
-                                  <th className="px-3 py-2">Lectures Done / Planned</th>
-                                  <th className="px-3 py-2">Sessions Act / Plan</th>
-                                  <th className="px-3 py-2">Time Act / Plan</th>
+                                  <th className="px-3 py-2">Teacher</th>
+                                  <th className="px-3 py-2">Done / Planned</th>
+                                  <th className="px-3 py-2">Allotted</th>
+                                  <th className="px-3 py-2">Taken</th>
                                   <th className="px-3 py-2">Variance</th>
-                                  <th className="px-3 py-2">Max Delay</th>
-                                  <th className="px-3 py-2">Status</th>
+                                  <th className="px-3 py-2">Flagged</th>
+                                  <th className="px-3 py-2">Verify Status</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#CCD3D9]/60">
                                 {filteredDspWeekly.length === 0 ? (
                                   <tr>
-                                    <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                                    <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
                                       No active Lecture Plan (DSP) weekly records yet.
                                     </td>
                                   </tr>
@@ -2566,34 +2567,48 @@ export function ReportsWorkspace({
                                         <strong className="text-[#010440]">{wp.batch_display}</strong>{" "}
                                         · {wp.campus_code} · {wp.subject}
                                       </td>
+                                      <td className="px-3 py-2 font-mono text-[11px]">
+                                        {wp.owner_faculty_code || "—"}
+                                      </td>
                                       <td className="px-3 py-2 font-mono">
                                         {wp.completed_lectures} / {wp.planned_lectures}
                                       </td>
-                                      <td className="px-3 py-2 font-mono">
-                                        {wp.actual_sessions} / {wp.planned_sessions}
+                                      <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                        {wp.planned_sessions}s · {wp.planned_minutes}m
                                       </td>
-                                      <td className="px-3 py-2 font-mono">
-                                        {wp.actual_minutes}m / {wp.planned_minutes}m
+                                      <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                        {wp.actual_sessions}s · {wp.actual_minutes}m
                                       </td>
-                                      <td className="px-3 py-2 font-mono">
+                                      <td
+                                        className={`px-3 py-2 font-mono font-bold whitespace-nowrap ${
+                                          wp.time_variance_minutes > 0
+                                            ? "text-rose-700"
+                                            : wp.time_variance_minutes < 0
+                                              ? "text-[#495113]"
+                                              : "text-slate-600"
+                                        }`}
+                                      >
                                         {wp.time_variance_minutes > 0 ? "+" : ""}
                                         {wp.time_variance_minutes}m
                                       </td>
                                       <td className="px-3 py-2 font-mono">
-                                        {wp.delay_days_max > 0 ? `+${wp.delay_days_max}d` : "0d"}
+                                        {wp.flagged_count ?? wp.mismatch_count}
                                       </td>
                                       <td className="px-3 py-2">
                                         <span
-                                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
                                             wp.week_status === "COMPLETED" ||
                                             wp.week_status === "ON_TRACK"
                                               ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                              : wp.week_status === "MISMATCH"
+                                              : wp.week_status === "MISMATCH" ||
+                                                  wp.week_status === "FLAGGED"
                                                 ? "bg-rose-50 border-rose-300 text-rose-800"
                                                 : "bg-amber-100 border-amber-300 text-amber-950"
                                           }`}
                                         >
-                                          {wp.week_status}
+                                          {wp.week_status === "ON_TRACK"
+                                            ? "MATCHED"
+                                            : wp.week_status}
                                         </span>
                                       </td>
                                     </tr>
@@ -2606,43 +2621,58 @@ export function ReportsWorkspace({
 
                         <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
                           <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 text-xs font-bold text-[#010440]">
-                            Topic-by-Topic Drift Ledger ({filteredDspTopics.length})
+                            Topic-by-Topic Drift &amp; Verification Ledger ({filteredDspTopics.length})
                           </div>
                           <div className="overflow-x-auto ocs-scroll">
                             <table className="w-full min-w-[820px] lg:min-w-0 text-xs text-left tabular-nums">
                               <thead className="bg-[#010440] text-white text-[11px] font-medium">
                                 <tr>
                                   <th className="px-3 py-2">Wk · Lec</th>
-                                  <th className="px-3 py-2">Batch · Topic</th>
-                                  <th className="px-3 py-2">Planned Dates</th>
-                                  <th className="px-3 py-2">Actual Dates</th>
-                                  <th className="px-3 py-2">Sess / Min</th>
+                                  <th className="px-3 py-2">Batch · Topic / Subtopic</th>
+                                  <th className="px-3 py-2">Teacher</th>
+                                  <th className="px-3 py-2">Allotted</th>
+                                  <th className="px-3 py-2">Taken</th>
+                                  <th className="px-3 py-2">Variance</th>
                                   <th className="px-3 py-2">Delay</th>
-                                  <th className="px-3 py-2">Taught By</th>
-                                  <th className="px-3 py-2">Status / Reason</th>
+                                  <th className="px-3 py-2">Verify / Reason</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#CCD3D9]/60">
-                                {filteredDspTopics.slice(0, 150).map((tp) => (
+                                {filteredDspTopics.slice(0, 150).map((tp) => {
+                                  const varMin = tp.time_variance_minutes ?? (tp.actual_minutes > 0 ? tp.actual_minutes - tp.planned_minutes : 0);
+                                  const vStat = tp.verify_status || (tp.mismatch_count > 0 || varMin > 0 || tp.delay_days > 0 ? "FLAGGED" : tp.actual_minutes > 0 ? "MATCHED" : "PENDING");
+                                  return (
                                   <tr key={tp.dsp_lecture_id} className="hover:bg-[#F6F8FA]">
                                     <td className="px-3 py-1.5 font-mono whitespace-nowrap">
                                       W{tp.week_no} · L{tp.lecture_no}
                                     </td>
                                     <td className="px-3 py-1.5">
                                       <div className="font-semibold text-[#010440]">
-                                        {tp.batch_display} · {tp.subject}
+                                        {tp.batch_display} · {tp.subject} — {tp.topic_name}
                                       </div>
-                                      <div className="text-[11px] text-slate-600">{tp.topic_name}</div>
+                                      {tp.subtopic && (
+                                        <div className="text-[10px] text-slate-500">{tp.subtopic}</div>
+                                      )}
                                     </td>
                                     <td className="px-3 py-1.5 font-mono text-[11px] whitespace-nowrap">
-                                      {tp.planned_start_date || "—"} → {tp.planned_end_date || "—"}
-                                    </td>
-                                    <td className="px-3 py-1.5 font-mono text-[11px] whitespace-nowrap">
-                                      {tp.actual_start_date || "—"} → {tp.actual_end_date || "—"}
+                                      {tp.taught_by}
                                     </td>
                                     <td className="px-3 py-1.5 font-mono whitespace-nowrap">
-                                      {tp.actual_sessions}/{tp.planned_sessions}s · {tp.actual_minutes}/
-                                      {tp.planned_minutes}m
+                                      {tp.planned_sessions}s · {tp.planned_minutes}m
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                      {tp.actual_sessions}s · {tp.actual_minutes}m
+                                    </td>
+                                    <td
+                                      className={`px-3 py-1.5 font-mono font-bold whitespace-nowrap ${
+                                        varMin > 0
+                                          ? "text-rose-700"
+                                          : varMin < 0
+                                            ? "text-[#495113]"
+                                            : "text-slate-500"
+                                      }`}
+                                    >
+                                      {tp.actual_minutes > 0 ? `${varMin > 0 ? "+" : ""}${varMin}m` : "—"}
                                     </td>
                                     <td className="px-3 py-1.5 font-mono whitespace-nowrap">
                                       {tp.delay_days > 0 ? (
@@ -2657,26 +2687,32 @@ export function ReportsWorkspace({
                                         "0d"
                                       )}
                                     </td>
-                                    <td className="px-3 py-1.5 font-mono text-[11px] whitespace-nowrap">
-                                      {tp.taught_by}
-                                    </td>
                                     <td className="px-3 py-1.5">
-                                      <span className="font-bold text-[10px]">
-                                        {tp.status} ({tp.completion_pct}%)
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded-[4px] border font-bold text-[10px] ${
+                                          vStat === "FLAGGED"
+                                            ? "bg-rose-50 border-rose-300 text-rose-800"
+                                            : vStat === "MATCHED"
+                                              ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                              : "bg-[#F6F8FA] border-slate-200 text-slate-500"
+                                        }`}
+                                      >
+                                        {vStat} ({tp.completion_pct}%)
                                       </span>
+                                      {tp.flag_reason && (
+                                        <div className="text-[10px] text-rose-700 font-semibold mt-0.5">
+                                          {tp.flag_reason}
+                                        </div>
+                                      )}
                                       {tp.delay_reason_label && (
                                         <div className="text-[10px] text-amber-800">
                                           {tp.delay_reason_label}
                                         </div>
                                       )}
-                                      {tp.mismatch_count > 0 && (
-                                        <div className="text-[10px] text-rose-700 font-bold">
-                                          DPR Mismatch ({tp.mismatch_count})
-                                        </div>
-                                      )}
                                     </td>
                                   </tr>
-                                ))}
+                                  );
+                                })}
                               </tbody>
                             </table>
                           </div>
@@ -2685,19 +2721,22 @@ export function ReportsWorkspace({
                         {(dspTracking?.mismatches.length ?? 0) > 0 && (
                           <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
                             <div className="px-3 py-2 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
-                              <span>DPR ↔ EOD Mismatch Queue ({dspTracking?.mismatches.length})</span>
-                              <span className="text-[10px] text-[#CCD3D9]">Requires verification</span>
+                              <span>Flagged Verification Queue ({dspTracking?.mismatches.length})</span>
+                              <span className="text-[10px] text-[#CCD3D9]">DPR Mismatch · Over Time · Delayed</span>
                             </div>
                             <div className="divide-y divide-slate-100 text-xs">
                               {dspTracking?.mismatches.map((mm) => (
                                 <div key={mm.session_id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F6F8FA]">
                                   <div>
+                                    <span className="px-1.5 py-0.5 rounded-[4px] border border-rose-300 bg-rose-50 text-rose-800 text-[9px] font-bold mr-1.5">
+                                      {(mm.flag_type || "DPR_MISMATCH").replace(/_/g, " ")}
+                                    </span>
                                     <span className="font-mono font-bold text-[#3B4FBF] mr-1.5">{mm.date}</span>
                                     <strong className="text-[#010440]">{mm.batch_display}</strong> · {mm.subject} — {mm.lecture_label}
                                   </div>
                                   <div className="font-mono text-[11px] text-rose-700">
-                                    Teacher: <strong>{mm.teacher_claim}</strong> vs Floor DPR:{" "}
-                                    <strong>{mm.dpr_status}</strong> ({mm.taught_by})
+                                    {mm.teacher_claim} ({mm.taught_by})
+                                    {mm.remarks ? ` · ${mm.remarks}` : ""}
                                   </div>
                                 </div>
                               ))}

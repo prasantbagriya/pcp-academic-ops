@@ -29,6 +29,15 @@ import type {
   UncoveredTeacherSlotItem,
 } from "@/lib/types";
 
+interface DspDraftRow {
+  week_no: number;
+  lecture_no: number;
+  topic_name: string;
+  subtopic: string;
+  planned_sessions: number;
+  planned_minutes: number;
+}
+
 interface DspPlanItem {
   id: number;
   campus_id: number;
@@ -36,8 +45,16 @@ interface DspPlanItem {
   batch_display: string;
   subject: string;
   title: string;
+  owner_faculty_id?: number | null;
+  owner_faculty_code?: string | null;
+  owner_faculty_name?: string | null;
+  default_minutes_per_lecture?: number;
   start_date: string;
   total_lectures: number;
+  completed_lectures?: number;
+  planned_minutes?: number;
+  actual_minutes?: number;
+  flagged_lectures?: number;
   status: string;
   uploaded_by_name?: string | null;
   submitted_by_faculty_code?: string | null;
@@ -217,11 +234,18 @@ export default function GovernancePage() {
   const [dspPlans, setDspPlans] = useState<DspPlanItem[]>([]);
   const [dspAdherence, setDspAdherence] = useState<DspAdherenceItem[]>([]);
   const [dspCampusId, setDspCampusId] = useState<number>(0);
+  const [dspOwnerFacultyId, setDspOwnerFacultyId] = useState<string>("");
   const [dspBatchDisplay, setDspBatchDisplay] = useState("");
   const [dspSubject, setDspSubject] = useState("");
   const [dspTitle, setDspTitle] = useState("");
   const [dspStartDate, setDspStartDate] = useState(todayIst);
+  const [dspDefaultMins, setDspDefaultMins] = useState("80");
+  const [dspInputMode, setDspInputMode] = useState<"grid" | "paste">("grid");
   const [dspRawText, setDspRawText] = useState("");
+  const [dspRows, setDspRows] = useState<DspDraftRow[]>([
+    { week_no: 1, lecture_no: 1, topic_name: "", subtopic: "", planned_sessions: 1, planned_minutes: 80 },
+    { week_no: 1, lecture_no: 2, topic_name: "", subtopic: "", planned_sessions: 1, planned_minutes: 80 },
+  ]);
   const [calendarDays, setCalendarDays] = useState<
     Array<{ id: number; calendar_date: string; campus_code: string; day_type: string; title: string }>
   >([]);
@@ -410,26 +434,87 @@ export default function GovernancePage() {
     };
   }, [user, loadActiveTab]);
 
+  function parseLinesToGrid() {
+    const defMin = Math.max(20, Math.min(240, Number(dspDefaultMins) || 80));
+    const parsed: DspDraftRow[] = [];
+    let autoNo = 1;
+    for (const line of dspRawText.split(/\r\n|\r|\n/)) {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) continue;
+      const parts = t.split(t.includes("|") ? "|" : ",").map((s) => s.trim());
+      if (parts.length < 2) continue;
+      const isNum = /^\d+$/.test(parts[0]);
+      const lecNo = isNum ? Number(parts[0]) : autoNo;
+      const topic = isNum ? parts[1] || "" : parts[0];
+      const subtopic = isNum ? parts[2] || "" : parts[1] || "";
+      const sess = Math.max(1, Number((isNum ? parts[3] : parts[2])?.replace(/\D+/g, "") || "1") || 1);
+      const minsRaw = (isNum ? parts[4] : parts[3])?.replace(/\D+/g, "") || "";
+      const wkRaw = (isNum ? parts[5] : parts[4])?.replace(/\D+/g, "") || "";
+      if (!topic) continue;
+      parsed.push({
+        week_no: wkRaw ? Math.max(1, Number(wkRaw)) : Math.max(1, Math.ceil(autoNo / 6)),
+        lecture_no: lecNo,
+        topic_name: topic,
+        subtopic,
+        planned_sessions: sess,
+        planned_minutes: minsRaw ? Math.max(20, Math.min(600, Number(minsRaw))) : sess * defMin,
+      });
+      autoNo = Math.max(autoNo + 1, lecNo + 1);
+    }
+    if (parsed.length === 0) {
+      setBanner({ type: "err", text: "No valid lines found. Format: LecNo | Topic | Subtopic | Sessions | Minutes | Week" });
+      return;
+    }
+    setDspRows(parsed);
+    setDspInputMode("grid");
+    setBanner({ type: "ok", text: `Loaded ${parsed.length} row(s) into the week plan grid. Review & click Save DSP Plan.` });
+  }
+
   async function handleCreateDsp(e: React.FormEvent) {
     e.preventDefault();
     setBanner(null);
+    const defMin = Math.max(20, Math.min(240, Number(dspDefaultMins) || 80));
+    const gridLectures = dspRows
+      .filter((r) => r.topic_name.trim().length > 0)
+      .map((r) => ({
+        lecture_no: Math.max(1, Number(r.lecture_no) || 1),
+        week_no: Math.max(1, Number(r.week_no) || 1),
+        topic_name: r.topic_name.trim(),
+        subtopic: r.subtopic.trim() || null,
+        planned_sessions: Math.max(1, Number(r.planned_sessions) || 1),
+        topic_planned_days: Math.max(1, Number(r.planned_sessions) || 1),
+        planned_minutes: Math.max(20, Number(r.planned_minutes) || defMin),
+      }));
+
+    if (dspInputMode === "grid" && gridLectures.length === 0) {
+      setBanner({ type: "err", text: "Please fill at least one lecture row with a Topic." });
+      return;
+    }
+
     try {
       const res = await apiRequest<{ message?: string }>("/governance/dsp", {
         method: "POST",
         body: JSON.stringify({
           campus_id: dspCampusId,
+          owner_faculty_id: dspOwnerFacultyId ? Number(dspOwnerFacultyId) : null,
           batch_display: dspBatchDisplay,
           subject: dspSubject,
           title: dspTitle,
           start_date: dspStartDate,
-          raw_text: dspRawText,
+          default_minutes_per_lecture: defMin,
+          ...(dspInputMode === "grid" ? { lectures: gridLectures } : { raw_text: dspRawText }),
         }),
       });
+      setDspOwnerFacultyId("");
       setDspBatchDisplay("");
       setDspSubject("");
       setDspTitle("");
       setDspRawText("");
-      setBanner({ type: "ok", text: res.message || "DSP plan created." });
+      setDspRows([
+        { week_no: 1, lecture_no: 1, topic_name: "", subtopic: "", planned_sessions: 1, planned_minutes: defMin },
+        { week_no: 1, lecture_no: 2, topic_name: "", subtopic: "", planned_sessions: 1, planned_minutes: defMin },
+      ]);
+      setBanner({ type: "ok", text: res.message || "Master Lecture Plan (DSP) created." });
       await loadActiveTab();
     } catch (err) {
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to create DSP plan." });
@@ -780,17 +865,22 @@ export default function GovernancePage() {
           <div className="space-y-4">
             {canCreateDsp && (
               <form onSubmit={handleCreateDsp} className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
-                  <span>Upload Detailed Study Plan (DSP)</span>
-                  <span className="text-[10px] text-[#CCD3D9]">Auto-feeds Teacher Target &amp; shifts +1d on Leave</span>
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>Create Master Lecture Plan (Week-wise DSP)</span>
+                  <span className="text-[10px] text-[#CCD3D9]">
+                    Assign Teacher · Set Allotted Time per Topic · Auto-Verify vs EOD &amp; DPR
+                  </span>
                 </div>
                 <div className="p-4 space-y-3 text-xs">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     <label className="space-y-1">
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Wing</span>
                       <select
                         value={dspCampusId}
-                        onChange={(e) => setDspCampusId(Number(e.target.value))}
+                        onChange={(e) => {
+                          setDspCampusId(Number(e.target.value));
+                          setDspOwnerFacultyId("");
+                        }}
                         required
                         className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
                       >
@@ -802,15 +892,55 @@ export default function GovernancePage() {
                       </select>
                     </label>
                     <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                        Assigned Teacher
+                      </span>
+                      <select
+                        value={dspOwnerFacultyId}
+                        onChange={(e) => {
+                          setDspOwnerFacultyId(e.target.value);
+                          const f = (meta?.faculty || []).find((x) => String(x.id) === e.target.value);
+                          if (f?.subject && !dspSubject.trim()) {
+                            setDspSubject(f.subject);
+                          }
+                        }}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value="">Any / Subject Teacher</option>
+                        {(meta?.faculty || [])
+                          .filter(
+                            (f) =>
+                              f.is_active !== false &&
+                              (dspCampusId <= 0 ||
+                                f.home_campus_id === dspCampusId ||
+                                (f.visible_campus_ids || []).includes(dspCampusId))
+                          )
+                          .map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.faculty_code} — {f.name}
+                              {f.subject ? ` (${f.subject})` : ""}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Batch</span>
                       <input
                         type="text"
+                        list="dsp-batch-options"
                         required
                         value={dspBatchDisplay}
                         onChange={(e) => setDspBatchDisplay(e.target.value)}
                         placeholder="NEET-A1"
                         className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
                       />
+                      <datalist id="dsp-batch-options">
+                        {(meta?.batches || [])
+                          .filter((b) => dspCampusId <= 0 || b.campus_id === dspCampusId)
+                          .map((b) => (
+                            <option key={b.id} value={b.name} />
+                          ))}
+                      </datalist>
                     </label>
                     <label className="space-y-1">
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Subject</span>
@@ -823,8 +953,11 @@ export default function GovernancePage() {
                         className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
                       />
                     </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Title</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <label className="space-y-1 sm:col-span-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Plan Title</span>
                       <input
                         type="text"
                         required
@@ -841,30 +974,251 @@ export default function GovernancePage() {
                         required
                         value={dspStartDate}
                         onChange={(e) => setDspStartDate(e.target.value)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                        Default Min / Session
+                      </span>
+                      <input
+                        type="number"
+                        min={20}
+                        max={240}
+                        step={5}
+                        value={dspDefaultMins}
+                        onChange={(e) => setDspDefaultMins(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
                       />
                     </label>
                   </div>
-                  <label className="space-y-1 block">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                      Lecture Lines (format: LectureNo | Topic | Subtopic | PlannedDays)
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <div className="inline-flex rounded-[4px] border border-slate-200 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setDspInputMode("grid")}
+                        className={`px-3 py-1 text-[11px] font-semibold ${
+                          dspInputMode === "grid"
+                            ? "bg-[#010440] text-white"
+                            : "bg-white text-slate-600 hover:bg-[#F6F8FA]"
+                        }`}
+                      >
+                        Week Plan Table ({dspRows.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDspInputMode("paste")}
+                        className={`px-3 py-1 text-[11px] font-semibold ${
+                          dspInputMode === "paste"
+                            ? "bg-[#010440] text-white"
+                            : "bg-white text-slate-600 hover:bg-[#F6F8FA]"
+                        }`}
+                      >
+                        Paste Bulk Lines
+                      </button>
+                    </div>
+                    {dspInputMode === "grid" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const defMin = Math.max(20, Math.min(240, Number(dspDefaultMins) || 80));
+                          const nextLec =
+                            dspRows.length > 0
+                              ? Math.max(...dspRows.map((r) => Number(r.lecture_no) || 0)) + 1
+                              : 1;
+                          const lastWk =
+                            dspRows.length > 0 ? Math.max(1, Number(dspRows[dspRows.length - 1].week_no) || 1) : 1;
+                          setDspRows((prev) => [
+                            ...prev,
+                            {
+                              week_no: lastWk,
+                              lecture_no: nextLec,
+                              topic_name: "",
+                              subtopic: "",
+                              planned_sessions: 1,
+                              planned_minutes: defMin,
+                            },
+                          ]);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                      >
+                        <Plus className="w-3 h-3 text-[#3B4FBF]" />
+                        Add Lecture Row
+                      </button>
+                    )}
+                  </div>
+
+                  {dspInputMode === "grid" ? (
+                    <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                      <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
+                        <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
+                          <tr>
+                            <th className="px-2 py-1.5 w-16">Week</th>
+                            <th className="px-2 py-1.5 w-16">Lec #</th>
+                            <th className="px-2 py-1.5">Topic</th>
+                            <th className="px-2 py-1.5">Subtopic</th>
+                            <th className="px-2 py-1.5 w-24">Sessions</th>
+                            <th className="px-2 py-1.5 w-28">Allotted Min</th>
+                            <th className="px-2 py-1.5 w-10" />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {dspRows.map((row, idx) => (
+                            <tr key={idx}>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={104}
+                                  value={row.week_no}
+                                  onChange={(e) => {
+                                    const v = Math.max(1, Number(e.target.value) || 1);
+                                    setDspRows((prev) =>
+                                      prev.map((r, i) => (i === idx ? { ...r, week_no: v } : r))
+                                    );
+                                  }}
+                                  className="w-full px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={row.lecture_no}
+                                  onChange={(e) => {
+                                    const v = Math.max(1, Number(e.target.value) || 1);
+                                    setDspRows((prev) =>
+                                      prev.map((r, i) => (i === idx ? { ...r, lecture_no: v } : r))
+                                    );
+                                  }}
+                                  className="w-full px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="text"
+                                  value={row.topic_name}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    setDspRows((prev) =>
+                                      prev.map((r, i) => (i === idx ? { ...r, topic_name: v } : r))
+                                    );
+                                  }}
+                                  placeholder="Kinematics"
+                                  className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="text"
+                                  value={row.subtopic}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    setDspRows((prev) =>
+                                      prev.map((r, i) => (i === idx ? { ...r, subtopic: v } : r))
+                                    );
+                                  }}
+                                  placeholder="1D Motion / Graphs"
+                                  className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={30}
+                                  value={row.planned_sessions}
+                                  onChange={(e) => {
+                                    const sess = Math.max(1, Number(e.target.value) || 1);
+                                    const defMin = Math.max(20, Math.min(240, Number(dspDefaultMins) || 80));
+                                    setDspRows((prev) =>
+                                      prev.map((r, i) =>
+                                        i === idx
+                                          ? { ...r, planned_sessions: sess, planned_minutes: sess * defMin }
+                                          : r
+                                      )
+                                    );
+                                  }}
+                                  className="w-full px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  min={20}
+                                  max={600}
+                                  step={5}
+                                  value={row.planned_minutes}
+                                  onChange={(e) => {
+                                    const v = Math.max(20, Math.min(600, Number(e.target.value) || 80));
+                                    setDspRows((prev) =>
+                                      prev.map((r, i) => (i === idx ? { ...r, planned_minutes: v } : r))
+                                    );
+                                  }}
+                                  className="w-full px-1.5 py-1 border border-slate-200 rounded-[4px] font-mono bg-white"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5 text-center">
+                                {dspRows.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDspRows((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                    className="text-slate-400 hover:text-rose-700 font-bold text-sm"
+                                    title="Remove row"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label className="space-y-1 block">
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Format: LectureNo | Topic | Subtopic | Sessions | Minutes (opt) | Week (opt)
+                        </span>
+                        <textarea
+                          rows={4}
+                          required={dspInputMode === "paste"}
+                          value={dspRawText}
+                          onChange={(e) => setDspRawText(e.target.value)}
+                          placeholder={"1 | Kinematics | 1D Motion | 1 | 80 | 1\n2 | Kinematics | Projectile | 2 | 160 | 1\n3 | Newton Laws | Free Body Diagram | 1 | 80 | 2"}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono text-[11px] bg-white"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={parseLinesToGrid}
+                        className="px-3 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                      >
+                        Load into Week Table →
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-slate-500 tabular-nums">
+                      {dspInputMode === "grid"
+                        ? `Total: ${dspRows.filter((r) => r.topic_name.trim()).length} lecture(s) · ${dspRows
+                            .filter((r) => r.topic_name.trim())
+                            .reduce((a, r) => a + (Number(r.planned_sessions) || 1), 0)} session(s) · ${dspRows
+                            .filter((r) => r.topic_name.trim())
+                            .reduce((a, r) => a + (Number(r.planned_minutes) || 0), 0)} min allotted`
+                        : "Backwards compatible with 4-column format (LecNo | Topic | Subtopic | Days)."}
                     </span>
-                    <textarea
-                      rows={4}
-                      required
-                      value={dspRawText}
-                      onChange={(e) => setDspRawText(e.target.value)}
-                      placeholder={"1 | Kinematics | 1D Motion | 1\n2 | Kinematics | Projectile | 1\n3 | Newton Laws | Free Body Diagram | 1"}
-                      className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono text-[11px] bg-white"
-                    />
-                  </label>
-                  <div className="flex justify-end">
                     <button
                       type="submit"
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Save DSP Plan
+                      Save Master Lecture Plan
                     </button>
                   </div>
                 </div>
@@ -951,33 +1305,60 @@ export default function GovernancePage() {
                     <tr>
                       <th className="px-3 py-2">Wing</th>
                       <th className="px-3 py-2">Batch / Subject</th>
+                      <th className="px-3 py-2">Teacher</th>
                       <th className="px-3 py-2">System Target</th>
                       <th className="px-3 py-2">Completed</th>
-                      <th className="px-3 py-2">Leave Shift</th>
-                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Allotted / Taken</th>
+                      <th className="px-3 py-2">Verify Status</th>
                       <th className="px-3 py-2 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {dspAdherence.map((row) => (
+                    {dspAdherence.map((row) => {
+                      const planMeta = dspPlans.find((p) => p.id === row.id);
+                      const flagged = planMeta?.flagged_lectures ?? 0;
+                      const plannedM = planMeta?.planned_minutes ?? 0;
+                      const actualM = planMeta?.actual_minutes ?? 0;
+                      const varianceM = actualM > 0 ? actualM - plannedM : 0;
+                      return (
                       <tr key={row.id}>
                         <td className="px-3 py-2 font-mono font-bold">{row.campus_code}</td>
                         <td className="px-3 py-2">
                           <div className="font-semibold text-[#010440]">{row.batch_display} · {row.subject}</div>
                           <div className="text-[11px] text-slate-500">{row.title}</div>
                         </td>
+                        <td className="px-3 py-2 font-mono text-[11px]">
+                          {planMeta?.owner_faculty_code ? (
+                            <span title={planMeta.owner_faculty_name || ""}>
+                              {planMeta.owner_faculty_code}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">Any</span>
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-mono">L{row.expected_lecture_no} / {row.total_lectures}</td>
                         <td className="px-3 py-2 font-mono">L{row.completed_lecture_no}</td>
-                        <td className="px-3 py-2 font-mono">+{row.leave_shifted_days}d</td>
+                        <td className="px-3 py-2 font-mono whitespace-nowrap">
+                          {actualM}m / {plannedM}m
+                          {varianceM > 0 && (
+                            <span className="ml-1 text-rose-700 font-bold">(+{varianceM}m)</span>
+                          )}
+                        </td>
                         <td className="px-3 py-2">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              row.status === "BEHIND"
+                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
+                              flagged > 0 || row.status === "BEHIND"
                                 ? "bg-rose-50 border-rose-200 text-rose-800"
                                 : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                             }`}
                           >
-                            {row.status} {row.lag_lectures > 0 ? `(-${row.lag_lectures})` : ""}
+                            {flagged > 0
+                              ? `FLAGGED (${flagged})`
+                              : row.status === "BEHIND"
+                                ? `BEHIND (-${row.lag_lectures})`
+                                : row.status === "COMPLETED"
+                                  ? "MATCHED · DONE"
+                                  : "MATCHED"}
                           </span>
                         </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
@@ -1018,10 +1399,11 @@ export default function GovernancePage() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                     {dspAdherence.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                        <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
                           No active DSP plans yet ({dspPlans.length} total).
                         </td>
                       </tr>

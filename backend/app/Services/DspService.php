@@ -41,17 +41,33 @@ final class DspService
             $topic = $isNumericFirst ? (string) ($parts[1] ?? '') : $parts[0];
             $subtopic = $isNumericFirst ? ($parts[2] ?? null) : ($parts[1] ?? null);
             $daysRaw = $isNumericFirst ? ($parts[3] ?? '1') : ($parts[2] ?? '1');
+            $minsRaw = $isNumericFirst ? ($parts[4] ?? null) : ($parts[3] ?? null);
+            $weekRaw = $isNumericFirst ? ($parts[5] ?? null) : ($parts[4] ?? null);
             $days = max(1, (int) preg_replace('/\D+/', '', (string) $daysRaw) ?: 1);
+            $parsedMins = ($minsRaw !== null && trim((string) $minsRaw) !== '')
+                ? max(20, min(600, (int) preg_replace('/\D+/', '', (string) $minsRaw) ?: 0))
+                : null;
+            $parsedWeek = ($weekRaw !== null && trim((string) $weekRaw) !== '')
+                ? max(1, min(104, (int) preg_replace('/\D+/', '', (string) $weekRaw) ?: 0))
+                : null;
 
             if ($topic === '') {
                 continue;
             }
-            $rows[] = [
+            $row = [
                 'lecture_no' => $lecNo,
                 'topic_name' => substr($topic, 0, 160),
                 'subtopic' => ($subtopic !== null && $subtopic !== '') ? substr($subtopic, 0, 255) : null,
                 'topic_planned_days' => $days,
+                'planned_sessions' => $days,
             ];
+            if ($parsedMins !== null && $parsedMins > 0) {
+                $row['planned_minutes'] = $parsedMins;
+            }
+            if ($parsedWeek !== null && $parsedWeek > 0) {
+                $row['week_no'] = $parsedWeek;
+            }
+            $rows[] = $row;
             $autoNo = max($autoNo + 1, $lecNo + 1);
         }
 
@@ -250,19 +266,29 @@ final class DspService
             ? $plan->lectures->where('status', 'COMPLETED')->count()
             : 0;
         $selectableLectures = $plan->lectures
-            ->sortBy('lecture_no')
+            ->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])
             ->reject(static fn (DspLecture $l): bool => $hasNewLecCols && ($l->status ?? 'PENDING') === 'COMPLETED')
-            ->take(5)
+            ->take(25)
             ->values();
         if ($selectableLectures->isEmpty()) {
-            $selectableLectures = $plan->lectures->sortByDesc('lecture_no')->take(2)->values();
+            $selectableLectures = $plan->lectures->sortByDesc('lecture_no')->take(5)->values();
         }
+
+        $ownerFac = ($hasNewLecCols && $plan->owner_faculty_id)
+            ? $plan->loadMissing('ownerFaculty:id,faculty_code,name')->ownerFaculty
+            : null;
 
         return [
             'dsp_plan_id' => $plan->id,
             'title' => $plan->title,
             'batch_display' => $plan->batch_display,
             'subject' => $plan->subject,
+            'owner_faculty_id' => $ownerFac?->id,
+            'owner_faculty_code' => $ownerFac?->faculty_code,
+            'owner_faculty_name' => $ownerFac?->name,
+            'default_minutes_per_lecture' => Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture')
+                ? (int) ($plan->default_minutes_per_lecture ?: 80)
+                : 80,
             'total_lectures' => $plan->total_lectures,
             'target_lecture_id' => $targetLecture?->id,
             'target_lecture_no' => $targetNo,
@@ -283,6 +309,9 @@ final class DspService
                 'subtopic' => $l->subtopic,
                 'planned_sessions' => $hasNewLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
                 'planned_minutes' => $hasNewLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
+                'actual_sessions_count' => $hasNewLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
+                'actual_minutes_spent' => $hasNewLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
+                'delay_days' => $hasNewLecCols ? (int) ($l->delay_days ?? 0) : 0,
                 'completion_pct' => $hasNewLecCols ? (int) ($l->completion_pct ?? 0) : 0,
                 'status' => $hasNewLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
                 'planned_start_date' => $hasNewLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
