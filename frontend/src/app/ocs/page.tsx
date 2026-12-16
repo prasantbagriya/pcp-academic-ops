@@ -44,6 +44,7 @@ import {
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
+  AcademicCalendarDayItem,
   BootstrapData,
   OcsDivision,
   OcsMatrixLeaveAlerts,
@@ -257,6 +258,7 @@ interface PublicationMeta {
 interface MatrixResponse {
   division: OcsDivision | null;
   schedule_date: string;
+  calendar_day?: AcademicCalendarDayItem | null;
   columns: MatrixColumn[];
   time_rows: string[];
   wing_time_slots?: WingTimeSlotItem[];
@@ -1452,6 +1454,35 @@ export default function OcsMatrixPage() {
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {matrix?.calendar_day && (
+        <div
+          className={`no-print mb-3 px-4 py-2 rounded-[4px] border text-xs flex flex-wrap items-center justify-between gap-2 ${
+            matrix.calendar_day.day_type === "HOLIDAY" || matrix.calendar_day.day_type === "VACATION"
+              ? "border-amber-300 bg-amber-50 text-amber-950"
+              : matrix.calendar_day.day_type === "EXAM_DAY"
+              ? "border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440]"
+              : matrix.calendar_day.day_type === "WORKING_OVERRIDE"
+              ? "border-[#99A637]/60 bg-[#F3F5E4] text-[#3F4A0E]"
+              : "border-purple-300 bg-purple-50 text-purple-900"
+          }`}
+        >
+          <div className="font-medium">
+            <strong>
+              {matrix.calendar_day.day_type}
+              {matrix.calendar_day.blocks_schedule ? " (Schedule Locked)" : ""}:
+            </strong>{" "}
+            {matrix.calendar_day.title} ({matrix.calendar_day.campus_code})
+            {matrix.calendar_day.is_half_day ? " · Half Day (0.5d)" : ""}
+            {matrix.calendar_day.preserved_ocs_slots > 0
+              ? ` · ${matrix.calendar_day.preserved_ocs_slots} existing slot(s) safely preserved untouched.`
+              : ""}
+          </div>
+          <Link href="/calendar" className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap">
+            Manage Academic Calendar →
+          </Link>
         </div>
       )}
 

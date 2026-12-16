@@ -14,6 +14,10 @@ final class SchedulerComplianceLog extends Model
         'schedule_date',
         'cutoff_time',
         'event_type',
+        'submission_status',
+        'variance_minutes',
+        'target_deadline_at',
+        'submitted_at_ist',
         'actor_user_id',
         'details',
         'occurred_at',
@@ -23,6 +27,8 @@ final class SchedulerComplianceLog extends Model
     {
         return [
             'schedule_date' => 'date',
+            'variance_minutes' => 'integer',
+            'target_deadline_at' => 'datetime',
             'occurred_at' => 'datetime',
         ];
     }

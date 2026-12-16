@@ -237,19 +237,40 @@ final class SchedulePublicationService
             );
         }
 
+        $schedulerCutoff = (Schema::hasColumn('operational_policies', 'scheduler_submission_cutoff')
+            ? (string) ($policy->scheduler_submission_cutoff ?: '17:00')
+            : '17:00');
+        $schedulerCutoff = preg_match('/^\d{2}:\d{2}$/', $schedulerCutoff) === 1 ? $schedulerCutoff : '17:00';
+        $targetDeadlineIst = Carbon::createFromFormat('Y-m-d', $scheduleDate, 'Asia/Kolkata')
+            ->subDay()
+            ->setTimeFromTimeString($schedulerCutoff.':00');
+        $varianceMinutes = (int) round(($nowIst->timestamp - $targetDeadlineIst->timestamp) / 60);
+        $submissionStatus = $isPostDispatchDelta
+            ? 'POST_CUTOFF_EDIT'
+            : ($isAutoDispatched
+                ? 'LATE'
+                : ($varianceMinutes < 0 ? 'EARLY' : ($varianceMinutes === 0 ? 'ON_TIME' : 'LATE')));
+        $varianceDesc = $varianceMinutes < 0
+            ? abs($varianceMinutes).'m early'
+            : ($varianceMinutes === 0 ? 'on exact cutoff' : $varianceMinutes.'m late');
+
         $this->recordComplianceLog(
             scheduleDate: $scheduleDate,
             campusId: $campusId,
-            cutoffTime: $dailyPublishTime,
+            cutoffTime: $schedulerCutoff,
             eventType: $isPostDispatchDelta
                 ? 'POST_CUTOFF_EDIT'
-                : ($nowIst->format('H:i') > $dailyPublishTime && $scheduleDate <= $todayIst ? 'PUBLISHED_LATE' : ($isAutoDispatched ? 'PUBLISHED_LATE' : 'PUBLISHED_ON_TIME')),
+                : ($submissionStatus === 'LATE' ? 'PUBLISHED_LATE' : 'PUBLISHED_ON_TIME'),
             actorUserId: $actorUserId,
             details: $isAutoDispatched
-                ? "Auto-published after cutoff ({$dailyPublishTime} IST); {$publication->slots_count} slots."
+                ? "Auto-published after cutoff ({$dailyPublishTime} IST); {$publication->slots_count} slots ({$varianceDesc} vs {$schedulerCutoff} IST submission cutoff)."
                 : ($isPostDispatchDelta
-                    ? "Post-publish edit dispatched to {$publication->notified_teachers_count} teacher(s)."
-                    : "Published {$publication->slots_count} slots (stage: {$resolvedStage->value})."),
+                    ? "Post-publish edit dispatched to {$publication->notified_teachers_count} teacher(s) ({$varianceDesc} vs {$schedulerCutoff} IST)."
+                    : "Submitted {$publication->slots_count} slots ({$varianceDesc} vs {$schedulerCutoff} IST deadline; stage: {$resolvedStage->value})."),
+            submissionStatus: $submissionStatus,
+            varianceMinutes: $varianceMinutes,
+            targetDeadlineAt: $targetDeadlineIst->copy()->setTimezone((string) config('app.timezone', 'UTC')),
+            submittedAtIst: $nowIst->format('d M Y, h:i A').' IST',
         );
 
         return $publication;
@@ -696,11 +717,16 @@ final class SchedulePublicationService
         string $eventType,
         ?int $actorUserId,
         string $details,
+        ?string $submissionStatus = null,
+        ?int $varianceMinutes = null,
+        ?Carbon $targetDeadlineAt = null,
+        ?string $submittedAtIst = null,
     ): void {
         if (! Schema::hasTable('scheduler_compliance_logs')) {
             return;
         }
 
+        $hasExtended = Schema::hasColumn('scheduler_compliance_logs', 'submission_status');
         $campusIds = $campusId !== null
             ? [$campusId]
             : Campus::query()->where('is_active', true)->pluck('id')->map(static fn ($id): int => (int) $id)->all();
@@ -720,7 +746,7 @@ final class SchedulePublicationService
                 }
             }
 
-            SchedulerComplianceLog::query()->create([
+            $attrs = [
                 'campus_id' => $cid,
                 'schedule_date' => $scheduleDate,
                 'cutoff_time' => substr($cutoffTime, 0, 5),
@@ -728,7 +754,14 @@ final class SchedulePublicationService
                 'actor_user_id' => $actorUserId,
                 'details' => $details,
                 'occurred_at' => $now,
-            ]);
+            ];
+            if ($hasExtended) {
+                $attrs['submission_status'] = $submissionStatus;
+                $attrs['variance_minutes'] = $varianceMinutes;
+                $attrs['target_deadline_at'] = $targetDeadlineAt;
+                $attrs['submitted_at_ist'] = $submittedAtIst;
+            }
+            SchedulerComplianceLog::query()->create($attrs);
         }
     }
 

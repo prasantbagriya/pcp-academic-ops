@@ -96,11 +96,16 @@ final class TeacherPortalController extends Controller
 
         $isOwnerTeacher = $user->isTeacher() && $user->faculty?->id === $faculty->id;
 
+        $calService = app(\App\Services\AcademicCalendarService::class);
+        $activeCalDay = $calService->activeDayOnDate($date, $faculty->home_campus_id ? (int) $faculty->home_campus_id : null);
+        $serializedCalDay = $activeCalDay !== null ? $calService->serializeDay($activeCalDay) : null;
+
         if ($isFutureLocked) {
             return response()->json([
                 'success' => true,
                 'data' => [
                     'schedule_date' => $date,
+                    'calendar_day' => $serializedCalDay,
                     'today_ist' => $todayIst,
                     'tomorrow_ist' => $tomorrowIst,
                     'is_tomorrow_preview' => false,
@@ -201,6 +206,7 @@ final class TeacherPortalController extends Controller
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
+                'calendar_day' => $serializedCalDay,
                 'today_ist' => $todayIst,
                 'tomorrow_ist' => $tomorrowIst,
                 'is_tomorrow_preview' => $isTomorrowPreview,

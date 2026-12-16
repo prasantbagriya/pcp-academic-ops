@@ -48,6 +48,7 @@ import {
 import { formatDurationHours } from "@/lib/formatDuration";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
+  AcademicCalendarDayItem,
   ActiveLeaveBanner,
   BootstrapData,
   DprTaskItem,
@@ -110,6 +111,7 @@ interface TeacherScheduleResponse {
   } | null;
   penalty_summary?: PenaltySummary | null;
   notices_count: number;
+  calendar_day?: AcademicCalendarDayItem | null;
   active_leave?: ActiveLeaveBanner | null;
   tasks: DprTaskItem[];
   alerts: NotificationLogItem[];
@@ -1095,6 +1097,28 @@ export default function TeacherPortalPage() {
             ) : undefined
           }
         />
+
+        {schedule?.calendar_day && (
+          <div
+            className={`px-4 py-2.5 rounded-[4px] border text-xs flex flex-wrap items-center justify-between gap-2 font-medium ${
+              schedule.calendar_day.day_type === "HOLIDAY" || schedule.calendar_day.day_type === "VACATION"
+                ? "border-amber-300 bg-amber-50 text-amber-950"
+                : schedule.calendar_day.day_type === "EXAM_DAY"
+                ? "border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440]"
+                : "border-[#99A637]/60 bg-[#F3F5E4] text-[#3F4A0E]"
+            }`}
+          >
+            <div>
+              <strong>
+                {schedule.calendar_day.day_type}
+                {schedule.calendar_day.blocks_schedule ? " (Locked)" : ""}:
+              </strong>{" "}
+              {schedule.calendar_day.title} ({schedule.calendar_day.campus_code})
+              {schedule.calendar_day.description ? ` — ${schedule.calendar_day.description}` : ""}
+              {schedule.calendar_day.is_half_day ? " · Half Day (0.5d)" : ""}
+            </div>
+          </div>
+        )}
 
         {schedule?.active_leave && (
           <div className="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2 font-medium">

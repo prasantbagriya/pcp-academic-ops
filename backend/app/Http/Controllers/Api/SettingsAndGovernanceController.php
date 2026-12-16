@@ -64,6 +64,7 @@ final class SettingsAndGovernanceController extends Controller
             'weekly_flag_require_both' => ['sometimes', 'boolean'],
             'floor_submission_window_minutes' => ['sometimes', 'integer', 'min:5', 'max:120'],
             'daily_publish_time' => ['sometimes', 'date_format:H:i'],
+            'scheduler_submission_cutoff' => ['sometimes', 'date_format:H:i'],
             'eod_on_time_cutoff' => ['sometimes', 'date_format:H:i'],
             'auto_publish_enabled' => ['sometimes', 'boolean'],
             'penalty_points_per_half_cl' => ['sometimes', 'integer', 'min:1', 'max:50'],
@@ -136,6 +137,11 @@ final class SettingsAndGovernanceController extends Controller
                 'daily_publish_time' => array_key_exists('daily_publish_time', $data)
                     ? (string) $data['daily_publish_time']
                     : ($policy->daily_publish_time ?? '18:00'),
+                'scheduler_submission_cutoff' => Schema::hasColumn('operational_policies', 'scheduler_submission_cutoff')
+                    ? (array_key_exists('scheduler_submission_cutoff', $data)
+                        ? (string) $data['scheduler_submission_cutoff']
+                        : ($policy->scheduler_submission_cutoff ?? '17:00'))
+                    : ($policy->scheduler_submission_cutoff ?? '17:00'),
                 'eod_on_time_cutoff' => Schema::hasColumn('operational_policies', 'eod_on_time_cutoff')
                     ? (array_key_exists('eod_on_time_cutoff', $data)
                         ? (string) $data['eod_on_time_cutoff']
@@ -480,6 +486,7 @@ final class SettingsAndGovernanceController extends Controller
             ->all();
 
         return array_merge($policy->toArray(), [
+            'scheduler_submission_cutoff' => $policy->scheduler_submission_cutoff ?? '17:00',
             'eod_on_time_cutoff' => $policy->eod_on_time_cutoff ?? '23:59',
             'penalty_cl_step' => (float) ($policy->penalty_cl_step ?? 0.50),
             'penalty_carry_forward_enabled' => (bool) ($policy->penalty_carry_forward_enabled ?? true),

@@ -64,6 +64,8 @@ type ReportSubTab =
   | "daily_dpr_compliance"
   | "penalty_cl_ledger"
   | "staff_leaves"
+  | "holidays"
+  | "scheduler_submissions"
   | "governance";
 
 type PeriodPreset = "daily" | "weekly" | "monthly" | "custom";
@@ -763,6 +765,31 @@ export function ReportsWorkspace({
   }, [data, queryTerm]);
 
   const dspTracking = data?.tables.dsp_tracking;
+  const holidayLeaveReport = data?.tables.holiday_leave_report;
+  const schedulerReport = data?.tables.scheduler_submissions;
+  const filteredSchedulerRows = useMemo(() => {
+    const rows = schedulerReport?.daily_rows || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.schedule_date} ${r.campus_code} ${r.scheduler_name} ${r.status} ${r.variance_label}`
+        .toLowerCase()
+        .includes(queryTerm)
+    );
+  }, [schedulerReport, queryTerm]);
+  const filteredHolidayPeople = useMemo(() => {
+    const rows = holidayLeaveReport?.staff_summary || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.code} ${r.name} ${r.role_label} ${r.campus_code}`.toLowerCase().includes(queryTerm)
+    );
+  }, [holidayLeaveReport, queryTerm]);
+  const filteredHolidayDays = useMemo(() => {
+    const rows = holidayLeaveReport?.calendar_days || [];
+    if (!queryTerm) return rows;
+    return rows.filter((d) =>
+      `${d.calendar_date} ${d.title} ${d.day_type} ${d.campus_code}`.toLowerCase().includes(queryTerm)
+    );
+  }, [holidayLeaveReport, queryTerm]);
   const dspBatchesList = useMemo(() => dspTracking?.batches_list || [], [dspTracking]);
   const effectiveDspBatch =
     dspBatchFilter !== "ALL" && dspBatchesList.includes(dspBatchFilter) ? dspBatchFilter : "ALL";
@@ -862,6 +889,8 @@ export function ReportsWorkspace({
       { id: "daily_dpr_compliance", label: `DPR Compliance (${filteredComplianceRows.length})` },
       { id: "penalty_cl_ledger", label: `CL & Carry-Forward (${filteredClLedgerRows.length})` },
       { id: "staff_leaves", label: `Leaves & Cover (${filteredStaffLeaveRows.length})` },
+      { id: "holidays", label: `Holidays & Chhuti (${holidayLeaveReport?.summary.total_holiday_days ?? 0}d)` },
+      { id: "scheduler_submissions", label: `Scheduler Cutoff (${schedulerReport?.summary.late_count ?? 0} late)` },
       { id: "governance", label: `Governance (${filteredGovernanceRows.length})` },
     ];
     if (canAllFaculty && !forcedFacultyId && scope === "ALL") {
@@ -898,6 +927,8 @@ export function ReportsWorkspace({
     scope,
     filteredFacultyRows.length,
     filteredWingBreakRows.length,
+    holidayLeaveReport?.summary.total_holiday_days,
+    schedulerReport?.summary.late_count,
     lateFlagsCount,
     filteredDailyRows.length,
     filteredWeeklyRows.length,
@@ -1728,7 +1759,11 @@ export function ReportsWorkspace({
                           onClick={() =>
                             void runDownload(() =>
                               downloadReportCsv(
-                                currentTab === "dsp_tracking" ? "dsp_weekly_pace" : currentTab,
+                                currentTab === "dsp_tracking"
+                                  ? "dsp_weekly_pace"
+                                  : currentTab === "holidays"
+                                  ? "holiday_leave_summary"
+                                  : currentTab,
                                 {
                                 ...exportParams,
                                 ...(currentTab === "batch_planned_vs_taken" &&
@@ -3803,6 +3838,463 @@ export function ReportsWorkspace({
                             )}
                           </tbody>
                         </table>
+                      </div>
+                    )}
+
+                    {currentTab === "holidays" && (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+                          <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                            <p className="text-[10px] font-bold uppercase text-[#4B71BF]">Working / Calendar</p>
+                            <p className="text-lg font-bold text-[#010440] mt-0.5">
+                              {holidayLeaveReport?.summary.net_working_days ?? 0}d /{" "}
+                              {holidayLeaveReport?.summary.total_calendar_days ?? 0}d
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-[4px] border border-amber-200 bg-amber-50/70">
+                            <p className="text-[10px] font-bold uppercase text-amber-800">Institute Holidays</p>
+                            <p className="text-lg font-bold text-amber-950 mt-0.5">
+                              {holidayLeaveReport?.summary.total_holiday_days ?? 0}d
+                              <span className="text-[11px] font-normal ml-1">
+                                ({holidayLeaveReport?.summary.exam_days_count ?? 0} exam)
+                              </span>
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                            <p className="text-[10px] font-bold uppercase text-[#4B71BF]">Approved Leave Days</p>
+                            <p className="text-lg font-bold text-[#010440] mt-0.5">
+                              {holidayLeaveReport?.summary.total_personal_leave_days ?? 0}d
+                              <span className="text-[11px] font-normal text-slate-500 ml-1">
+                                ({holidayLeaveReport?.summary.people_with_leaves_count ?? 0} staff)
+                              </span>
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-[4px] border border-[#99A637]/40 bg-[#F3F5E4]/60">
+                            <p className="text-[10px] font-bold uppercase text-[#4E5A14]">Preserved Schedules</p>
+                            <p className="text-lg font-bold text-[#4E5A14] mt-0.5">
+                              {holidayLeaveReport?.summary.preserved_ocs_slots ?? 0} OCS
+                              <span className="text-[11px] font-normal ml-1">
+                                / {holidayLeaveReport?.summary.preserved_dpr_tasks ?? 0} DPR
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        {(holidayLeaveReport?.monthly_summary?.length || 0) > 0 && (
+                          <div className="border border-slate-200 rounded-[4px] p-3 bg-white space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-[#010440]">
+                                Monthly Holiday vs Exam vs Personal Leave Days
+                              </span>
+                              <div className="flex items-center gap-3 text-[10px] text-slate-600">
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-400" /> Holidays
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-[2px] bg-[#3B4FBF]" /> Exams
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-[2px] bg-[#99A637]" /> Staff Leaves
+                                </span>
+                              </div>
+                            </div>
+                            <div className="space-y-1.5">
+                              {(holidayLeaveReport?.monthly_summary || []).map((m) => {
+                                const tot = Math.max(
+                                  1,
+                                  m.holiday_days + m.exam_days + m.personal_leave_days
+                                );
+                                return (
+                                  <div key={m.month} className="flex items-center gap-2 text-[11px] tabular-nums">
+                                    <span className="w-16 font-semibold text-[#010440] shrink-0">{m.label}</span>
+                                    <div className="flex-1 h-4 bg-slate-100 rounded-[2px] overflow-hidden flex">
+                                      <div
+                                        className="bg-amber-400 h-full"
+                                        style={{ width: `${(m.holiday_days / tot) * 100}%` }}
+                                        title={`Holidays: ${m.holiday_days}d`}
+                                      />
+                                      <div
+                                        className="bg-[#3B4FBF] h-full"
+                                        style={{ width: `${(m.exam_days / tot) * 100}%` }}
+                                        title={`Exams: ${m.exam_days}d`}
+                                      />
+                                      <div
+                                        className="bg-[#99A637] h-full"
+                                        style={{ width: `${(m.personal_leave_days / tot) * 100}%` }}
+                                        title={`Staff Leaves: ${m.personal_leave_days}d`}
+                                      />
+                                    </div>
+                                    <span className="w-36 text-right text-[10px] text-slate-600 shrink-0">
+                                      {m.holiday_days}H · {m.exam_days}E · {m.personal_leave_days}L
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-xs font-bold text-[#010440]">
+                            Per-Person Holiday &amp; Leave Summary — Kis Ki Kitni Chhuti Hui ({filteredHolidayPeople.length})
+                          </h4>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void runDownload(() => downloadReportCsv("holiday_register", exportParams))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-[11px] font-semibold hover:bg-slate-50"
+                            >
+                              <Download className="w-3 h-3" />
+                              Holiday Register CSV
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void runDownload(() => downloadReportCsv("holiday_leave_summary", exportParams))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] text-white text-[11px] font-semibold hover:bg-[#2E3FA0]"
+                            >
+                              <Download className="w-3 h-3" />
+                              Chhuti Summary CSV
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                          <table className="w-full min-w-[780px] lg:min-w-0 text-xs text-left tabular-nums">
+                            <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                              <tr>
+                                <th className="px-3 py-2 whitespace-nowrap">Staff / Teacher</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Role · Wing</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Wing Hol.</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Approved</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">CL/SL/EL/OD</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Pending</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Total Off</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Net Working</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Leave Dates</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {filteredHolidayPeople.map((p) => (
+                                <tr key={p.person_key} className="hover:bg-[#F6F8FA]">
+                                  <td className="px-3 py-2 whitespace-nowrap">
+                                    <span className="font-semibold text-[#010440]">{p.name}</span>{" "}
+                                    <span className="text-[10px] font-mono text-slate-500">({p.code})</span>
+                                  </td>
+                                  <td className="px-3 py-2 whitespace-nowrap text-[11px] text-slate-600">
+                                    {p.role_label} · {p.campus_code}
+                                  </td>
+                                  <td className="px-3 py-2 text-right text-amber-800 font-semibold">
+                                    {p.wing_holiday_days}d
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-bold text-[#010440]">
+                                    {p.approved_leave_days}d
+                                  </td>
+                                  <td className="px-3 py-2 text-right text-[11px] text-slate-600">
+                                    {p.cl_days}/{p.sl_days}/{p.el_days}/{p.od_days}
+                                  </td>
+                                  <td className="px-3 py-2 text-right text-amber-700">{p.pending_leave_days}d</td>
+                                  <td className="px-3 py-2 text-right font-bold text-rose-700">{p.total_days_off}d</td>
+                                  <td className="px-3 py-2 text-right font-bold text-[#4E5A14]">
+                                    {p.net_working_days}d
+                                  </td>
+                                  <td className="px-3 py-2 text-[10px] text-slate-600 max-w-[220px]">
+                                    {p.leave_dates.length > 0 ? p.leave_dates.join(", ") : "—"}
+                                  </td>
+                                </tr>
+                              ))}
+                              {filteredHolidayPeople.length === 0 && (
+                                <tr>
+                                  <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                                    No staff holiday/leave records found in this date range.
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <h4 className="text-xs font-bold text-[#010440]">
+                            Academic Calendar Register ({filteredHolidayDays.length})
+                          </h4>
+                          <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                            <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
+                              <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                <tr>
+                                  <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Type</th>
+                                  <th className="px-3 py-2">Title</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Applies To</th>
+                                  <th className="px-3 py-2 text-right whitespace-nowrap">Weight</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Lock</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Preserved (OCS/DPR)</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {filteredHolidayDays.map((d) => (
+                                  <tr key={d.id} className="hover:bg-[#F6F8FA]">
+                                    <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">
+                                      {d.calendar_date}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#4B71BF]">
+                                      {d.campus_code}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap font-bold">{d.day_type}</td>
+                                    <td className="px-3 py-2 font-semibold text-[#010440]">{d.title}</td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-[11px]">{d.applies_to}</td>
+                                    <td className="px-3 py-2 text-right font-semibold">{d.day_weight}d</td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-[10px] font-bold">
+                                      {d.blocks_schedule ? "LOCKED" : "OPEN"}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-[11px]">
+                                      {d.preserved_ocs_slots} / {d.preserved_dpr_tasks}
+                                    </td>
+                                  </tr>
+                                ))}
+                                {filteredHolidayDays.length === 0 && (
+                                  <tr>
+                                    <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                                      No holidays or exam days declared in this range.
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {currentTab === "scheduler_submissions" && (
+                      <div className="space-y-4">
+                        <div className="px-3.5 py-2 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF1FA] text-[#010440] text-[11px] flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <strong>Fixed Scheduler Submission Cutoff:</strong>{" "}
+                            <span className="font-mono font-bold">
+                              {schedulerReport?.cutoff_label || "05:00 PM IST (Prev Day)"}
+                            </span>{" "}
+                            — {schedulerReport?.no_cap_note || "Late submissions are never blocked; Early / Late minutes are logged for Academic Head."}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void runDownload(() => downloadReportCsv("scheduler_wing_summary", exportParams))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-[11px] font-semibold hover:bg-slate-50"
+                            >
+                              <Download className="w-3 h-3" />
+                              Wings CSV
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void runDownload(() => downloadReportCsv("scheduler_submissions", exportParams))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] text-white text-[11px] font-semibold hover:bg-[#2E3FA0]"
+                            >
+                              <Download className="w-3 h-3" />
+                              Daily Log CSV
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
+                          <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                            <p className="text-[10px] font-bold uppercase text-[#4B71BF]">On-Time Rate</p>
+                            <p className="text-lg font-bold text-[#4E5A14] mt-0.5">
+                              {schedulerReport?.summary.on_time_rate_pct ?? 0}%
+                              <span className="text-[11px] font-normal text-slate-500 ml-1">
+                                ({schedulerReport?.summary.total_expected ?? 0} exp.)
+                              </span>
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-[4px] border border-[#99A637]/40 bg-[#F3F5E4]/70">
+                            <p className="text-[10px] font-bold uppercase text-[#4E5A14]">Early / Exact On-Time</p>
+                            <p className="text-lg font-bold text-[#4E5A14] mt-0.5">
+                              {schedulerReport?.summary.early_count ?? 0}
+                              <span className="text-[11px] font-normal ml-1">
+                                early · {schedulerReport?.summary.on_time_count ?? 0} exact
+                              </span>
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-[4px] border border-amber-200 bg-amber-50/70">
+                            <p className="text-[10px] font-bold uppercase text-amber-800">Late Submitted</p>
+                            <p className="text-lg font-bold text-amber-950 mt-0.5">
+                              {schedulerReport?.summary.late_count ?? 0}
+                              <span className="text-[11px] font-normal ml-1">
+                                ({schedulerReport?.summary.post_cutoff_edits_count ?? 0} post-edits)
+                              </span>
+                            </p>
+                          </div>
+                          <div className="p-3 rounded-[4px] border border-rose-200 bg-rose-50/70">
+                            <p className="text-[10px] font-bold uppercase text-rose-800">Not Sub. / Auto-Only</p>
+                            <p className="text-lg font-bold text-rose-800 mt-0.5">
+                              {schedulerReport?.summary.not_submitted_count ?? 0}
+                              <span className="text-[11px] font-normal ml-1">
+                                pending · {schedulerReport?.summary.auto_only_count ?? 0} auto
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        {(schedulerReport?.wing_summary?.length || 0) > 0 && (
+                          <div className="border border-slate-200 rounded-[4px] p-3 bg-white space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-[#010440]">
+                                All-Wings Submission Punctuality Comparison
+                              </span>
+                              <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-600">
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-[2px] bg-[#99A637]" /> Early / On-Time
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-400" /> Late
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-[2px] bg-rose-400" /> Auto / Not Submitted
+                                </span>
+                              </div>
+                            </div>
+                            <div className="space-y-1.5">
+                              {(schedulerReport?.wing_summary || []).map((ws) => {
+                                const good = ws.early_count + ws.on_time_count;
+                                const miss = ws.auto_only_count + ws.not_submitted_count;
+                                const tot = Math.max(1, ws.expected);
+                                return (
+                                  <div key={ws.campus_id} className="flex items-center gap-2 text-[11px] tabular-nums">
+                                    <span className="w-16 font-bold text-[#010440] shrink-0">{ws.campus_code}</span>
+                                    <div className="flex-1 h-4 bg-slate-100 rounded-[2px] overflow-hidden flex">
+                                      <div
+                                        className="bg-[#99A637] h-full"
+                                        style={{ width: `${(good / tot) * 100}%` }}
+                                      />
+                                      <div
+                                        className="bg-amber-400 h-full"
+                                        style={{ width: `${(ws.late_count / tot) * 100}%` }}
+                                      />
+                                      <div
+                                        className="bg-rose-400 h-full"
+                                        style={{ width: `${(miss / tot) * 100}%` }}
+                                      />
+                                    </div>
+                                    <span className="w-44 text-right text-[10px] text-slate-600 shrink-0">
+                                      {ws.on_time_rate_pct}% · {good}E · {ws.late_count}L · {miss}M
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {(schedulerReport?.scheduler_summary?.length || 0) > 0 && (
+                          <div className="space-y-1.5">
+                            <h4 className="text-xs font-bold text-[#010440]">
+                              Scheduler-Wise Early vs Late Summary
+                            </h4>
+                            <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                              <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
+                                <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                  <tr>
+                                    <th className="px-3 py-2">Scheduler</th>
+                                    <th className="px-3 py-2">Wings</th>
+                                    <th className="px-3 py-2 text-right">Total</th>
+                                    <th className="px-3 py-2 text-right">Early</th>
+                                    <th className="px-3 py-2 text-right">On Time</th>
+                                    <th className="px-3 py-2 text-right">Late</th>
+                                    <th className="px-3 py-2 text-right">Avg Var</th>
+                                    <th className="px-3 py-2 text-right">Max Late</th>
+                                    <th className="px-3 py-2 text-right">On-Time %</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {(schedulerReport?.scheduler_summary || []).map((ss) => (
+                                    <tr key={ss.scheduler_name} className="hover:bg-[#F6F8FA]">
+                                      <td className="px-3 py-2 font-semibold text-[#010440]">{ss.scheduler_name}</td>
+                                      <td className="px-3 py-2 font-mono text-[#4B71BF]">{ss.wings}</td>
+                                      <td className="px-3 py-2 text-right font-semibold">{ss.total_submissions}</td>
+                                      <td className="px-3 py-2 text-right text-[#4E5A14] font-semibold">{ss.early_count}</td>
+                                      <td className="px-3 py-2 text-right">{ss.on_time_count}</td>
+                                      <td className="px-3 py-2 text-right text-amber-800 font-bold">{ss.late_count}</td>
+                                      <td className="px-3 py-2 text-right font-mono">
+                                        {ss.avg_variance_minutes > 0 ? `+${ss.avg_variance_minutes}m` : `${ss.avg_variance_minutes}m`}
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-mono text-rose-700">
+                                        {ss.max_late_minutes > 0 ? `+${ss.max_late_minutes}m` : "—"}
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-bold">{ss.on_time_rate_pct}%</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <h4 className="text-xs font-bold text-[#010440]">
+                            Date × Wing Submission Audit ({filteredSchedulerRows.length})
+                          </h4>
+                          <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                            <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
+                              <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                <tr>
+                                  <th className="px-3 py-2 whitespace-nowrap">Schedule Date</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Deadline (IST)</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Submitted At</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Scheduler</th>
+                                  <th className="px-3 py-2 text-right whitespace-nowrap">Slots</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Status</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Early / Late</th>
+                                  <th className="px-3 py-2 text-right whitespace-nowrap">Post-Edits</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {filteredSchedulerRows.map((dr, idx) => (
+                                  <tr key={`${dr.schedule_date}-${dr.campus_id}-${idx}`} className="hover:bg-[#F6F8FA]">
+                                    <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">{dr.schedule_date}</td>
+                                    <td className="px-3 py-2 font-bold text-[#4B71BF] whitespace-nowrap">{dr.campus_code}</td>
+                                    <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">{dr.deadline_ist}</td>
+                                    <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">{dr.submitted_at_ist}</td>
+                                    <td className="px-3 py-2 whitespace-nowrap">{dr.scheduler_name}</td>
+                                    <td className="px-3 py-2 text-right">{dr.slots_count}</td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${
+                                          dr.status === "EARLY" || dr.status === "ON_TIME"
+                                            ? "bg-[#F3F5E4] text-[#4E5A14]"
+                                            : dr.status === "LATE"
+                                            ? "bg-amber-100 text-amber-950"
+                                            : dr.status === "HOLIDAY_EXEMPT"
+                                            ? "bg-slate-100 text-slate-600"
+                                            : "bg-rose-100 text-rose-800"
+                                        }`}
+                                      >
+                                        {dr.status}
+                                      </span>
+                                    </td>
+                                    <td className="px-3 py-2 font-semibold whitespace-nowrap">{dr.variance_label}</td>
+                                    <td className="px-3 py-2 text-right">{dr.post_cutoff_edits_count}</td>
+                                  </tr>
+                                ))}
+                                {filteredSchedulerRows.length === 0 && (
+                                  <tr>
+                                    <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                                      No scheduled days found in this date range.
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
                       </div>
                     )}
 

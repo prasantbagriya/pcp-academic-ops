@@ -173,7 +173,7 @@ final class PushBroadcastController extends Controller
                 'Y-m-d H:i',
                 "{$data['scheduled_date']} {$data['scheduled_time']}",
                 'Asia/Kolkata'
-            )->utc();
+            )->setTimezone((string) config('app.timezone', 'UTC'));
         }
 
         $targetUrl = trim((string) ($data['target_url'] ?? '/teacher'));

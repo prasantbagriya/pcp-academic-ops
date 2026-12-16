@@ -7,12 +7,10 @@ import {
   Building2,
   CheckCircle2,
   Clock,
-  Plus,
   RotateCcw,
   Save,
   Send,
   Settings,
-  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
@@ -55,6 +53,7 @@ export default function SettingsPage() {
 
   // Global Operational Policy + Super Admin Daily Publish Time
   const [dailyPublishTime, setDailyPublishTime] = useState("18:00");
+  const [schedulerSubmissionCutoff, setSchedulerSubmissionCutoff] = useState("17:00");
   const [eodOnTimeCutoff, setEodOnTimeCutoff] = useState("23:59");
   const [autoPublishEnabled, setAutoPublishEnabled] = useState(true);
   const [lunchStart, setLunchStart] = useState("13:00");
@@ -107,9 +106,6 @@ export default function SettingsPage() {
   const [activeWingId, setActiveWingId] = useState<number>(0);
   const [wingSlotsBusy, setWingSlotsBusy] = useState(false);
   const [wingSlotMsg, setWingSlotMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [newSlotStart, setNewSlotStart] = useState("08:00");
-  const [newSlotEnd, setNewSlotEnd] = useState("09:20");
-  const [newSlotLabel, setNewSlotLabel] = useState("");
   const [wingLunchStart, setWingLunchStart] = useState("13:15");
   const [wingLunchEnd, setWingLunchEnd] = useState("14:00");
 
@@ -137,6 +133,7 @@ export default function SettingsPage() {
       const p = polRes.data;
       setPolicy(p);
       setDailyPublishTime(p.daily_publish_time || "18:00");
+      setSchedulerSubmissionCutoff(p.scheduler_submission_cutoff || "17:00");
       setEodOnTimeCutoff(p.eod_on_time_cutoff || "23:59");
       setAutoPublishEnabled(p.auto_publish_enabled !== false);
       setLunchStart(p.lunch_window_start);
@@ -268,6 +265,7 @@ export default function SettingsPage() {
         method: "PUT",
         body: JSON.stringify({
           daily_publish_time: dailyPublishTime,
+          scheduler_submission_cutoff: schedulerSubmissionCutoff,
           eod_on_time_cutoff: eodOnTimeCutoff,
           auto_publish_enabled: autoPublishEnabled,
           lunch_window_start: lunchStart,
@@ -334,59 +332,6 @@ export default function SettingsPage() {
       });
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleAddWingTimeSlot(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeWingCfg || wingSlotsBusy) return;
-    if (newSlotEnd <= newSlotStart) {
-      setWingSlotMsg({ type: "err", text: "End time must be strictly after Start time." });
-      return;
-    }
-    setWingSlotsBusy(true);
-    setWingSlotMsg(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message?: string }>("/ocs/wing-time-slots", {
-        method: "POST",
-        body: JSON.stringify({
-          campus_id: activeWingCfg.campus_id,
-          start_time: newSlotStart,
-          end_time: newSlotEnd,
-          label: newSlotLabel.trim() || null,
-        }),
-      });
-      setNewSlotLabel("");
-      setWingSlotMsg({ type: "ok", text: res.message || "Wing time slot added." });
-      await reloadWingConfig(activeWingCfg.campus_id);
-    } catch (err) {
-      setWingSlotMsg({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to add wing time slot.",
-      });
-    } finally {
-      setWingSlotsBusy(false);
-    }
-  }
-
-  async function handleDeleteWingTimeSlot(slotId: number) {
-    if (!activeWingCfg || wingSlotsBusy) return;
-    setWingSlotsBusy(true);
-    setWingSlotMsg(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message?: string }>(
-        `/ocs/wing-time-slots/${slotId}`,
-        { method: "DELETE" }
-      );
-      setWingSlotMsg({ type: "ok", text: res.message || "Wing time slot removed." });
-      await reloadWingConfig(activeWingCfg.campus_id);
-    } catch (err) {
-      setWingSlotMsg({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "Failed to remove wing time slot.",
-      });
-    } finally {
-      setWingSlotsBusy(false);
     }
   }
 
@@ -491,7 +436,7 @@ export default function SettingsPage() {
                     {dailyPublishTime} IST
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {autoPublishEnabled ? "Auto-dispatches all wings" : "Manual trigger only"}
+                    Scheduler due: <strong className="font-mono text-[#010440]">{schedulerSubmissionCutoff} IST</strong> (no lock)
                   </div>
                 </div>
 
@@ -530,15 +475,15 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          {/* Wing Slots & Lunch Configuration (Moved out of OCS into Settings) */}
+          {/* Wing Lunch Break Configuration (Period timings are entered directly in Add Slot) */}
           <div id="wing-slots" className="card-clean rounded-md bg-white overflow-hidden">
             <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-[#99A637]" />
-                Wing Slots &amp; Wing Lunch Break Configuration
+                Wing Lunch Break Window Configuration
               </div>
               <span className="text-[10px] text-[#CCD3D9]">
-                Each wing keeps independent class slots &amp; lunch breaks (never global)
+                Class period start/end timings are managed directly in Add Slot
               </span>
             </div>
 
@@ -561,7 +506,7 @@ export default function SettingsPage() {
                             : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                         }`}
                       >
-                        {wc.code} ({wc.time_slots.length} slots)
+                        {wc.code}
                       </button>
                     ))}
                   </div>
@@ -581,95 +526,7 @@ export default function SettingsPage() {
               )}
 
               {activeWingCfg && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {/* Standard Wing Time Slots */}
-                  <div className="p-3.5 rounded-md border border-slate-200 bg-[#F6F8FA]/50 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#010440]">
-                        {activeWingCfg.code} Standard Time Slots ({activeWingCfg.time_slots.length})
-                      </span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-slate-200 text-[#4B71BF]">
-                        Wing Only
-                      </span>
-                    </div>
-
-                    {activeWingCfg.time_slots.length === 0 ? (
-                      <div className="p-3 rounded-[4px] bg-white border border-dashed border-slate-200 text-slate-500 text-[11px]">
-                        No fixed periods added yet for {activeWingCfg.code}. Add your wing&apos;s period timings below.
-                      </div>
-                    ) : (
-                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                        {activeWingCfg.time_slots.map((wts) => (
-                          <div
-                            key={wts.id}
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] bg-white border border-slate-200"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-mono font-bold text-[#010440] tabular-nums">
-                                {wts.time_key}
-                              </span>
-                              {wts.label && (
-                                <span className="text-slate-600 truncate">· {wts.label}</span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              disabled={wingSlotsBusy}
-                              onClick={() => void handleDeleteWingTimeSlot(wts.id)}
-                              title="Remove time slot cleanly (keeps past schedule records intact)"
-                              className="p-1 rounded border border-slate-200 bg-[#F6F8FA] text-slate-500 hover:text-rose-700 hover:border-rose-300 btn-tactile disabled:opacity-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <form onSubmit={handleAddWingTimeSlot} className="pt-2 border-t border-slate-200 space-y-2">
-                      <div className="grid grid-cols-3 gap-2">
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Start</span>
-                          <input
-                            type="time"
-                            value={newSlotStart}
-                            onChange={(e) => setNewSlotStart(e.target.value)}
-                            required
-                            className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">End</span>
-                          <input
-                            type="time"
-                            value={newSlotEnd}
-                            onChange={(e) => setNewSlotEnd(e.target.value)}
-                            required
-                            className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Label</span>
-                          <input
-                            type="text"
-                            value={newSlotLabel}
-                            onChange={(e) => setNewSlotLabel(e.target.value)}
-                            placeholder="Slot 1"
-                            className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
-                          />
-                        </label>
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={wingSlotsBusy}
-                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add Time Slot to {activeWingCfg.code}
-                      </button>
-                    </form>
-                  </div>
-
+                <div className="max-w-xl">
                   {/* Wing Independent Lunch Window */}
                   <div className="p-3.5 rounded-md border border-amber-200 bg-amber-50/40 space-y-3 flex flex-col justify-between">
                     <div className="space-y-3">
@@ -749,7 +606,23 @@ export default function SettingsPage() {
 
                 <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs items-center">
                   <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <label className="space-y-1 block">
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Scheduler Submission Cutoff (IST)
+                        </span>
+                        <input
+                          type="time"
+                          value={schedulerSubmissionCutoff}
+                          onChange={(e) => setSchedulerSubmissionCutoff(e.target.value)}
+                          required
+                          className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                        />
+                        <span className="block text-[10px] text-slate-500">
+                          Previous-day deadline (no blocking cap). Tracks Early vs Late minutes for Academic Head report.
+                        </span>
+                      </label>
+
                       <label className="space-y-1 block">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                           Scheduled Notification Cutoff Time (IST)

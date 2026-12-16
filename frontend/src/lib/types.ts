@@ -1081,6 +1081,8 @@ export interface ReportsOverviewData {
     daily_dpr_compliance?: DailyDprComplianceReport;
     penalty_cl_ledger?: CaMonthlyOverview;
     dsp_tracking?: DspTrackingReport;
+    holiday_leave_report?: HolidayLeaveReport;
+    scheduler_submissions?: SchedulerSubmissionReport;
     governance_log: Array<{
       record_key: string;
       kind: "RESOLUTION" | "NOTICE";
@@ -1528,6 +1530,7 @@ export interface OperationalPolicySettings {
   daily_publish_time?: string;
   eod_on_time_cutoff?: string;
   auto_publish_enabled?: boolean;
+  scheduler_submission_cutoff?: string;
   penalty_points_per_half_cl?: number;
   penalty_cl_step?: number;
   penalty_carry_forward_enabled?: boolean;
@@ -2049,4 +2052,179 @@ export interface OcsMatrixLeaveAlerts {
   }>;
   uncovered_staff_leaves: UncoveredStaffLeaveItem[];
   covering_campus_ids: number[];
+}
+
+export type CalendarDayType = "HOLIDAY" | "VACATION" | "EXAM_DAY" | "EVENT" | "WORKING_OVERRIDE";
+export type CalendarAppliesTo = "ALL" | "STUDENTS_ONLY" | "TEACHERS" | "ALL_STAFF";
+
+export interface AcademicCalendarDayItem {
+  id: number;
+  calendar_date: string;
+  end_date: string;
+  group_uuid?: string | null;
+  campus_id: number | null;
+  campus_code: string;
+  campus_name?: string;
+  day_type: CalendarDayType;
+  title: string;
+  description?: string | null;
+  applies_to: CalendarAppliesTo;
+  is_half_day: boolean;
+  day_weight: number;
+  lock_schedule: boolean;
+  blocks_schedule: boolean;
+  is_active: boolean;
+  archived_at?: string | null;
+  created_by_name?: string | null;
+  preserved_ocs_slots: number;
+  preserved_dpr_tasks: number;
+}
+
+export interface HolidayLeaveStaffSummaryRow {
+  person_key: string;
+  name: string;
+  code: string;
+  role_label: string;
+  campus_id: number | null;
+  campus_code: string;
+  wing_holiday_days: number;
+  approved_leave_days: number;
+  cl_days: number;
+  sl_days: number;
+  el_days: number;
+  od_days: number;
+  other_leave_days: number;
+  half_days_count: number;
+  pending_leave_days: number;
+  rejected_leave_days: number;
+  leave_on_holiday_days: number;
+  total_days_off: number;
+  net_working_days: number;
+  covered_count: number;
+  uncovered_count: number;
+  leave_dates: string[];
+}
+
+export interface HolidayLeaveEntryRow {
+  id: number;
+  leave_date: string;
+  name: string;
+  code: string;
+  role_label: string;
+  campus_code: string;
+  leave_type: string;
+  leave_scope: string;
+  days_count: number;
+  status: string;
+  reason?: string | null;
+  on_holiday: boolean;
+  replacement_name?: string | null;
+  approved_by_name?: string | null;
+}
+
+export interface HolidayLeaveReport {
+  date_from: string;
+  date_to: string;
+  summary: {
+    total_calendar_days: number;
+    total_holiday_days: number;
+    exam_days_count: number;
+    event_days_count: number;
+    working_override_days_count: number;
+    net_working_days: number;
+    approved_leave_requests: number;
+    pending_leave_requests: number;
+    rejected_leave_requests: number;
+    total_personal_leave_days: number;
+    people_with_leaves_count: number;
+    preserved_ocs_slots: number;
+    preserved_dpr_tasks: number;
+  };
+  wing_breakdown: Array<{
+    campus_id: number;
+    campus_code: string;
+    campus_name: string;
+    holiday_days: number;
+    exam_days: number;
+    event_days: number;
+    working_overrides: number;
+    net_working_days: number;
+  }>;
+  calendar_days: AcademicCalendarDayItem[];
+  staff_summary: HolidayLeaveStaffSummaryRow[];
+  leave_entries: HolidayLeaveEntryRow[];
+  monthly_summary: Array<{
+    month: string;
+    label: string;
+    holiday_days: number;
+    exam_days: number;
+    personal_leave_days: number;
+  }>;
+}
+
+export interface SchedulerSubmissionDailyRow {
+  schedule_date: string;
+  campus_id: number;
+  campus_code: string;
+  campus_name: string;
+  deadline_ist: string;
+  submitted_at_ist: string;
+  scheduler_name: string;
+  slots_count: number;
+  status: "EARLY" | "ON_TIME" | "LATE" | "AUTO_ONLY" | "NOT_SUBMITTED" | "HOLIDAY_EXEMPT" | string;
+  variance_minutes: number | null;
+  variance_label: string;
+  post_cutoff_edits_count: number;
+}
+
+export interface SchedulerSubmissionWingRow {
+  campus_id: number;
+  campus_code: string;
+  campus_name: string;
+  expected: number;
+  early_count: number;
+  on_time_count: number;
+  late_count: number;
+  auto_only_count: number;
+  not_submitted_count: number;
+  holiday_exempt_count: number;
+  post_cutoff_edits: number;
+  avg_variance_minutes: number;
+  on_time_rate_pct: number;
+}
+
+export interface SchedulerSubmissionActorRow {
+  scheduler_name: string;
+  wings: string;
+  total_submissions: number;
+  early_count: number;
+  on_time_count: number;
+  late_count: number;
+  max_late_minutes: number;
+  earliest_minutes: number;
+  avg_variance_minutes: number;
+  on_time_rate_pct: number;
+}
+
+export interface SchedulerSubmissionReport {
+  date_from: string;
+  date_to: string;
+  cutoff_time: string;
+  cutoff_label: string;
+  no_cap_note: string;
+  summary: {
+    total_expected: number;
+    early_count: number;
+    on_time_count: number;
+    late_count: number;
+    auto_only_count: number;
+    not_submitted_count: number;
+    holiday_exempt_count: number;
+    post_cutoff_edits_count: number;
+    avg_variance_minutes: number;
+    on_time_rate_pct: number;
+  };
+  wing_summary: SchedulerSubmissionWingRow[];
+  scheduler_summary: SchedulerSubmissionActorRow[];
+  daily_rows: SchedulerSubmissionDailyRow[];
 }

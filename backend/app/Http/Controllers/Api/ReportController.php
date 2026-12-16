@@ -209,6 +209,10 @@ final class ReportController extends Controller
             'dsp_weekly_pace' => $this->flattenDspWeeklyForCsv($tables['dsp_tracking']['weekly_pace'] ?? []),
             'dsp_topic_drift' => $this->flattenDspTopicsForCsv($tables['dsp_tracking']['topics'] ?? []),
             'dsp_teacher_pace' => $this->flattenDspTeacherPaceForCsv($tables['dsp_tracking']['teacher_summary'] ?? []),
+            'holiday_register' => $this->flattenHolidayRegisterForCsv($tables['holiday_leave_report']['calendar_days'] ?? []),
+            'holiday_leave_summary', 'holidays_leaves' => $this->flattenHolidayLeaveSummaryForCsv($tables['holiday_leave_report']['staff_summary'] ?? []),
+            'scheduler_submissions' => $this->flattenSchedulerSubmissionsForCsv($tables['scheduler_submissions']['daily_rows'] ?? []),
+            'scheduler_wing_summary' => $this->flattenSchedulerWingSummaryForCsv($tables['scheduler_submissions']['wing_summary'] ?? []),
             'room_utilization', 'rooms' => array_map(
                 static fn (array $r): array => [
                     'campus_code' => $r['campus_code'],
@@ -689,6 +693,100 @@ final class ReportController extends Controller
             'mismatch_count' => $r['mismatch_count'] ?? 0,
             'extra_time_topics' => is_array($r['extra_topics'] ?? null) ? implode('; ', $r['extra_topics']) : '',
         ], $teacherRows);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $calendarRows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenHolidayRegisterForCsv(array $calendarRows): array
+    {
+        return array_map(static fn (array $d): array => [
+            'calendar_date' => $d['calendar_date'] ?? '',
+            'end_date' => $d['end_date'] ?? '',
+            'wing' => $d['campus_code'] ?? 'ALL WINGS',
+            'day_type' => $d['day_type'] ?? '',
+            'title' => $d['title'] ?? '',
+            'applies_to' => $d['applies_to'] ?? 'ALL',
+            'half_day' => ! empty($d['is_half_day']) ? 'YES' : 'NO',
+            'day_weight' => $d['day_weight'] ?? 0,
+            'schedule_locked' => ! empty($d['blocks_schedule']) ? 'LOCKED' : 'OPEN',
+            'preserved_ocs_slots' => $d['preserved_ocs_slots'] ?? 0,
+            'preserved_dpr_tasks' => $d['preserved_dpr_tasks'] ?? 0,
+            'status' => ! empty($d['is_active']) ? 'ACTIVE' : 'ARCHIVED',
+            'description' => $d['description'] ?? '',
+        ], $calendarRows);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $staffRows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenHolidayLeaveSummaryForCsv(array $staffRows): array
+    {
+        return array_map(static fn (array $r): array => [
+            'code' => $r['code'] ?? '',
+            'name' => $r['name'] ?? '',
+            'role' => $r['role_label'] ?? '',
+            'wing' => $r['campus_code'] ?? '—',
+            'wing_holiday_days' => $r['wing_holiday_days'] ?? 0,
+            'approved_leave_days' => $r['approved_leave_days'] ?? 0,
+            'cl_days' => $r['cl_days'] ?? 0,
+            'sl_days' => $r['sl_days'] ?? 0,
+            'el_days' => $r['el_days'] ?? 0,
+            'od_days' => $r['od_days'] ?? 0,
+            'other_leave_days' => $r['other_leave_days'] ?? 0,
+            'half_days' => $r['half_days_count'] ?? 0,
+            'pending_leave_days' => $r['pending_leave_days'] ?? 0,
+            'rejected_leave_days' => $r['rejected_leave_days'] ?? 0,
+            'total_days_off' => $r['total_days_off'] ?? 0,
+            'net_working_days' => $r['net_working_days'] ?? 0,
+            'covered_leaves' => $r['covered_count'] ?? 0,
+            'uncovered_leaves' => $r['uncovered_count'] ?? 0,
+            'leave_dates' => is_array($r['leave_dates'] ?? null) ? implode(', ', $r['leave_dates']) : '',
+        ], $staffRows);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenSchedulerSubmissionsForCsv(array $rows): array
+    {
+        return array_map(static fn (array $r): array => [
+            'schedule_date' => $r['schedule_date'] ?? '',
+            'wing' => $r['campus_code'] ?? '',
+            'deadline_ist' => $r['deadline_ist'] ?? '',
+            'submitted_at_ist' => $r['submitted_at_ist'] ?? '',
+            'scheduler_name' => $r['scheduler_name'] ?? '',
+            'slots_count' => $r['slots_count'] ?? 0,
+            'status' => $r['status'] ?? '',
+            'variance_minutes' => $r['variance_minutes'] ?? '',
+            'variance_label' => $r['variance_label'] ?? '',
+            'post_cutoff_edits' => $r['post_cutoff_edits_count'] ?? 0,
+        ], $rows);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenSchedulerWingSummaryForCsv(array $rows): array
+    {
+        return array_map(static fn (array $r): array => [
+            'wing' => $r['campus_code'] ?? '',
+            'wing_name' => $r['campus_name'] ?? '',
+            'expected_days' => $r['expected'] ?? 0,
+            'early_count' => $r['early_count'] ?? 0,
+            'on_time_count' => $r['on_time_count'] ?? 0,
+            'late_count' => $r['late_count'] ?? 0,
+            'auto_only_count' => $r['auto_only_count'] ?? 0,
+            'not_submitted_count' => $r['not_submitted_count'] ?? 0,
+            'holiday_exempt_count' => $r['holiday_exempt_count'] ?? 0,
+            'avg_variance_minutes' => $r['avg_variance_minutes'] ?? 0,
+            'on_time_rate_pct' => $r['on_time_rate_pct'] ?? 0,
+            'post_cutoff_edits' => $r['post_cutoff_edits'] ?? 0,
+        ], $rows);
     }
 
     private function isPureOversightUser(User $user): bool

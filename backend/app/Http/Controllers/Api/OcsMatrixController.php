@@ -554,9 +554,14 @@ final class OcsMatrixController extends Controller
             'covering_campus_ids' => $coveringCampusIds,
         ];
 
+        $calService = app(\App\Services\AcademicCalendarService::class);
+        $activeCalDay = $calService->activeDayOnDate($date, $leaveScopeCampus);
+        $serializedCalDay = $activeCalDay !== null ? $calService->serializeDay($activeCalDay) : null;
+
         return [
             'division' => $division,
             'schedule_date' => $date,
+            'calendar_day' => $serializedCalDay,
             'columns' => $columns,
             'time_rows' => $timeRows,
             'wing_time_slots' => $wingTimeSlots,
@@ -706,6 +711,15 @@ final class OcsMatrixController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Building/Room does not belong to the specified Campus.',
+            ], 422);
+        }
+
+        $holidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($data['schedule_date'], (int) $data['campus_id']);
+        if ($holidayCheck !== null && $holidayCheck->blocksSchedule()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$data['schedule_date']} is marked as {$holidayCheck->day_type} ({$holidayCheck->title}). Schedule changes are locked while existing schedules remain safely preserved. Turn off Lock Schedule or add a Working Override in Academic Calendar to proceed.",
             ], 422);
         }
 
@@ -893,6 +907,24 @@ final class OcsMatrixController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Building/Room does not belong to the specified Campus.',
+            ], 422);
+        }
+
+        $existingHolidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($slotDate, (int) $ocsSlot->campus_id);
+        if ($existingHolidayCheck !== null && $existingHolidayCheck->blocksSchedule()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$slotDate} is marked as {$existingHolidayCheck->day_type} ({$existingHolidayCheck->title}). Existing slots on this holiday cannot be changed while Lock Schedule is ON.",
+            ], 422);
+        }
+
+        $holidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($data['schedule_date'], (int) $data['campus_id']);
+        if ($holidayCheck !== null && $holidayCheck->blocksSchedule()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$data['schedule_date']} is marked as {$holidayCheck->day_type} ({$holidayCheck->title}). Schedule changes are locked while existing schedules remain safely preserved. Turn off Lock Schedule or add a Working Override in Academic Calendar to proceed.",
             ], 422);
         }
 
@@ -1144,6 +1176,16 @@ final class OcsMatrixController extends Controller
     {
         if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id)) {
             return $denied;
+        }
+
+        $slotDate = $ocsSlot->schedule_date->toDateString();
+        $holidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($slotDate, (int) $ocsSlot->campus_id);
+        if ($holidayCheck !== null && $holidayCheck->blocksSchedule()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$slotDate} is marked as {$holidayCheck->day_type} ({$holidayCheck->title}). Existing schedules on this holiday stay preserved and cannot be removed while Lock Schedule is ON.",
+            ], 422);
         }
 
         $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);

@@ -529,5 +529,156 @@
             </tbody>
         </table>
     @endif
+    @if(!empty($overview['tables']['holiday_leave_report']['calendar_days']) || !empty($overview['tables']['holiday_leave_report']['staff_summary']))
+        @php($hlr = $overview['tables']['holiday_leave_report'])
+        <h2>14. Academic Calendar — Holidays &amp; Staff Leave Summary</h2>
+        <p style="font-size:8px;color:#475569;margin:0 0 5px 0;">
+            Period: {{ $hlr['date_from'] }} to {{ $hlr['date_to'] }} |
+            Calendar Days: {{ $hlr['summary']['total_calendar_days'] ?? 0 }} |
+            Holidays/Vacations: {{ $hlr['summary']['total_holiday_days'] ?? 0 }}d |
+            Exams: {{ $hlr['summary']['exam_days_count'] ?? 0 }} |
+            Net Working Days: {{ $hlr['summary']['net_working_days'] ?? 0 }}d |
+            Approved Staff Leave Days: {{ $hlr['summary']['total_personal_leave_days'] ?? 0 }}d |
+            Preserved Slots on Holidays: {{ $hlr['summary']['preserved_ocs_slots'] ?? 0 }} OCS / {{ $hlr['summary']['preserved_dpr_tasks'] ?? 0 }} DPR
+        </p>
+        @if(!empty($hlr['calendar_days']))
+            <table class="data" style="margin-bottom:8px;">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Wing</th>
+                        <th>Type</th>
+                        <th>Title</th>
+                        <th>Applies To</th>
+                        <th>Weight</th>
+                        <th>Schedule Lock</th>
+                        <th>Preserved (OCS / DPR)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($hlr['calendar_days'] as $cd)
+                        <tr>
+                            <td>{{ $cd['calendar_date'] }}</td>
+                            <td>{{ $cd['campus_code'] }}</td>
+                            <td>{{ $cd['day_type'] }}</td>
+                            <td><strong>{{ $cd['title'] }}</strong></td>
+                            <td>{{ $cd['applies_to'] }}</td>
+                            <td>{{ $cd['day_weight'] }}d</td>
+                            <td>{{ !empty($cd['blocks_schedule']) ? 'LOCKED' : 'OPEN' }}</td>
+                            <td>{{ $cd['preserved_ocs_slots'] }} / {{ $cd['preserved_dpr_tasks'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+        @if(!empty($hlr['staff_summary']))
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Staff / Teacher</th>
+                        <th>Role · Wing</th>
+                        <th>Wing Holidays</th>
+                        <th>Approved Leaves</th>
+                        <th>CL / SL / EL / OD</th>
+                        <th>Pending</th>
+                        <th>Total Off</th>
+                        <th>Net Working</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($hlr['staff_summary'] as $ps)
+                        <tr>
+                            <td><strong>{{ $ps['code'] }}</strong> · {{ $ps['name'] }}</td>
+                            <td>{{ $ps['role_label'] }} · {{ $ps['campus_code'] }}</td>
+                            <td>{{ $ps['wing_holiday_days'] }}d</td>
+                            <td>{{ $ps['approved_leave_days'] }}d</td>
+                            <td>{{ $ps['cl_days'] }} / {{ $ps['sl_days'] }} / {{ $ps['el_days'] }} / {{ $ps['od_days'] }}</td>
+                            <td>{{ $ps['pending_leave_days'] }}d</td>
+                            <td><strong>{{ $ps['total_days_off'] }}d</strong></td>
+                            <td>{{ $ps['net_working_days'] }}d</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    @endif
+    @if(!empty($overview['tables']['scheduler_submissions']['daily_rows']) || !empty($overview['tables']['scheduler_submissions']['wing_summary']))
+        @php($ssr = $overview['tables']['scheduler_submissions'])
+        <h2>15. Scheduler Submission Punctuality Report (All Wings — Cutoff {{ $ssr['cutoff_label'] ?? '' }})</h2>
+        <p style="font-size:8px;color:#475569;margin:0 0 5px 0;">
+            Expected: {{ $ssr['summary']['total_expected'] ?? 0 }} |
+            Early: {{ $ssr['summary']['early_count'] ?? 0 }} |
+            On Time: {{ $ssr['summary']['on_time_count'] ?? 0 }} |
+            Late: {{ $ssr['summary']['late_count'] ?? 0 }} |
+            Auto-Only: {{ $ssr['summary']['auto_only_count'] ?? 0 }} |
+            Not Submitted: {{ $ssr['summary']['not_submitted_count'] ?? 0 }} |
+            Holiday Exempt: {{ $ssr['summary']['holiday_exempt_count'] ?? 0 }} |
+            On-Time Rate: {{ $ssr['summary']['on_time_rate_pct'] ?? 0 }}%
+        </p>
+        @if(!empty($ssr['wing_summary']))
+            <table class="data" style="margin-bottom:8px;">
+                <thead>
+                    <tr>
+                        <th>Wing</th>
+                        <th>Expected</th>
+                        <th>Early</th>
+                        <th>On Time</th>
+                        <th>Late</th>
+                        <th>Auto-Only</th>
+                        <th>Not Sub.</th>
+                        <th>Avg Var</th>
+                        <th>On-Time %</th>
+                        <th>Post-Edits</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($ssr['wing_summary'] as $ws)
+                        <tr>
+                            <td><strong>{{ $ws['campus_code'] }}</strong> · {{ $ws['campus_name'] }}</td>
+                            <td>{{ $ws['expected'] }}</td>
+                            <td>{{ $ws['early_count'] }}</td>
+                            <td>{{ $ws['on_time_count'] }}</td>
+                            <td>{{ $ws['late_count'] }}</td>
+                            <td>{{ $ws['auto_only_count'] }}</td>
+                            <td>{{ $ws['not_submitted_count'] }}</td>
+                            <td>{{ $ws['avg_variance_minutes'] > 0 ? '+'.$ws['avg_variance_minutes'].'m' : $ws['avg_variance_minutes'].'m' }}</td>
+                            <td>{{ $ws['on_time_rate_pct'] }}%</td>
+                            <td>{{ $ws['post_cutoff_edits'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+        @if(!empty($ssr['daily_rows']))
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Wing</th>
+                        <th>Deadline</th>
+                        <th>Submitted At</th>
+                        <th>Scheduler</th>
+                        <th>Slots</th>
+                        <th>Status</th>
+                        <th>Early / Late</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach(array_slice($ssr['daily_rows'], 0, 120) as $dr)
+                        <tr>
+                            <td>{{ $dr['schedule_date'] }}</td>
+                            <td><strong>{{ $dr['campus_code'] }}</strong></td>
+                            <td>{{ $dr['deadline_ist'] }}</td>
+                            <td>{{ $dr['submitted_at_ist'] }}</td>
+                            <td>{{ $dr['scheduler_name'] }}</td>
+                            <td>{{ $dr['slots_count'] }}</td>
+                            <td>{{ $dr['status'] }}</td>
+                            <td>{{ $dr['variance_label'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    @endif
 </body>
 </html>

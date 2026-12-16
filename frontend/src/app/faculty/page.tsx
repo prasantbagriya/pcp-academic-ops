@@ -488,9 +488,10 @@ export default function FacultyDprPage() {
                       })()}
                       {dpr.faculty.legacy_name_variants &&
                         dpr.faculty.legacy_name_variants.length > 1 && (
-                          <span className="text-[#4B71BF]">
-                            · Unified sheet names: {dpr.faculty.legacy_name_variants.join(" / ")}
-                          </span>
+                          <InfoHint
+                            label="Merged Excel sheet spellings"
+                            text={`Alag-alag Excel sheets me is teacher ki slight spelling differences aayi thi (${dpr.faculty.legacy_name_variants.join(" / ")}). System ne sabko ek hi teacher (${dpr.faculty.faculty_code}) me merge rakha hai.`}
+                          />
                         )}
                     </div>
                     {visEditing && (

@@ -267,13 +267,16 @@ Route::prefix('v1')->group(function (): void {
 
         // Academic Governance Hub: DSP Plans, Negative Penalty Ledger, Leaves & Floor Coverage, Scheduler Compliance, Birthdays
         Route::prefix('governance')->group(function (): void {
+            Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management,teacher_portal,floor_manager,building_incharge,ca_accounts')->group(function (): void {
+                Route::get('/calendar-days', [GovernanceController::class, 'indexCalendarDays']);
+                Route::get('/calendar-days/summary', [GovernanceController::class, 'calendarSummary']);
+            });
             Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management')->group(function (): void {
                 Route::get('/dsp', [GovernanceController::class, 'indexDsp']);
                 Route::get('/dsp/schedule-preview', [GovernanceController::class, 'dspSchedulePreview']);
                 Route::get('/dsp/adherence', [GovernanceController::class, 'dspAdherence']);
                 Route::get('/dsp/tracking', [GovernanceController::class, 'dspTracking']);
                 Route::get('/dsp-change-requests', [GovernanceController::class, 'indexDspChangeRequests']);
-                Route::get('/calendar-days', [GovernanceController::class, 'indexCalendarDays']);
             });
             Route::middleware('perm:ocs_scheduler,user_access_management')->group(function (): void {
                 Route::post('/dsp', [GovernanceController::class, 'storeDsp']);
@@ -282,6 +285,9 @@ Route::prefix('v1')->group(function (): void {
                 Route::post('/dsp/{plan}/recompute', [GovernanceController::class, 'recomputeDsp']);
                 Route::post('/dsp-change-requests/{changeRequest}/review', [GovernanceController::class, 'reviewDspChangeRequest']);
                 Route::post('/calendar-days', [GovernanceController::class, 'storeCalendarDay']);
+                Route::put('/calendar-days/{calendarDay}', [GovernanceController::class, 'updateCalendarDay']);
+                Route::post('/calendar-days/{calendarDay}/archive', [GovernanceController::class, 'archiveCalendarDay']);
+                Route::post('/calendar-days/{calendarDay}/restore', [GovernanceController::class, 'restoreCalendarDay']);
                 Route::delete('/calendar-days/{calendarDay}', [GovernanceController::class, 'destroyCalendarDay']);
             });
 

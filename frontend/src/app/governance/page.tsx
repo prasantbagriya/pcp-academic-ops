@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { DspPlanDrawer } from "@/components/DspPlanDrawer";
+import { FlatSelect } from "@/components/FlatSelect";
 import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest, downloadClNoticePdf } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
@@ -177,6 +179,9 @@ interface ComplianceLogItem {
   schedule_date: string;
   cutoff_time: string;
   event_type: string;
+  submission_status?: string | null;
+  variance_minutes?: number | null;
+  submitted_at_ist?: string | null;
   actor_name?: string | null;
   details?: string | null;
   occurred_at: string;
@@ -256,9 +261,16 @@ export default function GovernancePage() {
   const [monthlyLedgers, setMonthlyLedgers] = useState<MonthlyLedgerItem[]>([]);
   const [penFacultyId, setPenFacultyId] = useState<number>(0);
   const [penRuleId, setPenRuleId] = useState<number>(0);
+  const [penPointsOverride, setPenPointsOverride] = useState<string>("");
   const [penQty, setPenQty] = useState("1");
   const [penDate, setPenDate] = useState(todayIst);
   const [penReason, setPenReason] = useState("");
+  const [showRuleEditor, setShowRuleEditor] = useState(false);
+  const [ruleDrafts, setRuleDrafts] = useState<Record<number, { name: string; category: string; default_points: number; is_active: boolean }>>({});
+  const [newRuleCode, setNewRuleCode] = useState("");
+  const [newRuleName, setNewRuleName] = useState("");
+  const [newRuleCategory, setNewRuleCategory] = useState("ACADEMIC");
+  const [newRulePoints, setNewRulePoints] = useState("2");
   const [dispatchNotices, setDispatchNotices] = useState(false);
 
   // Leaves & Coverage state
@@ -475,12 +487,14 @@ export default function GovernancePage() {
           faculty_id: penFacultyId,
           penalty_rule_id: penRuleId,
           quantity: Number(penQty || 1),
+          points_override: penPointsOverride.trim() !== "" ? Number(penPointsOverride) : undefined,
           entry_date: penDate,
           reason: penReason || null,
         }),
       });
       setPenReason("");
       setPenQty("1");
+      setPenPointsOverride("");
       setBanner({ type: "ok", text: res.message || "Fault point recorded." });
       await loadActiveTab();
     } catch (err) {
@@ -1049,8 +1063,14 @@ export default function GovernancePage() {
 
               {/* Academic Calendar (Holidays & Exam Days) */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                  Academic Calendar — Holidays &amp; Exam Days ({calendarDays.length})
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>Academic Calendar — Holidays &amp; Exam Days ({calendarDays.length})</span>
+                  <Link
+                    href="/calendar"
+                    className="text-[11px] font-semibold text-amber-200 hover:text-white underline whitespace-nowrap"
+                  >
+                    Manage Full Calendar &amp; Report →
+                  </Link>
                 </div>
                 <div className="p-3 space-y-2.5 text-xs">
                   {canCreateDsp && (
@@ -1124,14 +1144,15 @@ export default function GovernancePage() {
                           <button
                             type="button"
                             onClick={async () => {
-                              await apiRequest(`/governance/calendar-days/${cd.id}`, {
-                                method: "DELETE",
+                              await apiRequest(`/governance/calendar-days/${cd.id}/archive`, {
+                                method: "POST",
                               });
+                              setBanner({ type: "ok", text: "Calendar day archived safely (schedules preserved)." });
                               await loadActiveTab();
                             }}
-                            className="text-rose-600 hover:underline text-[10px] font-semibold"
+                            className="text-amber-700 hover:underline text-[10px] font-semibold"
                           >
-                            Remove
+                            Archive
                           </button>
                         )}
                       </div>
@@ -1147,78 +1168,146 @@ export default function GovernancePage() {
         {tab === "penalties" && canManagePenalties && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <form onSubmit={handleRecordPenalty} className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                  Record Negative Fault Point (AH / Super Admin Only)
+              <form onSubmit={handleRecordPenalty} className="card-clean rounded-md bg-white overflow-visible">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2 rounded-t-md">
+                  <span>Record Negative Fault Point (AH / Super Admin Only)</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !showRuleEditor;
+                      setShowRuleEditor(next);
+                      if (next) {
+                        const drafts: Record<number, { name: string; category: string; default_points: number; is_active: boolean }> = {};
+                        for (const r of penaltyRules) {
+                          drafts[r.id] = {
+                            name: r.name,
+                            category: r.category,
+                            default_points: r.default_points,
+                            is_active: r.is_active,
+                          };
+                        }
+                        setRuleDrafts(drafts);
+                      }
+                    }}
+                    className="text-[11px] font-semibold text-amber-200 hover:text-white underline whitespace-nowrap"
+                  >
+                    {showRuleEditor ? "Hide Rule Editor" : `Edit Point Rules (${penaltyRules.length})`}
+                  </button>
                 </div>
                 <div className="p-4 space-y-3 text-xs">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Faculty</span>
-                      <select
-                        required
-                        value={penFacultyId}
-                        onChange={(e) => setPenFacultyId(Number(e.target.value))}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                      >
-                        <option value={0}>Select faculty...</option>
-                        {(meta?.faculty || []).map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.faculty_code} — {f.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Fault Rule</span>
-                      <select
-                        required
-                        value={penRuleId}
-                        onChange={(e) => setPenRuleId(Number(e.target.value))}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                      >
-                        {penaltyRules.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name} (+{r.default_points} pt)
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Date</span>
-                      <input
-                        type="date"
-                        required
-                        value={penDate}
-                        onChange={(e) => setPenDate(e.target.value)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Quantity</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={penQty}
-                        onChange={(e) => setPenQty(e.target.value)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                      />
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    value={penReason}
-                    onChange={(e) => setPenReason(e.target.value)}
-                    placeholder="Reason / remarks (e.g. 2 paper correction errors)"
-                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
-                  >
-                    Record Fault Point
-                  </button>
+                  {(() => {
+                    const activeRule = penaltyRules.find((r) => r.id === penRuleId);
+                    const effUnitPts =
+                      penPointsOverride.trim() !== ""
+                        ? Math.max(1, Number(penPointsOverride) || 1)
+                        : activeRule?.default_points || 0;
+                    const totalPts = effUnitPts * Math.max(1, Number(penQty) || 1);
+                    const facOptions = (meta?.faculty || []).map((f) => ({
+                      value: String(f.id),
+                      code: f.faculty_code,
+                      label: f.name,
+                      sublabel: f.subject || undefined,
+                    }));
+                    const ruleOptions = penaltyRules
+                      .filter((r) => r.is_active || r.id === penRuleId)
+                      .map((r) => ({
+                        value: String(r.id),
+                        code: `+${r.default_points}pt`,
+                        label: r.name,
+                        sublabel: `${r.category}${r.is_automated ? " · AUTO" : " · MANUAL"}`,
+                      }));
+                    return (
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Faculty</span>
+                            <FlatSelect
+                              value={penFacultyId ? String(penFacultyId) : ""}
+                              options={facOptions}
+                              placeholder="Select faculty..."
+                              searchPlaceholder="Search teacher code / name..."
+                              searchable
+                              required
+                              onChange={(val) => setPenFacultyId(Number(val) || 0)}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Fault Rule</span>
+                            <FlatSelect
+                              value={penRuleId ? String(penRuleId) : ""}
+                              options={ruleOptions}
+                              placeholder="Select fault rule..."
+                              searchPlaceholder="Search fault rule..."
+                              searchable
+                              required
+                              onChange={(val) => {
+                                const id = Number(val) || 0;
+                                setPenRuleId(id);
+                                const found = penaltyRules.find((r) => r.id === id);
+                                setPenPointsOverride(found ? String(found.default_points) : "");
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Date</span>
+                            <input
+                              type="date"
+                              required
+                              value={penDate}
+                              onChange={(e) => setPenDate(e.target.value)}
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Quantity</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={100}
+                              value={penQty}
+                              onChange={(e) => setPenQty(e.target.value)}
+                              className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                              Points / Unit (Custom)
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={50}
+                              value={penPointsOverride}
+                              placeholder={activeRule ? String(activeRule.default_points) : "2"}
+                              onChange={(e) => setPenPointsOverride(e.target.value)}
+                              className="w-full px-2 py-1.5 border border-[#3B4FBF]/50 rounded-[4px] bg-white font-mono font-bold text-[#010440]"
+                            />
+                          </label>
+                        </div>
+                        <input
+                          type="text"
+                          value={penReason}
+                          onChange={(e) => setPenReason(e.target.value)}
+                          placeholder="Reason / remarks (e.g. 2 paper correction errors)"
+                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                        />
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[11px] text-slate-600 tabular-nums">
+                            Total to record:{" "}
+                            <strong className="font-mono text-rose-700">+{totalPts} pt</strong>
+                          </span>
+                          <button
+                            type="submit"
+                            className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                          >
+                            Record Fault Point
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               </form>
 
@@ -1266,6 +1355,200 @@ export default function GovernancePage() {
                 </div>
               </div>
             </div>
+
+            {showRuleEditor && (
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>Fault / Credit Point Rules Editor (Auto Late Rules + Manual AH Rules)</span>
+                  <span className="text-[10px] text-[#CCD3D9]">
+                    Changes apply live to future auto-late &amp; manual entries
+                  </span>
+                </div>
+                <div className="overflow-x-auto ocs-scroll">
+                  <table className="w-full text-xs text-left tabular-nums">
+                    <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[10px] uppercase text-[#4B71BF]">
+                      <tr>
+                        <th className="px-3 py-2">Code</th>
+                        <th className="px-3 py-2">Rule Name</th>
+                        <th className="px-3 py-2">Category</th>
+                        <th className="px-3 py-2">Type</th>
+                        <th className="px-3 py-2">Points</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2 text-right">Save</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {penaltyRules.map((r) => {
+                        const d = ruleDrafts[r.id] || {
+                          name: r.name,
+                          category: r.category,
+                          default_points: r.default_points,
+                          is_active: r.is_active,
+                        };
+                        return (
+                          <tr key={r.id}>
+                            <td className="px-3 py-2 font-mono font-bold text-[#010440] whitespace-nowrap">{r.code}</td>
+                            <td className="px-3 py-2 min-w-[180px]">
+                              <input
+                                type="text"
+                                value={d.name}
+                                onChange={(e) =>
+                                  setRuleDrafts((prev) => ({
+                                    ...prev,
+                                    [r.id]: { ...d, name: e.target.value },
+                                  }))
+                                }
+                                className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                              />
+                            </td>
+                            <td className="px-3 py-2">
+                              <select
+                                value={d.category}
+                                onChange={(e) =>
+                                  setRuleDrafts((prev) => ({
+                                    ...prev,
+                                    [r.id]: { ...d, category: e.target.value },
+                                  }))
+                                }
+                                className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                              >
+                                {["PUNCTUALITY", "DISCIPLINE", "ACADEMIC", "DUTY", "OTHER"].map((c) => (
+                                  <option key={c} value={c}>
+                                    {c}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-[10px] font-bold">
+                              {r.is_automated ? "AUTO" : "MANUAL_AH"}
+                            </td>
+                            <td className="px-3 py-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={50}
+                                value={d.default_points}
+                                onChange={(e) =>
+                                  setRuleDrafts((prev) => ({
+                                    ...prev,
+                                    [r.id]: { ...d, default_points: Math.max(1, Math.min(50, Number(e.target.value) || 1)) },
+                                  }))
+                                }
+                                className="w-16 px-2 py-1 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                              />
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <label className="inline-flex items-center gap-1 cursor-pointer text-[11px]">
+                                <input
+                                  type="checkbox"
+                                  checked={d.is_active}
+                                  onChange={(e) =>
+                                    setRuleDrafts((prev) => ({
+                                      ...prev,
+                                      [r.id]: { ...d, is_active: e.target.checked },
+                                    }))
+                                  }
+                                />
+                                {d.is_active ? "Active" : "Paused"}
+                              </label>
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await apiRequest(`/governance/penalty-rules/${r.id}`, {
+                                      method: "PUT",
+                                      body: JSON.stringify(d),
+                                    });
+                                    setBanner({ type: "ok", text: `Updated rule '${r.code}' (${d.default_points} pt).` });
+                                    await loadActiveTab();
+                                  } catch (err) {
+                                    setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Update failed." });
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] text-white text-[11px] font-semibold hover:bg-[#010440]"
+                              >
+                                Save
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newRuleCode.trim() || !newRuleName.trim()) return;
+                    try {
+                      await apiRequest("/governance/penalty-rules", {
+                        method: "POST",
+                        body: JSON.stringify({
+                          code: newRuleCode.trim().toUpperCase(),
+                          name: newRuleName.trim(),
+                          category: newRuleCategory,
+                          default_points: Math.max(1, Math.min(50, Number(newRulePoints) || 2)),
+                        }),
+                      });
+                      setNewRuleCode("");
+                      setNewRuleName("");
+                      setNewRulePoints("2");
+                      setBanner({ type: "ok", text: "New custom fault rule added." });
+                      await loadActiveTab();
+                    } catch (err) {
+                      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to add rule." });
+                    }
+                  }}
+                  className="p-3 bg-[#F6F8FA] border-t border-slate-200 grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={newRuleCode}
+                    onChange={(e) => setNewRuleCode(e.target.value)}
+                    placeholder="CODE (e.g. DRESS_CODE)"
+                    className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono uppercase"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={newRuleName}
+                    onChange={(e) => setNewRuleName(e.target.value)}
+                    placeholder="Rule Name"
+                    className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white sm:col-span-2"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={newRuleCategory}
+                      onChange={(e) => setNewRuleCategory(e.target.value)}
+                      className="flex-1 px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                    >
+                      {["ACADEMIC", "DISCIPLINE", "PUNCTUALITY", "DUTY", "OTHER"].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={newRulePoints}
+                      onChange={(e) => setNewRulePoints(e.target.value)}
+                      className="w-14 px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-[4px] bg-[#010440] text-white font-semibold hover:bg-[#3B4FBF]"
+                  >
+                    + Add Rule
+                  </button>
+                </form>
+              </div>
+            )}
 
             {monthlyLedgers.length > 0 && (
               <div className="card-clean rounded-md bg-white overflow-hidden">
@@ -1945,10 +2228,13 @@ export default function GovernancePage() {
         {/* TAB 4: SCHEDULER COMPLIANCE */}
         {tab === "compliance" && (
           <div className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-              Scheduler Publish Compliance &amp; Post-Cutoff Audit ({complianceLogs.length})
+            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <span>Scheduler Publish Compliance &amp; Post-Cutoff Audit ({complianceLogs.length})</span>
+              <Link href="/reports" className="text-[11px] font-semibold text-amber-200 hover:text-white underline whitespace-nowrap">
+                Full All-Wings Early / Late Report →
+              </Link>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto ocs-scroll">
               <table className="w-full text-xs text-left tabular-nums">
                 <thead className="bg-[#F6F8FA] border-b border-slate-200">
                   <tr>
@@ -1956,6 +2242,7 @@ export default function GovernancePage() {
                     <th className="px-3 py-2">Schedule Date</th>
                     <th className="px-3 py-2">Event</th>
                     <th className="px-3 py-2">Cutoff</th>
+                    <th className="px-3 py-2">Early / Late</th>
                     <th className="px-3 py-2">Details</th>
                     <th className="px-3 py-2">Timestamp</th>
                   </tr>
@@ -1970,22 +2257,31 @@ export default function GovernancePage() {
                           className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                             log.event_type === "MISSED_CUTOFF"
                               ? "bg-rose-50 border-rose-200 text-rose-800"
-                              : log.event_type === "PUBLISHED_ON_TIME"
+                              : log.submission_status === "EARLY" || log.event_type === "PUBLISHED_ON_TIME"
                               ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                               : "bg-amber-50 border-amber-200 text-amber-900"
                           }`}
                         >
-                          {log.event_type}
+                          {log.submission_status || log.event_type}
                         </span>
                       </td>
                       <td className="px-3 py-2 font-mono">{log.cutoff_time}</td>
+                      <td className="px-3 py-2 font-mono text-[11px] font-semibold">
+                        {log.variance_minutes === null || log.variance_minutes === undefined
+                          ? "—"
+                          : log.variance_minutes < 0
+                          ? `${Math.abs(log.variance_minutes)}m Early`
+                          : log.variance_minutes === 0
+                          ? "Exact"
+                          : `+${log.variance_minutes}m Late`}
+                      </td>
                       <td className="px-3 py-2 text-slate-600">{log.details}</td>
-                      <td className="px-3 py-2 font-mono text-[11px]">{log.occurred_at}</td>
+                      <td className="px-3 py-2 font-mono text-[11px]">{log.submitted_at_ist || log.occurred_at}</td>
                     </tr>
                   ))}
                   {complianceLogs.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
+                      <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
                         No publish compliance logs recorded yet.
                       </td>
                     </tr>

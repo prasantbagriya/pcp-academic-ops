@@ -32,6 +32,7 @@ final class DspTrackingEngineService
         'NO_SUBSTITUTE' => 'No substitute arranged',
         'HOLIDAY_SHIFT' => 'Holiday / exam day shift',
         'CLASS_CANCELLED' => 'Class cancelled / admin event',
+        'UNSPECIFIED_PENDING_REASON' => 'Delay reason pending (required by policy)',
         'OTHER' => 'Other operational reason',
     ];
 
@@ -56,21 +57,31 @@ final class DspTrackingEngineService
 
         $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
         $shiftHolidays = (bool) ($policy?->dsp_auto_shift_holiday ?? true);
+        $shiftLeaves = (bool) ($policy?->dsp_auto_shift_leave ?? true);
         $hasNewCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
 
         $holidayDates = [];
         if ($shiftHolidays && Schema::hasTable('academic_calendar_days')) {
-            $holidayDates = AcademicCalendarDay::query()
-                ->where(function ($q) use ($plan): void {
-                    $q->whereNull('campus_id')->orWhere('campus_id', $plan->campus_id);
+            $holidayDates = app(AcademicCalendarService::class)
+                ->holidayWeightsMap(null, null, $plan->campus_id ? (int) $plan->campus_id : null, true);
+        }
+
+        // Skip owner teacher's full-day approved leaves when policy toggle `dsp_auto_shift_leave` is ON
+        $ownerLeaveDates = [];
+        if ($shiftLeaves && $hasPlanCols && $plan->owner_faculty_id && Schema::hasTable('faculty_leaves')) {
+            $ownerLeaveDates = FacultyLeave::query()
+                ->where('faculty_id', $plan->owner_faculty_id)
+                ->where('status', 'APPROVED')
+                ->where(function ($q): void {
+                    $q->whereNull('leave_scope')->orWhere('leave_scope', 'FULL_DAY');
                 })
-                ->whereIn('day_type', ['HOLIDAY', 'EXAM_DAY', 'EVENT'])
-                ->get(['calendar_date'])
-                ->map(static fn ($d): string => $d->calendar_date->toDateString())
+                ->get(['leave_date'])
+                ->map(static fn ($lv): string => $lv->leave_date->toDateString())
                 ->flip()
                 ->all();
         }
+        $skipDates = $holidayDates + $ownerLeaveDates;
 
         $startStr = $plan->start_date->toDateString();
         $actualSlotDates = FacultyDprTask::query()
@@ -84,7 +95,7 @@ final class DspTrackingEngineService
             ->orderBy('start_time')
             ->get(['schedule_date'])
             ->map(static fn ($t): string => $t->schedule_date->toDateString())
-            ->reject(static fn (string $d): bool => isset($holidayDates[$d]))
+            ->reject(static fn (string $d): bool => isset($skipDates[$d]))
             ->values()
             ->all();
 
@@ -105,7 +116,7 @@ final class DspTrackingEngineService
         $guard = 0;
         while (count($sessionDates) < max(1, $totalSessionsNeeded) && $guard < 730) {
             $dStr = $cursor->toDateString();
-            if (! $cursor->isSunday() && ! isset($holidayDates[$dStr])) {
+            if (! $cursor->isSunday() && ! isset($skipDates[$dStr])) {
                 $sessionDates[] = $dStr;
             }
             $cursor->addDay();
@@ -394,6 +405,11 @@ final class DspTrackingEngineService
         $delayReasonCode = isset($checkin['delay_reason_code']) && trim((string) $checkin['delay_reason_code']) !== ''
             ? strtoupper(trim((string) $checkin['delay_reason_code']))
             : null;
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $requireReason = (bool) ($policy?->dsp_require_delay_reason ?? true);
+        if ($requireReason && $delayReasonCode === null && in_array($outcome, ['PARTIAL', 'CONTINUED', 'NOT_TAKEN'], true)) {
+            $delayReasonCode = 'UNSPECIFIED_PENDING_REASON';
+        }
         $remainingSubtopic = isset($checkin['remaining_subtopic']) && trim((string) $checkin['remaining_subtopic']) !== ''
             ? substr(trim((string) $checkin['remaining_subtopic']), 0, 255)
             : null;
@@ -658,6 +674,14 @@ final class DspTrackingEngineService
                 'delay_reasons' => self::DELAY_REASONS,
             ];
         }
+
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $slipAlertLecs = max(1, (int) ($policy?->dsp_slip_alert_lectures ?? 2));
+        $slipAlertDays = max(1, (int) ($policy?->dsp_slip_alert_days ?? 2));
+        $requireDelayReason = (bool) ($policy?->dsp_require_delay_reason ?? true);
+        $autoShiftHoliday = (bool) ($policy?->dsp_auto_shift_holiday ?? true);
+        $autoShiftLeave = (bool) ($policy?->dsp_auto_shift_leave ?? true);
+        $penalizeUnexcusedLag = (bool) ($policy?->dsp_penalize_unexcused_lag ?? false);
 
         $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
         $hasNewCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
@@ -971,6 +995,11 @@ final class DspTrackingEngineService
 
             $totalLecs = $plan->lectures->count();
             $lagLecs = max(0, $planDueCount - $planCompleted);
+            $alertTriggered = ($lagLecs >= $slipAlertLecs) || ($planMaxDelay >= $slipAlertDays);
+            $excusedReasons = ['TEACHER_LEAVE', 'HOLIDAY_SHIFT', 'CLASS_CANCELLED', 'TEST_PREP'];
+            $hasUnexcusedLag = $penalizeUnexcusedLag && $alertTriggered && $plan->lectures->contains(
+                static fn ($l): bool => $l->delay_reason_code === null || ! in_array($l->delay_reason_code, $excusedReasons, true)
+            );
             $planStatus = $planCompleted >= $totalLecs && $totalLecs > 0
                 ? 'COMPLETED'
                 : ($lagLecs === 0 && $planMaxDelay <= 0 ? 'ON_TRACK' : 'BEHIND');
@@ -991,6 +1020,8 @@ final class DspTrackingEngineService
                 'completion_pct' => $totalLecs > 0 ? round(($planCompleted / $totalLecs) * 100, 1) : 0.0,
                 'lag_lectures' => $lagLecs,
                 'max_delay_days' => $planMaxDelay,
+                'alert_triggered' => $alertTriggered,
+                'unexcused_lag_flag' => $hasUnexcusedLag,
                 'planned_minutes' => $planPlannedMins,
                 'actual_minutes' => $planActualMins,
                 'status' => $planStatus,
@@ -1040,7 +1071,17 @@ final class DspTrackingEngineService
                 'time_variance_minutes' => $totActualMin - $totPlannedMin,
                 'mismatch_count' => count(array_filter($mismatchRows, static fn (array $r): bool => ($r['flag_type'] ?? 'DPR_MISMATCH') === 'DPR_MISMATCH')),
                 'flagged_count' => count($mismatchRows),
+                'alert_plans_count' => $colPlans->where('alert_triggered', true)->count(),
+                'unexcused_lag_plans_count' => $colPlans->where('unexcused_lag_flag', true)->count(),
                 'pending_change_requests_count' => $pendingCr,
+            ],
+            'policy' => [
+                'dsp_slip_alert_lectures' => $slipAlertLecs,
+                'dsp_slip_alert_days' => $slipAlertDays,
+                'dsp_require_delay_reason' => $requireDelayReason,
+                'dsp_auto_shift_holiday' => $autoShiftHoliday,
+                'dsp_auto_shift_leave' => $autoShiftLeave,
+                'dsp_penalize_unexcused_lag' => $penalizeUnexcusedLag,
             ],
             'plans' => $planCards,
             'weekly_pace' => $weeklyRows,

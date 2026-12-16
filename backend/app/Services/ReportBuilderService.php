@@ -191,7 +191,23 @@ final class ReportBuilderService
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
         $batchRows = $this->buildBatchSummaryRows($reportableTasks);
         $batchPlannedVsTaken = $this->buildBatchPlannedVsTakenReport($reportableTasks, $campusId, $dateFrom, $dateTo, $effectiveScope);
-        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId);
+        $dailyDprCompliance = $this->buildDailyDprComplianceReport($reportableTasks, $faculties, $approvedLeaves, $dateFrom, $dateTo, $effectiveScope, $facultyId, $campusId);
+        $holidayLeaveReport = app(AcademicCalendarService::class)->buildHolidayAndLeaveReport(
+            dateFrom: $dateFrom,
+            dateTo: $dateTo,
+            campusId: $campusId,
+            facultyId: $facultyId,
+            viewer: $viewer,
+            effectiveScope: $effectiveScope,
+            preloadedLeaves: $allLeavesInRange,
+            preloadedFaculties: $faculties,
+        );
+        $schedulerSubmissions = app(SchedulerSubmissionReportService::class)->buildReport(
+            dateFrom: $dateFrom,
+            dateTo: $dateTo,
+            campusId: $campusId,
+            viewer: $viewer,
+        );
         $penaltyClLedger = app(PenaltyLedgerService::class)->buildCaOverview(
             billingMonth: substr($dateTo, 0, 7),
             campusId: $campusId,
@@ -300,6 +316,8 @@ final class ReportBuilderService
                 'all_faculty_summary' => $allFacultySummary,
                 'daily_attendance' => $dailyRows,
                 'staff_leave_ledger' => $staffLeaveLedger,
+                'holiday_leave_report' => $holidayLeaveReport,
+                'scheduler_submissions' => $schedulerSubmissions,
                 'weekly_summary' => $weeklyRows,
                 'monthly_summary' => $monthlyRows,
                 'yearly_summary' => $yearlyRows,
@@ -1970,7 +1988,9 @@ final class ReportBuilderService
         string $dateTo,
         string $effectiveScope,
         ?int $focusFacultyId,
+        ?int $campusId = null,
     ): array {
+        $holidayWeightsMap = app(AcademicCalendarService::class)->holidayWeightsMap($dateFrom, $dateTo, $campusId, false);
         $rawCutoff = Schema::hasTable('operational_policies') && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff')
             ? (string) (OperationalPolicy::current()->eod_on_time_cutoff ?? '23:59')
             : '23:59';
@@ -1996,6 +2016,10 @@ final class ReportBuilderService
 
         foreach ($reportableTasks as $t) {
             $dStr = $t->schedule_date->toDateString();
+            if (($holidayWeightsMap[$dStr] ?? 0.0) >= 1.0) {
+                // Skip full-day declared institute/wing holidays so faculty are never flagged missing DPR on a holiday.
+                continue;
+            }
             $ownerId = (int) ($t->faculty_id ?? 0);
             $subId = (int) ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id ?? 0);
 

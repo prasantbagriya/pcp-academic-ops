@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Maximize2, Minimize2, Plus } from "lucide-react";
+import { FlatSelect } from "@/components/FlatSelect";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
@@ -391,6 +392,35 @@ export function DspPlanDrawer({
         f.home_campus_id === effectiveCampusId ||
         (f.visible_campus_ids || []).includes(effectiveCampusId))
   );
+  const wingOptions = (meta?.campuses || [])
+    .filter((c) => !restrictedCampusId || c.id === restrictedCampusId)
+    .map((c) => ({
+      value: String(c.id),
+      code: c.code,
+      label: c.name,
+    }));
+  const teacherOptions = wingFaculty.map((f) => ({
+    value: String(f.id),
+    code: f.faculty_code,
+    label: f.name,
+    sublabel: f.subject || undefined,
+  }));
+  const batchOptions = (meta?.batches || [])
+    .filter((b) => effectiveCampusId <= 0 || b.campus_id === effectiveCampusId)
+    .map((b) => ({
+      value: b.name,
+      label: b.name,
+    }));
+  const subjectOptions = Array.from(
+    new Set(
+      [
+        ...wingFaculty.map((f) => f.subject?.trim()).filter(Boolean),
+        ...(meta?.faculty || []).map((f) => f.subject?.trim()).filter(Boolean),
+      ] as string[]
+    )
+  )
+    .sort((a, b) => a.localeCompare(b))
+    .map((subj) => ({ value: subj, label: subj }));
   const selectedTeacher = (meta?.faculty || []).find((f) => String(f.id) === ownerFacultyId);
   const selectedCampus = (meta?.campuses || []).find((c) => c.id === effectiveCampusId);
 
@@ -443,91 +473,83 @@ export function DspPlanDrawer({
         {step === 1 ? (
           <div className="card-clean rounded-[4px] bg-white p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="space-y-1">
+              <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                   Wing *
                 </span>
-                <select
-                  value={effectiveCampusId}
+                <FlatSelect
+                  value={String(effectiveCampusId || "")}
                   disabled={Boolean(restrictedCampusId)}
-                  onChange={(e) => {
-                    setCampusId(Number(e.target.value));
+                  options={wingOptions}
+                  placeholder="Select Wing..."
+                  searchPlaceholder="Search wing..."
+                  searchable={wingOptions.length > 5}
+                  required
+                  onChange={(val) => {
+                    setCampusId(Number(val));
                     setOwnerFacultyId("");
                   }}
-                  required
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440] disabled:bg-[#F6F8FA] disabled:text-slate-600"
-                >
-                  {(meta?.campuses || [])
-                    .filter((c) => !restrictedCampusId || c.id === restrictedCampusId)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} — {c.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                />
+              </div>
 
-              <label className="space-y-1">
+              <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                   Assigned Teacher *
                 </span>
-                <select
+                <FlatSelect
                   value={ownerFacultyId}
-                  onChange={(e) => {
-                    setOwnerFacultyId(e.target.value);
-                    const f = (meta?.faculty || []).find((x) => String(x.id) === e.target.value);
+                  options={teacherOptions}
+                  placeholder="Select Teacher..."
+                  searchPlaceholder="Search by code, name or subject..."
+                  searchable
+                  clearable
+                  required
+                  emptyText="No teacher found in this wing"
+                  onChange={(val) => {
+                    setOwnerFacultyId(val);
+                    const f = (meta?.faculty || []).find((x) => String(x.id) === val);
                     if (f?.subject && !subject.trim()) {
                       setSubject(f.subject);
                     }
                   }}
-                  required
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
-                >
-                  <option value="">Select Teacher...</option>
-                  {wingFaculty.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.faculty_code} — {f.name}
-                      {f.subject ? ` (${f.subject})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </div>
 
-              <label className="space-y-1">
+              <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                   Batch *
                 </span>
-                <input
-                  type="text"
-                  list="dsp-drawer-batch-options"
-                  required
+                <FlatSelect
                   value={batchDisplay}
-                  onChange={(e) => setBatchDisplay(e.target.value)}
-                  placeholder="NEET-A1"
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                  options={batchOptions}
+                  placeholder="Select or type batch (e.g. NEET-A1)"
+                  searchPlaceholder="Search or type new batch..."
+                  allowCustom
+                  searchable
+                  clearable
+                  required
+                  emptyText="No saved batches — type custom name above"
+                  onChange={(val) => setBatchDisplay(val)}
                 />
-                <datalist id="dsp-drawer-batch-options">
-                  {(meta?.batches || [])
-                    .filter((b) => effectiveCampusId <= 0 || b.campus_id === effectiveCampusId)
-                    .map((b) => (
-                      <option key={b.id} value={b.name} />
-                    ))}
-                </datalist>
-              </label>
+              </div>
 
-              <label className="space-y-1">
+              <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                   Subject *
                 </span>
-                <input
-                  type="text"
-                  required
+                <FlatSelect
                   value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Physics"
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                  options={subjectOptions}
+                  placeholder="Select or type subject (e.g. Physics)"
+                  searchPlaceholder="Search or type subject..."
+                  allowCustom
+                  searchable
+                  clearable
+                  required
+                  emptyText="Type subject name above"
+                  onChange={(val) => setSubject(val)}
                 />
-              </label>
+              </div>
 
               <label className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
