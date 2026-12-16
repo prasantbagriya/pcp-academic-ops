@@ -239,4 +239,56 @@ final class DspClosedLoopTrackingTest extends TestCase
 
         $this->assertSame('ACTIVE', DspPlan::query()->find($planId)?->status);
     }
+
+    public function test_schedule_preview_reads_draft_ocs_slots_and_computes_start_end_duration(): void
+    {
+        $bld = \App\Models\Building::query()->create([
+            'campus_id' => $this->parc->id,
+            'code' => 'B1',
+            'name' => 'Block 1',
+            'sort_order' => 1,
+        ]);
+        $div = \App\Models\OcsDivision::query()->create([
+            'campus_id' => $this->parc->id,
+            'code' => 'PARC-N',
+            'name' => 'PARC NEET',
+            'sort_order' => 1,
+        ]);
+        $room = \App\Models\Room::query()->create([
+            'campus_id' => $this->parc->id,
+            'building_id' => $bld->id,
+            'room_no' => '101',
+            'floor_number' => 1,
+            'floor_label' => '1st Floor',
+            'room_type' => 'CLASSROOM',
+        ]);
+
+        // Draft OCS slot (not yet published to faculty_dpr_tasks) with duration_minutes = 0 -> computed from 09:00–10:30 = 90m!
+        \App\Models\OcsSlot::query()->create([
+            'ocs_division_id' => $div->id,
+            'schedule_date' => '2026-12-16',
+            'weekday' => 3,
+            'campus_id' => $this->parc->id,
+            'building_id' => $bld->id,
+            'room_id' => $room->id,
+            'batch_display' => 'NEET-PREVIEW',
+            'faculty_id' => $this->facPrimary->id,
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '09:00:00',
+            'end_time' => '10:30:00',
+            'duration_minutes' => 0,
+            'status' => 'DRAFT',
+        ]);
+
+        Sanctum::actingAs($this->ah);
+        $this->getJson('/api/v1/governance/dsp/schedule-preview?campus_id='.$this->parc->id.'&faculty_id='.$this->facPrimary->id.'&batch_display=NEET-PREVIEW&subject=Physics&start_date=2026-12-16')
+            ->assertOk()
+            ->assertJsonPath('data.source', 'OCS_SLOTS_WEEK')
+            ->assertJsonPath('data.classes_in_week', 1)
+            ->assertJsonPath('data.avg_minutes_per_class', 90)
+            ->assertJsonPath('data.total_minutes_in_week', 90)
+            ->assertJsonPath('data.sample_dates.0.time', '09:00–10:30')
+            ->assertJsonPath('data.sample_dates.0.minutes', 90);
+    }
 }

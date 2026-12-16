@@ -14,6 +14,7 @@ use App\Models\DspPlan;
 use App\Models\EodTeachingLog;
 use App\Models\FacultyDprTask;
 use App\Models\FacultyLeave;
+use App\Models\OcsSlot;
 use App\Models\OperationalPolicy;
 use App\Models\User;
 use App\Support\DateFilter;
@@ -225,7 +226,7 @@ final class DspTrackingEngineService
         $weekStart = $baseDate->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
         $weekEnd = $baseDate->copy()->startOfWeek(Carbon::MONDAY)->addDays(5)->toDateString();
 
-        $buildBaseQuery = function (string $from, string $to) use ($campusId, $facultyId, $batchDisplay, $subject) {
+        $buildTaskQuery = function (string $from, string $to) use ($campusId, $facultyId, $batchDisplay, $subject) {
             return FacultyDprTask::query()
                 ->where('campus_id', $campusId)
                 ->where('task_type', 'OFFLINE_CLASS')
@@ -238,31 +239,82 @@ final class DspTrackingEngineService
                 ->orderBy('start_time');
         };
 
-        $tasks = $buildBaseQuery($weekStart, $weekEnd)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+        $buildOcsSlotQuery = function (string $from, string $to, bool $matchBatchAndSubject = true) use ($campusId, $facultyId, $batchDisplay, $subject) {
+            return OcsSlot::query()
+                ->where('campus_id', $campusId)
+                ->where('task_type', 'OFFLINE_CLASS')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $from, $to))
+                ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
+                ->when($matchBatchAndSubject && $batchDisplay !== null && trim($batchDisplay) !== '', fn ($q) => $q->whereRaw('LOWER(batch_display) = ?', [strtolower(trim($batchDisplay))]))
+                ->when($matchBatchAndSubject && $subject !== null && trim($subject) !== '', fn ($q) => $q->whereRaw('LOWER(subject) = ?', [strtolower(trim($subject))]))
+                ->orderBy('schedule_date')
+                ->orderBy('start_time');
+        };
+
+        $computeSlotMins = static function ($row): int {
+            $stored = (int) ($row->duration_minutes ?? 0);
+            if ($stored >= 15 && $stored <= 240) {
+                return $stored;
+            }
+            $stRaw = substr((string) ($row->start_time ?? ''), 0, 5);
+            $enRaw = substr((string) ($row->end_time ?? ''), 0, 5);
+            if ($stRaw !== '' && $enRaw !== '') {
+                $st = Carbon::parse($stRaw, 'Asia/Kolkata');
+                $en = Carbon::parse($enRaw, 'Asia/Kolkata');
+                $diff = (int) $st->diffInMinutes($en, false);
+                if ($diff >= 15 && $diff <= 240) {
+                    return $diff;
+                }
+            }
+
+            return 80;
+        };
+
+        $hasOcsSlots = Schema::hasTable('ocs_slots');
+        $tasks = $buildTaskQuery($weekStart, $weekEnd)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
         $source = 'OCS_WEEK';
 
+        if ($tasks->isEmpty() && $hasOcsSlots) {
+            // Check draft/unpublished OCS slots in the same week before falling back to historical data.
+            $tasks = $buildOcsSlotQuery($weekStart, $weekEnd, true)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            if ($tasks->isNotEmpty()) {
+                $source = 'OCS_SLOTS_WEEK';
+            }
+        }
+
         if ($tasks->isEmpty()) {
-            // Fallback 1: look back 14 days from baseDate for recent real batch/teacher class duration
+            // Fallback 1: look ±14 days for recent real batch/teacher class duration
             $histFrom = $baseDate->copy()->subDays(14)->toDateString();
             $histTo = $baseDate->copy()->addDays(14)->toDateString();
-            $tasks = $buildBaseQuery($histFrom, $histTo)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            $tasks = $buildTaskQuery($histFrom, $histTo)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            if ($tasks->isEmpty() && $hasOcsSlots) {
+                $tasks = $buildOcsSlotQuery($histFrom, $histTo, true)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            }
             $source = $tasks->isNotEmpty() ? 'OCS_RECENT' : 'DEFAULT_FALLBACK';
         }
 
         if ($tasks->isEmpty() && $facultyId !== null && $facultyId > 0) {
-            // Fallback 2: check this teacher's wing class duration in the week
+            // Fallback 2: check this teacher's wing class duration in ±14 days
+            $histFrom = $baseDate->copy()->subDays(14)->toDateString();
+            $histTo = $baseDate->copy()->addDays(14)->toDateString();
             $tasks = FacultyDprTask::query()
                 ->where('campus_id', $campusId)
                 ->where('faculty_id', $facultyId)
                 ->where('task_type', 'OFFLINE_CLASS')
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $baseDate->copy()->subDays(14)->toDateString(), $baseDate->copy()->addDays(14)->toDateString()))
+                ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $histFrom, $histTo))
+                ->orderBy('schedule_date')
+                ->orderBy('start_time')
                 ->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            if ($tasks->isEmpty() && $hasOcsSlots) {
+                $tasks = $buildOcsSlotQuery($histFrom, $histTo, false)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            }
             $source = $tasks->isNotEmpty() ? 'OCS_TEACHER_RECENT' : 'DEFAULT_FALLBACK';
         }
 
         $classCount = $tasks->count();
-        $totalMinutes = (int) $tasks->sum(static fn ($t): int => max(0, (int) ($t->duration_minutes ?: 80)));
+        $totalMinutes = (int) $tasks->sum($computeSlotMins);
         $avgMinutes = $classCount > 0 ? max(20, (int) round($totalMinutes / $classCount)) : 80;
 
         if ($classCount === 0 && Schema::hasTable('wing_time_slots')) {
@@ -284,20 +336,21 @@ final class DspTrackingEngineService
         }
 
         // When using recent 28-day window, report weekly normalized estimate as well
-        $weeklyClasses = $source === 'OCS_WEEK' ? $classCount : min(12, max(1, (int) round($classCount / max(1, $tasks->pluck('schedule_date')->map(static fn ($d) => $d->toDateString())->unique()->count() >= 7 ? 2 : 1))));
+        $isWeeklySource = in_array($source, ['OCS_WEEK', 'OCS_SLOTS_WEEK'], true);
+        $weeklyClasses = $isWeeklySource ? $classCount : min(12, max(1, (int) round($classCount / max(1, $tasks->pluck('schedule_date')->map(static fn ($d) => $d->toDateString())->unique()->count() >= 7 ? 2 : 1))));
 
         return [
             'week_start' => $weekStart,
             'week_end' => $weekEnd,
             'classes_found' => $classCount,
-            'classes_in_week' => $source === 'OCS_WEEK' ? $classCount : ($classCount > 0 ? $weeklyClasses : 0),
-            'total_minutes_in_week' => $source === 'OCS_WEEK' ? $totalMinutes : ($classCount > 0 ? $weeklyClasses * $avgMinutes : 0),
+            'classes_in_week' => $isWeeklySource ? $classCount : ($classCount > 0 ? $weeklyClasses : 0),
+            'total_minutes_in_week' => $isWeeklySource ? $totalMinutes : ($classCount > 0 ? $weeklyClasses * $avgMinutes : 0),
             'avg_minutes_per_class' => $avgMinutes,
             'source' => $source,
             'sample_dates' => $tasks->take(6)->map(static fn ($t): array => [
                 'date' => $t->schedule_date->toDateString(),
                 'time' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
-                'minutes' => (int) ($t->duration_minutes ?: 80),
+                'minutes' => $computeSlotMins($t),
             ])->values()->all(),
         ];
     }

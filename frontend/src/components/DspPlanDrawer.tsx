@@ -33,7 +33,19 @@ interface OcsSchedulePreview {
   classes_in_week: number;
   total_minutes_in_week: number;
   avg_minutes_per_class: number;
-  source: "OCS_WEEK" | "OCS_RECENT" | "OCS_TEACHER_RECENT" | "WING_SLOT_DEFAULT" | "DEFAULT_FALLBACK" | string;
+  source:
+    | "OCS_WEEK"
+    | "OCS_SLOTS_WEEK"
+    | "OCS_RECENT"
+    | "OCS_TEACHER_RECENT"
+    | "WING_SLOT_DEFAULT"
+    | "DEFAULT_FALLBACK"
+    | string;
+  sample_dates?: Array<{
+    date: string;
+    time: string;
+    minutes: number;
+  }>;
 }
 
 let nodeSeq = 1;
@@ -589,23 +601,39 @@ export function DspPlanDrawer({
                 </span>
               </div>
               {ocsPreview && ocsPreview.classes_found > 0 ? (
-                <div className="text-[11px] text-slate-600">
-                  Week ({ocsPreview.week_start} → {ocsPreview.week_end}):{" "}
-                  <strong className="text-[#010440]">
-                    {ocsPreview.classes_in_week} class(es)/week
-                  </strong>{" "}
-                  ·{" "}
-                  <strong className="text-[#010440]">
-                    {ocsPreview.total_minutes_in_week} min/week
-                  </strong>{" "}
-                  · source:{" "}
-                  <span className="font-mono text-[#3B4FBF]">
-                    {ocsPreview.source === "OCS_WEEK"
-                      ? "This Week OCS"
-                      : ocsPreview.source === "OCS_RECENT"
-                        ? "Recent Batch OCS Avg"
-                        : "Teacher OCS Avg"}
-                  </span>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-slate-600">
+                    Week ({ocsPreview.week_start} → {ocsPreview.week_end}):{" "}
+                    <strong className="text-[#010440]">
+                      {ocsPreview.classes_in_week} class(es)/week
+                    </strong>{" "}
+                    ·{" "}
+                    <strong className="text-[#010440]">
+                      {ocsPreview.total_minutes_in_week} min/week
+                    </strong>{" "}
+                    · source:{" "}
+                    <span className="font-mono text-[#3B4FBF]">
+                      {ocsPreview.source === "OCS_WEEK"
+                        ? "This Week DPR"
+                        : ocsPreview.source === "OCS_SLOTS_WEEK"
+                          ? "Draft / Scheduled OCS"
+                          : ocsPreview.source === "OCS_RECENT"
+                            ? "Recent Batch OCS Avg"
+                            : "Teacher OCS Avg"}
+                    </span>
+                  </div>
+                  {ocsPreview.sample_dates && ocsPreview.sample_dates.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {ocsPreview.sample_dates.map((s, idx) => (
+                        <span
+                          key={`sd-${idx}`}
+                          className="px-1.5 py-0.5 rounded-[3px] bg-white border border-slate-200 font-mono text-[10px] text-[#010440]"
+                        >
+                          {s.date.slice(5)} · {s.time} ({s.minutes}m)
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="text-[11px] text-slate-500">
