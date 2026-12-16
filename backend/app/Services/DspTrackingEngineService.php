@@ -133,9 +133,10 @@ final class DspTrackingEngineService
                 $sessCount = $hasNewCols
                     ? max(1, (int) ($lec->planned_sessions ?: $lec->topic_planned_days ?: 1))
                     : max(1, (int) ($lec->topic_planned_days ?: 1));
+                $plannedDaysCount = max(1, (int) ($lec->topic_planned_days ?: $sessCount));
 
                 $firstDate = $sessionDates[$sessionIdx] ?? $lastPlannedDateStr;
-                $endIdx = min(count($sessionDates) - 1, $sessionIdx + $sessCount - 1);
+                $endIdx = min(count($sessionDates) - 1, $sessionIdx + $plannedDaysCount - 1);
                 $endDate = $sessionDates[$endIdx] ?? $firstDate;
 
                 $weekNo = $hasNewCols && $lec->week_no !== null
@@ -143,7 +144,7 @@ final class DspTrackingEngineService
                     : (int) max(1, floor($planStartCarbon->diffInDays(Carbon::parse($firstDate, 'Asia/Kolkata'), false) / 7) + 1);
 
                 $updates = [
-                    'topic_planned_days' => $sessCount,
+                    'topic_planned_days' => $plannedDaysCount,
                     'planned_day_index' => $sessionIdx + 1,
                     'planned_date' => $endDate,
                 ];
@@ -161,7 +162,7 @@ final class DspTrackingEngineService
                 $lec->update($updates);
 
                 $lastPlannedDateStr = $endDate;
-                $sessionIdx += $sessCount;
+                $sessionIdx += $plannedDaysCount;
             }
 
             $planUpdates = [
@@ -195,6 +196,81 @@ final class DspTrackingEngineService
         });
 
         return $plan->fresh('lectures');
+    }
+
+    /**
+     * Auto-calculate weekly class count & avg minutes per class directly from real OCS-synced OFFLINE_CLASS tasks.
+     *
+     * @return array<string, mixed>
+     */
+    public function previewWeeklyOcsSchedule(
+        int $campusId,
+        ?int $facultyId = null,
+        ?string $batchDisplay = null,
+        ?string $subject = null,
+        ?string $startDate = null,
+    ): array {
+        $baseDate = $startDate ? Carbon::parse($startDate, 'Asia/Kolkata') : now('Asia/Kolkata');
+        $weekStart = $baseDate->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
+        $weekEnd = $baseDate->copy()->startOfWeek(Carbon::MONDAY)->addDays(5)->toDateString();
+
+        $buildBaseQuery = function (string $from, string $to) use ($campusId, $facultyId, $batchDisplay, $subject) {
+            return FacultyDprTask::query()
+                ->where('campus_id', $campusId)
+                ->where('task_type', 'OFFLINE_CLASS')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $from, $to))
+                ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
+                ->when($batchDisplay !== null && trim($batchDisplay) !== '', fn ($q) => $q->whereRaw('LOWER(batch_display) = ?', [strtolower(trim($batchDisplay))]))
+                ->when($subject !== null && trim($subject) !== '', fn ($q) => $q->whereRaw('LOWER(subject) = ?', [strtolower(trim($subject))]))
+                ->orderBy('schedule_date')
+                ->orderBy('start_time');
+        };
+
+        $tasks = $buildBaseQuery($weekStart, $weekEnd)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+        $source = 'OCS_WEEK';
+
+        if ($tasks->isEmpty()) {
+            // Fallback 1: look back 14 days from baseDate for recent real batch/teacher class duration
+            $histFrom = $baseDate->copy()->subDays(14)->toDateString();
+            $histTo = $baseDate->copy()->addDays(14)->toDateString();
+            $tasks = $buildBaseQuery($histFrom, $histTo)->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            $source = $tasks->isNotEmpty() ? 'OCS_RECENT' : 'DEFAULT_FALLBACK';
+        }
+
+        if ($tasks->isEmpty() && $facultyId !== null && $facultyId > 0) {
+            // Fallback 2: check this teacher's wing class duration in the week
+            $tasks = FacultyDprTask::query()
+                ->where('campus_id', $campusId)
+                ->where('faculty_id', $facultyId)
+                ->where('task_type', 'OFFLINE_CLASS')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $baseDate->copy()->subDays(14)->toDateString(), $baseDate->copy()->addDays(14)->toDateString()))
+                ->get(['schedule_date', 'start_time', 'end_time', 'duration_minutes']);
+            $source = $tasks->isNotEmpty() ? 'OCS_TEACHER_RECENT' : 'DEFAULT_FALLBACK';
+        }
+
+        $classCount = $tasks->count();
+        $totalMinutes = (int) $tasks->sum(static fn ($t): int => max(0, (int) ($t->duration_minutes ?: 80)));
+        $avgMinutes = $classCount > 0 ? max(20, (int) round($totalMinutes / $classCount)) : 80;
+
+        // When using recent 28-day window, report weekly normalized estimate as well
+        $weeklyClasses = $source === 'OCS_WEEK' ? $classCount : min(12, max(1, (int) round($classCount / max(1, $tasks->pluck('schedule_date')->map(static fn ($d) => $d->toDateString())->unique()->count() >= 7 ? 2 : 1))));
+
+        return [
+            'week_start' => $weekStart,
+            'week_end' => $weekEnd,
+            'classes_found' => $classCount,
+            'classes_in_week' => $source === 'OCS_WEEK' ? $classCount : ($classCount > 0 ? $weeklyClasses : 0),
+            'total_minutes_in_week' => $source === 'OCS_WEEK' ? $totalMinutes : ($classCount > 0 ? $weeklyClasses * $avgMinutes : 0),
+            'avg_minutes_per_class' => $avgMinutes,
+            'source' => $source,
+            'sample_dates' => $tasks->take(6)->map(static fn ($t): array => [
+                'date' => $t->schedule_date->toDateString(),
+                'time' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+                'minutes' => (int) ($t->duration_minutes ?: 80),
+            ])->values()->all(),
+        ];
     }
 
     /**
@@ -558,6 +634,7 @@ final class DspTrackingEngineService
                 'plans' => [],
                 'weekly_pace' => [],
                 'topics' => [],
+                'teacher_summary' => [],
                 'mismatches' => [],
                 'batches_list' => [],
                 'delay_reasons' => self::DELAY_REASONS,
@@ -592,6 +669,7 @@ final class DspTrackingEngineService
         $weeklyBuckets = [];
         $topicsRows = [];
         $mismatchRows = [];
+        $teacherBuckets = [];
         $batchesSet = [];
 
         foreach ($plans as $plan) {
@@ -603,11 +681,21 @@ final class DspTrackingEngineService
             $planMaxDelay = 0;
 
             $sessByLec = $hasSessTable ? $plan->sessions->groupBy('dsp_lecture_id') : collect();
+            $planOcsDates = FacultyDprTask::query()
+                ->where('campus_id', $plan->campus_id)
+                ->where('task_type', 'OFFLINE_CLASS')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->whereRaw('LOWER(batch_display) = ?', [strtolower(trim((string) $plan->batch_display))])
+                ->whereRaw('LOWER(subject) = ?', [strtolower(trim((string) $plan->subject))])
+                ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $plan->start_date->toDateString()))
+                ->get(['schedule_date'])
+                ->map(static fn ($t): string => $t->schedule_date->toDateString());
 
             foreach ($plan->lectures as $lec) {
                 $pStart = ($lec->planned_start_date ?? $lec->planned_date)?->toDateString();
                 $pEnd = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString();
-                $plannedSess = $hasNewCols ? max(1, (int) ($lec->planned_sessions ?: $lec->topic_planned_days ?: 1)) : max(1, (int) ($lec->topic_planned_days ?: 1));
+                $plannedDays = max(1, (int) ($lec->topic_planned_days ?: 1));
+                $plannedSess = $hasNewCols ? max(1, (int) ($lec->planned_sessions ?: $plannedDays)) : $plannedDays;
                 $plannedMins = $hasNewCols ? (int) ($lec->planned_minutes ?: ($plannedSess * 80)) : ($plannedSess * 80);
                 $lecSessions = $sessByLec->get($lec->id, collect());
                 $actualSess = $hasNewCols ? (int) $lec->actual_sessions_count : $lecSessions->count();
@@ -615,6 +703,28 @@ final class DspTrackingEngineService
                 $status = $hasNewCols ? (string) ($lec->status ?: 'PENDING') : 'PENDING';
                 $delayDays = $hasNewCols ? (int) $lec->delay_days : 0;
                 $lecMismatches = $lecSessions->where('mismatch_flag', true);
+
+                $ocsClassesInWindow = ($pStart !== null && $pEnd !== null)
+                    ? $planOcsDates->filter(static fn (string $d): bool => $d >= $pStart && $d <= $pEnd)->count()
+                    : 0;
+
+                $aStartStr = $hasNewCols ? $lec->actual_start_date?->toDateString() : null;
+                $aEndStr = $hasNewCols ? $lec->actual_end_date?->toDateString() : null;
+                $actualDays = 0;
+                if ($aStartStr !== null) {
+                    $cCur = Carbon::parse($aStartStr, 'Asia/Kolkata');
+                    $cEnd = Carbon::parse($aEndStr ?? $todayStr, 'Asia/Kolkata');
+                    $guardD = 0;
+                    while ($cCur->lessThanOrEqualTo($cEnd) && $guardD < 365) {
+                        if (! $cCur->isSunday()) {
+                            $actualDays++;
+                        }
+                        $cCur->addDay();
+                        $guardD++;
+                    }
+                }
+                $daysVariance = $actualDays > 0 ? ($actualDays - $plannedDays) : 0;
+                $classesVariance = $actualSess > 0 ? ($actualSess - $plannedSess) : 0;
 
                 if ($pEnd !== null && $pEnd <= $todayStr) {
                     $planDueCount++;
@@ -638,18 +748,38 @@ final class DspTrackingEngineService
 
                 $timeVariance = $actualMins > 0 ? ($actualMins - $plannedMins) : 0;
                 $isOverTime = $plannedMins > 0 && $actualMins > $plannedMins;
+                $isExtraDays = $actualDays > $plannedDays;
+                $isExtraClasses = $actualSess > $plannedSess;
+                $isEarly = $status === 'COMPLETED' && ! $isOverTime && ! $isExtraDays && ! $isExtraClasses && ($actualMins < $plannedMins || ($actualDays > 0 && $actualDays < $plannedDays) || ($actualSess > 0 && $actualSess < $plannedSess) || $delayDays < 0);
+
+                $paceVerdict = match (true) {
+                    $lecMismatches->isNotEmpty() => 'DPR_MISMATCH',
+                    $isOverTime || $isExtraDays || $isExtraClasses || $delayDays > 0 => 'EXTRA_TIME',
+                    $isEarly => 'EARLY',
+                    $status === 'COMPLETED' => 'ON_TIME',
+                    $actualSess > 0 || $actualMins > 0 => 'IN_PROGRESS',
+                    default => 'PENDING',
+                };
+
                 $flagParts = [];
                 if ($lecMismatches->isNotEmpty()) {
                     $flagParts[] = 'DPR Mismatch ('.$lecMismatches->first()->dpr_status_snapshot.')';
                 }
                 if ($isOverTime) {
-                    $flagParts[] = 'Over Time (+'.($actualMins - $plannedMins).'m)';
+                    $flagParts[] = 'Extra Time (+'.($actualMins - $plannedMins).'m)';
                 }
-                if ($delayDays > 0) {
+                if ($isExtraDays) {
+                    $flagParts[] = 'Extra Days (+'.$daysVariance.'d)';
+                }
+                if ($isExtraClasses) {
+                    $flagParts[] = 'Extra Classes (+'.$classesVariance.')';
+                }
+                if ($delayDays > 0 && ! $isExtraDays) {
                     $flagParts[] = "Delayed (+{$delayDays}d)";
                 }
                 $verifyStatus = match (true) {
                     $flagParts !== [] => 'FLAGGED',
+                    $paceVerdict === 'EARLY' => 'EARLY',
                     $status === 'PENDING' && $actualMins === 0 => 'PENDING',
                     default => 'MATCHED',
                 };
@@ -668,20 +798,28 @@ final class DspTrackingEngineService
                     'owner_faculty_name' => $ownerName,
                     'week_no' => $hasNewCols ? (int) ($lec->week_no ?: 1) : 1,
                     'lecture_no' => (int) $lec->lecture_no,
+                    'lecture_name' => $lec->lecture_name ?? null,
                     'topic_name' => $lec->topic_name,
                     'subtopic' => $lec->subtopic,
+                    'topics' => is_array($lec->topics_json ?? null) ? $lec->topics_json : [],
+                    'planned_days' => $plannedDays,
+                    'actual_days' => $actualDays,
+                    'days_variance' => $daysVariance,
                     'planned_sessions' => $plannedSess,
+                    'ocs_scheduled_classes' => $ocsClassesInWindow,
                     'actual_sessions' => $actualSess,
+                    'classes_variance' => $classesVariance,
                     'planned_minutes' => $plannedMins,
                     'actual_minutes' => $actualMins,
                     'time_variance_minutes' => $timeVariance,
                     'planned_start_date' => $pStart,
                     'planned_end_date' => $pEnd,
-                    'actual_start_date' => $hasNewCols ? $lec->actual_start_date?->toDateString() : null,
-                    'actual_end_date' => $hasNewCols ? $lec->actual_end_date?->toDateString() : null,
+                    'actual_start_date' => $aStartStr,
+                    'actual_end_date' => $aEndStr,
                     'completion_pct' => $hasNewCols ? (int) $lec->completion_pct : 0,
                     'delay_days' => $delayDays,
                     'status' => $status,
+                    'pace_verdict' => $paceVerdict,
                     'verify_status' => $verifyStatus,
                     'flag_reason' => $flagReason,
                     'delay_reason_code' => $hasNewCols ? $lec->delay_reason_code : null,
@@ -690,6 +828,43 @@ final class DspTrackingEngineService
                     'mismatch_count' => $lecMismatches->count(),
                     'taught_by' => $taughtCodes !== '' ? $taughtCodes : ($ownerCode ?: '—'),
                 ];
+
+                $tKey = ($ownerCode ?: 'UNASSIGNED').'|'.$plan->batch_display.'|'.$plan->subject;
+                if (! isset($teacherBuckets[$tKey])) {
+                    $teacherBuckets[$tKey] = [
+                        'key' => $tKey,
+                        'campus_code' => $plan->campus?->code ?? 'NA',
+                        'teacher_code' => $ownerCode ?: '—',
+                        'teacher_name' => $ownerName ?: 'Unassigned',
+                        'batch_display' => $plan->batch_display,
+                        'subject' => $plan->subject,
+                        'total_lectures' => 0,
+                        'early_count' => 0,
+                        'on_time_count' => 0,
+                        'extra_time_count' => 0,
+                        'in_progress_count' => 0,
+                        'days_variance' => 0,
+                        'classes_variance' => 0,
+                        'time_variance_minutes' => 0,
+                        'mismatch_count' => 0,
+                        'extra_topics' => [],
+                    ];
+                }
+                $teacherBuckets[$tKey]['total_lectures']++;
+                if ($paceVerdict === 'EARLY') {
+                    $teacherBuckets[$tKey]['early_count']++;
+                } elseif ($paceVerdict === 'ON_TIME') {
+                    $teacherBuckets[$tKey]['on_time_count']++;
+                } elseif ($paceVerdict === 'EXTRA_TIME') {
+                    $teacherBuckets[$tKey]['extra_time_count']++;
+                    $teacherBuckets[$tKey]['extra_topics'][] = 'L'.$lec->lecture_no.' '.($lec->lecture_name ?: $lec->topic_name);
+                } elseif ($paceVerdict === 'IN_PROGRESS') {
+                    $teacherBuckets[$tKey]['in_progress_count']++;
+                }
+                $teacherBuckets[$tKey]['days_variance'] += $daysVariance;
+                $teacherBuckets[$tKey]['classes_variance'] += $classesVariance;
+                $teacherBuckets[$tKey]['time_variance_minutes'] += $timeVariance;
+                $teacherBuckets[$tKey]['mismatch_count'] += $lecMismatches->count();
 
                 // Weekly Pace aggregation
                 if ($pStart !== null) {
@@ -852,6 +1027,7 @@ final class DspTrackingEngineService
             'plans' => $planCards,
             'weekly_pace' => $weeklyRows,
             'topics' => $topicsRows,
+            'teacher_summary' => array_values($teacherBuckets),
             'mismatches' => $mismatchRows,
             'batches_list' => $batchesList,
             'delay_reasons' => self::DELAY_REASONS,

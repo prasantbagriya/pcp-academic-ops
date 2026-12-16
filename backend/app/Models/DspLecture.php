@@ -13,8 +13,10 @@ final class DspLecture extends Model
         'dsp_plan_id',
         'lecture_no',
         'week_no',
+        'lecture_name',
         'topic_name',
         'subtopic',
+        'topics_json',
         'topic_planned_days',
         'planned_sessions',
         'planned_minutes',
@@ -38,6 +40,7 @@ final class DspLecture extends Model
         return [
             'lecture_no' => 'integer',
             'week_no' => 'integer',
+            'topics_json' => 'array',
             'topic_planned_days' => 'integer',
             'planned_sessions' => 'integer',
             'planned_minutes' => 'integer',

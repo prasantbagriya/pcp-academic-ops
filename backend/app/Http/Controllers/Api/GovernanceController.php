@@ -118,8 +118,10 @@ final class GovernanceController extends Controller
                         'id' => $l->id,
                         'lecture_no' => $l->lecture_no,
                         'week_no' => $hasDspLecCols ? (int) ($l->week_no ?: 1) : 1,
+                        'lecture_name' => $l->lecture_name ?? null,
                         'topic_name' => $l->topic_name,
                         'subtopic' => $l->subtopic,
+                        'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
                         'topic_planned_days' => $l->topic_planned_days,
                         'planned_sessions' => $hasDspLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
                         'planned_minutes' => $hasDspLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
@@ -173,8 +175,13 @@ final class GovernanceController extends Controller
             'lectures' => ['nullable', 'array'],
             'lectures.*.lecture_no' => ['required_with:lectures', 'integer', 'min:1', 'max:2000'],
             'lectures.*.week_no' => ['nullable', 'integer', 'min:1', 'max:104'],
-            'lectures.*.topic_name' => ['required_with:lectures', 'string', 'max:160'],
+            'lectures.*.lecture_name' => ['nullable', 'string', 'max:180'],
+            'lectures.*.topic_name' => ['nullable', 'string', 'max:160'],
             'lectures.*.subtopic' => ['nullable', 'string', 'max:255'],
+            'lectures.*.topics' => ['nullable', 'array', 'max:50'],
+            'lectures.*.topics.*.topic' => ['nullable', 'string', 'max:160'],
+            'lectures.*.topics.*.subtopics' => ['nullable', 'array', 'max:50'],
+            'lectures.*.topics.*.subtopics.*' => ['nullable', 'string', 'max:160'],
             'lectures.*.topic_planned_days' => ['nullable', 'integer', 'min:1', 'max:30'],
             'lectures.*.planned_sessions' => ['nullable', 'integer', 'min:1', 'max:30'],
             'lectures.*.planned_minutes' => ['nullable', 'integer', 'min:20', 'max:600'],
@@ -324,6 +331,33 @@ final class GovernanceController extends Controller
             'success' => true,
             'message' => 'DSP plan archived safely (historical logs preserved).',
             'data' => $plan->fresh(),
+        ]);
+    }
+
+    public function dspSchedulePreview(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'batch_display' => ['nullable', 'string', 'max:120'],
+            'subject' => ['nullable', 'string', 'max:80'],
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => app(\App\Services\DspTrackingEngineService::class)->previewWeeklyOcsSchedule(
+                campusId: (int) $data['campus_id'],
+                facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+                batchDisplay: $data['batch_display'] ?? null,
+                subject: $data['subject'] ?? null,
+                startDate: $data['start_date'] ?? null,
+            ),
         ]);
     }
 

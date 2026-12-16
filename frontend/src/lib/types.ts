@@ -1240,12 +1240,20 @@ export interface DailyDprComplianceReport {
   rows: DailyDprComplianceRow[];
 }
 
+export interface DspTopicItem {
+  topic: string;
+  subtopics: string[];
+}
+
 export interface DspSelectableLecture {
   id: number;
   lecture_no: number;
   week_no: number;
+  lecture_name?: string | null;
   topic_name: string;
   subtopic: string | null;
+  topics?: DspTopicItem[];
+  planned_days?: number;
   planned_sessions: number;
   planned_minutes: number;
   actual_sessions_count?: number;
@@ -1324,10 +1332,17 @@ export interface DspTopicDriftRow {
   owner_faculty_name?: string | null;
   week_no: number;
   lecture_no: number;
+  lecture_name?: string | null;
   topic_name: string;
   subtopic: string | null;
+  topics?: DspTopicItem[];
+  planned_days?: number;
+  actual_days?: number;
+  days_variance?: number;
   planned_sessions: number;
+  ocs_scheduled_classes?: number;
   actual_sessions: number;
+  classes_variance?: number;
   planned_minutes: number;
   actual_minutes: number;
   time_variance_minutes?: number;
@@ -1338,7 +1353,8 @@ export interface DspTopicDriftRow {
   completion_pct: number;
   delay_days: number;
   status: string;
-  verify_status?: "MATCHED" | "FLAGGED" | "PENDING" | string;
+  pace_verdict?: "EARLY" | "ON_TIME" | "EXTRA_TIME" | "IN_PROGRESS" | "PENDING" | "DPR_MISMATCH" | string;
+  verify_status?: "MATCHED" | "FLAGGED" | "PENDING" | "EARLY" | string;
   flag_reason?: string | null;
   delay_reason_code: string | null;
   delay_reason_label: string | null;
@@ -1364,6 +1380,25 @@ export interface DspMismatchRow {
   remarks: string | null;
 }
 
+export interface DspTeacherSummaryRow {
+  key: string;
+  campus_code: string;
+  teacher_code: string;
+  teacher_name: string;
+  batch_display: string;
+  subject: string;
+  total_lectures: number;
+  early_count: number;
+  on_time_count: number;
+  extra_time_count: number;
+  in_progress_count: number;
+  days_variance: number;
+  classes_variance: number;
+  time_variance_minutes: number;
+  mismatch_count: number;
+  extra_topics: string[];
+}
+
 export interface DspTrackingReport {
   summary: {
     active_plans_count: number;
@@ -1382,6 +1417,7 @@ export interface DspTrackingReport {
   plans: DspTrackingPlanCard[];
   weekly_pace: DspWeeklyPaceRow[];
   topics: DspTopicDriftRow[];
+  teacher_summary?: DspTeacherSummaryRow[];
   mismatches: DspMismatchRow[];
   batches_list: string[];
   delay_reasons: Record<string, string>;

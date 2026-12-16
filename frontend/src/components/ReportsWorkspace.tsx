@@ -2619,6 +2619,74 @@ export function ReportsWorkspace({
                           </div>
                         </div>
 
+                        {(dspTracking?.teacher_summary?.length ?? 0) > 0 && (
+                          <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
+                            <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 text-xs font-bold text-[#010440]">
+                              Teacher Pace Analysis — Early / On Time / Extra Time ({dspTracking?.teacher_summary?.length})
+                            </div>
+                            <div className="overflow-x-auto ocs-scroll">
+                              <table className="w-full min-w-[780px] lg:min-w-0 text-xs text-left tabular-nums">
+                                <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                  <tr>
+                                    <th className="px-3 py-2">Teacher</th>
+                                    <th className="px-3 py-2">Batch · Subject</th>
+                                    <th className="px-3 py-2">Early</th>
+                                    <th className="px-3 py-2">On Time</th>
+                                    <th className="px-3 py-2">Extra Time</th>
+                                    <th className="px-3 py-2">Days Var</th>
+                                    <th className="px-3 py-2">Classes Var</th>
+                                    <th className="px-3 py-2">Min Var</th>
+                                    <th className="px-3 py-2">Topics With Extra Time</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#CCD3D9]/60">
+                                  {(dspTracking?.teacher_summary || []).map((ts) => (
+                                    <tr key={ts.key} className="hover:bg-[#F6F8FA]">
+                                      <td className="px-3 py-2 whitespace-nowrap">
+                                        <span className="font-mono font-bold text-[#3B4FBF]">
+                                          {ts.teacher_code}
+                                        </span>{" "}
+                                        <span className="text-[11px] text-slate-600">
+                                          {ts.teacher_name}
+                                        </span>
+                                      </td>
+                                      <td className="px-3 py-2 whitespace-nowrap">
+                                        <strong className="text-[#010440]">{ts.batch_display}</strong>{" "}
+                                        · {ts.subject}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono text-[#495113] font-bold">
+                                        {ts.early_count}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">{ts.on_time_count}</td>
+                                      <td className="px-3 py-2 font-mono text-rose-700 font-bold">
+                                        {ts.extra_time_count}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">
+                                        {ts.days_variance > 0 ? `+${ts.days_variance}d` : `${ts.days_variance}d`}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono">
+                                        {ts.classes_variance > 0
+                                          ? `+${ts.classes_variance}c`
+                                          : `${ts.classes_variance}c`}
+                                      </td>
+                                      <td className="px-3 py-2 font-mono font-bold">
+                                        {ts.time_variance_minutes > 0
+                                          ? `+${ts.time_variance_minutes}m`
+                                          : `${ts.time_variance_minutes}m`}
+                                      </td>
+                                      <td className="px-3 py-2 text-[11px] text-slate-600 max-w-[260px]">
+                                        {ts.extra_topics.length > 0
+                                          ? ts.extra_topics.slice(0, 4).join(", ")
+                                          : "—"}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
                         <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
                           <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 text-xs font-bold text-[#010440]">
                             Topic-by-Topic Drift &amp; Verification Ledger ({filteredDspTopics.length})
@@ -2630,17 +2698,17 @@ export function ReportsWorkspace({
                                   <th className="px-3 py-2">Wk · Lec</th>
                                   <th className="px-3 py-2">Batch · Topic / Subtopic</th>
                                   <th className="px-3 py-2">Teacher</th>
-                                  <th className="px-3 py-2">Allotted</th>
-                                  <th className="px-3 py-2">Taken</th>
+                                  <th className="px-3 py-2">Days (Act/Plan)</th>
+                                  <th className="px-3 py-2">Classes (Tkn/OCS/Pln)</th>
+                                  <th className="px-3 py-2">Min (Act/Plan)</th>
                                   <th className="px-3 py-2">Variance</th>
-                                  <th className="px-3 py-2">Delay</th>
-                                  <th className="px-3 py-2">Verify / Reason</th>
+                                  <th className="px-3 py-2">Pace / Reason</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#CCD3D9]/60">
                                 {filteredDspTopics.slice(0, 150).map((tp) => {
                                   const varMin = tp.time_variance_minutes ?? (tp.actual_minutes > 0 ? tp.actual_minutes - tp.planned_minutes : 0);
-                                  const vStat = tp.verify_status || (tp.mismatch_count > 0 || varMin > 0 || tp.delay_days > 0 ? "FLAGGED" : tp.actual_minutes > 0 ? "MATCHED" : "PENDING");
+                                  const verdict = tp.pace_verdict || tp.verify_status || "PENDING";
                                   return (
                                   <tr key={tp.dsp_lecture_id} className="hover:bg-[#F6F8FA]">
                                     <td className="px-3 py-1.5 font-mono whitespace-nowrap">
@@ -2648,20 +2716,41 @@ export function ReportsWorkspace({
                                     </td>
                                     <td className="px-3 py-1.5">
                                       <div className="font-semibold text-[#010440]">
-                                        {tp.batch_display} · {tp.subject} — {tp.topic_name}
+                                        {tp.batch_display} · {tp.subject} —{" "}
+                                        {tp.lecture_name || tp.topic_name}
                                       </div>
-                                      {tp.subtopic && (
-                                        <div className="text-[10px] text-slate-500">{tp.subtopic}</div>
+                                      {tp.topics && tp.topics.length > 0 ? (
+                                        <div className="space-y-0.5 mt-0.5">
+                                          {tp.topics.map((tObj, ti) => (
+                                            <div key={ti} className="text-[10px] text-slate-600">
+                                              <span className="font-semibold text-[#010440]">
+                                                {tObj.topic}
+                                              </span>
+                                              {tObj.subtopics && tObj.subtopics.length > 0
+                                                ? `: ${tObj.subtopics.join(", ")}`
+                                                : ""}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      ) : (
+                                        tp.subtopic && (
+                                          <div className="text-[10px] text-slate-500">
+                                            {tp.subtopic}
+                                          </div>
+                                        )
                                       )}
                                     </td>
                                     <td className="px-3 py-1.5 font-mono text-[11px] whitespace-nowrap">
                                       {tp.taught_by}
                                     </td>
                                     <td className="px-3 py-1.5 font-mono whitespace-nowrap">
-                                      {tp.planned_sessions}s · {tp.planned_minutes}m
+                                      {tp.actual_days ?? 0}d / {tp.planned_days ?? tp.planned_sessions}d
                                     </td>
                                     <td className="px-3 py-1.5 font-mono whitespace-nowrap">
-                                      {tp.actual_sessions}s · {tp.actual_minutes}m
+                                      {tp.actual_sessions} / {tp.ocs_scheduled_classes ?? 0} / {tp.planned_sessions}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono whitespace-nowrap">
+                                      {tp.actual_minutes}m / {tp.planned_minutes}m
                                     </td>
                                     <td
                                       className={`px-3 py-1.5 font-mono font-bold whitespace-nowrap ${
@@ -2674,30 +2763,17 @@ export function ReportsWorkspace({
                                     >
                                       {tp.actual_minutes > 0 ? `${varMin > 0 ? "+" : ""}${varMin}m` : "—"}
                                     </td>
-                                    <td className="px-3 py-1.5 font-mono whitespace-nowrap">
-                                      {tp.delay_days > 0 ? (
-                                        <span className="text-rose-700 font-bold">
-                                          +{tp.delay_days}d
-                                        </span>
-                                      ) : tp.delay_days < 0 ? (
-                                        <span className="text-[#495113] font-bold">
-                                          {tp.delay_days}d
-                                        </span>
-                                      ) : (
-                                        "0d"
-                                      )}
-                                    </td>
                                     <td className="px-3 py-1.5">
                                       <span
-                                        className={`px-1.5 py-0.5 rounded-[4px] border font-bold text-[10px] ${
-                                          vStat === "FLAGGED"
+                                        className={`px-1.5 py-0.5 rounded-[4px] border font-bold text-[10px] whitespace-nowrap ${
+                                          verdict === "EXTRA_TIME" || verdict === "DPR_MISMATCH" || verdict === "FLAGGED"
                                             ? "bg-rose-50 border-rose-300 text-rose-800"
-                                            : vStat === "MATCHED"
+                                            : verdict === "EARLY" || verdict === "ON_TIME" || verdict === "MATCHED"
                                               ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                              : "bg-[#F6F8FA] border-slate-200 text-slate-500"
+                                              : "bg-[#F6F8FA] border-slate-200 text-slate-600"
                                         }`}
                                       >
-                                        {vStat} ({tp.completion_pct}%)
+                                        {verdict.replace(/_/g, " ")} ({tp.completion_pct}%)
                                       </span>
                                       {tp.flag_reason && (
                                         <div className="text-[10px] text-rose-700 font-semibold mt-0.5">

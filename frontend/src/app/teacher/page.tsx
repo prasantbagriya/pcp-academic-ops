@@ -285,8 +285,10 @@ export default function TeacherPortalPage() {
         id: number;
         lecture_no: number;
         week_no?: number;
+        lecture_name?: string | null;
         topic_name: string;
         subtopic?: string | null;
+        topics?: Array<{ topic: string; subtopics: string[] }>;
         planned_sessions?: number;
         planned_minutes?: number;
         planned_start_date?: string | null;
@@ -1494,12 +1496,27 @@ export default function TeacherPortalPage() {
                                             </td>
                                             <td className="px-2.5 py-1.5">
                                               <div className="font-semibold text-[#010440]">
-                                                {l.topic_name}
+                                                {l.lecture_name || l.topic_name}
                                               </div>
-                                              {l.subtopic && (
-                                                <div className="text-[10px] text-slate-500">
-                                                  {l.subtopic}
+                                              {l.topics && l.topics.length > 0 ? (
+                                                <div className="space-y-0.5 mt-0.5">
+                                                  {l.topics.map((tObj, ti) => (
+                                                    <div key={ti} className="text-[10px] text-slate-600">
+                                                      <span className="font-semibold text-[#010440]">
+                                                        {tObj.topic}
+                                                      </span>
+                                                      {tObj.subtopics && tObj.subtopics.length > 0
+                                                        ? `: ${tObj.subtopics.join(", ")}`
+                                                        : ""}
+                                                    </div>
+                                                  ))}
                                                 </div>
+                                              ) : (
+                                                l.subtopic && (
+                                                  <div className="text-[10px] text-slate-500">
+                                                    {l.subtopic}
+                                                  </div>
+                                                )
                                               )}
                                             </td>
                                             <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
@@ -2969,7 +2986,18 @@ export default function TeacherPortalPage() {
                             className="mt-0.5"
                           />
                           <span className="min-w-0">
-                            <strong>L{lec.lecture_no}</strong> · {lec.topic_name}
+                            <strong>L{lec.lecture_no}</strong> · {lec.lecture_name || lec.topic_name}
+                            {lec.topics && lec.topics.length > 0 && (
+                              <span className="block text-[10px] text-slate-600">
+                                {lec.topics
+                                  .map((tObj) =>
+                                    tObj.subtopics?.length
+                                      ? `${tObj.topic} (${tObj.subtopics.join(", ")})`
+                                      : tObj.topic
+                                  )
+                                  .join(" · ")}
+                              </span>
+                            )}
                             <span className="block text-[10px] text-slate-500 font-mono">
                               Wk {lec.week_no} · {lec.planned_sessions}s ({lec.planned_minutes}m) · {lec.completion_pct}% done
                             </span>
@@ -2984,26 +3012,36 @@ export default function TeacherPortalPage() {
                     eodSelectedLectureIds.includes(l.id)
                   );
                   const totalAllotted = chosen.reduce((a, l) => a + (l.planned_minutes || 80), 0);
+                  const totalDays = chosen.reduce((a, l) => a + (l.planned_days || l.planned_sessions || 1), 0);
+                  const totalClasses = chosen.reduce((a, l) => a + (l.planned_sessions || 1), 0);
                   const alreadyTaken = chosen.reduce((a, l) => a + (l.actual_minutes_spent || 0), 0);
+                  const alreadyClasses = chosen.reduce((a, l) => a + (l.actual_sessions_count || 0), 0);
                   const enteredMins = Math.max(0, Number(eodActualMinutes) || 0);
                   const projectedTotal = alreadyTaken + enteredMins;
                   const diff = totalAllotted > 0 ? projectedTotal - totalAllotted : 0;
                   const willFlagTime =
                     chosen.length > 0 && eodSessionOutcome !== "NOT_TAKEN" && diff > 0;
+                  const isEarlyPreview =
+                    chosen.length > 0 &&
+                    eodSessionOutcome === "COMPLETED" &&
+                    diff < 0 &&
+                    alreadyClasses + 1 <= totalClasses;
                   return (
                     <>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white">
                           <div className="text-[9px] font-bold uppercase text-[#4B71BF]">
-                            Allotted Time
+                            Plan Allotted
                           </div>
                           <div className="font-mono font-bold text-[#010440] text-xs">
-                            {totalAllotted > 0 ? `${totalAllotted} min` : "Select lecture"}
+                            {totalAllotted > 0
+                              ? `${totalDays}d · ${totalClasses}c · ${totalAllotted}m`
+                              : "Select lecture"}
                           </div>
                         </div>
                         <label className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white block">
                           <span className="text-[9px] font-bold uppercase text-[#4B71BF] block">
-                            Time Taken (min)
+                            Time Taken Today (min)
                           </span>
                           <input
                             type="number"
@@ -3018,19 +3056,21 @@ export default function TeacherPortalPage() {
                       </div>
                       {chosen.length > 0 && (
                         <div
-                          className={`px-2 py-1 rounded-[4px] border text-[10px] font-bold flex items-center justify-between gap-2 ${
+                          className={`px-2 py-1 rounded-[4px] border text-[10px] font-bold flex flex-wrap items-center justify-between gap-1 ${
                             willFlagTime
-                              ? "bg-rose-50 border-rose-200 text-rose-800"
+                              ? "bg-amber-50 border-amber-300 text-amber-950"
                               : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                           }`}
                         >
                           <span>
                             {willFlagTime
-                              ? `Will Flag: OVER TIME (+${diff}m)`
-                              : `Will Verify: MATCHED (${projectedTotal}/${totalAllotted}m)`}
+                              ? `Report Note: EXTRA TIME (+${diff}m) · No block`
+                              : isEarlyPreview
+                                ? `Report Note: EARLY (${projectedTotal}/${totalAllotted}m)`
+                                : `Report Note: ON TIME (${projectedTotal}/${totalAllotted}m)`}
                           </span>
                           <span className="font-mono font-normal">
-                            Prev: {alreadyTaken}m
+                            Prev: {alreadyClasses}c · {alreadyTaken}m
                           </span>
                         </div>
                       )}
@@ -3048,10 +3088,10 @@ export default function TeacherPortalPage() {
                     }}
                     className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-semibold"
                   >
-                    <option value="COMPLETED">Completed as Planned</option>
-                    <option value="PARTIAL">Partial (Remaining left)</option>
-                    <option value="CONTINUED">Continued / Slow Pace</option>
-                    <option value="NOT_TAKEN">Could Not Cover</option>
+                    <option value="COMPLETED">Completed (Auto: Early / On Time)</option>
+                    <option value="PARTIAL">In Progress (Remaining left)</option>
+                    <option value="CONTINUED">Ongoing / Taking Extra Time</option>
+                    <option value="NOT_TAKEN">Not Taken Today</option>
                   </select>
                   <select
                     value={eodPctDelta}

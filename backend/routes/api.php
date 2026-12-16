@@ -261,6 +261,7 @@ Route::prefix('v1')->group(function (): void {
         Route::prefix('governance')->group(function (): void {
             Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management')->group(function (): void {
                 Route::get('/dsp', [GovernanceController::class, 'indexDsp']);
+                Route::get('/dsp/schedule-preview', [GovernanceController::class, 'dspSchedulePreview']);
                 Route::get('/dsp/adherence', [GovernanceController::class, 'dspAdherence']);
                 Route::get('/dsp/tracking', [GovernanceController::class, 'dspTracking']);
                 Route::get('/dsp-change-requests', [GovernanceController::class, 'indexDspChangeRequests']);

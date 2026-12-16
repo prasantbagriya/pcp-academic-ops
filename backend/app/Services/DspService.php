@@ -96,6 +96,7 @@ final class DspService
     ): DspPlan {
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture');
         $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasRichLecCols = Schema::hasColumn('dsp_lectures', 'topics_json') && Schema::hasColumn('dsp_lectures', 'lecture_name');
 
         $plan = DB::transaction(function () use (
             $campusId,
@@ -112,7 +113,8 @@ final class DspService
             $defaultMinutesPerLecture,
             $targetEndDate,
             $hasPlanCols,
-            $hasLecCols
+            $hasLecCols,
+            $hasRichLecCols
         ): DspPlan {
             $payload = [
                 'campus_id' => $campusId,
@@ -142,6 +144,7 @@ final class DspService
 
             foreach ($lectures as $lec) {
                 $plannedSess = max(1, (int) ($lec['planned_sessions'] ?? $lec['topic_planned_days'] ?? 1));
+                $plannedDays = max(1, (int) ($lec['topic_planned_days'] ?? $plannedSess));
                 if ($dayIndex > 1) {
                     $cursor->addDay();
                     if ($cursor->isSunday()) {
@@ -149,21 +152,62 @@ final class DspService
                     }
                 }
                 $lecStart = $cursor->toDateString();
-                for ($s = 1; $s < $plannedSess; $s++) {
+                for ($s = 1; $s < $plannedDays; $s++) {
                     $cursor->addDay();
                     if ($cursor->isSunday()) {
                         $cursor->addDay();
                     }
                 }
+                $normalizedTopics = [];
+                if (is_array($lec['topics'] ?? null)) {
+                    foreach ($lec['topics'] as $tItem) {
+                        if (! is_array($tItem)) {
+                            continue;
+                        }
+                        $tName = trim((string) ($tItem['topic'] ?? ''));
+                        $subs = array_values(array_filter(array_map(
+                            static fn ($s): string => trim((string) $s),
+                            is_array($tItem['subtopics'] ?? null) ? $tItem['subtopics'] : [],
+                        ), static fn (string $s): bool => $s !== ''));
+                        if ($tName === '' && $subs === []) {
+                            continue;
+                        }
+                        $normalizedTopics[] = [
+                            'topic' => substr($tName !== '' ? $tName : $subs[0], 0, 160),
+                            'subtopics' => array_slice(array_map(static fn (string $s): string => substr($s, 0, 160), $subs), 0, 50),
+                        ];
+                    }
+                }
+                $lecNameRaw = isset($lec['lecture_name']) ? trim((string) $lec['lecture_name']) : '';
+                $derivedTopicName = $normalizedTopics !== []
+                    ? implode(', ', array_map(static fn (array $x): string => $x['topic'], $normalizedTopics))
+                    : (trim((string) ($lec['topic_name'] ?? '')) !== '' ? trim((string) $lec['topic_name']) : $lecNameRaw);
+                $derivedSubtopic = $normalizedTopics !== []
+                    ? implode(', ', array_merge(...array_map(static fn (array $x): array => $x['subtopics'], $normalizedTopics)))
+                    : (isset($lec['subtopic']) ? trim((string) $lec['subtopic']) : '');
+                if ($normalizedTopics === [] && $derivedTopicName !== '') {
+                    $normalizedTopics = [[
+                        'topic' => substr($derivedTopicName, 0, 160),
+                        'subtopics' => $derivedSubtopic !== '' ? array_values(array_filter(array_map('trim', explode(',', $derivedSubtopic)))) : [],
+                    ]];
+                }
+                if ($derivedTopicName === '') {
+                    $derivedTopicName = 'Lecture '.(int) $lec['lecture_no'];
+                }
+
                 $lecData = [
                     'dsp_plan_id' => $plan->id,
                     'lecture_no' => (int) $lec['lecture_no'],
-                    'topic_name' => trim($lec['topic_name']),
-                    'subtopic' => isset($lec['subtopic']) && trim((string) $lec['subtopic']) !== '' ? trim((string) $lec['subtopic']) : null,
-                    'topic_planned_days' => $plannedSess,
+                    'topic_name' => substr($derivedTopicName, 0, 160),
+                    'subtopic' => $derivedSubtopic !== '' ? substr($derivedSubtopic, 0, 255) : null,
+                    'topic_planned_days' => $plannedDays,
                     'planned_day_index' => $dayIndex,
                     'planned_date' => $cursor->toDateString(),
                 ];
+                if ($hasRichLecCols) {
+                    $lecData['lecture_name'] = $lecNameRaw !== '' ? substr($lecNameRaw, 0, 180) : null;
+                    $lecData['topics_json'] = $normalizedTopics;
+                }
                 if ($hasLecCols) {
                     $lecData['planned_sessions'] = $plannedSess;
                     $lecData['planned_minutes'] = max(20, (int) ($lec['planned_minutes'] ?? ($plannedSess * max(20, $defaultMinutesPerLecture))));
@@ -172,7 +216,7 @@ final class DspService
                     $lecData['planned_end_date'] = $cursor->toDateString();
                 }
                 DspLecture::query()->create($lecData);
-                $dayIndex += $plannedSess;
+                $dayIndex += $plannedDays;
             }
 
             return $plan->fresh('lectures');
@@ -305,8 +349,11 @@ final class DspService
                 'id' => $l->id,
                 'lecture_no' => (int) $l->lecture_no,
                 'week_no' => $hasNewLecCols ? (int) ($l->week_no ?: 1) : 1,
+                'lecture_name' => $l->lecture_name ?? null,
                 'topic_name' => $l->topic_name,
                 'subtopic' => $l->subtopic,
+                'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
+                'planned_days' => max(1, (int) ($l->topic_planned_days ?: 1)),
                 'planned_sessions' => $hasNewLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
                 'planned_minutes' => $hasNewLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
                 'actual_sessions_count' => $hasNewLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
