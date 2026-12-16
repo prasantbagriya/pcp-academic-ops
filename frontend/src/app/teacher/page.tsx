@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   BookOpenCheck,
   CalendarDays,
+  CalendarOff,
   CheckCircle2,
   ChevronLeft,
   ClipboardCheck,
@@ -17,6 +18,7 @@ import {
   Lock,
   MapPin,
   Printer,
+  UserCheck,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -40,9 +42,11 @@ import {
 import { formatDurationHours } from "@/lib/formatDuration";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
+  ActiveLeaveBanner,
   BootstrapData,
   DprTaskItem,
   EodStatus,
+  LeaveScopeType,
   EodWindowMeta,
   FullProfile,
   LunchBreakTracking,
@@ -100,6 +104,7 @@ interface TeacherScheduleResponse {
   } | null;
   penalty_summary?: PenaltySummary | null;
   notices_count: number;
+  active_leave?: ActiveLeaveBanner | null;
   tasks: DprTaskItem[];
   alerts: NotificationLogItem[];
 }
@@ -237,6 +242,16 @@ export default function TeacherPortalPage() {
   const [resSubmitting, setResSubmitting] = useState(false);
   const [eodDrawerErr, setEodDrawerErr] = useState<string | null>(null);
   const [resDrawerErr, setResDrawerErr] = useState<string | null>(null);
+  const [myLeaves, setMyLeaves] = useState<ActiveLeaveBanner[]>([]);
+  const [leaveDrawerOpen, setLeaveDrawerOpen] = useState(false);
+  const [leaveFromDate, setLeaveFromDate] = useState(() => getTodayIstYmd());
+  const [leaveToDate, setLeaveToDate] = useState(() => getTodayIstYmd());
+  const [leaveScope, setLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
+  const [leaveStartTime, setLeaveStartTime] = useState("08:00");
+  const [leaveEndTime, setLeaveEndTime] = useState("13:00");
+  const [leaveType, setLeaveType] = useState("CL");
+  const [leaveReason, setLeaveReason] = useState("");
+  const [leaveSaving, setLeaveSaving] = useState(false);
 
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -315,7 +330,7 @@ export default function TeacherPortalPage() {
     try {
       const fidParam =
         canPreviewFaculty && previewFacultyId > 0 ? `?faculty_id=${previewFacultyId}` : "";
-      const [schedRes, histRes, gridRes] = await Promise.all([
+      const [schedRes, histRes, gridRes, myLvRes] = await Promise.all([
         apiRequest<{ success: boolean; data: TeacherScheduleResponse }>(
           `/teacher/schedule?date=${encodeURIComponent(date)}${facultyQuerySuffix}`
         ),
@@ -334,10 +349,15 @@ export default function TeacherPortalPage() {
         }>(`/teacher/weekly-grid?date=${encodeURIComponent(date)}${facultyQuerySuffix}`).catch(
           () => ({ success: false, data: { weekly_rect_grid: undefined } })
         ),
+        apiRequest<{
+          success: boolean;
+          data: { leaves: ActiveLeaveBanner[] };
+        }>("/my-leaves").catch(() => ({ success: false, data: { leaves: [] as ActiveLeaveBanner[] } })),
       ]);
 
       setSchedule(schedRes.data);
       setWeeklyGrid(gridRes.data?.weekly_rect_grid || null);
+      setMyLeaves(myLvRes.data?.leaves || []);
       const nextDrafts: Record<number, DraftEodEntry> = {};
       for (const task of schedRes.data.tasks || []) {
         if (task.task_type === "LUNCH_BREAK") continue;
@@ -383,6 +403,39 @@ export default function TeacherPortalPage() {
       cancelled = true;
     };
   }, [user, loadAll]);
+
+  async function handleSubmitMyLeave(e: React.FormEvent) {
+    e.preventDefault();
+    setLeaveSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        from_date: leaveFromDate,
+        to_date: leaveToDate && leaveToDate >= leaveFromDate ? leaveToDate : leaveFromDate,
+        leave_type: leaveType,
+        leave_scope: leaveScope,
+        reason: leaveReason.trim(),
+      };
+      if (leaveScope === "CUSTOM_WINDOW") {
+        payload.start_time = leaveStartTime;
+        payload.end_time = leaveEndTime;
+      }
+      const res = await apiRequest<{ message?: string }>("/my-leaves", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setLeaveReason("");
+      setLeaveDrawerOpen(false);
+      setBanner({ type: "ok", text: res.message || "Leave request submitted." });
+      await loadAll();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to submit leave request.",
+      });
+    } finally {
+      setLeaveSaving(false);
+    }
+  }
 
   function updateDraftField<K extends keyof DraftEodEntry>(
     taskId: number,
@@ -719,8 +772,22 @@ export default function TeacherPortalPage() {
             },
           ]}
           rightSlot={
-            canEditEod && reportableTasks.length > 0 && tab !== "eod" ? (
-              <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+            <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+              {(schedule?.is_teacher_owner || !canPreviewFaculty) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeaveFromDate(date);
+                    setLeaveToDate(date);
+                    setLeaveDrawerOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-semibold whitespace-nowrap btn-tactile"
+                >
+                  <CalendarOff className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span>Request Leave</span>
+                </button>
+              )}
+              {canEditEod && reportableTasks.length > 0 && tab !== "eod" && (
                 <button
                   type="button"
                   onClick={() => setTab("eod")}
@@ -729,8 +796,8 @@ export default function TeacherPortalPage() {
                   <ClipboardCheck className="w-3.5 h-3.5" strokeWidth={1.6} />
                   <span>Submit EOD</span>
                 </button>
-              </div>
-            ) : undefined
+              )}
+            </div>
           }
           stats={
             schedule?.faculty
@@ -840,6 +907,19 @@ export default function TeacherPortalPage() {
             ) : undefined
           }
         />
+
+        {schedule?.active_leave && (
+          <div className="px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2 font-medium">
+            <div>
+              <strong>ON LEAVE ({schedule.active_leave.status}):</strong>{" "}
+              {schedule.active_leave.leave_type} · {schedule.active_leave.scope_label}
+              {schedule.active_leave.start_time && schedule.active_leave.end_time
+                ? ` (${schedule.active_leave.start_time}–${schedule.active_leave.end_time})`
+                : ""}
+              {schedule.active_leave.reason ? ` — ${schedule.active_leave.reason}` : ""}
+            </div>
+          </div>
+        )}
 
         {banner && (
           <div
@@ -1176,6 +1256,12 @@ export default function TeacherPortalPage() {
                           >
                             {t.task_label || t.task_type}
                           </span>
+                          {t.is_substitute_duty && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/25 border border-[#99A637] text-[10px] font-bold text-[#010440]">
+                              <UserCheck className="w-3 h-3" />
+                              Covering for {t.covering_for_code || t.covering_for_name || "Colleague"}
+                            </span>
+                          )}
                           {t.batch_display || t.short_class_label ? (
                             <span className="text-slate-600">
                               {t.batch_display || t.short_class_label}
@@ -1359,6 +1445,12 @@ export default function TeacherPortalPage() {
                                 <span className="text-slate-600">
                                   {t.batch_display || t.short_class_label || "—"}
                                 </span>
+                                {t.is_substitute_duty && (
+                                  <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-[#99A637]/25 border border-[#99A637] text-[#010440] text-[10px] font-bold">
+                                    <UserCheck className="w-2.5 h-2.5" />
+                                    Covering {t.covering_for_code || t.covering_for_name || "Sub"}
+                                  </span>
+                                )}
                                 {clash && (
                                   <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
                                     <AlertTriangle className="w-2.5 h-2.5" /> Clash
@@ -1689,6 +1781,11 @@ export default function TeacherPortalPage() {
                                 <div className="cell-2line max-w-[135px]">
                                   {t.batch_display || t.short_class_label || t.subject || "—"}
                                 </div>
+                                {t.is_substitute_duty && (
+                                  <div className="mt-0.5 text-[9px] font-bold text-[#3B4FBF]">
+                                    Sub for {t.covering_for_code || t.covering_for_name || "Colleague"}
+                                  </div>
+                                )}
                               </td>
                               <td
                                 className={`px-2 py-2 border-r border-slate-200 ${
@@ -2568,6 +2665,169 @@ export default function TeacherPortalPage() {
             </div>
           </form>
         )}
+      </SideDrawer>
+
+      {/* Request Leave & My Leave History Drawer */}
+      <SideDrawer
+        open={leaveDrawerOpen}
+        onClose={() => setLeaveDrawerOpen(false)}
+        title="Request Leave &amp; History"
+        subtitle="Submit full-day, half-day, or partial-window leave for Academic Head / Wing approval"
+        widthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <form onSubmit={handleSubmitMyLeave} className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-semibold text-[#010440] mb-1">From Date</label>
+                <input
+                  type="date"
+                  required
+                  value={leaveFromDate}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setLeaveFromDate(next);
+                    setLeaveToDate((prev) => (prev < next ? next : prev));
+                  }}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#010440] mb-1">To Date</label>
+                <input
+                  type="date"
+                  required
+                  min={leaveFromDate}
+                  value={leaveToDate}
+                  onChange={(e) => setLeaveToDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-semibold text-[#010440] mb-1">Leave Type</label>
+                <select
+                  value={leaveType}
+                  onChange={(e) => setLeaveType(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                >
+                  <option value="CL">Casual Leave (CL)</option>
+                  <option value="HALF_CL">Half CL</option>
+                  <option value="SL">Sick Leave (SL)</option>
+                  <option value="EL">Earned Leave (EL)</option>
+                  <option value="LWP">Leave Without Pay (LWP)</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-[#010440] mb-1">Day Scope</label>
+                <select
+                  value={leaveScope}
+                  onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                >
+                  <option value="FULL_DAY">Full Day</option>
+                  <option value="HALF_FIRST">1st Half (till 13:30)</option>
+                  <option value="HALF_SECOND">2nd Half (from 13:30)</option>
+                  <option value="CUSTOM_WINDOW">Custom Time Window</option>
+                </select>
+              </div>
+            </div>
+
+            {leaveScope === "CUSTOM_WINDOW" && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-[#010440] mb-1">Start Time</label>
+                  <input
+                    type="time"
+                    required
+                    value={leaveStartTime}
+                    onChange={(e) => setLeaveStartTime(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#010440] mb-1">End Time</label>
+                  <input
+                    type="time"
+                    required
+                    value={leaveEndTime}
+                    onChange={(e) => setLeaveEndTime(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block font-semibold text-[#010440] mb-1">Reason</label>
+              <textarea
+                required
+                minLength={3}
+                rows={3}
+                value={leaveReason}
+                onChange={(e) => setLeaveReason(e.target.value)}
+                placeholder="Reason for leave request..."
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLeaveDrawerOpen(false)}
+                className="px-3.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={leaveSaving}
+                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+              >
+                {leaveSaving ? "Submitting..." : "Submit Leave Request"}
+              </button>
+            </div>
+          </form>
+
+          <div className="border-t border-slate-200 pt-3">
+            <div className="text-xs font-bold text-[#010440] mb-2">
+              Recent Leave Requests ({myLeaves.length})
+            </div>
+            <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto text-xs">
+              {myLeaves.map((lv) => (
+                <div key={lv.id} className="py-2 flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#010440]">
+                      <span className="font-mono">{lv.leave_date}</span> · {lv.leave_type} ·{" "}
+                      {lv.scope_label}
+                    </div>
+                    {lv.reason && <div className="text-[11px] text-slate-600">{lv.reason}</div>}
+                    {lv.decision_note && (
+                      <div className="text-[11px] text-slate-500">Note: {lv.decision_note}</div>
+                    )}
+                  </div>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                      lv.status === "APPROVED"
+                        ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                        : lv.status === "PENDING"
+                        ? "bg-amber-50 text-amber-800 border border-amber-200"
+                        : "bg-rose-50 text-rose-800 border border-rose-200"
+                    }`}
+                  >
+                    {lv.status}
+                  </span>
+                </div>
+              ))}
+              {myLeaves.length === 0 && (
+                <div className="py-4 text-center text-slate-500">No leave requests recorded yet.</div>
+              )}
+            </div>
+          </div>
+        </div>
       </SideDrawer>
     </AppShell>
   );

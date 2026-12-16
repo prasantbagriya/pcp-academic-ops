@@ -9,6 +9,7 @@ use App\Models\AuditTrail;
 use App\Models\Batch;
 use App\Models\OcsDivision;
 use App\Models\OcsSlot;
+use App\Services\AdminActionOtpService;
 use App\Support\ListPagination;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,6 +18,10 @@ use Illuminate\Validation\Rule;
 
 final class BatchController extends Controller
 {
+    public function __construct(
+        private readonly AdminActionOtpService $actionOtpService,
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
         $wingCampusId = $request->user()->wingRestrictedCampusId();
@@ -195,6 +200,13 @@ final class BatchController extends Controller
             ], 422);
         }
 
+        if ((bool) $batch->is_active && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DEACTIVATE', 'BATCH', $batch->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $oldValues = $batch->toArray();
 
         DB::transaction(function () use ($request, $batch, $validated, $campusId, $divisionId, $oldValues): void {
@@ -255,6 +267,11 @@ final class BatchController extends Controller
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can remove batches only within their assigned wing.',
             ], 403);
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DELETE', 'BATCH', $batch->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $usedCount = OcsSlot::query()->where('batch_id', $batch->id)->count()

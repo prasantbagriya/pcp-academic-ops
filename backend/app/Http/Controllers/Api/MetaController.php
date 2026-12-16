@@ -14,6 +14,7 @@ use App\Models\OcsDivision;
 use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Models\StaffCoverageOverride;
 use App\Models\TaskTypeOption;
 use App\Models\WingTimeSlot;
 use App\Support\DateFilter;
@@ -46,15 +47,29 @@ final class MetaController extends Controller
         );
         $canViewTopology = $user->hasPermission('ocs_scheduler', 'floor_manager', 'faculty_dpr');
         $wingCampusId = $user->wingRestrictedCampusId();
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $coveringCampusIds = ($wingCampusId !== null && Schema::hasTable('staff_coverage_overrides'))
+            ? DateFilter::gte(
+                StaffCoverageOverride::query()
+                    ->where('replacement_user_id', $user->id)
+                    ->where('role_type', 'OCS_SCHEDULER')
+                    ->where('is_active', true),
+                'coverage_date',
+                $todayIst,
+            )->pluck('campus_id')->map(static fn ($id): int => (int) $id)->unique()->values()->all()
+            : [];
+        $allowedMetaCampusIds = $wingCampusId !== null
+            ? array_values(array_unique([$wingCampusId, ...$coveringCampusIds]))
+            : null;
 
         $globalPolicy = OperationalPolicy::current();
         $visibleCampusIds = (! $user->isSuperAdmin() && ! $user->isSupportOwner() && ! $user->isGlobalVisibility())
-            ? $user->visibleCampusIds()
+            ? array_values(array_unique(array_merge($user->visibleCampusIds(), $coveringCampusIds)))
             : [];
         $campuses = Campus::query()
             ->where('is_active', true)
-            ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
-            ->when($wingCampusId === null && $visibleCampusIds !== [], fn ($q) => $q->whereIn('id', $visibleCampusIds))
+            ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('id', $allowedMetaCampusIds))
+            ->when($allowedMetaCampusIds === null && $visibleCampusIds !== [], fn ($q) => $q->whereIn('id', $visibleCampusIds))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
@@ -75,7 +90,7 @@ final class MetaController extends Controller
             ? Building::query()
                 ->with('campus')
                 ->where('is_active', true)
-                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
                 ->orderBy('sort_order')
                 ->get()
                 ->map(fn (Building $b): array => array_merge($b->toArray(), [
@@ -87,7 +102,7 @@ final class MetaController extends Controller
             ? Room::query()
                 ->with(['campus', 'building'])
                 ->where('is_active', true)
-                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
                 ->orderBy('room_no')
                 ->get()
             : [];
@@ -95,7 +110,7 @@ final class MetaController extends Controller
             ? OcsDivision::query()
                 ->with('campus')
                 ->where('is_active', true)
-                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
                 ->orderBy('sort_order')
                 ->get()
             : [];
@@ -143,7 +158,7 @@ final class MetaController extends Controller
             ? Batch::query()
                 ->with(['campus:id,code', 'ocsDivision:id,code,name'])
                 ->where('is_active', true)
-                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
                 ->orderBy('short_class_label')
                 ->orderBy('name')
                 ->get()
@@ -153,7 +168,7 @@ final class MetaController extends Controller
                 ->with(['user:id,is_active', 'homeCampus', 'campusAssignments.campus'])
                 ->orderBy('faculty_code')
                 ->get()
-                ->filter(fn (Faculty $f): bool => $f->isVisibleInCampus($wingCampusId))
+                ->filter(fn (Faculty $f): bool => $allowedMetaCampusIds === null || collect($allowedMetaCampusIds)->contains(fn (int $cid): bool => $f->isVisibleInCampus($cid)))
                 ->map(fn (Faculty $f): array => [
                     'id' => $f->id,
                     'emp_code' => $f->emp_code,
@@ -180,9 +195,8 @@ final class MetaController extends Controller
                 ->values()
             : [];
 
-        $todayIst = now('Asia/Kolkata')->toDateString();
         $datesQuery = FacultyDprTask::query()
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
             ->select('schedule_date');
         if (! $user->hasPermission('ocs_scheduler')) {
             DateFilter::lte($datesQuery, 'schedule_date', $todayIst);
@@ -208,7 +222,7 @@ final class MetaController extends Controller
         $wingTimeSlots = ($canViewTopology && Schema::hasTable('wing_time_slots'))
             ? WingTimeSlot::query()
                 ->where('is_active', true)
-                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
                 ->orderBy('sort_order')
                 ->orderBy('start_time')
                 ->orderBy('end_time')
@@ -236,6 +250,7 @@ final class MetaController extends Controller
             'success' => true,
             'data' => [
                 'campuses' => $campuses,
+                'covering_campus_ids' => $coveringCampusIds,
                 'shareable_campuses' => $shareableCampuses,
                 'wing_time_slots' => $wingTimeSlots,
                 'buildings' => $buildings,

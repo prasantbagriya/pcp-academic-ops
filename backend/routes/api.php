@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\AdminActionOtpController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AnalyticsController;
 use App\Http\Controllers\Api\AuthController;
@@ -48,11 +49,13 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/notifications/seen', [AnalyticsController::class, 'markNotificationsSeen']);
         Route::post('/notifications/dismiss', [AnalyticsController::class, 'dismissNotifications']);
 
-        // Personal Bio-Data Profile (Own data for all users; directory & peer edit strictly gated by permission)
+        // Personal Bio-Data Profile & Self Leave Requests (Own data for all users; directory & peer edit strictly gated by permission)
         Route::get('/profile', [ProfileController::class, 'me']);
         Route::put('/profile', [ProfileController::class, 'updateMe']);
         Route::post('/profile/avatar', [ProfileController::class, 'uploadAvatar']);
         Route::delete('/profile/avatar', [ProfileController::class, 'removeAvatar']);
+        Route::get('/my-leaves', [GovernanceController::class, 'myLeaves']);
+        Route::post('/my-leaves', [GovernanceController::class, 'storeMyLeave']);
         Route::get('/profiles', [ProfileController::class, 'directory'])
             ->middleware('perm:profile_directory,building_incharge');
         Route::get('/profiles/{kind}/{id}', [ProfileController::class, 'show'])
@@ -89,6 +92,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/ocs/slots/check-clash', [OcsMatrixController::class, 'checkClash']);
             Route::post('/ocs/slots', [OcsMatrixController::class, 'store']);
             Route::put('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'update']);
+            Route::post('/ocs/slots/{ocsSlot}/assign-substitute', [OcsMatrixController::class, 'assignSubstitute']);
             Route::delete('/ocs/slots/{ocsSlot}', [OcsMatrixController::class, 'destroy']);
             Route::post('/ocs/publish', [OcsMatrixController::class, 'publish']);
         });
@@ -152,6 +156,7 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:user_access_management,profile_directory,ocs_scheduler,faculty_dpr');
         Route::middleware('perm:faculty_dpr,ocs_scheduler')->group(function (): void {
             Route::post('/faculty/{faculty}/dpr-tasks', [FacultyDprController::class, 'storeTask']);
+            Route::post('/dpr-tasks/{task}/assign-substitute', [FacultyDprController::class, 'assignSubstitute']);
             Route::delete('/dpr-tasks/{task}', [FacultyDprController::class, 'destroyTask']);
         });
         Route::get('/faculty/{faculty}/report-pdf', [ResolutionAndNoticeController::class, 'facultyReportPdf'])
@@ -181,6 +186,7 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {
             Route::get('/settings', [SettingsAndGovernanceController::class, 'showSettings']);
             Route::put('/settings', [SettingsAndGovernanceController::class, 'updateSettings']);
+            Route::post('/action-otp/challenge', [AdminActionOtpController::class, 'challenge'])->middleware('throttle:otp');
         });
 
         // Academic Head Punctuality Flag Management (5m single / 3d-8m weekly / lunch break late alerts)
@@ -270,6 +276,8 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('/floor-coverage', [GovernanceController::class, 'indexFloorCoverage']);
                 Route::post('/floor-coverage', [GovernanceController::class, 'storeFloorCoverage']);
                 Route::post('/floor-coverage/flag-uncovered', [GovernanceController::class, 'flagUncoveredFloors']);
+                Route::post('/staff-coverage', [GovernanceController::class, 'storeStaffCoverage']);
+                Route::post('/staff-coverage/{override}/deactivate', [GovernanceController::class, 'deactivateStaffCoverage']);
             });
 
             Route::get('/scheduler-compliance', [GovernanceController::class, 'schedulerCompliance'])

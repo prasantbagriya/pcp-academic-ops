@@ -178,7 +178,14 @@
             <tbody>
                 @foreach($report['floor_incharges_comparison'] as $fi)
                     <tr>
-                        <td><strong>{{ $fi['incharge']['name'] }}</strong></td>
+                        <td><strong>{{ $fi['incharge']['name'] }}</strong>
+                            @if(($fi['kpis']['approved_leave_days'] ?? 0) > 0)
+                                <br /><span class="badge-amber">Leave: {{ $fi['kpis']['approved_leave_days'] }}d</span>
+                            @endif
+                            @if(($fi['kpis']['coverage_days_count'] ?? 0) > 0)
+                                <br /><span class="badge-ok">Covered: {{ $fi['kpis']['coverage_days_count'] }}d</span>
+                            @endif
+                        </td>
                         <td>{{ collect([$fi['incharge']['campus_code'] ?? null, $fi['incharge']['building_code'] ?? null, $fi['incharge']['floor_label'] ?? null])->filter()->implode(' · ') }}</td>
                         <td>{{ $fi['kpis']['total_assigned_slots'] }}</td>
                         <td>{{ $fi['kpis']['completed_submissions_count'] }}</td>
@@ -212,7 +219,15 @@
         <tbody>
             @forelse($report['daily_rows'] as $d)
                 <tr>
-                    <td><strong>{{ $d['day_name'] }} · {{ $d['date'] }}</strong></td>
+                    <td>
+                        <strong>{{ $d['day_name'] }} · {{ $d['date'] }}</strong>
+                        @if(!empty($d['on_leave']))
+                            <br /><span class="badge-amber">ON LEAVE ({{ $d['leave_type'] }})@if(!empty($d['covered_by_name'])) · Covered by {{ $d['covered_by_name'] }}@endif</span>
+                        @endif
+                        @if(!empty($d['covering_for_names']))
+                            <br /><span class="badge-ok">Covering: {{ $d['covering_for_names'] }}</span>
+                        @endif
+                    </td>
                     <td>{{ $d['assigned_slots'] }}</td>
                     <td>{{ $d['submitted_complete'] }}</td>
                     <td>{{ $d['not_submitted'] }}</td>

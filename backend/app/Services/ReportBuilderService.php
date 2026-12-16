@@ -6,11 +6,15 @@ namespace App\Services;
 
 use App\Enums\MonitoringStatus;
 use App\Enums\ScheduleStatus;
+use App\Enums\UserRole;
 use App\Models\Campus;
 use App\Models\EodTeachingLog;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\FacultyLeave;
+use App\Models\FloorCoverageOverride;
 use App\Models\PunctualityObjection;
+use App\Models\StaffCoverageOverride;
 use App\Models\TaskTypeOption;
 use App\Models\TeacherNotice;
 use App\Models\User;
@@ -18,6 +22,7 @@ use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 final class ReportBuilderService
 {
@@ -25,6 +30,7 @@ final class ReportBuilderService
         private readonly ResolutionWindowService $windowService,
         private readonly CrossWingBreakAnalysisService $breakAnalysisService,
         private readonly PunctualityGovernanceService $governanceService,
+        private readonly LeaveAndCoverageService $leaveService,
     ) {}
 
     /**
@@ -61,14 +67,18 @@ final class ReportBuilderService
         );
 
         $tasksQuery = FacultyDprTask::query()
-            ->with(['faculty.homeCampus', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
+            ->with(['faculty.homeCampus', 'substituteFaculty:id,faculty_code,name', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderByDesc('schedule_date')
             ->orderBy('start_time');
         DateFilter::range($tasksQuery, 'schedule_date', $dateFrom, $dateTo);
 
         if ($facultyId !== null) {
-            $tasksQuery->where('faculty_id', $facultyId);
+            $tasksQuery->where(function ($fq) use ($facultyId): void {
+                $fq->where('faculty_id', $facultyId)
+                    ->orWhere('substitute_faculty_id', $facultyId)
+                    ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $facultyId));
+            });
         }
         if ($campusId !== null) {
             $tasksQuery->where('campus_id', $campusId);
@@ -91,6 +101,19 @@ final class ReportBuilderService
             });
         }
         $faculties = $facultyQuery->get()->keyBy('id');
+
+        $allLeavesInRange = Schema::hasTable('faculty_leaves')
+            ? DateFilter::range(
+                FacultyLeave::query()
+                    ->with(['faculty.homeCampus', 'user.campus', 'user.assignedBuilding', 'replacementUser:id,name', 'approvedBy:id,name'])
+                    ->orderByDesc('leave_date')
+                    ->orderByDesc('id'),
+                'leave_date',
+                $dateFrom,
+                $dateTo,
+            )->get()
+            : collect();
+        $approvedLeaves = $allLeavesInRange->where('status', 'APPROVED')->values();
 
         $objectionsQuery = PunctualityObjection::query()
             ->with(['faculty.homeCampus', 'reviewer'])
@@ -143,9 +166,20 @@ final class ReportBuilderService
             tasks: $reportableTasks,
             objections: $objections,
             notices: $notices,
+            approvedLeaves: $approvedLeaves,
         );
 
-        $dailyRows = $this->buildDailyAttendanceRows($reportableTasks);
+        $dailyRows = $this->buildDailyAttendanceRows($reportableTasks, $approvedLeaves, $faculties, $facultyId);
+        $staffLeaveLedger = $this->buildStaffLeaveLedgerRows(
+            leaves: $allLeavesInRange,
+            dateFrom: $dateFrom,
+            dateTo: $dateTo,
+            viewer: $viewer,
+            effectiveScope: $effectiveScope,
+            facultyId: $facultyId,
+            campusId: $campusId,
+            tasks: $reportableTasks,
+        );
         $weeklyRows = $this->buildWeeklySummaryRows($reportableTasks, $objections, $notices, $facultyId);
         $monthlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'MONTH', $facultyId);
         $yearlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'YEAR', $facultyId);
@@ -172,6 +206,7 @@ final class ReportBuilderService
             fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $facultyId)
         );
         $clashCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+        $uncoveredLeavesCount = count(array_filter($staffLeaveLedger, fn (array $r): bool => $r['coverage_status'] === 'UNCOVERED'));
 
         $headlineKpis = [
             'faculty_count' => $facultyId !== null ? 1 : $faculties->count(),
@@ -194,6 +229,8 @@ final class ReportBuilderService
             'late_arrivals_count' => count($lateRows),
             'avg_late_minutes' => $avgLateMinutes,
             'substitute_classes_count' => $substituteCount,
+            'staff_leaves_count' => count($staffLeaveLedger),
+            'uncovered_leaves_count' => $uncoveredLeavesCount,
         ];
 
         $visualSeries = [
@@ -244,6 +281,7 @@ final class ReportBuilderService
             'tables' => [
                 'all_faculty_summary' => $allFacultySummary,
                 'daily_attendance' => $dailyRows,
+                'staff_leave_ledger' => $staffLeaveLedger,
                 'weekly_summary' => $weeklyRows,
                 'monthly_summary' => $monthlyRows,
                 'yearly_summary' => $yearlyRows,
@@ -360,40 +398,90 @@ final class ReportBuilderService
      * @param  Collection<int, TeacherNotice>  $notices
      * @return list<array<string, mixed>>
      */
+    /**
+     * @param  Collection<int, Faculty>  $faculties
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @param  Collection<int, PunctualityObjection>  $objections
+     * @param  Collection<int, TeacherNotice>  $notices
+     * @param  Collection<int, FacultyLeave>  $approvedLeaves
+     * @return list<array<string, mixed>>
+     */
     private function buildAllFacultySummaryTable(
         Collection $faculties,
         Collection $tasks,
         Collection $objections,
         Collection $notices,
+        ?Collection $approvedLeaves = null,
     ): array {
         $tasksByFac = $tasks->groupBy('faculty_id');
         $objByFac = $objections->groupBy('faculty_id');
         $noticesByFac = $notices->groupBy('faculty_id');
+        $leavesByFac = ($approvedLeaves ?? collect())->whereNotNull('faculty_id')->groupBy('faculty_id');
 
-        return $faculties->map(function (Faculty $f) use ($tasksByFac, $objByFac, $noticesByFac): array {
+        $coveredInBySub = [];
+        foreach ($tasks as $t) {
+            $subFacId = $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id;
+            if ($subFacId !== null && (int) $subFacId !== (int) $t->faculty_id && ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)) {
+                $coveredInBySub[(int) $subFacId][] = $t;
+            }
+        }
+
+        return $faculties->map(function (Faculty $f) use ($tasksByFac, $objByFac, $noticesByFac, $leavesByFac, $coveredInBySub): array {
             $fTasks = $tasksByFac->get($f->id, collect());
             $fObjs = $objByFac->get($f->id, collect());
             $fNotices = $noticesByFac->get($f->id, collect());
+            /** @var Collection<int, FacultyLeave> $fLeaves */
+            $fLeaves = $leavesByFac->get($f->id, collect());
 
             $reportableFacTasks = $fTasks->filter(
                 fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
             );
-            $activeDays = max(1, $reportableFacTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->unique()->count());
             $schedMin = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableFacTasks);
             $credMin = (int) $reportableFacTasks->sum(
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $f->id)
             );
-            $normTotalMin = $f->is_hod_excluded ? 0 : ($f->min_daily_duty_minutes * ($reportableFacTasks->isEmpty() ? 1 : $activeDays));
+
+            $coveredTasks = collect($coveredInBySub[$f->id] ?? []);
+            $coveredInCredMin = (int) $coveredTasks->sum(
+                fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $f->id)
+            );
+            $credMin += $coveredInCredMin;
+
+            $leaveWeightByDate = [];
+            $leaveLabels = [];
+            foreach ($fLeaves as $lv) {
+                $dStr = $lv->leave_date->toDateString();
+                $leaveWeightByDate[$dStr] = min(1.0, ($leaveWeightByDate[$dStr] ?? 0.0) + $lv->dayWeight());
+                $leaveLabels[] = $lv->leave_date->format('d M')." ({$lv->leave_type})";
+            }
+            $approvedLeaveDays = round(array_sum($leaveWeightByDate), 1);
+
+            $taskDates = $reportableFacTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->filter()->unique()->all();
+            $workingUnits = 0.0;
+            foreach ($taskDates as $dStr) {
+                $workingUnits += max(0.0, 1.0 - ($leaveWeightByDate[$dStr] ?? 0.0));
+            }
+            if ($reportableFacTasks->isEmpty() && $leaveWeightByDate === []) {
+                $workingUnits = 1.0;
+            }
+            $normTotalMin = $f->is_hod_excluded ? 0 : (int) round($f->min_daily_duty_minutes * $workingUnits);
+
             $heldCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
             $eodCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
             $clashCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
             $openRes = $fObjs->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count();
+            $substitutedOutCount = $reportableFacTasks->filter(
+                fn (FacultyDprTask $t): bool => ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id) !== null
+                    && (int) ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id) !== (int) $f->id
+            )->count();
 
             $complianceStatus = 'COMPLIANT';
             if ($f->is_hod_excluded || ! $f->monitoring_enabled) {
                 $complianceStatus = 'EXEMPT';
             } elseif ($clashCount > 0) {
                 $complianceStatus = 'CLASH';
+            } elseif ($normTotalMin === 0 && $approvedLeaveDays > 0 && $workingUnits <= 0.0) {
+                $complianceStatus = 'ON_LEAVE';
             } elseif ($schedMin < $normTotalMin) {
                 $complianceStatus = 'LOW_DUTY';
             }
@@ -411,6 +499,11 @@ final class ReportBuilderService
                 'credited_hours' => round($credMin / 60, 2),
                 'norm_hours' => round($normTotalMin / 60, 2),
                 'variance_minutes' => $schedMin - $normTotalMin,
+                'approved_leave_days' => $approvedLeaveDays,
+                'leave_dates_summary' => $leaveLabels !== [] ? implode(', ', array_unique($leaveLabels)) : null,
+                'substituted_out_count' => $substitutedOutCount,
+                'covered_in_count' => $coveredTasks->count(),
+                'covered_in_hours' => round($coveredInCredMin / 60, 2),
                 'eod_count' => $eodCount,
                 'clash_count' => $clashCount,
                 'open_resolutions' => $openRes,
@@ -422,28 +515,270 @@ final class ReportBuilderService
 
     /**
      * @param  Collection<int, FacultyDprTask>  $tasks
+     * @param  Collection<int, FacultyLeave>|null  $approvedLeaves
+     * @param  Collection<int, Faculty>|null  $faculties
      * @return list<array<string, mixed>>
      */
-    private function buildDailyAttendanceRows(Collection $tasks): array
-    {
-        return $tasks->map(fn (FacultyDprTask $t): array => [
-            'task_id' => $t->id,
-            'date' => $t->schedule_date->toDateString(),
-            'day' => $t->schedule_date->format('D'),
-            'faculty_code' => $t->faculty?->faculty_code,
-            'faculty_name' => $t->faculty?->name,
-            'campus_code' => $t->campus?->code,
-            'room_no' => $t->room?->room_no ?? 'COMMON',
-            'task_type' => TaskTypeOption::labelFor($t->task_type),
-            'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
-            'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
-            'actual_in' => $t->monitoringLog?->effectiveTeacherInTime((string) $t->start_time),
-            'actual_out' => $t->monitoringLog?->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
-            'log_status' => $t->monitoringLog?->status?->value ?? 'PENDING',
-            'scheduled_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
-            'credited_minutes' => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $t->faculty_id !== null ? (int) $t->faculty_id : null),
-            'has_clash' => $t->has_fac_clash || $t->has_room_clash,
-        ])->values()->all();
+    private function buildDailyAttendanceRows(
+        Collection $tasks,
+        ?Collection $approvedLeaves = null,
+        ?Collection $faculties = null,
+        ?int $focusFacultyId = null,
+    ): array {
+        $leavesByFacDate = [];
+        foreach ($approvedLeaves ?? collect() as $lv) {
+            if ($lv->faculty_id !== null) {
+                $leavesByFacDate["{$lv->faculty_id}|{$lv->leave_date->toDateString()}"][] = $lv;
+            }
+        }
+
+        $presentFacDateKeys = [];
+        $rows = [];
+
+        foreach ($tasks as $t) {
+            $dStr = $t->schedule_date->toDateString();
+            if ($t->faculty_id !== null) {
+                $presentFacDateKeys["{$t->faculty_id}|{$dStr}"] = true;
+            }
+
+            $matchedLeave = null;
+            if ($t->faculty_id !== null && isset($leavesByFacDate["{$t->faculty_id}|{$dStr}"])) {
+                foreach ($leavesByFacDate["{$t->faculty_id}|{$dStr}"] as $candLeave) {
+                    if ($candLeave->overlapsTimeWindow((string) $t->start_time, (string) $t->end_time)) {
+                        $matchedLeave = $candLeave;
+                        break;
+                    }
+                }
+            }
+
+            $subFac = $t->monitoringLog?->substituteFaculty ?: $t->substituteFaculty;
+            $isSubstituteDuty = $focusFacultyId !== null && (int) $t->faculty_id !== $focusFacultyId && (int) ($subFac?->id ?? 0) === $focusFacultyId;
+            $creditOwnerId = $focusFacultyId ?? ($subFac?->id ? (int) $subFac->id : ($t->faculty_id !== null ? (int) $t->faculty_id : null));
+
+            $rows[] = [
+                'task_id' => $t->id,
+                'date' => $dStr,
+                'day' => $t->schedule_date->format('D'),
+                'faculty_code' => $t->faculty?->faculty_code,
+                'faculty_name' => $t->faculty?->name,
+                'campus_code' => $t->campus?->code,
+                'room_no' => $t->room?->room_no ?? 'COMMON',
+                'task_type' => TaskTypeOption::labelFor($t->task_type),
+                'batch_display' => $t->batch_display ?? $t->short_class_label ?? '—',
+                'time_slot' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+                'actual_in' => $t->monitoringLog?->effectiveTeacherInTime((string) $t->start_time),
+                'actual_out' => $t->monitoringLog?->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
+                'log_status' => $matchedLeave !== null && $t->monitoringLog === null
+                    ? 'CHHUTTI'
+                    : ($t->monitoringLog?->status?->value ?? 'PENDING'),
+                'scheduled_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                'credited_minutes' => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerId),
+                'has_clash' => $t->has_fac_clash || $t->has_room_clash,
+                'faculty_on_leave' => $matchedLeave !== null,
+                'leave_type' => $matchedLeave?->leave_type,
+                'substitute_faculty_code' => $subFac?->faculty_code,
+                'substitute_faculty_name' => $subFac?->name,
+                'is_substitute_duty' => $isSubstituteDuty,
+                'coverage_note' => $isSubstituteDuty
+                    ? 'Covering for '.($t->faculty?->faculty_code ?: 'Faculty')
+                    : ($matchedLeave !== null
+                        ? ($subFac ? "On Leave ({$matchedLeave->leave_type}) · Sub: {$subFac->faculty_code}" : "On Leave ({$matchedLeave->leave_type}) · Needs Sub")
+                        : ($subFac ? "Sub: {$subFac->faculty_code}" : null)),
+            ];
+        }
+
+        $scopedFacultyIds = $faculties?->keys()->map(static fn ($id): int => (int) $id)->all();
+        foreach ($approvedLeaves ?? collect() as $lv) {
+            if ($lv->faculty_id === null) {
+                continue;
+            }
+            if ($scopedFacultyIds !== null && ! in_array((int) $lv->faculty_id, $scopedFacultyIds, true)) {
+                continue;
+            }
+            $dStr = $lv->leave_date->toDateString();
+            $key = "{$lv->faculty_id}|{$dStr}";
+            if (isset($presentFacDateKeys[$key])) {
+                continue;
+            }
+            $presentFacDateKeys[$key] = true;
+            $fac = $lv->faculty ?: $faculties?->get($lv->faculty_id);
+            $rows[] = [
+                'task_id' => -$lv->id,
+                'date' => $dStr,
+                'day' => $lv->leave_date->format('D'),
+                'faculty_code' => $fac?->faculty_code,
+                'faculty_name' => $fac?->name,
+                'campus_code' => $fac?->homeCampus?->code ?? '—',
+                'room_no' => 'OFF DAY',
+                'task_type' => "On Leave ({$lv->leave_type})",
+                'batch_display' => $lv->scopeLabel(),
+                'time_slot' => $lv->start_time && $lv->end_time
+                    ? substr((string) $lv->start_time, 0, 5).'–'.substr((string) $lv->end_time, 0, 5)
+                    : 'FULL DAY',
+                'actual_in' => null,
+                'actual_out' => null,
+                'log_status' => 'CHHUTTI',
+                'scheduled_minutes' => 0,
+                'credited_minutes' => 0,
+                'has_clash' => false,
+                'faculty_on_leave' => true,
+                'leave_type' => $lv->leave_type,
+                'substitute_faculty_code' => null,
+                'substitute_faculty_name' => $lv->replacementUser?->name,
+                'is_substitute_duty' => false,
+                'coverage_note' => $lv->replacementUser
+                    ? "On Leave ({$lv->leave_type}) · Covered by {$lv->replacementUser->name}"
+                    : "On Leave ({$lv->leave_type})",
+            ];
+        }
+
+        usort($rows, static fn (array $a, array $b): int => strcmp($b['date'].' '.$a['time_slot'], $a['date'].' '.$b['time_slot']));
+
+        return $rows;
+    }
+
+    /**
+     * Unified All-Role Leave & Coverage Ledger (Teachers, Floor Persons, Schedulers, Building Incharges).
+     *
+     * @param  Collection<int, FacultyLeave>  $leaves
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array<string, mixed>>
+     */
+    private function buildStaffLeaveLedgerRows(
+        Collection $leaves,
+        string $dateFrom,
+        string $dateTo,
+        User $viewer,
+        string $effectiveScope,
+        ?int $facultyId,
+        ?int $campusId,
+        Collection $tasks,
+    ): array {
+        if ($leaves->isEmpty()) {
+            return [];
+        }
+
+        $floorOverrides = Schema::hasTable('floor_coverage_overrides')
+            ? DateFilter::range(
+                FloorCoverageOverride::query()->with(['replacementFloorUser:id,name', 'building:id,code']),
+                'coverage_date',
+                $dateFrom,
+                $dateTo,
+            )->get()->groupBy(fn (FloorCoverageOverride $o): string => "{$o->original_floor_user_id}|{$o->coverage_date->toDateString()}")
+            : collect();
+
+        $staffOverrides = Schema::hasTable('staff_coverage_overrides')
+            ? DateFilter::range(
+                StaffCoverageOverride::query()->with(['replacementUser:id,name', 'campus:id,code', 'building:id,code'])->where('is_active', true),
+                'coverage_date',
+                $dateFrom,
+                $dateTo,
+            )->get()->groupBy(fn (StaffCoverageOverride $o): string => "{$o->original_user_id}|{$o->coverage_date->toDateString()}")
+            : collect();
+
+        $tasksByFacDate = $tasks->filter(fn (FacultyDprTask $t): bool => $t->faculty_id !== null && ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type))
+            ->groupBy(fn (FacultyDprTask $t): string => "{$t->faculty_id}|{$t->schedule_date->toDateString()}");
+
+        $out = [];
+        foreach ($leaves as $lv) {
+            if ($lv->user?->role === UserRole::PLATFORM_OWNER) {
+                continue;
+            }
+            if ($effectiveScope === 'SELF') {
+                $matchesSelf = ($facultyId !== null && (int) $lv->faculty_id === $facultyId)
+                    || ((int) $lv->user_id === $viewer->id);
+                if (! $matchesSelf) {
+                    continue;
+                }
+            } elseif ($facultyId !== null) {
+                if ((int) $lv->faculty_id !== $facultyId) {
+                    continue;
+                }
+            } elseif ($campusId !== null) {
+                $leaveCampusId = $lv->faculty?->home_campus_id ?? $lv->user?->campus_id;
+                $facMatches = $lv->faculty !== null && $lv->faculty->isVisibleInCampus($campusId);
+                if (! $facMatches && (int) $leaveCampusId !== $campusId) {
+                    continue;
+                }
+            }
+
+            $dStr = $lv->leave_date->toDateString();
+            $roleVal = $lv->role_snapshot ?: ($lv->user?->role?->value ?? ($lv->faculty_id !== null ? UserRole::TEACHER->value : 'STAFF'));
+            $roleLabel = match ($roleVal) {
+                UserRole::TEACHER->value => 'Teacher / Faculty',
+                UserRole::FLOOR_INCHARGE->value => 'Floor Person',
+                UserRole::SCHEDULER->value => 'Scheduler',
+                UserRole::BUILDING_INCHARGE->value => 'Building Incharge',
+                UserRole::ADMIN_HEAD->value => 'Academic Head',
+                default => $roleVal,
+            };
+
+            $replacementSummary = $lv->replacementUser?->name;
+            $affectedCount = 0;
+            $uncoveredCount = 0;
+            $coverageStatus = 'N/A';
+
+            if ($lv->faculty_id !== null) {
+                /** @var Collection<int, FacultyDprTask> $dayTasks */
+                $dayTasks = $tasksByFacDate->get("{$lv->faculty_id}|{$dStr}", collect())
+                    ->filter(fn (FacultyDprTask $t): bool => $lv->overlapsTimeWindow((string) $t->start_time, (string) $t->end_time));
+                $affectedCount = $dayTasks->count();
+                if ($affectedCount > 0) {
+                    $subNames = $dayTasks->map(fn (FacultyDprTask $t): ?string => $t->monitoringLog?->substituteFaculty?->faculty_code ?? $t->substituteFaculty?->faculty_code)
+                        ->filter()
+                        ->unique()
+                        ->values()
+                        ->all();
+                    $uncoveredCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => ($t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id) === null)->count();
+                    $replacementSummary = $subNames !== [] ? implode(', ', $subNames) : $replacementSummary;
+                    $coverageStatus = $uncoveredCount === 0 ? 'COVERED' : ($subNames !== [] ? 'PARTIAL' : 'UNCOVERED');
+                }
+            } elseif ($lv->user_id !== null) {
+                if ($roleVal === UserRole::FLOOR_INCHARGE->value) {
+                    $flCovers = $floorOverrides->get("{$lv->user_id}|{$dStr}", collect());
+                    $affectedCount = 1;
+                    if ($flCovers->isNotEmpty()) {
+                        $replacementSummary = $flCovers->pluck('replacementFloorUser.name')->filter()->unique()->implode(', ');
+                        $coverageStatus = 'COVERED';
+                    } else {
+                        $uncoveredCount = $lv->status === 'APPROVED' ? 1 : 0;
+                        $coverageStatus = $lv->status === 'APPROVED' ? 'UNCOVERED' : 'N/A';
+                    }
+                } elseif (in_array($roleVal, [UserRole::SCHEDULER->value, UserRole::BUILDING_INCHARGE->value], true)) {
+                    $stCovers = $staffOverrides->get("{$lv->user_id}|{$dStr}", collect());
+                    $affectedCount = 1;
+                    if ($stCovers->isNotEmpty()) {
+                        $replacementSummary = $stCovers->pluck('replacementUser.name')->filter()->unique()->implode(', ');
+                        $coverageStatus = 'COVERED';
+                    } else {
+                        $uncoveredCount = $lv->status === 'APPROVED' ? 1 : 0;
+                        $coverageStatus = $lv->status === 'APPROVED' ? 'UNCOVERED' : 'N/A';
+                    }
+                }
+            }
+
+            $out[] = [
+                'leave_id' => $lv->id,
+                'date' => $dStr,
+                'person_name' => $lv->faculty?->name ?? $lv->user?->name ?? 'Staff',
+                'person_code' => $lv->faculty?->faculty_code ?? ($lv->user?->assignedBuilding?->code ?: null),
+                'role' => $roleVal,
+                'role_label' => $roleLabel,
+                'campus_code' => $lv->faculty?->homeCampus?->code ?? $lv->user?->campus?->code ?? '—',
+                'leave_type' => $lv->leave_type,
+                'leave_scope' => $lv->leave_scope ?: 'FULL_DAY',
+                'scope_label' => $lv->scopeLabel(),
+                'status' => $lv->status,
+                'reason' => $lv->reason,
+                'affected_count' => $affectedCount,
+                'uncovered_count' => $uncoveredCount,
+                'replacement_summary' => $replacementSummary ?: '—',
+                'coverage_status' => $coverageStatus,
+                'approved_by_name' => $lv->approvedBy?->name,
+            ];
+        }
+
+        return $out;
     }
 
     /**
@@ -835,6 +1170,7 @@ final class ReportBuilderService
 
         return [
             ['bucket' => 'Compliant (>= Norm)', 'key' => 'COMPLIANT', 'count' => $col->where('compliance_status', 'COMPLIANT')->count()],
+            ['bucket' => 'On Approved Leave', 'key' => 'ON_LEAVE', 'count' => $col->where('compliance_status', 'ON_LEAVE')->count()],
             ['bucket' => 'Low Duty Defaulter', 'key' => 'LOW_DUTY', 'count' => $col->where('compliance_status', 'LOW_DUTY')->count()],
             ['bucket' => 'Clash Flagged', 'key' => 'CLASH', 'count' => $col->where('compliance_status', 'CLASH')->count()],
             ['bucket' => 'HOD / Board Exempt', 'key' => 'EXEMPT', 'count' => $col->where('compliance_status', 'EXEMPT')->count()],

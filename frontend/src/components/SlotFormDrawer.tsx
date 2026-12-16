@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Clock, ExternalLink, Trash2 } from "lucide-react";
+import { AlertTriangle, Clock, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/lib/api";
 import { formatDurationMinutes } from "@/lib/formatDuration";
@@ -13,6 +13,7 @@ import type {
   BootstrapData,
   ClashDetails,
   OcsSlotItem,
+  RoomBreakSlotItem,
   TaskType,
   WingTimeSlotItem,
 } from "@/lib/types";
@@ -33,6 +34,8 @@ export interface SlotFormDrawerProps {
   presetBatchDisplay?: string | null;
   presetTaskType?: TaskType | null;
   wingTimeSlots?: WingTimeSlotItem[];
+  roomBreaks?: RoomBreakSlotItem[];
+  onRoomBreaksChanged?: () => Promise<void> | void;
   onSaved: (message: string) => Promise<void> | void;
   onRequestDelete?: (slot: OcsSlotItem) => void;
 }
@@ -129,21 +132,25 @@ function resolveInitialFormValues(
   const [startTime, endTime] =
     props.presetTimeKey && props.presetTimeKey.includes("-")
       ? props.presetTimeKey.split("-")
-      : ["08:00", "09:20"];
+      : nextType === "LUNCH_BREAK"
+        ? ["13:00", "13:40"]
+        : ["08:00", "09:20"];
 
   return {
     divisionId: matchedDiv?.id || 0,
     buildingId: props.presetBuildingId || defaultRoom?.building_id || divBuildings[0]?.id || 0,
-    roomId: nextIsBreak ? 0 : props.presetRoomId || defaultRoom?.id || 0,
-    facultyId: props.presetFacultyId ? String(props.presetFacultyId) : "",
-    batchId: matchedBatch?.id || 0,
+    roomId: nextIsBreak ? (nextType === "ROOM_BREAK" ? props.presetRoomId || 0 : 0) : props.presetRoomId || defaultRoom?.id || 0,
+    facultyId: nextType === "ROOM_BREAK" ? "" : props.presetFacultyId ? String(props.presetFacultyId) : "",
+    batchId: nextIsBreak ? 0 : matchedBatch?.id || 0,
     batch:
-      matchedBatch?.name ||
-      cleanBatch ||
-      (nextType === "LUNCH_BREAK" ? "LUNCH BREAK" : nextType === "ROOM_BREAK" ? "ROOM BREAK" : ""),
+      nextIsBreak
+        ? cleanBatch
+        : matchedBatch?.name || cleanBatch,
     shortLabel:
-      matchedBatch?.short_class_label ||
-      (matchedDiv?.stream === "JEE" ? "11th JEE" : matchedDiv ? "11th NEET" : ""),
+      nextIsBreak
+        ? ""
+        : matchedBatch?.short_class_label ||
+          (matchedDiv?.stream === "JEE" ? "11th JEE" : matchedDiv ? "11th NEET" : ""),
     subject: !nextIsBreak && presetFacObj?.subject ? presetFacObj.subject : "",
     topicName: "",
     substituteFacultyId: "",
@@ -212,6 +219,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     user,
     editingSlot = null,
     wingTimeSlots = [],
+    roomBreaks = [],
+    onRoomBreaksChanged,
     onSaved,
     onRequestDelete,
   } = props;
@@ -241,7 +250,19 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const [slotFormErr, setSlotFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const isBreakSlot = formTaskType === "LUNCH_BREAK" || formTaskType === "ROOM_BREAK";
+  const [rbBreakKind, setRbBreakKind] = useState<"LUNCH_BREAK" | "CLASS_BREAK" | "SHORT_BREAK">("CLASS_BREAK");
+  const [rbScope, setRbScope] = useState<"RECURRING" | "DATE">("RECURRING");
+  const [rbBuildingFilterId, setRbBuildingFilterId] = useState<number>(props.presetBuildingId || 0);
+  const [rbSelectedRoomIds, setRbSelectedRoomIds] = useState<number[]>(
+    props.presetRoomId && props.presetRoomId > 0 ? [props.presetRoomId] : []
+  );
+  const [deletedRoomBreakIds, setDeletedRoomBreakIds] = useState<number[]>([]);
+  const [rbDeletingId, setRbDeletingId] = useState<number | null>(null);
+
+  const isLunchBreak = formTaskType === "LUNCH_BREAK";
+  const isRoomBreak = formTaskType === "ROOM_BREAK";
+  const isBreakSlot = isLunchBreak || isRoomBreak;
+  const isUnifiedRoomBreakManager = isRoomBreak && !editingSlot && canUseOcsApi;
   const allowNoRoom = isBreakSlot || formTaskType !== "OFFLINE_CLASS" || !canUseOcsApi;
 
   const activeDrawerDivision = useMemo(() => {
@@ -256,6 +277,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const taskTypeOptions = useMemo(() => {
     const active = (meta.task_types || []).filter((t) => {
       if (t.is_active === false) return false;
+      if (!canUseOcsApi && !editingSlot && t.code === "ROOM_BREAK") return false;
       if (canUseOcsApi) {
         return t.scope === "ALL" || t.scope === "OCS" || t.scope === "DPR";
       }
@@ -275,7 +297,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       ];
     }
     return base;
-  }, [meta.task_types, formTaskType, canUseOcsApi]);
+  }, [meta.task_types, formTaskType, canUseOcsApi, editingSlot]);
 
   const drawerWingTimeSlots = useMemo(() => {
     if (!activeCampusId) return [];
@@ -317,7 +339,8 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const eligibleDrawerFaculty = useMemo(() => {
     const list = meta.faculty || [];
     const targetCampusId = activeCampusId || null;
-    const execCampusId = formExecCampusId ? Number(formExecCampusId) : targetCampusId;
+    const execCampusId =
+      !isBreakSlot && formExecCampusId ? Number(formExecCampusId) : targetCampusId;
     return list
       .filter((f) => {
         if (String(f.id) === formFacultyId) return true;
@@ -337,7 +360,23 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         if (aHome !== bHome) return aHome - bHome;
         return a.faculty_code.localeCompare(b.faculty_code);
       });
-  }, [meta, activeCampusId, formExecCampusId, formFacultyId]);
+  }, [meta, activeCampusId, formExecCampusId, formFacultyId, isBreakSlot]);
+
+  const rbVisibleRooms = useMemo(() => {
+    return divisionCampusRooms
+      .filter((r) => rbBuildingFilterId === 0 || r.building_id === rbBuildingFilterId)
+      .sort((a, b) => a.room_no.localeCompare(b.room_no, undefined, { numeric: true }));
+  }, [divisionCampusRooms, rbBuildingFilterId]);
+
+  const activeVisibleRoomBreaks = useMemo(() => {
+    return roomBreaks.filter((b) => {
+      if (deletedRoomBreakIds.includes(b.id)) return false;
+      if (activeCampusId && b.campus_id && b.campus_id !== activeCampusId) return false;
+      if (rbBuildingFilterId > 0 && b.building_id && b.building_id !== rbBuildingFilterId) return false;
+      if (rbSelectedRoomIds.length > 0 && !rbSelectedRoomIds.includes(b.room_id)) return false;
+      return true;
+    });
+  }, [roomBreaks, deletedRoomBreakIds, activeCampusId, rbBuildingFilterId, rbSelectedRoomIds]);
 
   const durationMinutes =
     formStartTime && formEndTime && formEndTime > formStartTime
@@ -345,7 +384,13 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       : 0;
 
   useEffect(() => {
-    if (!activeCampusId || !formStartTime || !formEndTime || formStartTime >= formEndTime) {
+    if (
+      !activeCampusId ||
+      isUnifiedRoomBreakManager ||
+      !formStartTime ||
+      !formEndTime ||
+      formStartTime >= formEndTime
+    ) {
       const clearTimer = setTimeout(() => setClashPreview(null), 0);
       return () => clearTimeout(clearTimer);
     }
@@ -355,12 +400,12 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
         method: "POST",
         body: JSON.stringify({
           schedule_date: scheduleDate,
-          faculty_id: formFacultyId ? Number(formFacultyId) : null,
+          faculty_id: isRoomBreak ? null : formFacultyId ? Number(formFacultyId) : null,
           campus_id: activeCampusId,
-          building_id: formBuildingId || null,
-          room_id: formRoomId || null,
-          batch_id: formBatchId > 0 ? formBatchId : null,
-          batch_display: formBatch || null,
+          building_id: isLunchBreak ? null : formBuildingId || null,
+          room_id: isLunchBreak ? null : formRoomId || null,
+          batch_id: isBreakSlot ? null : formBatchId > 0 ? formBatchId : null,
+          batch_display: isBreakSlot ? null : formBatch || null,
           start_time: formStartTime,
           end_time: formEndTime,
           task_type: formTaskType,
@@ -379,6 +424,10 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     return () => clearTimeout(timer);
   }, [
     activeCampusId,
+    isUnifiedRoomBreakManager,
+    isLunchBreak,
+    isRoomBreak,
+    isBreakSlot,
     scheduleDate,
     formFacultyId,
     formBuildingId,
@@ -398,6 +447,44 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       setSlotFormErr("End time must be strictly after Start time.");
       return;
     }
+
+    if (isUnifiedRoomBreakManager) {
+      if (rbSelectedRoomIds.length === 0) {
+        setSlotFormErr("Select at least one classroom/room for this Room Break.");
+        return;
+      }
+      setSaving(true);
+      setSlotFormErr(null);
+      try {
+        const res = await apiRequest<{ message?: string }>("/ocs/room-breaks", {
+          method: "POST",
+          body: JSON.stringify({
+            room_ids: rbSelectedRoomIds,
+            break_kind: rbBreakKind,
+            label: formBatch.trim() || null,
+            start_time: formStartTime,
+            end_time: formEndTime,
+            schedule_date: rbScope === "DATE" ? scheduleDate : null,
+          }),
+        });
+        setSlotFormErr(null);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("pcp:notifications-refresh"));
+        }
+        onClose();
+        await onSaved(res.message || "Room break slot saved cleanly.");
+      } catch (err) {
+        setSlotFormErr(err instanceof Error ? err.message : "Failed to save room break slot.");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (isLunchBreak && !formFacultyId) {
+      setSlotFormErr("Select a faculty member for this Lunch Break slot.");
+      return;
+    }
     if (!canUseOcsApi && !formFacultyId) {
       setSlotFormErr("Select a faculty member before adding a DPR slot.");
       return;
@@ -411,23 +498,41 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     setSlotFormErr(null);
 
     try {
+      const resolvedExecCampusId = isBreakSlot
+        ? activeCampusId
+        : formExecCampusId
+          ? Number(formExecCampusId)
+          : activeCampusId;
+
       if (editingSlot || canUseOcsApi) {
         const payload = {
           ocs_division_id: activeDrawerDivision?.id || null,
           schedule_date: scheduleDate,
           campus_id: activeCampusId,
-          building_id: formBuildingId || divisionBuildings[0]?.id || 0,
-          room_id: formRoomId || null,
-          batch_id: formBatchId > 0 ? formBatchId : null,
-          batch_display: formBatch || null,
-          short_class_label: formShortLabel || null,
-          faculty_id: formFacultyId ? Number(formFacultyId) : null,
-          substitute_faculty_id: formSubstituteFacultyId ? Number(formSubstituteFacultyId) : null,
-          subject: formSubject || null,
-          topic_name: formTopicName.trim() || null,
+          building_id: isLunchBreak
+            ? divisionBuildings[0]?.id || formBuildingId || 0
+            : formBuildingId || divisionBuildings[0]?.id || 0,
+          room_id: isLunchBreak ? null : formRoomId || null,
+          batch_id: isBreakSlot ? null : formBatchId > 0 ? formBatchId : null,
+          batch_display: isBreakSlot
+            ? formBatch.trim() || (isRoomBreak ? "ROOM BREAK" : "LUNCH BREAK")
+            : formBatch || null,
+          short_class_label: isBreakSlot
+            ? isRoomBreak
+              ? "BREAK"
+              : "LUNCH"
+            : formShortLabel || null,
+          faculty_id: isRoomBreak ? null : formFacultyId ? Number(formFacultyId) : null,
+          substitute_faculty_id: isBreakSlot
+            ? null
+            : formSubstituteFacultyId
+              ? Number(formSubstituteFacultyId)
+              : null,
+          subject: isBreakSlot ? null : formSubject || null,
+          topic_name: isBreakSlot ? null : formTopicName.trim() || null,
           task_type: formTaskType,
-          is_self_study: formIsSelfStudy,
-          execution_campus_id: formExecCampusId ? Number(formExecCampusId) : activeCampusId,
+          is_self_study: isBreakSlot ? false : formIsSelfStudy,
+          execution_campus_id: resolvedExecCampusId,
           start_time: formStartTime,
           end_time: formEndTime,
           allow_clash: allowClash,
@@ -450,16 +555,22 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           body: JSON.stringify({
             schedule_date: scheduleDate,
             campus_id: activeCampusId,
-            credit_campus_id: formExecCampusId ? Number(formExecCampusId) : activeCampusId,
-            building_id: formBuildingId || null,
-            room_id: formRoomId || null,
-            batch_id: formBatchId > 0 ? formBatchId : null,
-            batch_display: formBatch || null,
-            short_class_label: formShortLabel || null,
-            subject: formSubject || null,
-            topic_name: formTopicName.trim() || null,
-            substitute_faculty_id: formSubstituteFacultyId ? Number(formSubstituteFacultyId) : null,
-            is_self_study: formIsSelfStudy,
+            credit_campus_id: resolvedExecCampusId,
+            building_id: isLunchBreak ? null : formBuildingId || null,
+            room_id: isLunchBreak ? null : formRoomId || null,
+            batch_id: isBreakSlot ? null : formBatchId > 0 ? formBatchId : null,
+            batch_display: isBreakSlot
+              ? formBatch.trim() || "LUNCH BREAK"
+              : formBatch || null,
+            short_class_label: isBreakSlot ? "LUNCH" : formShortLabel || null,
+            subject: isBreakSlot ? null : formSubject || null,
+            topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+            substitute_faculty_id: isBreakSlot
+              ? null
+              : formSubstituteFacultyId
+                ? Number(formSubstituteFacultyId)
+                : null,
+            is_self_study: isBreakSlot ? false : formIsSelfStudy,
             task_type: formTaskType,
             start_time: formStartTime,
             end_time: formEndTime,
@@ -502,499 +613,736 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     }
   }
 
+  async function handleDeleteRoomBreak(breakId: number) {
+    setRbDeletingId(breakId);
+    setSlotFormErr(null);
+    try {
+      await apiRequest(`/ocs/room-breaks/${breakId}`, { method: "DELETE" });
+      setDeletedRoomBreakIds((prev) => [...prev, breakId]);
+      if (onRoomBreaksChanged) {
+        await onRoomBreaksChanged();
+      }
+    } catch (err) {
+      setSlotFormErr(err instanceof Error ? err.message : "Failed to remove room break.");
+    } finally {
+      setRbDeletingId(null);
+    }
+  }
+
   return (
-    <form onSubmit={saveSlot} className="card-clean rounded-md p-4 bg-white space-y-4">
-      {activeDrawerDivision && (
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">
-            OCS Division / Wing
-          </label>
-          <select
-            value={activeDrawerDivision.id}
-            onChange={(e) => {
-              const nextId = Number(e.target.value);
-              const nextDiv = meta.ocs_divisions.find((d) => d.id === nextId);
-              setFormDivisionId(nextId);
-              if (nextDiv) {
-                const nextBuildings = meta.buildings.filter((b) => b.campus_id === nextDiv.campus_id);
-                const nextRooms = meta.rooms.filter((r) => r.campus_id === nextDiv.campus_id);
-                setFormBuildingId(nextBuildings[0]?.id || 0);
-                setFormRoomId(isBreakSlot ? 0 : nextRooms[0]?.id || 0);
-                setFormExecCampusId(String(nextDiv.campus_id));
-              }
-            }}
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
-          >
-            {meta.ocs_divisions.map((div) => (
-              <option key={div.id} value={div.id}>
-                {div.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">Task Type</label>
-          <select
-            value={formTaskType}
-            onChange={(e) => {
-              const nextType = e.target.value as TaskType;
-              setFormTaskType(nextType);
-              if (nextType === "LUNCH_BREAK" || nextType === "ROOM_BREAK") {
-                if (nextType === "LUNCH_BREAK") {
-                  setFormRoomId(0);
-                }
-                setFormBatchId(0);
-                if (
-                  !formBatch.trim() ||
-                  formBatch === "LUNCH BREAK" ||
-                  formBatch === "ROOM BREAK"
-                ) {
-                  setFormBatch(nextType === "LUNCH_BREAK" ? "LUNCH BREAK" : "ROOM BREAK");
-                }
-                setFormSubject("");
-              }
-            }}
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
-          >
-            {taskTypeOptions.map((tt) => (
-              <option key={tt.code} value={tt.code}>
-                {tt.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">
-            Execution Campus
-          </label>
-          <select
-            value={formExecCampusId}
-            onChange={(e) => setFormExecCampusId(e.target.value)}
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
-          >
-            {meta.campuses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.code} — {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {formTaskType === "LUNCH_BREAK" && (
-        <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
-          <strong>Custom Teacher Lunch Break Slot:</strong> Selecting a teacher and time here
-          replaces the global lunch break strictly for that teacher on {scheduleDate}. Room is
-          optional.
-        </div>
-      )}
-
-      {formTaskType === "ROOM_BREAK" && (
-        <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
-          <strong>Classroom Break Slot:</strong> Marks this classroom as on break on {scheduleDate}{" "}
-          and flags overlapping classes inside Clash Shield &amp; Room Reports.
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">Building</label>
-          <select
-            value={formBuildingId}
-            onChange={(e) => {
-              const bId = Number(e.target.value);
-              setFormBuildingId(bId);
-              const firstRoom = divisionCampusRooms.find((r) => r.building_id === bId);
-              setFormRoomId(allowNoRoom && formRoomId === 0 ? 0 : firstRoom?.id || 0);
-            }}
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
-          >
-            {divisionBuildings.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.code} — {b.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">Room</label>
-          <select
-            value={formRoomId}
-            onChange={(e) => setFormRoomId(Number(e.target.value))}
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
-          >
-            {allowNoRoom && (
-              <option value={0}>
-                {formTaskType === "LUNCH_BREAK"
-                  ? "No Room (Personal Break)"
-                  : "No Room (Optional)"}
-              </option>
-            )}
-            {divisionCampusRooms
-              .filter((r) => r.building_id === formBuildingId)
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.room_no} ({roomTypeNameByCode.get(r.room_type) || r.room_type})
-                </option>
-              ))}
-          </select>
-        </div>
-      </div>
-
-      {drawerWingTimeSlots.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#4B71BF]">
-              Wing Standard Slots (
-              {meta.campuses.find((c) => c.id === activeCampusId)?.code || "Wing"})
-            </span>
-            <Link
-              href="/settings"
-              className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
-            >
-              Configure in Settings →
-            </Link>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {drawerWingTimeSlots.map((wts) => {
-              const active = formStartTime === wts.start_time && formEndTime === wts.end_time;
-              return (
-                <button
-                  key={wts.id}
-                  type="button"
-                  onClick={() => {
-                    setFormStartTime(wts.start_time);
-                    setFormEndTime(wts.end_time);
-                  }}
-                  className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums btn-tactile ${
-                    active
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                  }`}
-                >
-                  {wts.label ? `${wts.label} · ` : ""}
-                  {wts.time_key}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">Start Time</label>
-          <input
-            type="time"
-            value={formStartTime}
-            onChange={(e) => setFormStartTime(e.target.value)}
-            required
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
-          />
-        </div>
-        <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="text-xs font-semibold text-[#010440]">End Time</label>
-            {durationMinutes > 0 && (
-              <span className="text-[10px] font-bold text-[#3B4FBF] tabular-nums">
-                {formatDurationMinutes(durationMinutes)} ({durationMinutes}m)
-              </span>
-            )}
-          </div>
-          <input
-            type="time"
-            value={formEndTime}
-            onChange={(e) => setFormEndTime(e.target.value)}
-            required
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
-          />
-        </div>
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between mb-1">
-          <label className="text-xs font-semibold text-[#010440]">Faculty</label>
-          {editingSlot?.faculty_code && (
-            <Link
-              href={`/faculty?code=${encodeURIComponent(editingSlot.faculty_code)}`}
-              prefetch={!IS_STATIC_EXPORT}
-              onClick={(e) =>
-                navigateClientHref(
-                  `/faculty?code=${encodeURIComponent(editingSlot.faculty_code || "")}`,
-                  router,
-                  e
-                )
-              }
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3B4FBF] hover:underline"
-            >
-              Open {editingSlot.faculty_code} DPR
-              <ExternalLink className="w-3 h-3" />
-            </Link>
-          )}
-        </div>
-        <select
-          value={formFacultyId}
-          onChange={(e) => {
-            const nextFacId = e.target.value;
-            setFormFacultyId(nextFacId);
-            if (!isBreakSlot) {
-              const f = meta.faculty.find((item) => String(item.id) === nextFacId);
-              setFormSubject(f?.subject ? f.subject : "");
-            }
-          }}
-          className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
-        >
-          <option value="">-- Select Faculty --</option>
-          {eligibleDrawerFaculty.map((f) => {
-            const scopeBadge =
-              f.visibility_mode === "GLOBAL"
-                ? "Global"
-                : `Wing-Scoped: ${(f.visible_campus_ids || [])
-                    .map((cid) => meta.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
-                    .join("/")}`;
-            return (
-              <option key={f.id} value={f.id}>
-                {f.faculty_code} — {f.name} ({f.subject || "General"}) [
-                {f.home_campus_code || "NA"} · {scopeBadge}]
-                {f.is_active === false ? " [DEACTIVATED]" : ""}
-              </option>
-            );
-          })}
-        </select>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">Short Label</label>
-          <input
-            type="text"
-            value={formShortLabel}
-            onChange={(e) => setFormShortLabel(e.target.value)}
-            placeholder="11th NEET"
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-semibold text-[#010440] mb-1">Subject</label>
-          <input
-            type="text"
-            value={formSubject}
-            onChange={(e) => setFormSubject(e.target.value)}
-            placeholder="Physics"
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
-          />
-        </div>
-      </div>
-
-      {!isBreakSlot && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div className="space-y-4">
+      <form onSubmit={saveSlot} className="card-clean rounded-md p-4 bg-white space-y-4">
+        {activeDrawerDivision && (
           <div>
             <label className="block text-xs font-semibold text-[#010440] mb-1">
-              Topic Name <span className="text-slate-400 font-normal">(optional)</span>
+              OCS Division / Wing
+            </label>
+            <select
+              value={activeDrawerDivision.id}
+              onChange={(e) => {
+                const nextId = Number(e.target.value);
+                const nextDiv = meta.ocs_divisions.find((d) => d.id === nextId);
+                setFormDivisionId(nextId);
+                setRbBuildingFilterId(0);
+                setRbSelectedRoomIds([]);
+                if (nextDiv) {
+                  const nextBuildings = meta.buildings.filter((b) => b.campus_id === nextDiv.campus_id);
+                  const nextRooms = meta.rooms.filter((r) => r.campus_id === nextDiv.campus_id);
+                  setFormBuildingId(nextBuildings[0]?.id || 0);
+                  setFormRoomId(isBreakSlot ? 0 : nextRooms[0]?.id || 0);
+                  setFormExecCampusId(String(nextDiv.campus_id));
+                }
+              }}
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
+            >
+              {meta.ocs_divisions.map((div) => (
+                <option key={div.id} value={div.id}>
+                  {div.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className={isBreakSlot ? "" : "grid grid-cols-2 gap-3"}>
+          <div>
+            <label className="block text-xs font-semibold text-[#010440] mb-1">Task Type</label>
+            <select
+              value={formTaskType}
+              onChange={(e) => {
+                const nextType = e.target.value as TaskType;
+                setFormTaskType(nextType);
+                setSlotFormErr(null);
+                if (nextType === "LUNCH_BREAK" || nextType === "ROOM_BREAK") {
+                  if (nextType === "ROOM_BREAK") {
+                    const seedRoom = formRoomId > 0 ? formRoomId : props.presetRoomId || 0;
+                    if (seedRoom > 0 && rbSelectedRoomIds.length === 0) {
+                      setRbSelectedRoomIds([seedRoom]);
+                    }
+                    setFormFacultyId("");
+                    if (!props.presetTimeKey && !editingSlot && formStartTime === "08:00" && formEndTime === "09:20") {
+                      setFormStartTime("10:20");
+                      setFormEndTime("10:40");
+                    }
+                  } else {
+                    setFormRoomId(0);
+                    if (!props.presetTimeKey && !editingSlot && formStartTime === "08:00" && formEndTime === "09:20") {
+                      setFormStartTime("13:00");
+                      setFormEndTime("13:40");
+                    }
+                  }
+                  setFormBatchId(0);
+                  setFormBatch("");
+                  setFormShortLabel("");
+                  setFormSubject("");
+                  setFormTopicName("");
+                  setFormSubstituteFacultyId("");
+                  setFormIsSelfStudy(false);
+                }
+              }}
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+            >
+              {taskTypeOptions.map((tt) => (
+                <option key={tt.code} value={tt.code}>
+                  {tt.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!isBreakSlot && (
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">
+                Execution Campus
+              </label>
+              <select
+                value={formExecCampusId}
+                onChange={(e) => setFormExecCampusId(e.target.value)}
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+              >
+                {meta.campuses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {isLunchBreak && (
+          <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
+            <strong>Custom Teacher Lunch Break:</strong> Select the teacher and break window below —
+            this overrides the global lunch break strictly for that teacher on {scheduleDate}.
+          </div>
+        )}
+
+        {isRoomBreak && (
+          <div className="p-2.5 rounded-[4px] border border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-950">
+            <strong>Classroom Break Slot:</strong> Configure room-level lunch or short breaks right here
+            — flags overlapping classes in Clash Shield &amp; populates Room Reports.
+          </div>
+        )}
+
+        {isUnifiedRoomBreakManager ? (
+          <div className="space-y-3 p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+                  Break Category
+                </label>
+                <select
+                  value={rbBreakKind}
+                  onChange={(e) => {
+                    const next = e.target.value as "LUNCH_BREAK" | "CLASS_BREAK" | "SHORT_BREAK";
+                    setRbBreakKind(next);
+                    if (next === "LUNCH_BREAK") {
+                      setFormStartTime("13:00");
+                      setFormEndTime("13:40");
+                    } else if (next === "SHORT_BREAK") {
+                      setFormStartTime("10:20");
+                      setFormEndTime("10:35");
+                    }
+                  }}
+                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                >
+                  <option value="CLASS_BREAK">Class Break</option>
+                  <option value="LUNCH_BREAK">Classroom Lunch Break</option>
+                  <option value="SHORT_BREAK">Short / Tea Break</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+                  Applies To
+                </label>
+                <select
+                  value={rbScope}
+                  onChange={(e) => setRbScope(e.target.value as "RECURRING" | "DATE")}
+                  className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                >
+                  <option value="RECURRING">Every Day (Room Default)</option>
+                  <option value="DATE">Only {scheduleDate}</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+                Filter Building
+              </label>
+              <select
+                value={rbBuildingFilterId}
+                onChange={(e) => setRbBuildingFilterId(Number(e.target.value))}
+                className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+              >
+                <option value={0}>All Buildings ({divisionBuildings.length})</option>
+                {divisionBuildings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.code} — {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                  Select Room(s) ({rbSelectedRoomIds.length} selected)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRbSelectedRoomIds(rbVisibleRooms.map((r) => r.id))}
+                    className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
+                  >
+                    Select Visible ({rbVisibleRooms.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRbSelectedRoomIds([])}
+                    className="text-[11px] font-semibold text-slate-500 hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-28 overflow-y-auto ocs-scroll flex flex-wrap gap-1.5 p-2 rounded-[4px] border border-slate-200 bg-white">
+                {rbVisibleRooms.map((r) => {
+                  const checked = rbSelectedRoomIds.includes(r.id);
+                  const bCode = divisionBuildings.find((b) => b.id === r.building_id)?.code || "";
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() =>
+                        setRbSelectedRoomIds((prev) =>
+                          prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id]
+                        )
+                      }
+                      className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono btn-tactile ${
+                        checked
+                          ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                          : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                      }`}
+                    >
+                      {bCode ? `${bCode} ` : ""}
+                      {r.room_no}
+                    </button>
+                  );
+                })}
+                {rbVisibleRooms.length === 0 && (
+                  <span className="text-[11px] text-slate-500">No rooms found in selected building.</span>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : !isLunchBreak ? (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">Building</label>
+              <select
+                value={formBuildingId}
+                onChange={(e) => {
+                  const bId = Number(e.target.value);
+                  setFormBuildingId(bId);
+                  const firstRoom = divisionCampusRooms.find((r) => r.building_id === bId);
+                  setFormRoomId(allowNoRoom && formRoomId === 0 ? 0 : firstRoom?.id || 0);
+                }}
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+              >
+                {divisionBuildings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.code} — {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">Room</label>
+              <select
+                value={formRoomId}
+                onChange={(e) => setFormRoomId(Number(e.target.value))}
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+              >
+                {allowNoRoom && <option value={0}>No Room (Optional)</option>}
+                {divisionCampusRooms
+                  .filter((r) => r.building_id === formBuildingId)
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.room_no} ({roomTypeNameByCode.get(r.room_type) || r.room_type})
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </div>
+        ) : null}
+
+        {drawerWingTimeSlots.length > 0 && !isUnifiedRoomBreakManager && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[#4B71BF]">
+                Wing Standard Slots (
+                {meta.campuses.find((c) => c.id === activeCampusId)?.code || "Wing"})
+              </span>
+              <Link
+                href="/settings"
+                className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
+              >
+                Configure in Settings →
+              </Link>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {drawerWingTimeSlots.map((wts) => {
+                const active = formStartTime === wts.start_time && formEndTime === wts.end_time;
+                return (
+                  <button
+                    key={wts.id}
+                    type="button"
+                    onClick={() => {
+                      setFormStartTime(wts.start_time);
+                      setFormEndTime(wts.end_time);
+                    }}
+                    className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums btn-tactile ${
+                      active
+                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                        : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                    }`}
+                  >
+                    {wts.label ? `${wts.label} · ` : ""}
+                    {wts.time_key}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-[#010440] mb-1">Start Time</label>
+            <input
+              type="time"
+              value={formStartTime}
+              onChange={(e) => setFormStartTime(e.target.value)}
+              required
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+            />
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-semibold text-[#010440]">End Time</label>
+              {durationMinutes > 0 && (
+                <span className="text-[10px] font-bold text-[#3B4FBF] tabular-nums">
+                  {formatDurationMinutes(durationMinutes)} ({durationMinutes}m)
+                </span>
+              )}
+            </div>
+            <input
+              type="time"
+              value={formEndTime}
+              onChange={(e) => setFormEndTime(e.target.value)}
+              required
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+            />
+          </div>
+        </div>
+
+        {!isRoomBreak && (
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-semibold text-[#010440]">
+                Faculty {isLunchBreak ? <span className="text-rose-600">*</span> : null}
+              </label>
+              {editingSlot?.faculty_code && (
+                <Link
+                  href={`/faculty?code=${encodeURIComponent(editingSlot.faculty_code)}`}
+                  prefetch={!IS_STATIC_EXPORT}
+                  onClick={(e) =>
+                    navigateClientHref(
+                      `/faculty?code=${encodeURIComponent(editingSlot.faculty_code || "")}`,
+                      router,
+                      e
+                    )
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3B4FBF] hover:underline"
+                >
+                  Open {editingSlot.faculty_code} DPR
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              )}
+            </div>
+            <select
+              value={formFacultyId}
+              required={isLunchBreak}
+              onChange={(e) => {
+                const nextFacId = e.target.value;
+                setFormFacultyId(nextFacId);
+                if (!isBreakSlot) {
+                  const f = meta.faculty.find((item) => String(item.id) === nextFacId);
+                  setFormSubject(f?.subject ? f.subject : "");
+                }
+              }}
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+            >
+              <option value="">-- Select Faculty --</option>
+              {eligibleDrawerFaculty.map((f) => {
+                const scopeBadge =
+                  f.visibility_mode === "GLOBAL"
+                    ? "Global"
+                    : `Wing-Scoped: ${(f.visible_campus_ids || [])
+                        .map((cid) => meta.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
+                        .join("/")}`;
+                return (
+                  <option key={f.id} value={f.id}>
+                    {f.faculty_code} — {f.name} ({f.subject || "General"}) [
+                    {f.home_campus_code || "NA"} · {scopeBadge}]
+                    {f.is_active === false ? " [DEACTIVATED]" : ""}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        )}
+
+        {isBreakSlot ? (
+          <div>
+            <label className="block text-xs font-semibold text-[#010440] mb-1">
+              Break Label <span className="text-slate-400 font-normal">(optional)</span>
             </label>
             <input
               type="text"
-              value={formTopicName}
-              onChange={(e) => setFormTopicName(e.target.value)}
-              placeholder="e.g. Rotational Motion L-3"
+              value={formBatch}
+              onChange={(e) => setFormBatch(e.target.value)}
+              placeholder={
+                isRoomBreak ? "e.g. NEET Classroom Lunch / Tea Break" : "e.g. Personal Lunch Break"
+              }
               className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#010440] mb-1">
-              Substitute Faculty <span className="text-slate-400 font-normal">(optional)</span>
-            </label>
-            <select
-              value={formSubstituteFacultyId}
-              onChange={(e) => setFormSubstituteFacultyId(e.target.value)}
-              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
-            >
-              <option value="">-- No Substitute --</option>
-              {eligibleDrawerFaculty
-                .filter((f) => String(f.id) !== formFacultyId)
-                .map((f) => (
-                  <option key={`sub-${f.id}`} value={f.id}>
-                    {f.faculty_code} — {f.name} ({f.subject || "General"})
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">Short Label</label>
+                <input
+                  type="text"
+                  value={formShortLabel}
+                  onChange={(e) => setFormShortLabel(e.target.value)}
+                  placeholder="11th NEET"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">Subject</label>
+                <input
+                  type="text"
+                  value={formSubject}
+                  onChange={(e) => setFormSubject(e.target.value)}
+                  placeholder="Physics"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">
+                  Topic Name <span className="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={formTopicName}
+                  onChange={(e) => setFormTopicName(e.target.value)}
+                  placeholder="e.g. Rotational Motion L-3"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">
+                  Substitute Faculty <span className="text-slate-400 font-normal">(optional)</span>
+                </label>
+                <select
+                  value={formSubstituteFacultyId}
+                  onChange={(e) => setFormSubstituteFacultyId(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
+                >
+                  <option value="">-- No Substitute --</option>
+                  {eligibleDrawerFaculty
+                    .filter((f) => String(f.id) !== formFacultyId)
+                    .map((f) => (
+                      <option key={`sub-${f.id}`} value={f.id}>
+                        {f.faculty_code} — {f.name} ({f.subject || "General"})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <label className="sm:col-span-2 flex items-center gap-2 px-2.5 py-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-xs font-semibold text-[#010440] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formIsSelfStudy}
+                  onChange={(e) => setFormIsSelfStudy(e.target.checked)}
+                  className="rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                />
+                <span>Self-Study / Student Supervision Slot</span>
+              </label>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-[#010440]">
+                Batch{activeDrawerDivision ? ` (${activeDrawerDivision.name})` : ""}
+              </label>
+
+              <select
+                value={
+                  formBatchId > 0
+                    ? formBatchId
+                    : formBatchId === -1 || formBatch.trim() !== ""
+                      ? -1
+                      : 0
+                }
+                onChange={(e) => {
+                  const nextId = Number(e.target.value);
+                  setFormBatchId(nextId);
+                  if (nextId > 0) {
+                    const picked = divisionBatches.find((b) => b.id === nextId);
+                    if (picked) {
+                      setFormBatch(picked.name);
+                      setFormShortLabel(picked.short_class_label);
+                    }
+                  } else if (nextId === 0) {
+                    setFormBatch("");
+                  }
+                }}
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
+              >
+                <option value={0}>-- Select Batch --</option>
+                {divisionBatches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.short_class_label})
+                    {b.ocs_division_code ? ` [${b.ocs_division_code}]` : ""}
                   </option>
                 ))}
-            </select>
-          </div>
-          <label className="sm:col-span-2 flex items-center gap-2 px-2.5 py-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-xs font-semibold text-[#010440] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={formIsSelfStudy}
-              onChange={(e) => setFormIsSelfStudy(e.target.checked)}
-              className="rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
-            />
-            <span>Self-Study / Student Supervision Slot</span>
-          </label>
-        </div>
-      )}
+                <option value={-1}>+ Custom Batch / Task Label</option>
+              </select>
 
-      <div className="space-y-2">
-        <label className="block text-xs font-semibold text-[#010440]">
-          Batch{activeDrawerDivision ? ` (${activeDrawerDivision.name})` : ""}
-        </label>
-
-        <select
-          value={
-            formBatchId > 0
-              ? formBatchId
-              : formBatchId === -1 || formBatch.trim() !== ""
-                ? -1
-                : 0
-          }
-          onChange={(e) => {
-            const nextId = Number(e.target.value);
-            setFormBatchId(nextId);
-            if (nextId > 0) {
-              const picked = divisionBatches.find((b) => b.id === nextId);
-              if (picked) {
-                setFormBatch(picked.name);
-                setFormShortLabel(picked.short_class_label);
-              }
-            } else if (nextId === 0) {
-              setFormBatch("");
-            }
-          }}
-          className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-medium"
-        >
-          <option value={0}>-- Select Batch --</option>
-          {divisionBatches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name} ({b.short_class_label})
-              {b.ocs_division_code ? ` [${b.ocs_division_code}]` : ""}
-            </option>
-          ))}
-          <option value={-1}>+ Custom Batch / Task Label</option>
-        </select>
-
-        {(formBatchId === -1 || (formBatchId === 0 && formBatch.trim() !== "")) && (
-          <input
-            type="text"
-            value={formBatch}
-            onChange={(e) => {
-              setFormBatchId(-1);
-              setFormBatch(e.target.value);
-            }}
-            placeholder="Enter batch or duty label (e.g. N-Striker Beta EM / Doubt Clearing)"
-            className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
-          />
-        )}
-      </div>
-
-      {clashPreview?.room_break_warnings && clashPreview.room_break_warnings.length > 0 && (
-        <div className="p-3 rounded-[4px] bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-1">
-          <div className="font-bold inline-flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-amber-700" />
-            Room Break Overlap Warning
-          </div>
-          {clashPreview.room_break_warnings.map((bw, idx) => (
-            <div key={`rbw-${idx}`}>
-              • {bw.room_no || "Selected room"} has <strong>{bw.label}</strong> ({bw.window})
-              {bw.overlap_minutes ? ` — overlaps by ${bw.overlap_minutes}m` : ""}
+              {(formBatchId === -1 || (formBatchId === 0 && formBatch.trim() !== "")) && (
+                <input
+                  type="text"
+                  value={formBatch}
+                  onChange={(e) => {
+                    setFormBatchId(-1);
+                    setFormBatch(e.target.value);
+                  }}
+                  placeholder="Enter batch or duty label (e.g. N-Striker Beta EM / Doubt Clearing)"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
+                />
+              )}
             </div>
-          ))}
-        </div>
-      )}
-
-      {clashPreview?.has_clash && (
-        <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
-          <div className="font-bold flex items-center gap-1.5">
-            <AlertTriangle className="w-4 h-4 text-rose-700" />
-            Real-Time Clash Shield
-          </div>
-          {(clashPreview.faculty_clashes || []).map((c, idx) => (
-            <div key={`fc-${idx}`}>
-              • Faculty overlap ({c.overlap_minutes}m){" "}
-              {c.cross_campus && c.campus_code === "OTHER_WING" ? (
-                <strong>(Busy in another wing)</strong>
-              ) : (
-                <>
-                  at <strong>{c.campus_code}</strong>
-                </>
-              )}{" "}
-              ({c.task_type}, {c.start_time}-{c.end_time})
-            </div>
-          ))}
-          {(clashPreview.room_clashes || []).map((c, idx) => (
-            <div key={`rc-${idx}`}>
-              • Room overlap ({c.overlap_minutes}m) with{" "}
-              <strong>{c.faculty_code || c.with_faculty || "Slot"}</strong> (
-              {c.start_time || c.time}
-              {c.end_time ? `-${c.end_time}` : ""})
-            </div>
-          ))}
-          {(clashPreview.batch_clashes || []).map((c, idx) => (
-            <div key={`bc-${idx}`}>
-              • Batch overlap ({c.overlap_minutes}m) for{" "}
-              <strong>{c.batch_display || "Batch"}</strong> with{" "}
-              <strong>{c.faculty_code || c.with_faculty || "Faculty"}</strong> (
-              {c.start_time || c.time}
-              {c.end_time ? `-${c.end_time}` : ""})
-            </div>
-          ))}
-          {(clashPreview.faculty_clashes?.length || 0) > 0 ? (
-            <div className="pt-1 font-semibold text-rose-900">
-              Blocked: a teacher cannot be assigned to two overlapping slots at the same time.
-            </div>
-          ) : (
-            <label className="flex items-center gap-2 pt-1 font-semibold">
-              <input
-                type="checkbox"
-                checked={allowClash}
-                onChange={(e) => setAllowClash(e.target.checked)}
-              />
-              Admin Override (Allow batch/room clash &amp; log audit trail)
-            </label>
-          )}
-        </div>
-      )}
-
-      <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200/60">
-        {editingSlot && onRequestDelete ? (
-          <button
-            type="button"
-            onClick={() => onRequestDelete(editingSlot)}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete
-          </button>
-        ) : (
-          <div />
+          </>
         )}
 
-        <div className="flex flex-col items-end gap-2">
-          {slotFormErr && (
-            <div className="w-full p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
-              {slotFormErr}
+        {!isUnifiedRoomBreakManager &&
+          clashPreview?.room_break_warnings &&
+          clashPreview.room_break_warnings.length > 0 && (
+            <div className="p-3 rounded-[4px] bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-1">
+              <div className="font-bold inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-amber-700" />
+                Room Break Overlap Warning
+              </div>
+              {clashPreview.room_break_warnings.map((bw, idx) => (
+                <div key={`rbw-${idx}`}>
+                  • {bw.room_no || "Selected room"} has <strong>{bw.label}</strong> ({bw.window})
+                  {bw.overlap_minutes ? ` — overlaps by ${bw.overlap_minutes}m` : ""}
+                </div>
+              ))}
             </div>
           )}
-          <div className="flex items-center gap-2">
+
+        {!isUnifiedRoomBreakManager && clashPreview?.has_clash && (
+          <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
+            <div className="font-bold flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-rose-700" />
+              Real-Time Clash Shield
+            </div>
+            {clashPreview.on_leave && (
+              <div className="p-2 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950 font-medium">
+                • <strong>Teacher on Approved Leave</strong> (
+                {clashPreview.leave_details?.leave_type || "LEAVE"} ·{" "}
+                {clashPreview.leave_details?.leave_scope || "FULL_DAY"}
+                {clashPreview.leave_details?.reason ? ` — ${clashPreview.leave_details.reason}` : ""})
+                : pick another teacher or assign a <strong>Substitute Faculty</strong> above.
+              </div>
+            )}
+            {(clashPreview.faculty_clashes || []).map((c, idx) => (
+              <div key={`fc-${idx}`}>
+                • Faculty overlap ({c.overlap_minutes}m){" "}
+                {c.cross_campus && c.campus_code === "OTHER_WING" ? (
+                  <strong>(Busy in another wing)</strong>
+                ) : (
+                  <>
+                    at <strong>{c.campus_code}</strong>
+                  </>
+                )}{" "}
+                ({c.task_type}, {c.start_time}-{c.end_time})
+              </div>
+            ))}
+            {(clashPreview.room_clashes || []).map((c, idx) => (
+              <div key={`rc-${idx}`}>
+                • Room overlap ({c.overlap_minutes}m) with{" "}
+                <strong>{c.faculty_code || c.with_faculty || "Slot"}</strong> (
+                {c.start_time || c.time}
+                {c.end_time ? `-${c.end_time}` : ""})
+              </div>
+            ))}
+            {(clashPreview.batch_clashes || []).map((c, idx) => (
+              <div key={`bc-${idx}`}>
+                • Batch overlap ({c.overlap_minutes}m) for{" "}
+                <strong>{c.batch_display || "Batch"}</strong> with{" "}
+                <strong>{c.faculty_code || c.with_faculty || "Faculty"}</strong> (
+                {c.start_time || c.time}
+                {c.end_time ? `-${c.end_time}` : ""})
+              </div>
+            ))}
+            {(clashPreview.faculty_clashes?.length || 0) > 0 ? (
+              <div className="pt-1 font-semibold text-rose-900">
+                Blocked: a teacher cannot be assigned to two overlapping slots at the same time.
+              </div>
+            ) : (
+              <label className="flex items-center gap-2 pt-1 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={allowClash}
+                  onChange={(e) => setAllowClash(e.target.checked)}
+                />
+                Admin Override (Allow batch/room clash &amp; log audit trail)
+              </label>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200/60">
+          {editingSlot && onRequestDelete ? (
             <button
               type="button"
-              onClick={onClose}
-              className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
+              onClick={() => onRequestDelete(editingSlot)}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
             >
-              Cancel
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
             </button>
-            <button
-              type="submit"
-              disabled={saving || (clashPreview?.faculty_clashes?.length || 0) > 0}
-              className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-            >
-              {saving ? "Saving..." : canUseOcsApi ? "Save & Sync DPR" : "Save DPR Slot"}
-            </button>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex flex-col items-end gap-2">
+            {slotFormErr && (
+              <div className="w-full p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+                {slotFormErr}
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  saving ||
+                  (!isUnifiedRoomBreakManager &&
+                    ((clashPreview?.faculty_clashes?.length || 0) > 0 ||
+                      (!isBreakSlot && Boolean(clashPreview?.on_leave) && !formSubstituteFacultyId)))
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              >
+                {isUnifiedRoomBreakManager && <Plus className="w-3.5 h-3.5" />}
+                {saving
+                  ? "Saving..."
+                  : isUnifiedRoomBreakManager
+                    ? "Save Room Break"
+                    : isLunchBreak
+                      ? "Save Lunch Break"
+                      : canUseOcsApi
+                        ? "Save & Sync DPR"
+                        : "Save DPR Slot"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </form>
+      </form>
+
+      {isUnifiedRoomBreakManager && (
+        <div className="card-clean rounded-md p-3.5 bg-white space-y-2 text-xs">
+          <div className="text-[11px] font-bold uppercase text-[#4B71BF]">
+            Active Room Break Slots ({activeVisibleRoomBreaks.length})
+          </div>
+          {activeVisibleRoomBreaks.length === 0 ? (
+            <div className="p-3 rounded-[4px] border border-dashed border-slate-200 text-slate-500 text-center">
+              No room-specific break slots configured yet for this selection.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-[4px] overflow-hidden max-h-56 overflow-y-auto ocs-scroll">
+              {activeVisibleRoomBreaks.map((brk) => (
+                <div
+                  key={brk.id}
+                  className="px-3 py-2 bg-white flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#010440]">
+                      {brk.campus_code ? `${brk.campus_code} · ` : ""}
+                      {brk.building_code ? `${brk.building_code} ` : ""}
+                      {brk.room_no}{" "}
+                      <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 font-mono text-[10px]">
+                        {brk.window} ({brk.duration_minutes}m)
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {brk.label} ·{" "}
+                      {brk.scope === "DATE"
+                        ? `Override for ${brk.schedule_date}`
+                        : "Recurring Daily Default"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={rbDeletingId === brk.id}
+                    onClick={() => void handleDeleteRoomBreak(brk.id)}
+                    className="p-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-slate-500 hover:text-rose-700 hover:border-rose-300 disabled:opacity-50"
+                    title="Remove room break slot"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

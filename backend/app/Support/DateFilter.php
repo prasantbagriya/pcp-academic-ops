@@ -54,4 +54,19 @@ final class DateFilter
 
         return $query->where($column, '<=', $maxDate);
     }
+
+    /**
+     * Filter a DATE column from a lower-bound date (>= minDate) across MySQL/MariaDB and SQLite.
+     *
+     * @param  Builder<Model>  $query
+     * @return Builder<Model>
+     */
+    public static function gte(Builder $query, string $column, string $minDate): Builder
+    {
+        if ($query->getConnection()->getDriverName() === 'sqlite') {
+            return $query->whereDate($column, '>=', $minDate);
+        }
+
+        return $query->where($column, '>=', $minDate);
+    }
 }

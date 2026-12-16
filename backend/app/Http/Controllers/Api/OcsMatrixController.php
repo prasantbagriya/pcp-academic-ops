@@ -93,18 +93,20 @@ final class OcsMatrixController extends Controller
                 'message' => 'Invalid schedule date format. Use YYYY-MM-DD.',
             ], 422);
         }
+        $coveringCampusIds = $wingCampusId !== null ? $this->leaveService->coveringCampusIdsForScheduler($user, $date) : [];
+        $allowedWingIds = $wingCampusId !== null ? array_values(array_unique([$wingCampusId, ...$coveringCampusIds])) : null;
         $isAllDivisions = strtoupper($rawDiv) === 'ALL' || $request->boolean('all');
         $divisionId = is_numeric($rawDiv) ? (int) $rawDiv : 0;
 
-        if ($wingCampusId !== null && $campusId > 0 && $campusId !== $wingCampusId) {
+        if ($allowedWingIds !== null && $campusId > 0 && ! in_array($campusId, $allowedWingIds, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
             ], 403);
         }
 
-        if ($wingCampusId !== null) {
-            $campusId = $wingCampusId;
+        if ($allowedWingIds !== null && count($allowedWingIds) === 1) {
+            $campusId = $allowedWingIds[0];
         }
 
         $division = null;
@@ -113,11 +115,12 @@ final class OcsMatrixController extends Controller
                 ? OcsDivision::query()->with('campus')->findOrFail($divisionId)
                 : OcsDivision::query()
                     ->with('campus')
-                    ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                    ->when($allowedWingIds !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                    ->when($allowedWingIds !== null && $campusId === 0, fn ($q) => $q->whereIn('campus_id', $allowedWingIds))
                     ->orderBy('sort_order')
                     ->first();
 
-            if ($division !== null && $wingCampusId !== null && (int) $division->campus_id !== $wingCampusId) {
+            if ($division !== null && $allowedWingIds !== null && ! in_array((int) $division->campus_id, $allowedWingIds, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: selected OCS Division belongs to another wing.',
@@ -125,7 +128,9 @@ final class OcsMatrixController extends Controller
             }
 
             if ($division === null) {
-                $emptyCampusId = $wingCampusId ?? ($campusId > 0 ? $campusId : null);
+                $emptyCampusId = ($allowedWingIds !== null && $campusId === 0)
+                    ? $allowedWingIds[0]
+                    : ($campusId > 0 ? $campusId : $wingCampusId);
                 $emptyWingTimeSlots = $this->loadWingTimeSlotsForCampus($emptyCampusId);
                 $globalPolicy = OperationalPolicy::current();
                 $emptyLunchPolicies = $emptyCampusId !== null
@@ -156,6 +161,14 @@ final class OcsMatrixController extends Controller
                     'slots' => [],
                     'wing_lunch_policies' => $emptyLunchPolicies,
                     'lunch_breaks' => [],
+                    'leave_alerts' => [
+                        'uncovered_teacher_slots' => [],
+                        'covered_teacher_slots' => [],
+                        'teachers_on_leave_count' => 0,
+                        'uncovered_floor_leaves' => [],
+                        'uncovered_staff_leaves' => [],
+                        'covering_campus_ids' => $coveringCampusIds,
+                    ],
                 ];
             }
         }
@@ -163,7 +176,7 @@ final class OcsMatrixController extends Controller
         $matchingDivisions = OcsDivision::query()
             ->with('campus')
             ->when($division !== null, fn ($q) => $q->where('id', $division->id))
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($allowedWingIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedWingIds))
             ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->when($division === null && in_array($streamFilter, ['NEET', 'JEE'], true), fn ($q) => $q->where('stream', $streamFilter))
             ->get();
@@ -177,17 +190,17 @@ final class OcsMatrixController extends Controller
                 ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->when($division !== null, fn ($q) => $q->where('ocs_division_id', $division->id))
-                ->when($division === null && $divisionIds !== [], function ($q) use ($divisionIds, $wingCampusId, $campusId): void {
-                    $q->where(function ($sub) use ($divisionIds, $wingCampusId, $campusId): void {
+                ->when($division === null && $divisionIds !== [], function ($q) use ($divisionIds, $allowedWingIds, $campusId): void {
+                    $q->where(function ($sub) use ($divisionIds, $allowedWingIds, $campusId): void {
                         $sub->whereIn('ocs_division_id', $divisionIds)
-                            ->orWhere(function ($unassigned) use ($wingCampusId, $campusId): void {
+                            ->orWhere(function ($unassigned) use ($allowedWingIds, $campusId): void {
                                 $unassigned->whereNull('ocs_division_id')
-                                    ->when($wingCampusId !== null, fn ($wq) => $wq->where('campus_id', $wingCampusId))
-                                    ->when($wingCampusId === null && $campusId > 0, fn ($cq) => $cq->where('campus_id', $campusId));
+                                    ->when($allowedWingIds !== null, fn ($wq) => $wq->whereIn('campus_id', $allowedWingIds))
+                                    ->when($campusId > 0, fn ($cq) => $cq->where('campus_id', $campusId));
                             });
                     });
                 })
-                ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($allowedWingIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedWingIds))
                 ->when($division === null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
                 ->orderBy('start_time')
                 ->orderBy('slot_order')
@@ -363,7 +376,8 @@ final class OcsMatrixController extends Controller
             ->values()
             ->all();
 
-        $serializedSlots = $slots->map(function (OcsSlot $s) use ($wingCampusId): array {
+        $activeLeaveMap = $this->leaveService->activeLeavesMapForDate($date);
+        $serializedSlots = $slots->map(function (OcsSlot $s) use ($wingCampusId, $activeLeaveMap, $date): array {
             $floorInfo = $s->room?->floor_label !== null
                 ? ['floor_number' => (int) ($s->room->floor_number ?? 99), 'floor_label' => $s->room->floor_label]
                 : RoomFloorResolver::resolve($s->building?->code, $s->room?->room_no);
@@ -372,6 +386,14 @@ final class OcsMatrixController extends Controller
             $safeClashDetails = is_array($rawClashDetails)
                 ? $this->redactClashForWing($rawClashDetails, $wingCampusId)
                 : $rawClashDetails;
+
+            $slotLeave = $s->faculty_id !== null && ! in_array($s->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
+                ? $this->leaveService->matchLeaveFromMap($activeLeaveMap, (int) $s->faculty_id, null, $date, (string) $s->start_time, (string) $s->end_time)
+                : null;
+            $hasSub = $s->substitute_faculty_id !== null;
+            $coverageStatus = $slotLeave === null
+                ? 'ON_SCHEDULE'
+                : ($hasSub ? 'COVERED' : 'NEEDS_SUBSTITUTE');
 
             return [
                 'id' => $s->id,
@@ -396,6 +418,10 @@ final class OcsMatrixController extends Controller
                 'substitute_faculty_id' => $s->substitute_faculty_id,
                 'substitute_faculty_code' => $s->substituteFaculty?->faculty_code,
                 'substitute_faculty_name' => $s->substituteFaculty?->name,
+                'faculty_on_leave' => $slotLeave !== null,
+                'leave_type' => $slotLeave?->leave_type,
+                'leave_scope' => $slotLeave?->leave_scope,
+                'coverage_status' => $coverageStatus,
                 'emp_code' => $s->faculty?->emp_code,
                 'subject' => $s->subject,
                 'topic_name' => $s->topic_name,
@@ -517,6 +543,16 @@ final class OcsMatrixController extends Controller
         $pdfDivisions = $mode === 'compact' ? [] : $this->buildPdfDivisions($matchingDivisions, $slots, $globalPolicy);
         $buildingsFloorView = $this->buildBuildingsFloorView($buildings, $rooms, $date, $globalPolicy);
         $auxiliaryDuties = $this->buildAuxiliaryAndSsmDuties($date, $matchingDivisions, $campusId, $wingCampusId);
+        $leaveScopeCampus = $publicationCampusId ?? ($wingCampusId !== null && count($allowedWingIds ?? []) === 1 ? $allowedWingIds[0] : null);
+        $slotLeaveSummary = $this->leaveService->uncoveredSlotsOnDate($date, $leaveScopeCampus);
+        $leaveAlerts = [
+            'uncovered_teacher_slots' => $slotLeaveSummary['uncovered_slots'],
+            'covered_teacher_slots' => $slotLeaveSummary['covered_slots'],
+            'teachers_on_leave_count' => $slotLeaveSummary['teachers_on_leave_count'],
+            'uncovered_floor_leaves' => $this->leaveService->uncoveredFloorLeaves($date, $leaveScopeCampus),
+            'uncovered_staff_leaves' => $this->leaveService->uncoveredStaffLeaves($date, $leaveScopeCampus),
+            'covering_campus_ids' => $coveringCampusIds,
+        ];
 
         return [
             'division' => $division,
@@ -532,6 +568,7 @@ final class OcsMatrixController extends Controller
             'pdf_divisions' => $pdfDivisions,
             'buildings_floor_view' => $buildingsFloorView,
             'auxiliary_and_ssm_duties' => $auxiliaryDuties,
+            'leave_alerts' => $leaveAlerts,
         ];
     }
 
@@ -627,13 +664,19 @@ final class OcsMatrixController extends Controller
         );
 
         if (! empty($validated['faculty_id']) && $taskType !== 'LUNCH_BREAK') {
-            $activeLeave = $this->leaveService->activeFacultyLeave((int) $validated['faculty_id'], $validated['schedule_date']);
+            $activeLeave = $this->leaveService->activeFacultyLeave(
+                (int) $validated['faculty_id'],
+                $validated['schedule_date'],
+                $validated['start_time'].':00',
+                $validated['end_time'].':00',
+            );
             if ($activeLeave !== null) {
                 $result['on_leave'] = true;
                 $result['leave_details'] = [
                     'leave_id' => $activeLeave->id,
                     'leave_date' => $activeLeave->leave_date->toDateString(),
                     'leave_type' => $activeLeave->leave_type,
+                    'leave_scope' => $activeLeave->leave_scope ?: 'FULL_DAY',
                     'reason' => $activeLeave->reason,
                 ];
                 $result['has_clash'] = true;
@@ -653,6 +696,8 @@ final class OcsMatrixController extends Controller
             $request->user(),
             (int) $data['campus_id'],
             isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
+            null,
+            $data['schedule_date'],
         )) {
             return $denied;
         }
@@ -675,7 +720,7 @@ final class OcsMatrixController extends Controller
         $endTime = $data['end_time'].':00';
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
         if (! empty($data['faculty_id']) && $taskType !== 'LUNCH_BREAK') {
-            $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $data['schedule_date']);
+            $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $data['schedule_date'], $startTime, $endTime);
             if ($activeLeave !== null) {
                 return response()->json([
                     'success' => false,
@@ -686,6 +731,17 @@ final class OcsMatrixController extends Controller
                         'leave_type' => $activeLeave->leave_type,
                         'leave_date' => $activeLeave->leave_date->toDateString(),
                     ],
+                ], 422);
+            }
+        }
+
+        if (! empty($data['substitute_faculty_id']) && $taskType !== 'LUNCH_BREAK') {
+            $subLeave = $this->leaveService->activeFacultyLeave((int) $data['substitute_faculty_id'], $data['schedule_date'], $startTime, $endTime);
+            if ($subLeave !== null) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'SUBSTITUTE_ON_LEAVE',
+                    'message' => "Selected substitute teacher is on approved leave ({$subLeave->leave_type}) on {$data['schedule_date']}.",
                 ], 422);
             }
         }
@@ -817,15 +873,18 @@ final class OcsMatrixController extends Controller
 
     public function update(StoreOcsSlotRequest $request, OcsSlot $ocsSlot): JsonResponse
     {
-        if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id)) {
+        $data = $request->validated();
+        $slotDate = $ocsSlot->schedule_date->toDateString();
+        if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id, null, $slotDate)) {
             return $denied;
         }
 
-        $data = $request->validated();
         if ($denied = $this->enforceWingScope(
             $request->user(),
             (int) $data['campus_id'],
             isset($data['ocs_division_id']) ? (int) $data['ocs_division_id'] : null,
+            null,
+            $data['schedule_date'],
         )) {
             return $denied;
         }
@@ -848,8 +907,13 @@ final class OcsMatrixController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
-        if ($incomingFacId !== null && $taskType !== 'LUNCH_BREAK') {
-            $activeLeave = $this->leaveService->activeFacultyLeave($incomingFacId, $data['schedule_date']);
+        $incomingSubId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
+        $keepingAbsentOriginal = $incomingFacId !== null
+            && $incomingFacId === $ocsSlot->faculty_id
+            && $incomingSubId !== null
+            && $incomingSubId !== $incomingFacId;
+        if ($incomingFacId !== null && $taskType !== 'LUNCH_BREAK' && ! $keepingAbsentOriginal) {
+            $activeLeave = $this->leaveService->activeFacultyLeave($incomingFacId, $data['schedule_date'], $startTime, $endTime);
             if ($activeLeave !== null) {
                 return response()->json([
                     'success' => false,
@@ -860,6 +924,17 @@ final class OcsMatrixController extends Controller
                         'leave_type' => $activeLeave->leave_type,
                         'leave_date' => $activeLeave->leave_date->toDateString(),
                     ],
+                ], 422);
+            }
+        }
+
+        if ($incomingSubId !== null && $taskType !== 'LUNCH_BREAK') {
+            $subLeave = $this->leaveService->activeFacultyLeave($incomingSubId, $data['schedule_date'], $startTime, $endTime);
+            if ($subLeave !== null) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'SUBSTITUTE_ON_LEAVE',
+                    'message' => "Selected substitute teacher is on approved leave ({$subLeave->leave_type}) on {$data['schedule_date']}.",
                 ], 422);
             }
         }
@@ -1133,21 +1208,56 @@ final class OcsMatrixController extends Controller
         ]);
     }
 
+    public function assignSubstitute(Request $request, OcsSlot $ocsSlot): JsonResponse
+    {
+        $slotDate = $ocsSlot->schedule_date->toDateString();
+        if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id, null, $slotDate)) {
+            return $denied;
+        }
+
+        $data = $request->validate([
+            'substitute_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'allow_clash' => ['sometimes', 'boolean'],
+        ]);
+
+        $substitute = ! empty($data['substitute_faculty_id'])
+            ? Faculty::query()->findOrFail((int) $data['substitute_faculty_id'])
+            : null;
+
+        $res = $this->leaveService->assignSlotSubstitute(
+            slot: $ocsSlot,
+            substituteFaculty: $substitute,
+            actor: $request->user(),
+            allowClash: (bool) ($data['allow_clash'] ?? false),
+        );
+
+        return response()->json([
+            'success' => $res['ok'],
+            'code' => $res['code'] ?? null,
+            'message' => $res['message'],
+            'data' => $res['data'] ?? null,
+        ], $res['status']);
+    }
+
     public function publish(PublishScheduleRequest $request): JsonResponse
     {
         $data = $request->validated();
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
 
-        if ($denied = $this->enforceWingScope($request->user(), $requestedCampusId)) {
+        if ($denied = $this->enforceWingScope($request->user(), $requestedCampusId, null, null, $data['schedule_date'])) {
             return $denied;
         }
+
+        $effectiveCampusId = ($wingCampusId !== null && $requestedCampusId !== null && $this->leaveService->canSchedulerOperateCampus($request->user(), $requestedCampusId, $data['schedule_date']))
+            ? $requestedCampusId
+            : ($wingCampusId ?? $requestedCampusId);
 
         $publication = $this->publicationService->publishForDate(
             scheduleDate: $data['schedule_date'],
             stage: isset($data['stage']) ? PublicationStage::from($data['stage']) : null,
             actorUserId: (int) $request->user()->id,
-            campusId: $wingCampusId ?? $requestedCampusId,
+            campusId: $effectiveCampusId,
             notes: $data['notes'] ?? null,
             dispatchMode: (string) ($data['dispatch_mode'] ?? 'AUTO'),
         );
@@ -1278,13 +1388,18 @@ final class OcsMatrixController extends Controller
         ?int $campusId,
         ?int $divisionId = null,
         ?string $buildingCode = null,
+        ?string $scheduleDate = null,
     ): ?JsonResponse {
         $wingCampusId = $user->wingRestrictedCampusId();
         if ($wingCampusId === null) {
             return null;
         }
 
-        if ($campusId !== null && $campusId > 0 && $campusId !== $wingCampusId) {
+        $dateStr = $scheduleDate ?: now('Asia/Kolkata')->toDateString();
+        $coveringIds = $this->leaveService->coveringCampusIdsForScheduler($user, $dateStr);
+        $allowedIds = array_values(array_unique([$wingCampusId, ...$coveringIds]));
+
+        if ($campusId !== null && $campusId > 0 && ! in_array($campusId, $allowedIds, true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
@@ -1293,7 +1408,7 @@ final class OcsMatrixController extends Controller
 
         if ($divisionId !== null && $divisionId > 0) {
             $divCampusId = OcsDivision::query()->whereKey($divisionId)->value('campus_id');
-            if ($divCampusId !== null && (int) $divCampusId !== $wingCampusId) {
+            if ($divCampusId !== null && ! in_array((int) $divCampusId, $allowedIds, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: selected OCS Division belongs to another wing.',
@@ -1306,7 +1421,7 @@ final class OcsMatrixController extends Controller
                 ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
                 ->whereRaw('UPPER(code) = ?', [strtoupper(trim($buildingCode))])
                 ->value('campus_id');
-            if ($bldCampusId !== null && (int) $bldCampusId !== $wingCampusId) {
+            if ($bldCampusId !== null && ! in_array((int) $bldCampusId, $allowedIds, true)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: selected Building belongs to another wing.',
@@ -1605,11 +1720,22 @@ final class OcsMatrixController extends Controller
                     $colKey = $resolveColKey($s);
                     $timeKey = substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5);
                     $cellKey = "{$timeKey}::{$colKey}";
+                    $sDate = $s->schedule_date->toDateString();
+                    $cellLeave = $s->faculty_id !== null && ! in_array($s->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
+                        ? $this->leaveService->activeFacultyLeave((int) $s->faculty_id, $sDate, (string) $s->start_time, (string) $s->end_time)
+                        : null;
 
                     $cells[$cellKey][] = [
                         'id' => $s->id,
+                        'faculty_id' => $s->faculty_id,
                         'faculty_code' => $s->faculty?->faculty_code,
                         'faculty_name' => $s->faculty?->name,
+                        'substitute_faculty_id' => $s->substitute_faculty_id,
+                        'substitute_faculty_code' => $s->substituteFaculty?->faculty_code,
+                        'substitute_faculty_name' => $s->substituteFaculty?->name,
+                        'faculty_on_leave' => $cellLeave !== null,
+                        'leave_type' => $cellLeave?->leave_type,
+                        'coverage_status' => $cellLeave === null ? 'ON_SCHEDULE' : ($s->substitute_faculty_id !== null ? 'COVERED' : 'NEEDS_SUBSTITUTE'),
                         'subject' => $s->subject,
                         'task_type' => $s->task_type,
                         'task_label' => TaskTypeOption::labelFor($s->task_type),

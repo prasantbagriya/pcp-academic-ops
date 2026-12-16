@@ -86,6 +86,33 @@ final class DynamicTaskTypesTest extends TestCase
         ]);
     }
 
+    /**
+     * @return array{otp_challenge_id: string, action_otp: string}
+     */
+    private function issueActionOtp(string $actionType, string $entityType, int $entityId, ?User $actor = null): array
+    {
+        config([
+            'services.firebase.web_api_key' => '',
+            'services.firebase.project_id' => '',
+        ]);
+
+        if ($actor && strlen(preg_replace('/\D+/', '', (string) $actor->phone)) < 10) {
+            $actor->phone = '9829011223';
+            $actor->save();
+        }
+
+        $res = $this->postJson('/api/v1/admin/action-otp/challenge', [
+            'action_type' => $actionType,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+        ])->assertOk();
+
+        return [
+            'otp_challenge_id' => (string) $res->json('data.challenge_id'),
+            'action_otp' => (string) $res->json('data.debug_otp'),
+        ];
+    }
+
     public function test_default_task_types_include_class_recording_smtp_ajc_tpf_and_only_super_admin_can_manage_them(): void
     {
         Sanctum::actingAs($this->superAdmin);
@@ -133,10 +160,16 @@ final class DynamicTaskTypesTest extends TestCase
 
         // Core system task type cannot be deleted
         $coreClass = TaskTypeOption::query()->where('code', 'OFFLINE_CLASS')->firstOrFail();
-        $this->deleteJson("/api/v1/ocs/task-types/{$coreClass->id}")->assertStatus(422);
+        $this->deleteJson(
+            "/api/v1/ocs/task-types/{$coreClass->id}",
+            $this->issueActionOtp('DELETE', 'TASK_TYPE', $coreClass->id, $this->superAdmin),
+        )->assertStatus(422);
 
         // Unused custom task type deletes cleanly
-        $delRes = $this->deleteJson("/api/v1/ocs/task-types/{$ttId}")->assertStatus(200);
+        $delRes = $this->deleteJson(
+            "/api/v1/ocs/task-types/{$ttId}",
+            $this->issueActionOtp('DELETE', 'TASK_TYPE', $ttId, $this->superAdmin),
+        )->assertStatus(200);
         $this->assertFalse((bool) $delRes->json('archived'));
         $this->assertNull(TaskTypeOption::query()->find($ttId));
     }
@@ -258,7 +291,10 @@ final class DynamicTaskTypesTest extends TestCase
         ])->assertStatus(200);
 
         // 7. Deleting a USED task type safely archives it (non-destructive!) and editing existing slots still succeeds
-        $archRes = $this->deleteJson("/api/v1/ocs/task-types/{$customId}")->assertStatus(200);
+        $archRes = $this->deleteJson(
+            "/api/v1/ocs/task-types/{$customId}",
+            $this->issueActionOtp('DELETE', 'TASK_TYPE', $customId, $this->superAdmin),
+        )->assertStatus(200);
         $this->assertTrue((bool) $archRes->json('archived'));
         $this->assertFalse((bool) TaskTypeOption::query()->findOrFail($customId)->is_active);
 

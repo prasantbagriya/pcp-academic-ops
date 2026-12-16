@@ -109,7 +109,7 @@
                     <td>{{ $row['eod_count'] }}</td>
                     <td>{{ $row['clash_count'] }}</td>
                     <td>
-                        <span class="{{ $row['compliance_status'] === 'COMPLIANT' || $row['compliance_status'] === 'EXEMPT' ? 'badge-ok' : 'badge-warn' }}">
+                        <span class="{{ in_array($row['compliance_status'], ['COMPLIANT', 'EXEMPT', 'ON_LEAVE'], true) ? 'badge-ok' : 'badge-warn' }}">
                             {{ $row['compliance_status'] }}
                         </span>
                     </td>
@@ -310,6 +310,43 @@
                 </tbody>
             </table>
         @endif
+    @endif
+
+    @if(!empty($overview['tables']['staff_leave_ledger']))
+        <h2>8. Staff Leave &amp; Replacement Coverage Ledger</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Person</th>
+                    <th>Role</th>
+                    <th>Wing</th>
+                    <th>Leave / Scope</th>
+                    <th>Status</th>
+                    <th>Affected / Replacement Coverage</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($overview['tables']['staff_leave_ledger'] as $lv)
+                    <tr>
+                        <td>{{ $lv['date'] }}</td>
+                        <td><strong>{{ $lv['person_name'] }}</strong>{{ !empty($lv['person_code']) ? ' ('.$lv['person_code'].')' : '' }}</td>
+                        <td>{{ $lv['role_label'] }}</td>
+                        <td>{{ $lv['campus_code'] }}</td>
+                        <td>{{ $lv['leave_type'] }} · {{ $lv['scope_label'] }}</td>
+                        <td><span class="{{ $lv['status'] === 'APPROVED' ? 'badge-ok' : 'badge-warn' }}">{{ $lv['status'] }}</span></td>
+                        <td>
+                            <span class="{{ $lv['coverage_status'] === 'UNCOVERED' ? 'badge-warn' : 'badge-ok' }}">
+                                {{ $lv['coverage_status'] }}
+                            </span>
+                            @if(!empty($lv['replacement_summary']) && $lv['replacement_summary'] !== '—')
+                                · {{ $lv['replacement_summary'] }}
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
     @endif
 </body>
 </html>

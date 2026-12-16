@@ -6,6 +6,7 @@ import {
   BarChart3,
   Building2,
   CalendarDays,
+  CalendarOff,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -15,6 +16,7 @@ import {
   Lock,
   LogOut,
   Search,
+  UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
@@ -31,9 +33,11 @@ import {
 } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
+  ActiveLeaveBanner,
   BootstrapData,
   FloorBuildingOversightPayload,
   FloorInchargeWarningItem,
+  LeaveScopeType,
 } from "@/lib/types";
 
 interface FloorBuilding {
@@ -85,6 +89,11 @@ interface FloorTaskItem {
   entry_window_expired?: boolean;
   exit_window_expired?: boolean;
   floor_window_expired?: boolean;
+  teacher_on_leave?: boolean;
+  leave_type?: string | null;
+  scheduled_substitute_faculty_id?: number | null;
+  scheduled_substitute_code?: string | null;
+  scheduled_substitute_name?: string | null;
   missed_escalation?: {
     id: number;
     status: string;
@@ -192,7 +201,20 @@ export default function FloorQueuePage() {
     is_locked_to_floor?: boolean;
     is_building_incharge?: boolean;
     assigned_buildings?: FloorBuilding[];
+    self_leave?: ActiveLeaveBanner | null;
+    covered_scopes?: Array<{
+      id: number;
+      building_id: number;
+      building_code: string | null;
+      floor_label: string;
+    }>;
   } | null>(null);
+  const [floorLeaveOpen, setFloorLeaveOpen] = useState(false);
+  const [floorLeaveToDate, setFloorLeaveToDate] = useState(() => getTodayIstYmd());
+  const [floorLeaveScope, setFloorLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
+  const [floorLeaveType, setFloorLeaveType] = useState("CL");
+  const [floorLeaveReason, setFloorLeaveReason] = useState("");
+  const [floorLeaveBusy, setFloorLeaveBusy] = useState(false);
   const [queueSummary, setQueueSummary] = useState<{
     total_day_slots: number;
     completed_count: number;
@@ -290,6 +312,13 @@ export default function FloorQueuePage() {
             is_locked_to_floor?: boolean;
             is_building_incharge?: boolean;
             assigned_buildings?: FloorBuilding[];
+            self_leave?: ActiveLeaveBanner | null;
+            covered_scopes?: Array<{
+              id: number;
+              building_id: number;
+              building_code: string | null;
+              floor_label: string;
+            }>;
           };
           buildings: FloorBuilding[];
           floor_options?: string[];
@@ -346,6 +375,31 @@ export default function FloorQueuePage() {
       setReportBusy(false);
     }
   }, [reportDate, reportBuildingId, selectedFloorUserId, selectedBiUserId]);
+
+  async function handleFloorSelfLeave(e: React.FormEvent) {
+    e.preventDefault();
+    setFloorLeaveBusy(true);
+    try {
+      const res = await apiRequest<{ message?: string }>("/my-leaves", {
+        method: "POST",
+        body: JSON.stringify({
+          from_date: date,
+          to_date: floorLeaveToDate && floorLeaveToDate >= date ? floorLeaveToDate : date,
+          leave_type: floorLeaveType,
+          leave_scope: floorLeaveScope,
+          reason: floorLeaveReason.trim(),
+        }),
+      });
+      setFloorLeaveReason("");
+      setFloorLeaveOpen(false);
+      setBannerMsg(res.message || "Floor leave request submitted.");
+      await loadQueue();
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to submit leave request.");
+    } finally {
+      setFloorLeaveBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!user || activeTab !== "queue") return;
@@ -452,6 +506,8 @@ export default function FloorQueuePage() {
         ? String(task.monitoring_log.substitute_faculty_id)
         : prop?.substitute_faculty_id
         ? String(prop.substitute_faculty_id)
+        : task.scheduled_substitute_faculty_id
+        ? String(task.scheduled_substitute_faculty_id)
         : ""
     );
     setStudentCount(
@@ -754,8 +810,21 @@ export default function FloorQueuePage() {
             { label: isViewingToday ? "Today Live" : "Past Logs", accent: "dark" },
           ]}
           rightSlot={
-            overdueExitTasks.length > 0 && activeTab === "queue" ? (
-              <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+            <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
+              {!isSuperHead && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFloorLeaveToDate(date);
+                    setFloorLeaveOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-semibold whitespace-nowrap btn-tactile"
+                >
+                  <CalendarOff className="w-3.5 h-3.5" strokeWidth={1.6} />
+                  <span>Mark Leave / Request Cover</span>
+                </button>
+              )}
+              {overdueExitTasks.length > 0 && activeTab === "queue" && (
                 <button
                   type="button"
                   onClick={() => openLogger(overdueExitTasks[0])}
@@ -764,8 +833,8 @@ export default function FloorQueuePage() {
                   <LogOut className="w-3.5 h-3.5" strokeWidth={1.6} />
                   <span>Submit Exit ({overdueExitTasks[0].room_no || overdueExitTasks[0].start_time})</span>
                 </button>
-              </div>
-            ) : undefined
+              )}
+            </div>
           }
           stats={[
             {
@@ -1028,6 +1097,30 @@ export default function FloorQueuePage() {
             </div>
           </div>
 
+          {stationedScope?.self_leave && (
+            <div className="mb-4 p-3 rounded-md bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 font-medium">
+              <div>
+                <strong>YOU ARE ON LEAVE ({stationedScope.self_leave.status}):</strong>{" "}
+                {stationedScope.self_leave.leave_type} · {stationedScope.self_leave.scope_label}
+                {stationedScope.self_leave.replacement_user_name
+                  ? ` · Replacement: ${stationedScope.self_leave.replacement_user_name}`
+                  : " · Pending Building Incharge replacement cover"}
+              </div>
+            </div>
+          )}
+
+          {(stationedScope?.covered_scopes?.length || 0) > 0 && (
+            <div className="mb-4 p-3 rounded-md bg-[#3B4FBF]/10 border border-[#3B4FBF]/30 text-xs text-[#010440] flex flex-wrap items-center gap-2 font-medium">
+              <UserCheck className="w-4 h-4 text-[#3B4FBF] shrink-0" />
+              <span>
+                <strong>Covering Assignment Active:</strong>{" "}
+                {(stationedScope?.covered_scopes || [])
+                  .map((cs) => `${cs.building_code || "Bldg"} (${cs.floor_label})`)
+                  .join(", ")}
+              </span>
+            </div>
+          )}
+
           {activeWarnings.some((w) => w.status === "OPEN") && !isBuildingRole && !isSuperHead && (
             <div className="mb-4 p-3 rounded-md bg-rose-50 border border-rose-300 text-xs space-y-2">
               <div className="flex items-center gap-2 font-bold text-rose-900">
@@ -1152,13 +1245,30 @@ export default function FloorQueuePage() {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] shrink-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                            <span
+                              className={`font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] border shrink-0 ${
+                                t.teacher_on_leave
+                                  ? "bg-rose-50 border-rose-300 text-rose-800 line-through"
+                                  : "bg-[#F6F8FA] border-slate-200 text-[#010440]"
+                              }`}
+                            >
                               {t.faculty_code}
                             </span>
                             <span className="text-xs font-semibold text-[#010440] truncate">
                               {t.faculty_name}
                             </span>
+                            {t.teacher_on_leave && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-amber-100 border border-amber-300 text-amber-950 shrink-0">
+                                ON {t.leave_type || "LEAVE"}
+                                {t.scheduled_substitute_code ? ` → Sub ${t.scheduled_substitute_code}` : " · Needs Sub"}
+                              </span>
+                            )}
+                            {!t.teacher_on_leave && t.scheduled_substitute_code && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/25 text-[#010440] shrink-0">
+                                Sub: {t.scheduled_substitute_code}
+                              </span>
+                            )}
                           </div>
 
                           {t.batch_display && (
@@ -1281,11 +1391,28 @@ export default function FloorQueuePage() {
                             </td>
                             <td className="px-2.5 py-2">
                               <div className="cell-2line max-w-[170px]">
-                                <span className="font-mono font-bold text-[#010440]">
+                                <span
+                                  className={`font-mono font-bold ${
+                                    t.teacher_on_leave ? "line-through text-rose-700" : "text-[#010440]"
+                                  }`}
+                                >
                                   {t.faculty_code}
                                 </span>{" "}
                                 {t.faculty_name}
                               </div>
+                              {t.teacher_on_leave && (
+                                <div className="text-[10px] font-bold text-amber-900">
+                                  ON {t.leave_type || "LEAVE"}
+                                  {t.scheduled_substitute_code
+                                    ? ` → Sub ${t.scheduled_substitute_code}`
+                                    : " · Needs Sub"}
+                                </div>
+                              )}
+                              {!t.teacher_on_leave && t.scheduled_substitute_code && (
+                                <div className="text-[10px] font-bold text-[#3B4FBF]">
+                                  Sub: {t.scheduled_substitute_code}
+                                </div>
+                              )}
                             </td>
                             <td className="px-2.5 py-2">
                               <div>
@@ -1377,9 +1504,23 @@ export default function FloorQueuePage() {
                           {t.floor_label ? ` (${t.floor_label})` : ""} · {t.room_no || "COMMON"}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="font-mono font-bold text-[#3B4FBF]">{t.faculty_code}</span>
+                      <div className="flex items-center gap-2 text-xs flex-wrap">
+                        <span
+                          className={`font-mono font-bold ${
+                            t.teacher_on_leave ? "line-through text-rose-700" : "text-[#3B4FBF]"
+                          }`}
+                        >
+                          {t.faculty_code}
+                        </span>
                         <span className="font-semibold text-[#010440] truncate">{t.faculty_name}</span>
+                        {t.teacher_on_leave && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] bg-amber-100 border border-amber-300 text-amber-950">
+                            ON {t.leave_type || "LEAVE"}
+                            {t.scheduled_substitute_code
+                              ? ` → Sub ${t.scheduled_substitute_code}`
+                              : " · Needs Sub"}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-600 truncate">
                         {t.batch_display || t.short_class_label || t.task_type}
@@ -1835,6 +1976,98 @@ export default function FloorQueuePage() {
             </div>
           </form>
         )}
+      </SideDrawer>
+
+      <SideDrawer
+        open={floorLeaveOpen}
+        onClose={() => setFloorLeaveOpen(false)}
+        title="Request Floor / Building Leave"
+        subtitle="Alerts Building Incharge & Academic Head so a replacement floor monitor can be assigned"
+        widthClass="max-w-md"
+      >
+        <form onSubmit={handleFloorSelfLeave} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-semibold text-[#010440] mb-1">From Date</label>
+              <input
+                type="date"
+                readOnly
+                value={date}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-[#010440] mb-1">To Date</label>
+              <input
+                type="date"
+                required
+                min={date}
+                value={floorLeaveToDate}
+                onChange={(e) => setFloorLeaveToDate(e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block font-semibold text-[#010440] mb-1">Leave Type</label>
+              <select
+                value={floorLeaveType}
+                onChange={(e) => setFloorLeaveType(e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+              >
+                <option value="CL">Casual Leave (CL)</option>
+                <option value="HALF_CL">Half CL</option>
+                <option value="SL">Sick Leave (SL)</option>
+                <option value="EL">Earned Leave (EL)</option>
+                <option value="LWP">LWP</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-[#010440] mb-1">Day Scope</label>
+              <select
+                value={floorLeaveScope}
+                onChange={(e) => setFloorLeaveScope(e.target.value as LeaveScopeType)}
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+              >
+                <option value="FULL_DAY">Full Day</option>
+                <option value="HALF_FIRST">1st Half</option>
+                <option value="HALF_SECOND">2nd Half</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-[#010440] mb-1">Reason &amp; Handover Note</label>
+            <textarea
+              required
+              minLength={3}
+              rows={3}
+              value={floorLeaveReason}
+              onChange={(e) => setFloorLeaveReason(e.target.value)}
+              placeholder="e.g. Medical leave; kindly assign Floor replacement for Block A Ground Floor."
+              className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setFloorLeaveOpen(false)}
+              className="px-3.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={floorLeaveBusy}
+              className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+            >
+              {floorLeaveBusy ? "Submitting..." : "Submit Leave Request"}
+            </button>
+          </div>
+        </form>
       </SideDrawer>
     </AppShell>
   );

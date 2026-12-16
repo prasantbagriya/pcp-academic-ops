@@ -236,6 +236,7 @@ final class ReportController extends Controller
                 $tables['wing_break_analysis']['rows'] ?? []
             ),
             'late_flags', 'punctuality_flags' => $this->flattenPunctualityFlagsForCsv($overview['punctuality_governance'] ?? []),
+            'staff_leaves', 'leaves' => $tables['staff_leave_ledger'] ?? [],
             'eod' => $tables['eod_coverage'],
             'governance' => $tables['governance_log'],
             default => $tables['daily_attendance'],

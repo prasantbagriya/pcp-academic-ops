@@ -10,6 +10,8 @@ use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
 use App\Models\Building;
 use App\Models\FacultyDprTask;
+use App\Models\FacultyLeave;
+use App\Models\FloorCoverageOverride;
 use App\Models\FloorInchargeWarning;
 use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
@@ -18,6 +20,7 @@ use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 final class FloorAccountabilityReportService
 {
@@ -181,6 +184,38 @@ final class FloorAccountabilityReportService
 
         $policy = OperationalPolicy::current();
 
+        $userLeavesMap = Schema::hasTable('faculty_leaves')
+            ? DateFilter::range(
+                FacultyLeave::query()
+                    ->with(['replacementUser:id,name'])
+                    ->where('status', 'APPROVED')
+                    ->whereNotNull('user_id'),
+                'leave_date',
+                $periodStart->toDateString(),
+                $periodEnd->toDateString(),
+            )->get()->groupBy(fn (FacultyLeave $l): string => "{$l->user_id}|{$l->leave_date->toDateString()}")
+            : collect();
+
+        $floorCovByOrig = Schema::hasTable('floor_coverage_overrides')
+            ? DateFilter::range(
+                FloorCoverageOverride::query()->with(['replacementFloorUser:id,name', 'originalFloorUser:id,name', 'building:id,code']),
+                'coverage_date',
+                $periodStart->toDateString(),
+                $periodEnd->toDateString(),
+            )->get()
+            : collect();
+        $covByOrigDate = $floorCovByOrig->groupBy(fn (FloorCoverageOverride $o): string => "{$o->original_floor_user_id}|{$o->coverage_date->toDateString()}");
+        $covByReplDate = $floorCovByOrig->groupBy(fn (FloorCoverageOverride $o): string => "{$o->replacement_floor_user_id}|{$o->coverage_date->toDateString()}");
+
+        $userLeaveContext = function (int $uid) use ($userLeavesMap, $covByOrigDate, $covByReplDate): array {
+            return [
+                'user_id' => $uid,
+                'leaves' => $userLeavesMap,
+                'cov_by_orig' => $covByOrigDate,
+                'cov_by_repl' => $covByReplDate,
+            ];
+        };
+
         if ($isFloorViewer) {
             $summary = $this->summarizeTasks(
                 scopedTasks: $periodTasks->filter(fn (FacultyDprTask $t): bool => $this->taskMatchesFloorUser($t, $viewer))->values(),
@@ -189,6 +224,7 @@ final class FloorAccountabilityReportService
                 objectionsByTaskId: $objectionsByTaskId,
                 nowIst: $nowIst,
                 floorWarningsCount: $allScopedWarnings->count(),
+                leaveCtx: $userLeaveContext($viewer->id),
             );
 
             return [
@@ -247,7 +283,7 @@ final class FloorAccountabilityReportService
             })->values()
             : $floorUsers;
 
-        $floorComparison = $relevantFloorUsers->map(function (User $fi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $isBuildingViewer, $allowedBuildingIds, $allScopedWarnings): array {
+        $floorComparison = $relevantFloorUsers->map(function (User $fi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $isBuildingViewer, $allowedBuildingIds, $allScopedWarnings, $userLeaveContext): array {
             $scoped = $periodTasks->filter(function (FacultyDprTask $t) use ($fi, $isBuildingViewer, $allowedBuildingIds): bool {
                 if ($isBuildingViewer && $allowedBuildingIds !== null && ! in_array((int) $t->building_id, $allowedBuildingIds, true)) {
                     return false;
@@ -256,7 +292,7 @@ final class FloorAccountabilityReportService
                 return $this->taskMatchesFloorUser($t, $fi);
             })->values();
             $fiWarningsCount = $allScopedWarnings->where('floor_user_id', $fi->id)->count();
-            $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $fiWarningsCount);
+            $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $fiWarningsCount, $userLeaveContext($fi->id));
 
             return [
                 'incharge' => $this->serializeUserBadge($fi),
@@ -293,7 +329,7 @@ final class FloorAccountabilityReportService
             ? collect([$viewer])
             : $buildingIncharges;
 
-        $buildingInchargesComparison = $relevantBuildingIncharges->map(function (User $bi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers, $allScopedWarnings): array {
+        $buildingInchargesComparison = $relevantBuildingIncharges->map(function (User $bi) use ($periodTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $floorUsers, $allScopedWarnings, $userLeaveContext): array {
             $biBuildingIds = $bi->assignedBuildingIds();
             $scoped = $biBuildingIds === []
                 ? collect()
@@ -302,7 +338,7 @@ final class FloorAccountabilityReportService
             $biBuildingsWarnings = $biBuildingIds === []
                 ? 0
                 : $allScopedWarnings->whereIn('building_id', $biBuildingIds)->count();
-            $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $biWarningsIssued);
+            $res = $this->summarizeTasks($scoped, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $biWarningsIssued, $userLeaveContext($bi->id));
             $coveredFloorInchargesCount = $floorUsers->filter(function (User $fi) use ($biBuildingIds, $scoped): bool {
                 $fiBuildings = $fi->assignedBuildingIds();
                 if ($fiBuildings !== [] && array_intersect($fiBuildings, $biBuildingIds) !== []) {
@@ -336,6 +372,7 @@ final class FloorAccountabilityReportService
 
         $detailTasks = $periodTasks;
         $detailWarningsCount = $allScopedWarnings->count();
+        $detailLeaveCtx = null;
         if ($selectedBuildingIncharge !== null) {
             $biBuildings = $selectedBuildingIncharge->assignedBuildingIds();
             $detailTasks = $biBuildings === []
@@ -344,13 +381,15 @@ final class FloorAccountabilityReportService
             $detailWarningsCount = $biBuildings === []
                 ? 0
                 : $allScopedWarnings->whereIn('building_id', $biBuildings)->count();
+            $detailLeaveCtx = $userLeaveContext($selectedBuildingIncharge->id);
         }
         if ($selectedUser !== null) {
             $detailTasks = $detailTasks->filter(fn (FacultyDprTask $t): bool => $this->taskMatchesFloorUser($t, $selectedUser))->values();
             $detailWarningsCount = $allScopedWarnings->where('floor_user_id', $selectedUser->id)->count();
+            $detailLeaveCtx = $userLeaveContext($selectedUser->id);
         }
 
-        $detailSummary = $this->summarizeTasks($detailTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $detailWarningsCount);
+        $detailSummary = $this->summarizeTasks($detailTasks, $periodStart, $periodEnd, $objectionsByTaskId, $nowIst, $detailWarningsCount, $detailLeaveCtx);
 
         // Floor Submissions Ledger (strictly for Admin Head & Building Incharge inside their assigned buildings)
         $sortedLedger = $detailTasks->sortByDesc(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString().' '.$t->start_time);
@@ -507,6 +546,7 @@ final class FloorAccountabilityReportService
         Collection $objectionsByTaskId,
         Carbon $nowIst,
         int $floorWarningsCount = 0,
+        ?array $leaveCtx = null,
     ): array {
         $totalAssigned = 0;
         $elapsedCount = 0;
@@ -520,6 +560,8 @@ final class FloorAccountabilityReportService
         $effectiveMissesForCompliance = 0;
         $delayedRoomJoinsCount = 0;
         $delayedRoomJoinMinutesTotal = 0;
+        $approvedLeaveDays = 0;
+        $coverageDaysCount = 0;
         $resolutionsTotal = 0;
         $timingObjections = 0;
         $statusObjections = 0;
@@ -534,11 +576,35 @@ final class FloorAccountabilityReportService
         $tasksByDate = $scopedTasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString());
         $dailyRows = [];
 
+        $ctxUserId = $leaveCtx['user_id'] ?? null;
+        $ctxLeaves = $leaveCtx['leaves'] ?? collect();
+        $ctxCovOrig = $leaveCtx['cov_by_orig'] ?? collect();
+        $ctxCovRepl = $leaveCtx['cov_by_repl'] ?? collect();
+
         $cursor = $periodStart->copy();
         while ($cursor->lessThanOrEqualTo($periodEnd)) {
             $dStr = $cursor->toDateString();
             /** @var Collection<int, FacultyDprTask> $dayTasks */
             $dayTasks = $tasksByDate->get($dStr, collect());
+
+            $dayLeave = $ctxUserId !== null
+                ? ($ctxLeaves->get("{$ctxUserId}|{$dStr}")?->first())
+                : null;
+            $dayOrigCov = $ctxUserId !== null ? $ctxCovOrig->get("{$ctxUserId}|{$dStr}", collect()) : collect();
+            $dayReplCov = $ctxUserId !== null ? $ctxCovRepl->get("{$ctxUserId}|{$dStr}", collect()) : collect();
+            $isUserOnApprovedLeave = $dayLeave !== null;
+            if ($isUserOnApprovedLeave) {
+                $approvedLeaveDays++;
+            }
+            if ($dayReplCov->isNotEmpty()) {
+                $coverageDaysCount++;
+            }
+            $coveredByName = $dayOrigCov->isNotEmpty()
+                ? $dayOrigCov->pluck('replacementFloorUser.name')->filter()->unique()->implode(', ')
+                : $dayLeave?->replacementUser?->name;
+            $coveringForNames = $dayReplCov->isNotEmpty()
+                ? $dayReplCov->map(fn ($ov): string => trim(($ov->originalFloorUser?->name ?? 'FI').' ('.($ov->building?->code ?? '').' '.$ov->floor_label.')'))->implode(', ')
+                : null;
 
             $dayAssigned = $dayTasks->count();
             $daySubmittedComplete = 0;
@@ -564,6 +630,10 @@ final class FloorAccountabilityReportService
             }
 
             foreach ($dayTasks as $t) {
+                $log = $t->monitoringLog;
+                if ($isUserOnApprovedLeave && $ctxUserId !== null && $log?->logged_by_user_id !== $ctxUserId) {
+                    continue;
+                }
                 $totalAssigned++;
                 $taskEndAt = Carbon::createFromFormat('Y-m-d H:i:s', $dStr.' '.substr((string) $t->end_time, 0, 8), self::TIMEZONE);
                 $hasEnded = $taskEndAt !== false && $nowIst->greaterThan($taskEndAt);
@@ -574,7 +644,6 @@ final class FloorAccountabilityReportService
                 $bldKey = (int) ($t->building_id ?? 0);
                 $subsequentStartedInBld = isset($latestStartedByBld[$bldKey]) && $latestStartedByBld[$bldKey] >= $t->end_time;
 
-                $log = $t->monitoringLog;
                 if ($log === null) {
                     if ($hasEnded) {
                         $notSubmitted++;
@@ -689,16 +758,20 @@ final class FloorAccountabilityReportService
             $dailyRows[] = [
                 'date' => $dStr,
                 'day_name' => $cursor->format('D'),
-                'assigned_slots' => $dayAssigned,
+                'assigned_slots' => $isUserOnApprovedLeave ? 0 : $dayAssigned,
                 'submitted_complete' => $daySubmittedComplete,
-                'not_submitted' => $dayNotSubmitted,
-                'missing_exit' => $dayMissingExit,
-                'missed_before_next_class' => $dayMissedBeforeNext,
-                'floor_defaults_count' => $dayFloorDefaults,
+                'not_submitted' => $isUserOnApprovedLeave ? 0 : $dayNotSubmitted,
+                'missing_exit' => $isUserOnApprovedLeave ? 0 : $dayMissingExit,
+                'missed_before_next_class' => $isUserOnApprovedLeave ? 0 : $dayMissedBeforeNext,
+                'floor_defaults_count' => $isUserOnApprovedLeave ? 0 : $dayFloorDefaults,
                 'delayed_room_joins' => $dayDelayedRoomJoins,
                 'delayed_room_join_minutes' => $dayDelayedRoomMinutes,
                 'resolutions_count' => $dayResolutions,
                 'timing_objections_count' => $dayTimingObj,
+                'on_leave' => $isUserOnApprovedLeave,
+                'leave_type' => $dayLeave?->leave_type,
+                'covered_by_name' => $coveredByName,
+                'covering_for_names' => $coveringForNames,
             ];
 
             $cursor->addDay();
@@ -728,6 +801,8 @@ final class FloorAccountabilityReportService
                 'warnings_issued_count' => $floorWarningsCount,
                 'delayed_room_joins_count' => $delayedRoomJoinsCount,
                 'delayed_room_join_minutes_total' => $delayedRoomJoinMinutesTotal,
+                'approved_leave_days' => $approvedLeaveDays,
+                'coverage_days_count' => $coverageDaysCount,
                 'resolutions_raised_count' => $resolutionsTotal,
                 'timing_objections_count' => $timingObjections,
                 'status_objections_count' => $statusObjections,

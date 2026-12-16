@@ -110,6 +110,33 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         $this->pircWingAdmin->save();
     }
 
+    /**
+     * @return array{otp_challenge_id: string, action_otp: string}
+     */
+    private function issueActionOtp(string $actionType, string $entityType, int $entityId, ?User $actor = null): array
+    {
+        config([
+            'services.firebase.web_api_key' => '',
+            'services.firebase.project_id' => '',
+        ]);
+
+        if ($actor && strlen(preg_replace('/\D+/', '', (string) $actor->phone)) < 10) {
+            $actor->phone = '9829011223';
+            $actor->save();
+        }
+
+        $res = $this->postJson('/api/v1/admin/action-otp/challenge', [
+            'action_type' => $actionType,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+        ])->assertOk();
+
+        return [
+            'otp_challenge_id' => (string) $res->json('data.challenge_id'),
+            'action_otp' => (string) $res->json('data.debug_otp'),
+        ];
+    }
+
     public function test_teacher_global_and_particular_wing_visibility_controls_bootstrap_ocs_and_dpr(): void
     {
         Sanctum::actingAs($this->superAdmin);
@@ -561,7 +588,10 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         ])->assertStatus(409);
 
         // Deleting a room type linked to a room archives it rather than failing or deleting rooms
-        $archRes = $this->deleteJson("/api/v1/ocs/room-types/{$customRtId}")->assertStatus(200);
+        $archRes = $this->deleteJson(
+            "/api/v1/ocs/room-types/{$customRtId}",
+            $this->issueActionOtp('DELETE', 'ROOM_TYPE', $customRtId, $this->superAdmin),
+        )->assertStatus(200);
         $this->assertTrue((bool) $archRes->json('archived'));
         $this->assertFalse((bool) RoomType::query()->findOrFail($customRtId)->is_active);
     }

@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Building2, Clock, Download, Plus, Search, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Building2,
+  CalendarOff,
+  Clock,
+  Download,
+  Plus,
+  Search,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
@@ -11,11 +21,18 @@ import { getTodayIstYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { BootstrapData, DprTaskItem, FacultySummary } from "@/lib/types";
+import type {
+  ActiveLeaveBanner,
+  BootstrapData,
+  DprTaskItem,
+  FacultySummary,
+  LeaveScopeType,
+} from "@/lib/types";
 
 interface FacultyDprResponse {
   schedule_date: string;
   faculty: FacultySummary & { legacy_name_variants?: string[] };
+  active_leave?: ActiveLeaveBanner | null;
   summary: {
     effective_duty_minutes?: number;
     effective_duty_hours: number;
@@ -32,6 +49,7 @@ interface FacultyDprResponse {
     has_clash: boolean;
   } | null;
   tasks: DprTaskItem[];
+  covered_tasks?: DprTaskItem[];
 }
 
 function toMins(hhmm: string): number {
@@ -57,6 +75,16 @@ export default function FacultyDprPage() {
   const [visCampusIds, setVisCampusIds] = useState<number[]>([]);
   const [visSaving, setVisSaving] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState<"daily" | "weekly" | "full" | null>(null);
+  const [subTaskMap, setSubTaskMap] = useState<Record<number, number>>({});
+  const [subBusyId, setSubBusyId] = useState<number | null>(null);
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [leaveToDate, setLeaveToDate] = useState(() => getTodayIstYmd());
+  const [leaveScope, setLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
+  const [leaveStartTime, setLeaveStartTime] = useState("08:00");
+  const [leaveEndTime, setLeaveEndTime] = useState("13:00");
+  const [leaveType, setLeaveType] = useState("CL");
+  const [leaveReason, setLeaveReason] = useState("");
+  const [leaveSaving, setLeaveSaving] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -139,6 +167,69 @@ export default function FacultyDprPage() {
       await loadDpr();
     } catch (err) {
       setFormMsg(err instanceof Error ? err.message : "Delete failed.");
+    }
+  }
+
+  async function handleAssignDprSubstitute(taskId: number, substituteId: number | null, allowClash = false) {
+    if (substituteId === 0) {
+      setFormMsg("Select a substitute teacher first.");
+      return;
+    }
+    setSubBusyId(taskId);
+    setFormMsg(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/dpr-tasks/${taskId}/assign-substitute`, {
+        method: "POST",
+        body: JSON.stringify({
+          substitute_faculty_id: substituteId,
+          allow_clash: allowClash,
+        }),
+      });
+      setFormMsg(res.message || "Substitute updated.");
+      await loadDpr();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && !allowClash) {
+        if (window.confirm(`${err.message}\n\nAssign anyway and log clash?`)) {
+          await handleAssignDprSubstitute(taskId, substituteId, true);
+        }
+        return;
+      }
+      setFormMsg(err instanceof Error ? err.message : "Failed to update substitute.");
+    } finally {
+      setSubBusyId(null);
+    }
+  }
+
+  async function handleMarkFacultyLeave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dpr?.faculty?.id) return;
+    setLeaveSaving(true);
+    setFormMsg(null);
+    try {
+      const payload: Record<string, unknown> = {
+        faculty_id: dpr.faculty.id,
+        from_date: date,
+        to_date: leaveToDate && leaveToDate >= date ? leaveToDate : date,
+        leave_type: leaveType,
+        leave_scope: leaveScope,
+        reason: leaveReason || null,
+      };
+      if (leaveScope === "CUSTOM_WINDOW") {
+        payload.start_time = leaveStartTime;
+        payload.end_time = leaveEndTime;
+      }
+      const res = await apiRequest<{ message?: string }>("/governance/leaves", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setLeaveReason("");
+      setLeaveModalOpen(false);
+      setFormMsg(res.message || "Faculty leave marked.");
+      await loadDpr();
+    } catch (err) {
+      setFormMsg(err instanceof Error ? err.message : "Failed to mark leave.");
+    } finally {
+      setLeaveSaving(false);
     }
   }
 
@@ -573,6 +664,17 @@ export default function FacultyDprPage() {
                       >
                         {downloadingPdf === "full" ? "Preparing..." : "Full PDF"}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLeaveToDate(date);
+                          setLeaveModalOpen((v) => !v);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
+                      >
+                        <CalendarOff className="w-3.5 h-3.5" />
+                        {leaveModalOpen ? "Close Leave Form" : "Mark On Leave"}
+                      </button>
                     </div>
 
                     {dpr.summary && (
@@ -668,6 +770,107 @@ export default function FacultyDprPage() {
                   </div>
                 </div>
 
+                {dpr.active_leave && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 font-medium">
+                    <div>
+                      <strong>ON LEAVE ({dpr.active_leave.status}):</strong>{" "}
+                      {dpr.active_leave.leave_type} · {dpr.active_leave.scope_label}
+                      {dpr.active_leave.start_time && dpr.active_leave.end_time
+                        ? ` (${dpr.active_leave.start_time}–${dpr.active_leave.end_time})`
+                        : ""}
+                      {dpr.active_leave.reason ? ` — ${dpr.active_leave.reason}` : ""}
+                    </div>
+                    <span className="text-[11px] font-bold text-amber-900">
+                      Assign substitute below for any uncovered duties
+                    </span>
+                  </div>
+                )}
+
+                {leaveModalOpen && (
+                  <form
+                    onSubmit={handleMarkFacultyLeave}
+                    className="p-3 rounded-xl bg-[#F6F8FA] border border-amber-300 grid grid-cols-1 sm:grid-cols-6 gap-2 text-xs items-end"
+                  >
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Date</span>
+                      <input
+                        type="date"
+                        min={date}
+                        value={leaveToDate}
+                        onChange={(e) => setLeaveToDate(e.target.value)}
+                        className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Scope</span>
+                      <select
+                        value={leaveScope}
+                        onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
+                        className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value="FULL_DAY">Full Day</option>
+                        <option value="HALF_FIRST">1st Half</option>
+                        <option value="HALF_SECOND">2nd Half</option>
+                        <option value="CUSTOM_WINDOW">Custom Time</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Type</span>
+                      <select
+                        value={leaveType}
+                        onChange={(e) => setLeaveType(e.target.value)}
+                        className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value="CL">CL</option>
+                        <option value="HALF_CL">Half CL</option>
+                        <option value="SL">SL</option>
+                        <option value="EL">EL</option>
+                        <option value="LWP">LWP</option>
+                      </select>
+                    </label>
+                    {leaveScope === "CUSTOM_WINDOW" && (
+                      <>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Start</span>
+                          <input
+                            type="time"
+                            required
+                            value={leaveStartTime}
+                            onChange={(e) => setLeaveStartTime(e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white font-mono"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">End</span>
+                          <input
+                            type="time"
+                            required
+                            value={leaveEndTime}
+                            onChange={(e) => setLeaveEndTime(e.target.value)}
+                            className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white font-mono"
+                          />
+                        </label>
+                      </>
+                    )}
+                    <input
+                      type="text"
+                      value={leaveReason}
+                      onChange={(e) => setLeaveReason(e.target.value)}
+                      placeholder="Leave reason / note"
+                      className={`${
+                        leaveScope === "CUSTOM_WINDOW" ? "sm:col-span-5" : "sm:col-span-2"
+                      } px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={leaveSaving}
+                      className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+                    >
+                      {leaveSaving ? "Saving..." : "Confirm Leave"}
+                    </button>
+                  </form>
+                )}
+
                 {dpr.summary?.has_clash && (
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center gap-2 font-semibold">
                     <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
@@ -715,11 +918,20 @@ export default function FacultyDprPage() {
                 <div className="divide-y divide-[#CCD3D9]/50">
                   {dpr.tasks.map((t) => {
                     const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
+                    const needsSub = t.coverage_status === "NEEDS_SUBSTITUTE";
+                    const eligibleSubs = (meta?.faculty || []).filter(
+                      (f) =>
+                        f.id !== dpr.faculty.id &&
+                        (f.visibility_mode === "GLOBAL" ||
+                          !f.visible_campus_ids ||
+                          !t.campus_id ||
+                          f.visible_campus_ids.includes(t.campus_id))
+                    );
                     return (
                       <div
                         key={t.id}
                         className={`p-3.5 flex flex-wrap items-center justify-between gap-3 ${
-                          clash ? "bg-rose-50/60" : "bg-white"
+                          clash || needsSub ? "bg-rose-50/60" : "bg-white"
                         }`}
                       >
                         <div className="space-y-1">
@@ -756,9 +968,15 @@ export default function FacultyDprPage() {
                                 Self-Study
                               </span>
                             )}
+                            {t.faculty_on_leave && !t.substitute_faculty_code && (
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-rose-100 border border-rose-300 text-rose-900 font-bold">
+                                ON LEAVE ({t.leave_type || "LEAVE"}) · NEEDS SUB
+                              </span>
+                            )}
                             {t.substitute_faculty_code && (
-                              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637]/60 text-[#010440] font-bold">
                                 Sub: {t.substitute_faculty_code}
+                                {t.substitute_faculty_name ? ` (${t.substitute_faculty_name})` : ""}
                               </span>
                             )}
                           </div>
@@ -781,40 +999,117 @@ export default function FacultyDprPage() {
                           )}
                         </div>
 
-                        {!t.ocs_slot_id && (
-                          pendingDeleteId === t.id ? (
-                            <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {t.task_type !== "LUNCH_BREAK" && (t.faculty_on_leave || t.substitute_faculty_id) && (
+                            <>
+                              <select
+                                value={subTaskMap[t.id] ?? t.substitute_faculty_id ?? 0}
+                                onChange={(e) =>
+                                  setSubTaskMap((prev) => ({
+                                    ...prev,
+                                    [t.id]: Number(e.target.value),
+                                  }))
+                                }
+                                className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px] max-w-[175px]"
+                              >
+                                <option value={0}>Select substitute...</option>
+                                {eligibleSubs.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.faculty_code} — {f.name}
+                                  </option>
+                                ))}
+                              </select>
                               <button
                                 type="button"
-                                onClick={() => void removeManualTask(t.id)}
-                                className="px-2 py-1 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold"
+                                disabled={subBusyId === t.id}
+                                onClick={() =>
+                                  void handleAssignDprSubstitute(
+                                    t.id,
+                                    subTaskMap[t.id] ?? t.substitute_faculty_id ?? 0
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold disabled:opacity-60"
                               >
-                                Confirm
+                                <UserCheck className="w-3 h-3" />
+                                {subBusyId === t.id ? "..." : "Set Sub"}
                               </button>
+                              {t.substitute_faculty_id && (
+                                <button
+                                  type="button"
+                                  disabled={subBusyId === t.id}
+                                  onClick={() => void handleAssignDprSubstitute(t.id, null)}
+                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </>
+                          )}
+                          {!t.ocs_slot_id && (
+                            pendingDeleteId === t.id ? (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => void removeManualTask(t.id)}
+                                  className="px-2 py-1 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteId(null)}
+                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                onClick={() => setPendingDeleteId(null)}
-                                className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[10px] font-semibold text-slate-600"
+                                onClick={() => setPendingDeleteId(t.id)}
+                                title="Delete manual non-OCS slot"
+                                className="p-2 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
                               >
-                                Cancel
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setPendingDeleteId(t.id)}
-                              title="Delete manual non-OCS slot"
-                              className="p-2 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-500 btn-tactile"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )
-                        )}
+                            )
+                          )}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
+
+              {(dpr.covered_tasks?.length || 0) > 0 && (
+                <div className="card-clean rounded-xl overflow-hidden bg-white">
+                  <div className="px-4 py-2.5 bg-[#99A637]/15 border-b border-[#99A637]/40 flex items-center justify-between text-xs font-bold text-[#010440]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <UserCheck className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Covered Classes As Substitute ({dpr.covered_tasks?.length || 0})
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {(dpr.covered_tasks || []).map((ct) => (
+                      <div key={`cov-${ct.id}`} className="p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono font-bold text-[#3B4FBF] mr-2">
+                            {ct.start_time} – {ct.end_time}
+                          </span>
+                          <span className="font-semibold text-[#010440]">
+                            Covering for {ct.faculty_code || "Colleague"}
+                            {ct.faculty_name ? ` (${ct.faculty_name})` : ""}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {ct.campus_code}
+                          {ct.room_no ? ` · Room ${ct.room_no}` : ""} · {ct.batch_display || ct.task_label || ct.task_type}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <SlotFormDrawer
                 open={slotDrawerOpen}

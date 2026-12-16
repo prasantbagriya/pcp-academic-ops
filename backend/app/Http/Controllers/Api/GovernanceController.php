@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Building;
+use App\Models\Campus;
 use App\Models\DspPlan;
 use App\Models\Faculty;
 use App\Models\FacultyLeave;
@@ -15,8 +16,10 @@ use App\Models\FacultyPenaltyMonthlyLedger;
 use App\Models\FloorCoverageOverride;
 use App\Models\PenaltyRule;
 use App\Models\SchedulerComplianceLog;
+use App\Models\StaffCoverageOverride;
 use App\Models\User;
 use App\Services\DspService;
+use App\Services\DualNotificationService;
 use App\Services\LeaveAndCoverageService;
 use App\Services\PenaltyLedgerService;
 use App\Support\DateFilter;
@@ -32,6 +35,7 @@ final class GovernanceController extends Controller
         private readonly DspService $dspService,
         private readonly PenaltyLedgerService $penaltyService,
         private readonly LeaveAndCoverageService $leaveService,
+        private readonly DualNotificationService $notificationService,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -498,6 +502,7 @@ final class GovernanceController extends Controller
                 'user.assignedBuilding:id,code',
                 'replacementUser:id,name',
                 'approvedBy:id,name',
+                'requestedBy:id,name',
             ])
             ->where(function ($q): void {
                 $q->whereNull('user_id')
@@ -528,32 +533,119 @@ final class GovernanceController extends Controller
             ));
         }
 
+        $uncoveredStaff = $isBuildingViewer
+            ? []
+            : $this->leaveService->uncoveredStaffLeaves($date, $wingCampusId);
+
+        $teacherSlotSummary = $this->leaveService->uncoveredSlotsOnDate($date, $wingCampusId);
+        $slotsByFacultyId = collect(array_merge(
+            $teacherSlotSummary['uncovered_slots'],
+            $teacherSlotSummary['covered_slots'],
+        ))->groupBy('faculty_id');
+
+        $staffUsersQuery = User::query()
+            ->with(['campus:id,code', 'assignedBuilding:id,code'])
+            ->whereIn('role', [
+                UserRole::FLOOR_INCHARGE->value,
+                UserRole::SCHEDULER->value,
+                UserRole::BUILDING_INCHARGE->value,
+            ])
+            ->where('is_active', true)
+            ->orderBy('role')
+            ->orderBy('name');
+        if ($wingCampusId !== null && ! $isBuildingViewer) {
+            $staffUsersQuery->where('campus_id', $wingCampusId);
+        } elseif ($isBuildingViewer) {
+            $staffUsersQuery->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
+        }
+
+        $staffUsers = $staffUsersQuery->get(['id', 'name', 'role', 'campus_id', 'assigned_building_id', 'assigned_floor'])
+            ->map(static fn (User $u): array => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'role' => $u->role->value,
+                'role_label' => $u->role->label(),
+                'campus_id' => $u->campus_id,
+                'campus_code' => $u->campus?->code,
+                'building_id' => $u->assigned_building_id,
+                'building_code' => $u->assignedBuilding?->code,
+                'assigned_floor' => $u->assigned_floor ?: 'ALL',
+            ])->values()->all();
+
+        $staffOverrides = Schema::hasTable('staff_coverage_overrides')
+            ? DateFilter::eq(
+                StaffCoverageOverride::query()
+                    ->with(['campus:id,code', 'building:id,code', 'originalUser:id,name,role', 'replacementUser:id,name,role', 'assignedBy:id,name'])
+                    ->where('is_active', true)
+                    ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('campus_id', $wingCampusId))
+                    ->when($isBuildingViewer, fn ($q) => $q->whereIn('building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]))
+                    ->orderByDesc('id'),
+                'coverage_date',
+                $date,
+            )->get()->map(static fn (StaffCoverageOverride $ov): array => [
+                'id' => $ov->id,
+                'coverage_date' => $ov->coverage_date->toDateString(),
+                'role_type' => $ov->role_type,
+                'campus_id' => $ov->campus_id,
+                'campus_code' => $ov->campus?->code,
+                'building_id' => $ov->building_id,
+                'building_code' => $ov->building?->code,
+                'original_user_id' => $ov->original_user_id,
+                'original_user_name' => $ov->originalUser?->name,
+                'original_user_role' => $ov->originalUser?->role?->value,
+                'replacement_user_id' => $ov->replacement_user_id,
+                'replacement_user_name' => $ov->replacementUser?->name,
+                'assigned_by_name' => $ov->assignedBy?->name,
+                'reason' => $ov->reason,
+            ])->values()->all()
+            : [];
+
         return response()->json([
             'success' => true,
             'data' => [
                 'date' => $date,
-                'leaves' => $leaves->map(fn (FacultyLeave $l): array => [
-                    'id' => $l->id,
-                    'leave_date' => $l->leave_date->toDateString(),
-                    'leave_type' => $l->leave_type,
-                    'status' => $l->status,
-                    'source' => $l->source,
-                    'reason' => $l->reason,
-                    'faculty_id' => $l->faculty_id,
-                    'faculty_code' => $l->faculty?->faculty_code,
-                    'faculty_name' => $l->faculty?->name,
-                    'user_id' => $l->user_id,
-                    'user_name' => $l->user?->name,
-                    'user_role' => $l->user?->role?->value,
-                    'campus_code' => $l->faculty?->homeCampus?->code ?? $l->user?->campus?->code,
-                    'building_id' => $l->user?->assigned_building_id,
-                    'building_code' => $l->user?->assignedBuilding?->code,
-                    'assigned_floor' => $l->user?->assigned_floor,
-                    'replacement_user_id' => $l->replacement_user_id,
-                    'replacement_user_name' => $l->replacementUser?->name,
-                    'approved_by_name' => $l->approvedBy?->name,
-                ])->values()->all(),
+                'leaves' => $leaves->map(function (FacultyLeave $l) use ($slotsByFacultyId): array {
+                    $facSlots = $l->faculty_id !== null ? $slotsByFacultyId->get($l->faculty_id, collect()) : collect();
+                    $uncoveredFacSlots = $facSlots->where('needs_substitute', true)->count();
+
+                    return [
+                        'id' => $l->id,
+                        'leave_date' => $l->leave_date->toDateString(),
+                        'leave_type' => $l->leave_type,
+                        'leave_scope' => $l->leave_scope ?: 'FULL_DAY',
+                        'scope_label' => $l->scopeLabel(),
+                        'start_time' => $l->start_time ? substr((string) $l->start_time, 0, 5) : null,
+                        'end_time' => $l->end_time ? substr((string) $l->end_time, 0, 5) : null,
+                        'leave_group_uuid' => $l->leave_group_uuid,
+                        'role_snapshot' => $l->role_snapshot ?: ($l->user?->role?->value ?? ($l->faculty_id ? UserRole::TEACHER->value : null)),
+                        'status' => $l->status,
+                        'source' => $l->source,
+                        'reason' => $l->reason,
+                        'decision_note' => $l->decision_note,
+                        'faculty_id' => $l->faculty_id,
+                        'faculty_code' => $l->faculty?->faculty_code,
+                        'faculty_name' => $l->faculty?->name,
+                        'user_id' => $l->user_id,
+                        'user_name' => $l->user?->name,
+                        'user_role' => $l->user?->role?->value,
+                        'campus_code' => $l->faculty?->homeCampus?->code ?? $l->user?->campus?->code,
+                        'building_id' => $l->user?->assigned_building_id,
+                        'building_code' => $l->user?->assignedBuilding?->code,
+                        'assigned_floor' => $l->user?->assigned_floor,
+                        'replacement_user_id' => $l->replacement_user_id,
+                        'replacement_user_name' => $l->replacementUser?->name,
+                        'approved_by_name' => $l->approvedBy?->name,
+                        'requested_by_name' => $l->requestedBy?->name,
+                        'affected_slots_count' => $facSlots->count(),
+                        'uncovered_slots_count' => $uncoveredFacSlots,
+                    ];
+                })->values()->all(),
                 'uncovered_floor_leaves' => $uncovered,
+                'uncovered_staff_leaves' => $uncoveredStaff,
+                'uncovered_teacher_slots' => $teacherSlotSummary['uncovered_slots'],
+                'covered_teacher_slots' => $teacherSlotSummary['covered_slots'],
+                'staff_overrides' => $staffOverrides,
+                'staff_users' => $staffUsers,
             ],
         ]);
     }
@@ -564,17 +656,22 @@ final class GovernanceController extends Controller
         $data = $request->validate([
             'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
             'user_id' => ['nullable', 'integer', 'exists:users,id'],
-            'leave_date' => ['required', 'date_format:Y-m-d'],
+            'leave_date' => ['required_without:from_date', 'nullable', 'date_format:Y-m-d'],
+            'from_date' => ['required_without:leave_date', 'nullable', 'date_format:Y-m-d'],
+            'to_date' => ['nullable', 'date_format:Y-m-d'],
             'leave_type' => ['required', 'string', Rule::in(['CL', 'SL', 'EL', 'LWP', 'HALF_CL', 'OTHER'])],
+            'leave_scope' => ['sometimes', 'string', Rule::in(['FULL_DAY', 'HALF_FIRST', 'HALF_SECOND', 'CUSTOM_WINDOW'])],
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'end_time' => ['nullable', 'date_format:H:i', 'after:start_time'],
             'status' => ['sometimes', 'string', Rule::in(['APPROVED', 'PENDING', 'CANCELLED'])],
-            'source' => ['sometimes', 'string', Rule::in(['MANUAL', 'HRMS_API'])],
+            'source' => ['sometimes', 'string', Rule::in(['MANUAL', 'HRMS_API', 'SELF_REQUEST'])],
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
         if (empty($data['faculty_id']) && empty($data['user_id'])) {
             return response()->json([
                 'success' => false,
-                'message' => 'Select either a Faculty member or a Floor Incharge user.',
+                'message' => 'Select a Faculty member or a Staff account (Floor Incharge, Scheduler, or Building Incharge).',
             ], 422);
         }
 
@@ -585,6 +682,10 @@ final class GovernanceController extends Controller
             return response()->json(['success' => false, 'message' => 'Invalid target user.'], 422);
         }
 
+        if ($faculty === null && $targetUser !== null && $targetUser->role === UserRole::TEACHER) {
+            $faculty = $targetUser->faculty;
+        }
+
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         if (! $isAdmin) {
             if ($faculty !== null && ! $this->leaveService->canMarkFacultyLeave($actor, $faculty)) {
@@ -593,57 +694,75 @@ final class GovernanceController extends Controller
                     'message' => 'Forbidden: Wing Admin can mark leave only for faculty inside their assigned wing.',
                 ], 403);
             }
-            if ($faculty === null && $targetUser !== null) {
-                $isBiForTarget = $actor->isBuildingIncharge()
-                    && $targetUser->assigned_building_id !== null
-                    && in_array((int) $targetUser->assigned_building_id, $actor->assignedBuildingIds(), true);
-                $wingId = $actor->wingRestrictedCampusId();
-                $isWingAdminForTarget = $wingId !== null && (int) $targetUser->campus_id === $wingId;
-                if (! $isBiForTarget && ! $isWingAdminForTarget) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Forbidden: you do not have scope to mark leave for this staff member.',
-                    ], 403);
+            if ($faculty === null && $targetUser !== null && ! $this->leaveService->canManageUserLeave($actor, $targetUser)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: you do not have scope to mark leave for this staff member.',
+                ], 403);
+            }
+        }
+
+        $fromDate = (string) ($data['from_date'] ?? $data['leave_date']);
+        $toDate = (string) ($data['to_date'] ?? $fromDate);
+
+        $createdLeaves = $this->leaveService->createLeavesForRange(
+            faculty: $faculty,
+            targetUser: $targetUser,
+            fromDate: $fromDate,
+            toDate: $toDate,
+            actor: $actor,
+            attrs: [
+                'leave_type' => $data['leave_type'],
+                'leave_scope' => $data['leave_scope'] ?? (($data['leave_type'] === 'HALF_CL') ? 'HALF_FIRST' : 'FULL_DAY'),
+                'start_time' => $data['start_time'] ?? null,
+                'end_time' => $data['end_time'] ?? null,
+                'status' => $data['status'] ?? 'APPROVED',
+                'source' => $data['source'] ?? 'MANUAL',
+                'reason' => $data['reason'] ?? null,
+            ],
+        );
+
+        /** @var FacultyLeave $primaryLeave */
+        $primaryLeave = $createdLeaves->first();
+
+        $affectedSlots = [];
+        if ($faculty !== null) {
+            foreach ($createdLeaves as $lv) {
+                foreach ($this->leaveService->affectedSlotsForFacultyLeave($faculty->id, $lv->leave_date->toDateString(), $lv) as $s) {
+                    $affectedSlots[] = [
+                        'id' => $s->id,
+                        'schedule_date' => $s->schedule_date->toDateString(),
+                        'time' => substr((string) $s->start_time, 0, 5).'–'.substr((string) $s->end_time, 0, 5),
+                        'campus_code' => $s->campus?->code,
+                        'building_code' => $s->building?->code,
+                        'room_no' => $s->room?->room_no,
+                        'batch_display' => $s->batch_display,
+                        'substitute_faculty_id' => $s->substitute_faculty_id,
+                        'substitute_faculty_code' => $s->substituteFaculty?->faculty_code,
+                    ];
                 }
             }
         }
 
-        $leave = FacultyLeave::query()->create([
-            'faculty_id' => $faculty?->id,
-            'user_id' => $targetUser?->id,
-            'leave_date' => $data['leave_date'],
-            'leave_type' => $data['leave_type'],
-            'status' => $data['status'] ?? 'APPROVED',
-            'source' => $data['source'] ?? 'MANUAL',
-            'reason' => $data['reason'] ?? null,
-            'approved_by_user_id' => $actor->id,
-        ]);
-
-        $affectedSlots = $faculty !== null
-            ? $this->leaveService->affectedSlotsForFacultyLeave($faculty->id, $data['leave_date'])
-                ->map(static fn ($s): array => [
-                    'id' => $s->id,
-                    'time' => substr((string) $s->start_time, 0, 5).'–'.substr((string) $s->end_time, 0, 5),
-                    'campus_code' => $s->campus?->code,
-                    'building_code' => $s->building?->code,
-                    'room_no' => $s->room?->room_no,
-                    'batch_display' => $s->batch_display,
-                ])->values()->all()
-            : [];
-
-        $requiresReplacement = $targetUser?->role === UserRole::FLOOR_INCHARGE && $leave->status === 'APPROVED';
+        $requiresFloorReplacement = $targetUser?->role === UserRole::FLOOR_INCHARGE && $primaryLeave->status === 'APPROVED';
+        $requiresStaffReplacement = in_array($targetUser?->role, [UserRole::SCHEDULER, UserRole::BUILDING_INCHARGE], true)
+            && $primaryLeave->status === 'APPROVED';
 
         return response()->json([
             'success' => true,
-            'message' => $requiresReplacement
+            'message' => $requiresFloorReplacement
                 ? 'Floor Incharge leave recorded. Building Incharge MUST assign a replacement.'
-                : ($affectedSlots !== []
-                    ? 'Teacher leave recorded. '.count($affectedSlots).' existing slot(s) need reassignment; new OCS slots blocked.'
-                    : 'Leave recorded cleanly. OCS assignment blocked & DSP dates auto-shift.'),
+                : ($requiresStaffReplacement
+                    ? ($targetUser?->role === UserRole::SCHEDULER ? 'Scheduler' : 'Building Incharge').' leave recorded. Assign a covering backup user.'
+                    : ($affectedSlots !== []
+                        ? 'Teacher leave recorded across '.$createdLeaves->count().' day(s). '.count($affectedSlots).' scheduled slot(s) need substitute assignment.'
+                        : 'Leave recorded cleanly across '.$createdLeaves->count().' day(s). OCS assignment blocked & DSP dates auto-shift.')),
             'data' => [
-                'leave' => $leave->load(['faculty:id,faculty_code,name', 'user:id,name,role,assigned_building_id,assigned_floor']),
+                'leave' => $primaryLeave->load(['faculty:id,faculty_code,name', 'user:id,name,role,assigned_building_id,assigned_floor']),
+                'leaves' => $createdLeaves->values(),
                 'affected_slots' => $affectedSlots,
-                'requires_floor_replacement' => $requiresReplacement,
+                'requires_floor_replacement' => $requiresFloorReplacement,
+                'requires_staff_replacement' => $requiresStaffReplacement,
             ],
         ], 201);
     }
@@ -660,21 +779,49 @@ final class GovernanceController extends Controller
             $matchesBi = $actor->isBuildingIncharge()
                 && $leave->user?->assigned_building_id !== null
                 && in_array((int) $leave->user->assigned_building_id, $actor->assignedBuildingIds(), true);
-            if (! $matchesWing && ! $matchesBi) {
+            $isOwnCancel = (int) $leave->user_id === $actor->id && strtoupper((string) $request->input('status')) === 'CANCELLED';
+            if (! $matchesWing && ! $matchesBi && ! $isOwnCancel) {
                 return response()->json(['success' => false, 'message' => 'Forbidden: outside your assigned scope.'], 403);
             }
         }
 
         $data = $request->validate([
-            'status' => ['required', 'string', Rule::in(['APPROVED', 'PENDING', 'CANCELLED'])],
+            'status' => ['required', 'string', Rule::in(['APPROVED', 'PENDING', 'REJECTED', 'CANCELLED'])],
+            'decision_note' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $leave->update(['status' => $data['status']]);
+        $leave->update([
+            'status' => $data['status'],
+            'decision_note' => $data['decision_note'] ?? $leave->decision_note,
+            'approved_by_user_id' => in_array($data['status'], ['APPROVED', 'REJECTED'], true) ? $actor->id : $leave->approved_by_user_id,
+        ]);
+
+        $fresh = $leave->fresh(['faculty', 'user', 'requestedBy']);
+        if ($fresh !== null) {
+            if ($data['status'] === 'APPROVED') {
+                $this->leaveService->notifyOnLeaveImpact($fresh, $actor);
+            }
+            $requester = $fresh->user ?? $fresh->requestedBy;
+            if ($requester !== null && $requester->id !== $actor->id && in_array($data['status'], ['APPROVED', 'REJECTED'], true)) {
+                $this->notificationService->notifyChange(
+                    faculty: $fresh->faculty,
+                    targetUser: $requester,
+                    scheduleDate: $fresh->leave_date->toDateString(),
+                    eventType: 'LEAVE_STATUS_UPDATED',
+                    eventLabel: 'Leave '.$data['status'],
+                    title: "Leave {$data['status']} ({$fresh->leave_date->toDateString()})",
+                    reason: $data['decision_note'] ?? "Your {$fresh->leave_type} leave was marked {$data['status']} by {$actor->name}.",
+                    changes: [['field' => 'Leave Status', 'old' => 'PENDING', 'new' => $data['status']]],
+                    actor: $actor,
+                    targetUrl: $requester->role === UserRole::TEACHER ? '/teacher' : '/profile',
+                );
+            }
+        }
 
         return response()->json([
             'success' => true,
             'message' => "Leave status updated to {$data['status']}.",
-            'data' => $leave->fresh(),
+            'data' => $fresh,
         ]);
     }
 
@@ -822,6 +969,186 @@ final class GovernanceController extends Controller
                 : 'All Floor Incharges on leave already have replacement coverage.',
             'data' => ['flagged_count' => $flagged],
         ]);
+    }
+
+    public function storeStaffCoverage(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        $data = $request->validate([
+            'coverage_date' => ['required', 'date_format:Y-m-d'],
+            'role_type' => ['required', 'string', Rule::in(['OCS_SCHEDULER', 'BUILDING_INCHARGE'])],
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'building_id' => ['nullable', 'integer', 'exists:buildings,id'],
+            'original_user_id' => ['required', 'integer', 'exists:users,id'],
+            'replacement_user_id' => ['required', 'integer', 'different:original_user_id', 'exists:users,id'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        $wingId = $actor->wingRestrictedCampusId();
+        if (! $isAdmin && ($wingId === null || $wingId !== (int) $data['campus_id'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin, Academic Head, or assigned Wing Admin can delegate scheduler/building cover.',
+            ], 403);
+        }
+
+        $campus = Campus::query()->findOrFail((int) $data['campus_id']);
+        $building = ! empty($data['building_id']) ? Building::query()->findOrFail((int) $data['building_id']) : null;
+        $origUser = User::query()->findOrFail((int) $data['original_user_id']);
+        $replUser = User::query()->with('pushSubscriptions')->findOrFail((int) $data['replacement_user_id']);
+
+        if (! $replUser->is_active || $replUser->role === UserRole::TEACHER || $replUser->role === UserRole::PLATFORM_OWNER) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select an active Scheduler, Building Incharge, or Admin user as covering backup.',
+            ], 422);
+        }
+
+        $override = $this->leaveService->assignStaffReplacement(
+            coverageDate: $data['coverage_date'],
+            roleType: $data['role_type'],
+            campus: $campus,
+            building: $building,
+            originalUser: $origUser,
+            replacementUser: $replUser,
+            assignedBy: $actor,
+            reason: $data['reason'] ?? null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$replUser->name} assigned to cover {$origUser->name} ({$campus->code}) on {$data['coverage_date']}.",
+            'data' => $override,
+        ], 201);
+    }
+
+    public function deactivateStaffCoverage(Request $request, StaffCoverageOverride $override): JsonResponse
+    {
+        $actor = $request->user();
+        $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        $wingId = $actor->wingRestrictedCampusId();
+        if (! $isAdmin && ($wingId === null || $wingId !== (int) $override->campus_id)) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $override->update(['is_active' => false]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Staff coverage delegation deactivated (audit history retained).',
+        ]);
+    }
+
+    public function myLeaves(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing('faculty');
+        if ($user->isSupportOwner()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $leaves = FacultyLeave::query()
+            ->with(['approvedBy:id,name', 'replacementUser:id,name'])
+            ->where(function ($q) use ($user): void {
+                $q->where('user_id', $user->id)
+                    ->when($user->faculty !== null, fn ($fq) => $fq->orWhere('faculty_id', $user->faculty->id));
+            })
+            ->orderByDesc('leave_date')
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get();
+
+        $today = now('Asia/Kolkata')->toDateString();
+        $coveringWings = Schema::hasTable('staff_coverage_overrides')
+            ? StaffCoverageOverride::query()
+                ->with(['campus:id,code,name', 'originalUser:id,name'])
+                ->where('replacement_user_id', $user->id)
+                ->where('is_active', true)
+                ->tap(fn ($q) => DateFilter::gte($q, 'coverage_date', $today))
+                ->orderBy('coverage_date')
+                ->get()
+            : collect();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'leaves' => $leaves->map(fn (FacultyLeave $l): array => [
+                    'id' => $l->id,
+                    'leave_date' => $l->leave_date->toDateString(),
+                    'leave_type' => $l->leave_type,
+                    'leave_scope' => $l->leave_scope ?: 'FULL_DAY',
+                    'scope_label' => $l->scopeLabel(),
+                    'start_time' => $l->start_time ? substr((string) $l->start_time, 0, 5) : null,
+                    'end_time' => $l->end_time ? substr((string) $l->end_time, 0, 5) : null,
+                    'status' => $l->status,
+                    'source' => $l->source,
+                    'reason' => $l->reason,
+                    'decision_note' => $l->decision_note,
+                    'replacement_user_name' => $l->replacementUser?->name,
+                    'approved_by_name' => $l->approvedBy?->name,
+                ])->values()->all(),
+                'covering_assignments' => $coveringWings->map(static fn (StaffCoverageOverride $ov): array => [
+                    'id' => $ov->id,
+                    'coverage_date' => $ov->coverage_date->toDateString(),
+                    'role_type' => $ov->role_type,
+                    'campus_id' => $ov->campus_id,
+                    'campus_code' => $ov->campus?->code,
+                    'campus_name' => $ov->campus?->name,
+                    'original_user_name' => $ov->originalUser?->name,
+                ])->values()->all(),
+            ],
+        ]);
+    }
+
+    public function storeMyLeave(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing('faculty');
+        if ($user->isSupportOwner()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $data = $request->validate([
+            'from_date' => ['required_without:leave_date', 'nullable', 'date_format:Y-m-d'],
+            'leave_date' => ['required_without:from_date', 'nullable', 'date_format:Y-m-d'],
+            'to_date' => ['nullable', 'date_format:Y-m-d'],
+            'leave_type' => ['required', 'string', Rule::in(['CL', 'SL', 'EL', 'LWP', 'HALF_CL', 'OTHER'])],
+            'leave_scope' => ['sometimes', 'string', Rule::in(['FULL_DAY', 'HALF_FIRST', 'HALF_SECOND', 'CUSTOM_WINDOW'])],
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'end_time' => ['nullable', 'date_format:H:i', 'after:start_time'],
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        $fromDate = (string) ($data['from_date'] ?? $data['leave_date']);
+        $toDate = (string) ($data['to_date'] ?? $fromDate);
+        $autoApprove = $user->isSuperAdmin() || $user->role === UserRole::ADMIN_HEAD;
+
+        $created = $this->leaveService->createLeavesForRange(
+            faculty: $user->faculty,
+            targetUser: $user,
+            fromDate: $fromDate,
+            toDate: $toDate,
+            actor: $user,
+            attrs: [
+                'leave_type' => $data['leave_type'],
+                'leave_scope' => $data['leave_scope'] ?? (($data['leave_type'] === 'HALF_CL') ? 'HALF_FIRST' : 'FULL_DAY'),
+                'start_time' => $data['start_time'] ?? null,
+                'end_time' => $data['end_time'] ?? null,
+                'status' => $autoApprove ? 'APPROVED' : 'PENDING',
+                'source' => 'SELF_REQUEST',
+                'reason' => $data['reason'],
+                'requested_by_user_id' => $user->id,
+            ],
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => $autoApprove
+                ? 'Leave recorded across '.$created->count().' day(s).'
+                : 'Leave request submitted across '.$created->count().' day(s) for Academic Head / Wing review.',
+            'data' => [
+                'leaves' => $created->values(),
+            ],
+        ], 201);
     }
 
     // -------------------------------------------------------------------------

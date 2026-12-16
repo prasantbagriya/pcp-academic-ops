@@ -2,7 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
-import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import {
+  type ActionOtpProof,
+  type ActionOtpSpec,
+  ConfirmActionModal,
+} from "@/components/ConfirmActionModal";
+import { buildOtpHeaders, withOtpBody } from "@/lib/actionOtp";
 import { LoadingState } from "@/components/LoadingState";
 import { PaginationFooter } from "@/components/PaginationFooter";
 import { SideDrawer } from "@/components/SideDrawer";
@@ -60,7 +65,8 @@ interface PendingConfirmState {
   confirmLabel: string;
   tone: "danger" | "warning" | "primary";
   busy: boolean;
-  action: (() => Promise<void>) | null;
+  otpVerification?: ActionOtpSpec | null;
+  action: ((otpProof?: ActionOtpProof) => Promise<void>) | null;
 }
 
 const EMPTY_CONFIRM: PendingConfirmState = {
@@ -70,6 +76,7 @@ const EMPTY_CONFIRM: PendingConfirmState = {
   confirmLabel: "Confirm",
   tone: "danger",
   busy: false,
+  otpVerification: null,
   action: null,
 };
 
@@ -637,26 +644,33 @@ export default function SetupMasterPage() {
     setDrawerOpen(true);
   }
 
+  function isOtpRejection(err: unknown): boolean {
+    return (
+      err instanceof ApiError &&
+      Boolean((err.data as { requires_otp?: boolean } | undefined)?.requires_otp)
+    );
+  }
+
   async function handleSaveCampus(e: React.FormEvent) {
     e.preventDefault();
     if (!campusCode.trim() || !campusName.trim()) {
       setDrawerErr("Provide Campus Code and Campus Full Name.");
       return;
     }
-    setCampusSaving(true);
-    setDrawerErr(null);
-    try {
-      const payload = {
-        code: campusCode.trim().toUpperCase(),
-        name: campusName.trim(),
-        short_name: campusShortName.trim() || campusCode.trim().toUpperCase(),
-        sort_order: Number(campusSortOrder || "10"),
-        is_active: campusActive,
-      };
+    const payload = {
+      code: campusCode.trim().toUpperCase(),
+      name: campusName.trim(),
+      short_name: campusShortName.trim() || campusCode.trim().toUpperCase(),
+      sort_order: Number(campusSortOrder || "10"),
+      is_active: campusActive,
+    };
+
+    const submitCampus = async (otpProof?: ActionOtpProof) => {
       if (campusEditingId) {
         await apiRequest(`/ocs/campuses/${campusEditingId}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          headers: buildOtpHeaders(otpProof),
+          body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
         setFeedback({ type: "ok", text: "Campus / Wing updated cleanly." });
       } else {
@@ -668,6 +682,34 @@ export default function SetupMasterPage() {
       }
       setDrawerOpen(false);
       await loadAll();
+    };
+
+    const existingCampus = campusEditingId ? campuses.find((c) => c.id === campusEditingId) : null;
+    if (existingCampus && existingCampus.is_active && !campusActive) {
+      openEntityConfirm({
+        title: `Deactivate Campus ${existingCampus.code}?`,
+        description: `Deactivate Campus "${existingCampus.name}" (${existingCampus.code})?`,
+        details: `${existingCampus.code} — ${existingCampus.name}`,
+        safetyNote: "Mobile SMS OTP verification is required before deactivating a campus.",
+        confirmLabel: "Deactivate Campus",
+        tone: "warning",
+        otpVerification: { actionType: "DEACTIVATE", entityType: "CAMPUS", entityId: existingCampus.id },
+        action: async (otpProof) => {
+          try {
+            await submitCampus(otpProof);
+          } catch (err) {
+            if (isOtpRejection(err)) throw err;
+            setDrawerErr(err instanceof ApiError ? err.message : "Failed to save campus.");
+          }
+        },
+      });
+      return;
+    }
+
+    setCampusSaving(true);
+    setDrawerErr(null);
+    try {
+      await submitCampus();
     } catch (err) {
       setDrawerErr(err instanceof ApiError ? err.message : "Failed to save campus.");
     } finally {
@@ -695,12 +737,16 @@ export default function SetupMasterPage() {
         "All past timetables, DPR entries, rooms, and batches under this campus stay 100% preserved.",
       confirmLabel: nextActive ? "Activate Campus" : "Deactivate Campus",
       tone: nextActive ? "primary" : "warning",
-      action: async () => {
+      otpVerification: nextActive
+        ? null
+        : { actionType: "DEACTIVATE", entityType: "CAMPUS", entityId: c.id },
+      action: async (otpProof) => {
         setFeedback(null);
         try {
           await apiRequest(`/ocs/campuses/${c.id}`, {
             method: "PUT",
-            body: JSON.stringify({ is_active: nextActive }),
+            headers: buildOtpHeaders(otpProof),
+            body: JSON.stringify(withOtpBody({ is_active: nextActive }, otpProof)),
           });
           setFeedback({
             type: "ok",
@@ -710,6 +756,7 @@ export default function SetupMasterPage() {
           });
           await loadAll();
         } catch (err) {
+          if (isOtpRejection(err)) throw err;
           setFeedback({
             type: "err",
             text: err instanceof ApiError ? err.message : "Failed to update campus status.",
@@ -728,15 +775,19 @@ export default function SetupMasterPage() {
         "Historical schedules and records are never erased when a campus is archived.",
       confirmLabel: "Confirm Remove / Archive",
       tone: "danger",
-      action: async () => {
+      otpVerification: { actionType: "DELETE", entityType: "CAMPUS", entityId: c.id },
+      action: async (otpProof) => {
         setFeedback(null);
         try {
           const res = await apiRequest<{ message: string }>(`/ocs/campuses/${c.id}`, {
             method: "DELETE",
+            headers: buildOtpHeaders(otpProof),
+            body: JSON.stringify(withOtpBody({}, otpProof)),
           });
           setFeedback({ type: "ok", text: res.message || "Campus archived/removed cleanly." });
           await loadAll();
         } catch (err) {
+          if (isOtpRejection(err)) throw err;
           setFeedback({
             type: "err",
             text: err instanceof ApiError ? err.message : "Failed to remove campus.",
@@ -744,6 +795,126 @@ export default function SetupMasterPage() {
         }
       },
     });
+  }
+
+  function promptOtpToggle(opts: {
+    entityType: ActionOtpSpec["entityType"];
+    entityId: number;
+    nextActive: boolean;
+    title: string;
+    description: string;
+    details: string;
+    safetyNote: string;
+    confirmLabel: string;
+    url: string;
+    successMessage: string;
+    fallbackError: string;
+  }) {
+    openEntityConfirm({
+      title: opts.title,
+      description: opts.description,
+      details: opts.details,
+      safetyNote: opts.safetyNote,
+      confirmLabel: opts.confirmLabel,
+      tone: opts.nextActive ? "primary" : "warning",
+      otpVerification: opts.nextActive
+        ? null
+        : { actionType: "DEACTIVATE", entityType: opts.entityType, entityId: opts.entityId },
+      action: async (otpProof) => {
+        setFeedback(null);
+        try {
+          await apiRequest(opts.url, {
+            method: "PUT",
+            headers: buildOtpHeaders(otpProof),
+            body: JSON.stringify(withOtpBody({ is_active: opts.nextActive }, otpProof)),
+          });
+          setFeedback({ type: "ok", text: opts.successMessage });
+          await loadAll();
+        } catch (err) {
+          if (isOtpRejection(err)) throw err;
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : opts.fallbackError,
+          });
+        }
+      },
+    });
+  }
+
+  function promptOtpDelete(opts: {
+    entityType: ActionOtpSpec["entityType"];
+    entityId: number;
+    title: string;
+    description: string;
+    details: string;
+    safetyNote: string;
+    url: string;
+    fallbackSuccess: string;
+    fallbackError: string;
+  }) {
+    openEntityConfirm({
+      title: opts.title,
+      description: opts.description,
+      details: opts.details,
+      safetyNote: opts.safetyNote,
+      confirmLabel: "Confirm Remove / Archive",
+      tone: "danger",
+      otpVerification: { actionType: "DELETE", entityType: opts.entityType, entityId: opts.entityId },
+      action: async (otpProof) => {
+        setFeedback(null);
+        try {
+          const res = await apiRequest<{ message: string }>(opts.url, {
+            method: "DELETE",
+            headers: buildOtpHeaders(otpProof),
+            body: JSON.stringify(withOtpBody({}, otpProof)),
+          });
+          setFeedback({ type: "ok", text: res.message || opts.fallbackSuccess });
+          await loadAll();
+        } catch (err) {
+          if (isOtpRejection(err)) throw err;
+          setFeedback({
+            type: "err",
+            text: err instanceof ApiError ? err.message : opts.fallbackError,
+          });
+        }
+      },
+    });
+  }
+
+  function promptEditDeactivateIfNeeded(opts: {
+    isActiveEditDeactivate: boolean;
+    entityType: ActionOtpSpec["entityType"];
+    entityId: number | null;
+    title: string;
+    description: string;
+    details: string;
+    confirmLabel: string;
+    fallbackError: string;
+    onSubmit: (otpProof?: ActionOtpProof) => Promise<void>;
+  }): boolean {
+    if (!opts.isActiveEditDeactivate || !opts.entityId) return false;
+    openEntityConfirm({
+      title: opts.title,
+      description: opts.description,
+      details: opts.details,
+      safetyNote: "Mobile SMS OTP verification is required before saving this deactivation.",
+      confirmLabel: opts.confirmLabel,
+      tone: "warning",
+      otpVerification: {
+        actionType: "DEACTIVATE",
+        entityType: opts.entityType,
+        entityId: opts.entityId,
+      },
+      action: async (otpProof) => {
+        try {
+          await opts.onSubmit(otpProof);
+        } catch (err) {
+          if (isOtpRejection(err)) throw err;
+          setDrawerErr(err instanceof ApiError ? err.message : opts.fallbackError);
+        }
+      },
+    });
+    return true;
   }
 
   // OCS Division handlers
@@ -765,21 +936,20 @@ export default function SetupMasterPage() {
       setDrawerErr("Select Campus / Wing and provide Division Code & Name.");
       return;
     }
-    setDivSaving(true);
-    setDrawerErr(null);
-    try {
-      const payload = {
-        campus_id: Number(divCampusId),
-        code: divCode.trim().toUpperCase(),
-        name: divName.trim(),
-        stream: divStream,
-        sort_order: Number(divSortOrder || "10"),
-        is_active: divActive,
-      };
+    const payload = {
+      campus_id: Number(divCampusId),
+      code: divCode.trim().toUpperCase(),
+      name: divName.trim(),
+      stream: divStream,
+      sort_order: Number(divSortOrder || "10"),
+      is_active: divActive,
+    };
+    const submitDiv = async (otpProof?: ActionOtpProof) => {
       if (divEditingId) {
         await apiRequest(`/ocs/divisions/${divEditingId}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          headers: buildOtpHeaders(otpProof),
+          body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
         setFeedback({ type: "ok", text: "OCS Division Sheet updated cleanly." });
       } else {
@@ -791,6 +961,29 @@ export default function SetupMasterPage() {
       }
       setDrawerOpen(false);
       await loadAll();
+    };
+
+    const existingDiv = divEditingId ? divisions.find((d) => d.id === divEditingId) : null;
+    if (
+      promptEditDeactivateIfNeeded({
+        isActiveEditDeactivate: Boolean(existingDiv && existingDiv.is_active !== false && !divActive),
+        entityType: "DIVISION",
+        entityId: existingDiv?.id || null,
+        title: `Deactivate Division ${existingDiv?.code || ""}?`,
+        description: `Deactivate OCS Division "${existingDiv?.name || ""}" (${existingDiv?.code || ""})?`,
+        details: `${existingDiv?.code || ""} — ${existingDiv?.name || ""}`,
+        confirmLabel: "Deactivate Division",
+        fallbackError: "Failed to save OCS division.",
+        onSubmit: submitDiv,
+      })
+    ) {
+      return;
+    }
+
+    setDivSaving(true);
+    setDrawerErr(null);
+    try {
+      await submitDiv();
     } catch (err) {
       setDrawerErr(err instanceof ApiError ? err.message : "Failed to save OCS division.");
     } finally {
@@ -800,64 +993,36 @@ export default function SetupMasterPage() {
 
   function handleToggleDivision(d: OcsDivisionManagedItem) {
     const nextActive = !(d.is_active !== false);
-    openEntityConfirm({
+    promptOtpToggle({
+      entityType: "DIVISION",
+      entityId: d.id,
+      nextActive,
       title: nextActive ? `Activate Division ${d.code}?` : `Deactivate Division ${d.code}?`,
       description: nextActive
         ? `Activate OCS Division "${d.name}" (${d.code}) for active scheduling?`
         : `Are you sure you want to deactivate OCS Division "${d.name}" (${d.code})?`,
       details: `${d.code} — ${d.name} (${d.stream})`,
-      safetyNote:
-        "All existing batches and historical timetable slots remain 100% saved.",
+      safetyNote: "All existing batches and historical timetable slots remain 100% saved.",
       confirmLabel: nextActive ? "Activate Division" : "Deactivate Division",
-      tone: nextActive ? "primary" : "warning",
-      action: async () => {
-        setFeedback(null);
-        try {
-          await apiRequest(`/ocs/divisions/${d.id}`, {
-            method: "PUT",
-            body: JSON.stringify({ is_active: nextActive }),
-          });
-          setFeedback({
-            type: "ok",
-            text: nextActive
-              ? `OCS Division '${d.code}' activated.`
-              : `OCS Division '${d.code}' deactivated — all past slots & batches stay saved.`,
-          });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to update division status.",
-          });
-        }
-      },
+      url: `/ocs/divisions/${d.id}`,
+      successMessage: nextActive
+        ? `OCS Division '${d.code}' activated.`
+        : `OCS Division '${d.code}' deactivated — all past slots & batches stay saved.`,
+      fallbackError: "Failed to update division status.",
     });
   }
 
   function handleDeleteDivision(d: OcsDivisionManagedItem) {
-    openEntityConfirm({
+    promptOtpDelete({
+      entityType: "DIVISION",
+      entityId: d.id,
       title: `Remove / Archive Division ${d.code}?`,
       description: `Confirm action for OCS Division "${d.name}" (${d.code}). Divisions with linked batches or schedules are archived cleanly.`,
       details: `${d.code} — ${d.name}`,
-      safetyNote:
-        "Historical timetables, DPR entries, and student batch records remain intact.",
-      confirmLabel: "Confirm Remove / Archive",
-      tone: "danger",
-      action: async () => {
-        setFeedback(null);
-        try {
-          const res = await apiRequest<{ message: string }>(`/ocs/divisions/${d.id}`, {
-            method: "DELETE",
-          });
-          setFeedback({ type: "ok", text: res.message || "OCS Division updated." });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to remove OCS division.",
-          });
-        }
-      },
+      safetyNote: "Historical timetables, DPR entries, and student batch records remain intact.",
+      url: `/ocs/divisions/${d.id}`,
+      fallbackSuccess: "OCS Division updated.",
+      fallbackError: "Failed to remove OCS division.",
     });
   }
 
@@ -886,24 +1051,23 @@ export default function SetupMasterPage() {
       setDrawerErr("Select Campus and provide Building Code & Name.");
       return;
     }
-    setBldSaving(true);
-    setDrawerErr(null);
-    try {
-      const payload = {
-        campus_id: Number(bldCampusId),
-        code: bldCode.trim().toUpperCase(),
-        name: bldName.trim(),
-        stream: bldStream,
-        total_floors: bldTotalFloors.trim() === "" ? null : Number(bldTotalFloors),
-        include_ground: bldIncludeGround,
-        include_basement: bldIncludeBasement,
-        sort_order: Number(bldSortOrder || "10"),
-        is_active: bldActive,
-      };
+    const payload = {
+      campus_id: Number(bldCampusId),
+      code: bldCode.trim().toUpperCase(),
+      name: bldName.trim(),
+      stream: bldStream,
+      total_floors: bldTotalFloors.trim() === "" ? null : Number(bldTotalFloors),
+      include_ground: bldIncludeGround,
+      include_basement: bldIncludeBasement,
+      sort_order: Number(bldSortOrder || "10"),
+      is_active: bldActive,
+    };
+    const submitBuilding = async (otpProof?: ActionOtpProof) => {
       if (bldEditingId) {
         await apiRequest(`/ocs/buildings/${bldEditingId}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          headers: buildOtpHeaders(otpProof),
+          body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
         setFeedback({ type: "ok", text: "Building updated." });
       } else {
@@ -915,6 +1079,29 @@ export default function SetupMasterPage() {
       }
       setDrawerOpen(false);
       await loadAll();
+    };
+
+    const existingBld = bldEditingId ? buildings.find((b) => b.id === bldEditingId) : null;
+    if (
+      promptEditDeactivateIfNeeded({
+        isActiveEditDeactivate: Boolean(existingBld && existingBld.is_active !== false && !bldActive),
+        entityType: "BUILDING",
+        entityId: existingBld?.id || null,
+        title: `Deactivate Building ${existingBld?.code || ""}?`,
+        description: `Deactivate Building "${existingBld?.name || ""}" (${existingBld?.code || ""})?`,
+        details: `${existingBld?.code || ""} — ${existingBld?.name || ""}`,
+        confirmLabel: "Deactivate Building",
+        fallbackError: "Failed to save building.",
+        onSubmit: submitBuilding,
+      })
+    ) {
+      return;
+    }
+
+    setBldSaving(true);
+    setDrawerErr(null);
+    try {
+      await submitBuilding();
     } catch (err) {
       setDrawerErr(err instanceof ApiError ? err.message : "Failed to save building.");
     } finally {
@@ -924,64 +1111,36 @@ export default function SetupMasterPage() {
 
   function handleToggleBuilding(b: BuildingManagedItem) {
     const nextActive = !(b.is_active !== false);
-    openEntityConfirm({
+    promptOtpToggle({
+      entityType: "BUILDING",
+      entityId: b.id,
+      nextActive,
       title: nextActive ? `Activate Building ${b.code}?` : `Deactivate Building ${b.code}?`,
       description: nextActive
         ? `Activate Building "${b.name}" (${b.code}) for room scheduling?`
         : `Are you sure you want to deactivate Building "${b.name}" (${b.code})?`,
       details: `${b.code} — ${b.name}`,
-      safetyNote:
-        "All past rooms, floor assignments, and schedule history remain 100% preserved.",
+      safetyNote: "All past rooms, floor assignments, and schedule history remain 100% preserved.",
       confirmLabel: nextActive ? "Activate Building" : "Deactivate Building",
-      tone: nextActive ? "primary" : "warning",
-      action: async () => {
-        setFeedback(null);
-        try {
-          await apiRequest(`/ocs/buildings/${b.id}`, {
-            method: "PUT",
-            body: JSON.stringify({ is_active: nextActive }),
-          });
-          setFeedback({
-            type: "ok",
-            text: nextActive
-              ? `Building '${b.code}' activated.`
-              : `Building '${b.code}' deactivated — past rooms & slots remain saved.`,
-          });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to update building status.",
-          });
-        }
-      },
+      url: `/ocs/buildings/${b.id}`,
+      successMessage: nextActive
+        ? `Building '${b.code}' activated.`
+        : `Building '${b.code}' deactivated — past rooms & slots remain saved.`,
+      fallbackError: "Failed to update building status.",
     });
   }
 
   function handleDeleteBuilding(b: BuildingManagedItem) {
-    openEntityConfirm({
+    promptOtpDelete({
+      entityType: "BUILDING",
+      entityId: b.id,
       title: `Remove / Archive Building ${b.code}?`,
       description: `Confirm action for Building "${b.name}" (${b.code}). Linked buildings are archived rather than permanently deleted.`,
       details: `${b.code} — ${b.name}`,
-      safetyNote:
-        "Historical classes and room records are never deleted.",
-      confirmLabel: "Confirm Remove / Archive",
-      tone: "danger",
-      action: async () => {
-        setFeedback(null);
-        try {
-          const res = await apiRequest<{ message: string }>(`/ocs/buildings/${b.id}`, {
-            method: "DELETE",
-          });
-          setFeedback({ type: "ok", text: res.message || "Building updated." });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to remove building.",
-          });
-        }
-      },
+      safetyNote: "Historical classes and room records are never deleted.",
+      url: `/ocs/buildings/${b.id}`,
+      fallbackSuccess: "Building updated.",
+      fallbackError: "Failed to remove building.",
     });
   }
 
@@ -1005,22 +1164,21 @@ export default function SetupMasterPage() {
       setDrawerErr("Select Building and enter Room Number / Name.");
       return;
     }
-    setRoomSaving(true);
-    setDrawerErr(null);
-    try {
-      const payload = {
-        campus_id: roomCampusId ? Number(roomCampusId) : undefined,
-        building_id: Number(roomBuildingId),
-        room_no: roomNo.trim(),
-        room_type: roomType,
-        floor_label: roomFloorLabel,
-        capacity: roomCapacity.trim() ? Number(roomCapacity) : null,
-        is_active: roomActive,
-      };
+    const payload = {
+      campus_id: roomCampusId ? Number(roomCampusId) : undefined,
+      building_id: Number(roomBuildingId),
+      room_no: roomNo.trim(),
+      room_type: roomType,
+      floor_label: roomFloorLabel,
+      capacity: roomCapacity.trim() ? Number(roomCapacity) : null,
+      is_active: roomActive,
+    };
+    const submitRoom = async (otpProof?: ActionOtpProof) => {
       if (roomEditingId) {
         await apiRequest(`/ocs/rooms/${roomEditingId}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          headers: buildOtpHeaders(otpProof),
+          body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
         setFeedback({ type: "ok", text: "Room & floor assignment updated." });
       } else {
@@ -1032,6 +1190,29 @@ export default function SetupMasterPage() {
       }
       setDrawerOpen(false);
       await loadAll();
+    };
+
+    const existingRoom = roomEditingId ? rooms.find((r) => r.id === roomEditingId) : null;
+    if (
+      promptEditDeactivateIfNeeded({
+        isActiveEditDeactivate: Boolean(existingRoom && existingRoom.is_active !== false && !roomActive),
+        entityType: "ROOM",
+        entityId: existingRoom?.id || null,
+        title: `Deactivate Room ${existingRoom?.room_no || ""}?`,
+        description: `Deactivate Room "${existingRoom?.room_no || ""}" (${existingRoom?.floor_label || ""})?`,
+        details: `${existingRoom?.room_no || ""} · ${existingRoom?.floor_label || ""}`,
+        confirmLabel: "Deactivate Room",
+        fallbackError: "Failed to save room.",
+        onSubmit: submitRoom,
+      })
+    ) {
+      return;
+    }
+
+    setRoomSaving(true);
+    setDrawerErr(null);
+    try {
+      await submitRoom();
     } catch (err) {
       setDrawerErr(err instanceof ApiError ? err.message : "Failed to save room.");
     } finally {
@@ -1041,64 +1222,36 @@ export default function SetupMasterPage() {
 
   function handleToggleRoom(r: RoomManagedItem) {
     const nextActive = r.is_active === false;
-    openEntityConfirm({
+    promptOtpToggle({
+      entityType: "ROOM",
+      entityId: r.id,
+      nextActive,
       title: nextActive ? `Activate Room ${r.room_no}?` : `Deactivate Room ${r.room_no}?`,
       description: nextActive
         ? `Activate Room "${r.room_no}" (${r.building_code || ""} · ${r.floor_label}) for scheduling?`
         : `Are you sure you want to deactivate Room "${r.room_no}" (${r.building_code || ""} · ${r.floor_label})?`,
       details: `${r.room_no} · ${r.floor_label}${r.building_code ? ` · ${r.building_code}` : ""}`,
-      safetyNote:
-        "All historical timetables and floor logs for this room stay 100% preserved.",
+      safetyNote: "All historical timetables and floor logs for this room stay 100% preserved.",
       confirmLabel: nextActive ? "Activate Room" : "Deactivate Room",
-      tone: nextActive ? "primary" : "warning",
-      action: async () => {
-        setFeedback(null);
-        try {
-          await apiRequest(`/ocs/rooms/${r.id}`, {
-            method: "PUT",
-            body: JSON.stringify({ is_active: nextActive }),
-          });
-          setFeedback({
-            type: "ok",
-            text: nextActive
-              ? `Room '${r.room_no}' activated.`
-              : `Room '${r.room_no}' deactivated — past schedules stay saved.`,
-          });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to update room status.",
-          });
-        }
-      },
+      url: `/ocs/rooms/${r.id}`,
+      successMessage: nextActive
+        ? `Room '${r.room_no}' activated.`
+        : `Room '${r.room_no}' deactivated — past schedules stay saved.`,
+      fallbackError: "Failed to update room status.",
     });
   }
 
   function handleDeleteRoom(r: RoomManagedItem) {
-    openEntityConfirm({
+    promptOtpDelete({
+      entityType: "ROOM",
+      entityId: r.id,
       title: `Remove / Archive Room ${r.room_no}?`,
       description: `Confirm action for Room "${r.room_no}" (${r.floor_label}). Rooms with linked history are archived cleanly.`,
       details: `${r.room_no} · ${r.floor_label}${r.building_code ? ` · ${r.building_code}` : ""}`,
-      safetyNote:
-        "Past classes, DPR entries, and floor monitor reports are never erased.",
-      confirmLabel: "Confirm Remove / Archive",
-      tone: "danger",
-      action: async () => {
-        setFeedback(null);
-        try {
-          const res = await apiRequest<{ message: string }>(`/ocs/rooms/${r.id}`, {
-            method: "DELETE",
-          });
-          setFeedback({ type: "ok", text: res.message || "Room updated." });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to remove room.",
-          });
-        }
-      },
+      safetyNote: "Past classes, DPR entries, and floor monitor reports are never erased.",
+      url: `/ocs/rooms/${r.id}`,
+      fallbackSuccess: "Room updated.",
+      fallbackError: "Failed to remove room.",
     });
   }
 
@@ -1121,21 +1274,20 @@ export default function SetupMasterPage() {
       setDrawerErr("Enter Room Type Code and Display Name.");
       return;
     }
-    setRtSaving(true);
-    setDrawerErr(null);
-    try {
-      const payload = {
-        code: rtCode.trim().toUpperCase(),
-        name: rtName.trim(),
-        description: rtDescription.trim() || null,
-        is_exclusive: rtIsExclusive,
-        sort_order: Number(rtSortOrder || "50"),
-        is_active: rtActive,
-      };
+    const payload = {
+      code: rtCode.trim().toUpperCase(),
+      name: rtName.trim(),
+      description: rtDescription.trim() || null,
+      is_exclusive: rtIsExclusive,
+      sort_order: Number(rtSortOrder || "50"),
+      is_active: rtActive,
+    };
+    const submitRoomType = async (otpProof?: ActionOtpProof) => {
       if (rtEditingId) {
         await apiRequest(`/ocs/room-types/${rtEditingId}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          headers: buildOtpHeaders(otpProof),
+          body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
         setFeedback({ type: "ok", text: "Room Type updated cleanly." });
       } else {
@@ -1147,6 +1299,29 @@ export default function SetupMasterPage() {
       }
       setDrawerOpen(false);
       await loadAll();
+    };
+
+    const existingRt = rtEditingId ? roomTypesList.find((rt) => rt.id === rtEditingId) : null;
+    if (
+      promptEditDeactivateIfNeeded({
+        isActiveEditDeactivate: Boolean(existingRt && existingRt.is_active !== false && !rtActive),
+        entityType: "ROOM_TYPE",
+        entityId: existingRt?.id || null,
+        title: `Deactivate Room Type ${existingRt?.name || ""}?`,
+        description: `Deactivate "${existingRt?.name || ""}" (${existingRt?.code || ""}) for new rooms?`,
+        details: `${existingRt?.name || ""} (${existingRt?.code || ""})`,
+        confirmLabel: "Deactivate Type",
+        fallbackError: "Failed to save room type.",
+        onSubmit: submitRoomType,
+      })
+    ) {
+      return;
+    }
+
+    setRtSaving(true);
+    setDrawerErr(null);
+    try {
+      await submitRoomType();
     } catch (err) {
       setDrawerErr(err instanceof ApiError ? err.message : "Failed to save room type.");
     } finally {
@@ -1156,7 +1331,10 @@ export default function SetupMasterPage() {
 
   function handleToggleRoomType(rt: RoomTypeItem) {
     const nextActive = !rt.is_active;
-    openEntityConfirm({
+    promptOtpToggle({
+      entityType: "ROOM_TYPE",
+      entityId: rt.id,
+      nextActive,
       title: nextActive ? `Activate Room Type ${rt.name}?` : `Deactivate Room Type ${rt.name}?`,
       description: nextActive
         ? `Re-enable "${rt.name}" (${rt.code}) in the Room Setup dropdown?`
@@ -1164,52 +1342,23 @@ export default function SetupMasterPage() {
       details: `${rt.name} (${rt.code})`,
       safetyNote: "Existing rooms assigned this type and past timetables remain intact.",
       confirmLabel: nextActive ? "Activate Type" : "Deactivate Type",
-      tone: nextActive ? "primary" : "warning",
-      action: async () => {
-        setFeedback(null);
-        try {
-          await apiRequest(`/ocs/room-types/${rt.id}`, {
-            method: "PUT",
-            body: JSON.stringify({ is_active: nextActive }),
-          });
-          setFeedback({
-            type: "ok",
-            text: `Room type '${rt.name}' ${nextActive ? "activated" : "deactivated"}.`,
-          });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to update room type.",
-          });
-        }
-      },
+      url: `/ocs/room-types/${rt.id}`,
+      successMessage: `Room type '${rt.name}' ${nextActive ? "activated" : "deactivated"}.`,
+      fallbackError: "Failed to update room type.",
     });
   }
 
   function handleDeleteRoomType(rt: RoomTypeItem) {
-    openEntityConfirm({
+    promptOtpDelete({
+      entityType: "ROOM_TYPE",
+      entityId: rt.id,
       title: `Remove / Archive Room Type ${rt.name}?`,
       description: `Confirm removal for "${rt.name}" (${rt.code}). If linked to rooms, it is archived instead of erased.`,
       details: `${rt.name} (${rt.code})`,
       safetyNote: "All historical room tags and schedules stay preserved.",
-      confirmLabel: "Confirm Remove / Archive",
-      tone: "danger",
-      action: async () => {
-        setFeedback(null);
-        try {
-          const res = await apiRequest<{ message: string }>(`/ocs/room-types/${rt.id}`, {
-            method: "DELETE",
-          });
-          setFeedback({ type: "ok", text: res.message || "Room type updated." });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to remove room type.",
-          });
-        }
-      },
+      url: `/ocs/room-types/${rt.id}`,
+      fallbackSuccess: "Room type updated.",
+      fallbackError: "Failed to remove room type.",
     });
   }
 
@@ -1237,26 +1386,25 @@ export default function SetupMasterPage() {
       setDrawerErr("Enter Task Type Code and Display Name.");
       return;
     }
-    setTtSaving(true);
-    setDrawerErr(null);
-    try {
-      const payload = {
-        code: ttCode.trim().toUpperCase(),
-        name: ttName.trim(),
-        description: ttDescription.trim() || null,
-        scope: ttScope || "ALL",
-        color: ttColor || "#DDF4FF",
-        counts_toward_duty_hours: ttCountsDuty,
-        occupies_room: ttOccupiesRoom,
-        is_batch_conflict_eligible: ttBatchClash,
-        priority_rank: Math.max(0, Math.min(100, Number(ttPriorityRank || "70") || 70)),
-        sort_order: Math.max(0, Math.min(999, Number(ttSortOrder || "50") || 50)),
-        is_active: ttActive,
-      };
+    const payload = {
+      code: ttCode.trim().toUpperCase(),
+      name: ttName.trim(),
+      description: ttDescription.trim() || null,
+      scope: ttScope || "ALL",
+      color: ttColor || "#DDF4FF",
+      counts_toward_duty_hours: ttCountsDuty,
+      occupies_room: ttOccupiesRoom,
+      is_batch_conflict_eligible: ttBatchClash,
+      priority_rank: Math.max(0, Math.min(100, Number(ttPriorityRank || "70") || 70)),
+      sort_order: Math.max(0, Math.min(999, Number(ttSortOrder || "50") || 50)),
+      is_active: ttActive,
+    };
+    const submitTaskType = async (otpProof?: ActionOtpProof) => {
       if (ttEditingId) {
         await apiRequest(`/ocs/task-types/${ttEditingId}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          headers: buildOtpHeaders(otpProof),
+          body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
         setFeedback({ type: "ok", text: "Task Type updated cleanly." });
       } else {
@@ -1268,6 +1416,29 @@ export default function SetupMasterPage() {
       }
       setDrawerOpen(false);
       await loadAll();
+    };
+
+    const existingTt = ttEditingId ? taskTypesList.find((tt) => tt.id === ttEditingId) : null;
+    if (
+      promptEditDeactivateIfNeeded({
+        isActiveEditDeactivate: Boolean(existingTt && existingTt.is_active !== false && !ttActive),
+        entityType: "TASK_TYPE",
+        entityId: existingTt?.id || null,
+        title: `Deactivate Task Type ${existingTt?.name || ""}?`,
+        description: `Hide "${existingTt?.name || ""}" (${existingTt?.code || ""}) from new scheduling dropdowns?`,
+        details: `${existingTt?.name || ""} (${existingTt?.code || ""})`,
+        confirmLabel: "Deactivate Task Type",
+        fallbackError: "Failed to save task type.",
+        onSubmit: submitTaskType,
+      })
+    ) {
+      return;
+    }
+
+    setTtSaving(true);
+    setDrawerErr(null);
+    try {
+      await submitTaskType();
     } catch (err) {
       setDrawerErr(err instanceof ApiError ? err.message : "Failed to save task type.");
     } finally {
@@ -1277,7 +1448,10 @@ export default function SetupMasterPage() {
 
   function handleToggleTaskType(tt: TaskTypeItem) {
     const nextActive = tt.is_active === false;
-    openEntityConfirm({
+    promptOtpToggle({
+      entityType: "TASK_TYPE",
+      entityId: tt.id,
+      nextActive,
       title: nextActive ? `Activate Task Type ${tt.name}?` : `Deactivate Task Type ${tt.name}?`,
       description: nextActive
         ? `Re-enable "${tt.name}" (${tt.code}) in OCS & Faculty DPR dropdowns?`
@@ -1285,52 +1459,23 @@ export default function SetupMasterPage() {
       details: `${tt.name} (${tt.code})`,
       safetyNote: "Existing schedules, DPR entries, and analytics reports stay intact.",
       confirmLabel: nextActive ? "Activate Task Type" : "Deactivate Task Type",
-      tone: nextActive ? "primary" : "warning",
-      action: async () => {
-        setFeedback(null);
-        try {
-          await apiRequest(`/ocs/task-types/${tt.id}`, {
-            method: "PUT",
-            body: JSON.stringify({ is_active: nextActive }),
-          });
-          setFeedback({
-            type: "ok",
-            text: `Task type '${tt.name}' ${nextActive ? "activated" : "deactivated"}.`,
-          });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to update task type.",
-          });
-        }
-      },
+      url: `/ocs/task-types/${tt.id}`,
+      successMessage: `Task type '${tt.name}' ${nextActive ? "activated" : "deactivated"}.`,
+      fallbackError: "Failed to update task type.",
     });
   }
 
   function handleDeleteTaskType(tt: TaskTypeItem) {
-    openEntityConfirm({
+    promptOtpDelete({
+      entityType: "TASK_TYPE",
+      entityId: tt.id,
       title: `Remove / Archive Task Type ${tt.name}?`,
       description: `Confirm removal for "${tt.name}" (${tt.code}). If linked to any OCS or DPR records, it is safely archived instead of deleted.`,
       details: `${tt.name} (${tt.code})`,
       safetyNote: "Historical timetable slots and duty reports stay preserved.",
-      confirmLabel: "Confirm Remove / Archive",
-      tone: "danger",
-      action: async () => {
-        setFeedback(null);
-        try {
-          const res = await apiRequest<{ message: string }>(`/ocs/task-types/${tt.id}`, {
-            method: "DELETE",
-          });
-          setFeedback({ type: "ok", text: res.message || "Task type updated." });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to remove task type.",
-          });
-        }
-      },
+      url: `/ocs/task-types/${tt.id}`,
+      fallbackSuccess: "Task type updated.",
+      fallbackError: "Failed to remove task type.",
     });
   }
 
@@ -1355,23 +1500,22 @@ export default function SetupMasterPage() {
       setDrawerErr("Select Campus & OCS Division, and enter Batch Name + Class Label.");
       return;
     }
-    setBatchSaving(true);
-    setDrawerErr(null);
-    try {
-      const payload = {
-        campus_id: Number(batchCampusId),
-        ocs_division_id: Number(batchDivisionId),
-        name: batchName.trim(),
-        short_class_label: batchShortLabel.trim(),
-        code: batchCode.trim() || undefined,
-        coordinator_name: batchCoordinatorName.trim() || null,
-        coordinator_phone: batchCoordinatorPhone.trim() || null,
-        is_active: batchActive,
-      };
+    const payload = {
+      campus_id: Number(batchCampusId),
+      ocs_division_id: Number(batchDivisionId),
+      name: batchName.trim(),
+      short_class_label: batchShortLabel.trim(),
+      code: batchCode.trim() || undefined,
+      coordinator_name: batchCoordinatorName.trim() || null,
+      coordinator_phone: batchCoordinatorPhone.trim() || null,
+      is_active: batchActive,
+    };
+    const submitBatch = async (otpProof?: ActionOtpProof) => {
       if (batchEditingId) {
         await apiRequest(`/ocs/batches/${batchEditingId}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          headers: buildOtpHeaders(otpProof),
+          body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
         setFeedback({ type: "ok", text: "Batch placement updated." });
       } else {
@@ -1383,6 +1527,29 @@ export default function SetupMasterPage() {
       }
       setDrawerOpen(false);
       await loadAll();
+    };
+
+    const existingBatch = batchEditingId ? batches.find((b) => b.id === batchEditingId) : null;
+    if (
+      promptEditDeactivateIfNeeded({
+        isActiveEditDeactivate: Boolean(existingBatch && existingBatch.is_active !== false && !batchActive),
+        entityType: "BATCH",
+        entityId: existingBatch?.id || null,
+        title: `Deactivate Batch ${existingBatch?.name || ""}?`,
+        description: `Deactivate Batch "${existingBatch?.name || ""}" (${existingBatch?.short_class_label || ""})?`,
+        details: `${existingBatch?.name || ""} · ${existingBatch?.short_class_label || ""}`,
+        confirmLabel: "Deactivate Batch",
+        fallbackError: "Failed to save batch.",
+        onSubmit: submitBatch,
+      })
+    ) {
+      return;
+    }
+
+    setBatchSaving(true);
+    setDrawerErr(null);
+    try {
+      await submitBatch();
     } catch (err) {
       setDrawerErr(err instanceof ApiError ? err.message : "Failed to save batch.");
     } finally {
@@ -1392,64 +1559,36 @@ export default function SetupMasterPage() {
 
   function handleToggleBatch(b: Batch) {
     const nextActive = b.is_active === false;
-    openEntityConfirm({
+    promptOtpToggle({
+      entityType: "BATCH",
+      entityId: b.id,
+      nextActive,
       title: nextActive ? `Activate Batch ${b.name}?` : `Deactivate Batch ${b.name}?`,
       description: nextActive
         ? `Activate Batch "${b.name}" (${b.short_class_label}) for scheduling?`
         : `Are you sure you want to deactivate Batch "${b.name}" (${b.short_class_label})?`,
       details: `${b.name} · ${b.short_class_label}${b.campus_code ? ` · ${b.campus_code}` : ""}`,
-      safetyNote:
-        "All past timetables, lecture counts, and DPR history remain 100% preserved.",
+      safetyNote: "All past timetables, lecture counts, and DPR history remain 100% preserved.",
       confirmLabel: nextActive ? "Activate Batch" : "Deactivate Batch",
-      tone: nextActive ? "primary" : "warning",
-      action: async () => {
-        setFeedback(null);
-        try {
-          await apiRequest(`/ocs/batches/${b.id}`, {
-            method: "PUT",
-            body: JSON.stringify({ is_active: nextActive }),
-          });
-          setFeedback({
-            type: "ok",
-            text: nextActive
-              ? `Batch '${b.name}' activated.`
-              : `Batch '${b.name}' deactivated — all historical slots stay saved.`,
-          });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to update batch status.",
-          });
-        }
-      },
+      url: `/ocs/batches/${b.id}`,
+      successMessage: nextActive
+        ? `Batch '${b.name}' activated.`
+        : `Batch '${b.name}' deactivated — all historical slots stay saved.`,
+      fallbackError: "Failed to update batch status.",
     });
   }
 
   function handleDeleteBatch(b: Batch) {
-    openEntityConfirm({
+    promptOtpDelete({
+      entityType: "BATCH",
+      entityId: b.id,
       title: `Remove / Archive Batch ${b.name}?`,
       description: `Confirm action for Batch "${b.name}" (${b.short_class_label}). Batches with linked classes are archived safely.`,
       details: `${b.name} · ${b.short_class_label}`,
-      safetyNote:
-        "Historical timetables and faculty DPR records are never lost.",
-      confirmLabel: "Confirm Remove / Archive",
-      tone: "danger",
-      action: async () => {
-        setFeedback(null);
-        try {
-          const res = await apiRequest<{ message: string }>(`/ocs/batches/${b.id}`, {
-            method: "DELETE",
-          });
-          setFeedback({ type: "ok", text: res.message || "Batch updated." });
-          await loadAll();
-        } catch (err) {
-          setFeedback({
-            type: "err",
-            text: err instanceof ApiError ? err.message : "Failed to remove batch.",
-          });
-        }
-      },
+      safetyNote: "Historical timetables and faculty DPR records are never lost.",
+      url: `/ocs/batches/${b.id}`,
+      fallbackSuccess: "Batch updated.",
+      fallbackError: "Failed to remove batch.",
     });
   }
 
@@ -3629,14 +3768,17 @@ export default function SetupMasterPage() {
         confirmLabel={confirmState.confirmLabel}
         tone={confirmState.tone}
         busy={confirmState.busy}
+        otpVerification={confirmState.otpVerification ?? null}
         onCancel={() => setConfirmState(EMPTY_CONFIRM)}
-        onConfirm={async () => {
+        onConfirm={async (otpProof) => {
           if (!confirmState.action) return;
           setConfirmState((prev) => ({ ...prev, busy: true }));
           try {
-            await confirmState.action();
-          } finally {
+            await confirmState.action(otpProof);
             setConfirmState(EMPTY_CONFIRM);
+          } catch (err) {
+            setConfirmState((prev) => ({ ...prev, busy: false }));
+            throw err;
           }
         }}
       />

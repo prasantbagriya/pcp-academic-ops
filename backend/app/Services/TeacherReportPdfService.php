@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\ScheduleStatus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\FacultyLeave;
 use App\Models\OperationalPolicy;
 use App\Models\PunctualityObjection;
 use App\Models\TaskTypeOption;
@@ -17,6 +18,7 @@ use App\Support\RoomFloorResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 final class TeacherReportPdfService
 {
@@ -24,6 +26,7 @@ final class TeacherReportPdfService
         private readonly ResolutionWindowService $windowService,
         private readonly DutyHoursCalculatorService $dutyService,
         private readonly CrossWingBreakAnalysisService $breakService,
+        private readonly LeaveAndCoverageService $leaveService,
     ) {}
 
     /**
@@ -53,22 +56,32 @@ final class TeacherReportPdfService
         $window = $this->windowService->windowForDate($resolvedTo);
 
         $dailyQuery = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
-            ->where('faculty_id', $faculty->id)
+            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'faculty:id,faculty_code,name', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id)
+                    ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+            })
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($teacherSelfView && $resolvedTo > $todayIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
-        $dailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
+        $allDailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
+        $dailyTasks = $allDailyTasks->where('faculty_id', $faculty->id)->values();
+        $dailyCoveredTasks = $allDailyTasks->where('faculty_id', '!=', $faculty->id)->values();
 
         $periodQuery = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
-            ->where('faculty_id', $faculty->id)
+            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'faculty:id,faculty_code,name', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id)
+                    ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+            })
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('schedule_date')
             ->orderBy('start_time');
-        $periodTasks = DateFilter::range($periodQuery, 'schedule_date', $resolvedFrom, $resolvedTo)
+        $allPeriodTasks = DateFilter::range($periodQuery, 'schedule_date', $resolvedFrom, $resolvedTo)
             ->get()
             ->filter(function (FacultyDprTask $t) use ($teacherSelfView, $todayIst, $tomorrowIst): bool {
                 if (! $teacherSelfView) {
@@ -82,6 +95,28 @@ final class TeacherReportPdfService
                 return $dStr <= $todayIst || $t->status === ScheduleStatus::PUBLISHED;
             })
             ->values();
+        $periodTasks = $allPeriodTasks->where('faculty_id', $faculty->id)->values();
+
+        $leavesMinDate = min($resolvedFrom, $window['week_start'], $resolvedTo);
+        $leavesMaxDate = max($resolvedTo, $window['week_end']);
+        $facultyLeavesByDate = Schema::hasTable('faculty_leaves')
+            ? DateFilter::range(
+                FacultyLeave::query()
+                    ->with(['replacementUser:id,name'])
+                    ->where('faculty_id', $faculty->id)
+                    ->where('status', 'APPROVED')
+                    ->orderBy('leave_date')
+                    ->orderBy('id'),
+                'leave_date',
+                $leavesMinDate,
+                $leavesMaxDate,
+            )->get()->keyBy(fn (FacultyLeave $l): string => $l->leave_date->toDateString())
+            : collect();
+
+        $dailyLeave = $facultyLeavesByDate->get($resolvedTo);
+        $periodLeaves = $facultyLeavesByDate
+            ->filter(fn (FacultyLeave $l, string $dStr): bool => $dStr >= $resolvedFrom && $dStr <= $resolvedTo)
+            ->values();
 
         $reportablePeriodTasks = $periodTasks->filter(
             fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
@@ -94,6 +129,7 @@ final class TeacherReportPdfService
             'credited_hours' => round(((int) $reportablePeriodTasks->sum(
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
             )) / 60, 2),
+            'leave_days' => round((float) $periodLeaves->sum(fn (FacultyLeave $l): float => $l->dayWeight()), 1),
         ];
 
         $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, $restrictCampusId, $faculty->id);
@@ -112,10 +148,25 @@ final class TeacherReportPdfService
             $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
             $dailySummary['deficit_minutes'] = $defMin;
             $dailySummary['deficit_hours'] = round($defMin / 60, 2);
+        } elseif ($dailyLeave !== null) {
+            $dailySummary = [
+                'faculty_id' => $faculty->id,
+                'effective_duty_minutes' => 0,
+                'effective_duty_hours' => 0.0,
+                'norm_minutes' => 0,
+                'deficit_minutes' => 0,
+                'deficit_hours' => 0.0,
+                'gap_credit_minutes' => 0,
+                'audited_for_norm' => false,
+                'has_clash' => false,
+                'on_leave' => true,
+                'leave_type' => $dailyLeave->leave_type,
+                'leave_scope_label' => $dailyLeave->scopeLabel(),
+            ];
         }
 
         $weekTasksQuery = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog', 'eodTeachingLog'])
+            ->with(['campus', 'creditCampus', 'building', 'room', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -148,6 +199,8 @@ final class TeacherReportPdfService
                 fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
             );
             $scheduledMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dayTasks);
+            /** @var FacultyLeave|null $dayLeave */
+            $dayLeave = $facultyLeavesByDate->get($dayStr);
 
             $weeklyDays[] = [
                 'date' => $dayStr,
@@ -157,6 +210,10 @@ final class TeacherReportPdfService
                 'held_count' => $heldCount,
                 'scheduled_hours' => round($scheduledMins / 60, 2),
                 'credited_hours' => round($creditMins / 60, 2),
+                'on_leave' => $dayLeave !== null,
+                'leave_type' => $dayLeave?->leave_type,
+                'leave_scope_label' => $dayLeave?->scopeLabel(),
+                'replacement_name' => $dayLeave?->replacementUser?->name,
             ];
             $cursor->addDay();
         }
@@ -232,6 +289,21 @@ final class TeacherReportPdfService
             'date_to' => $resolvedTo,
             'window' => $window,
             'daily_summary' => $dailySummary,
+            'daily_leave' => $dailyLeave ? [
+                'id' => $dailyLeave->id,
+                'leave_type' => $dailyLeave->leave_type,
+                'leave_scope_label' => $dailyLeave->scopeLabel(),
+                'reason' => $dailyLeave->reason,
+                'replacement_name' => $dailyLeave->replacementUser?->name,
+            ] : null,
+            'period_leaves' => $periodLeaves->map(fn (FacultyLeave $lv): array => [
+                'date' => $lv->leave_date->toDateString(),
+                'leave_type' => $lv->leave_type,
+                'scope_label' => $lv->scopeLabel(),
+                'replacement_name' => $lv->replacementUser?->name,
+                'reason' => $lv->reason,
+            ])->values()->all(),
+            'daily_covered_tasks' => $dailyCoveredTasks,
             'daily_pattern' => $teacherPattern,
             'daily_timeline_items' => $dailyTimelineItems,
             'continuous_stretches' => $continuousStretches,

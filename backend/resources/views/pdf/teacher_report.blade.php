@@ -158,6 +158,15 @@
         </tr>
     </table>
 
+    @if(!empty($daily_leave))
+        <div style="background:#fef2f2;border:1px solid #fca5a5;color:#7f1d1d;padding:7px 10px;border-radius:4px;font-size:9px;margin-bottom:10px;">
+            <strong>ON LEAVE ({{ $daily_leave['leave_type'] }} · {{ $daily_leave['leave_scope_label'] }}):</strong>
+            Teacher was marked off duty on {{ $date }}.
+            @if(!empty($daily_leave['replacement_name'])) · Covered by: <strong>{{ $daily_leave['replacement_name'] }}</strong> @endif
+            @if(!empty($daily_leave['reason'])) · Reason: {{ $daily_leave['reason'] }} @endif
+        </div>
+    @endif
+
     @if(!empty($continuous_stretches))
         <div style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;padding:6px 10px;border-radius:4px;font-size:8.5px;margin-bottom:10px;">
             <strong>&#9888; Long Continuous Stretch:</strong>
@@ -316,7 +325,12 @@
         <tbody>
             @foreach ($weekly_days as $wday)
                 <tr>
-                    <td>{{ $wday['day'] }} ({{ $wday['date'] }})</td>
+                    <td>
+                        {{ $wday['day'] }} ({{ $wday['date'] }})
+                        @if(!empty($wday['on_leave']))
+                            <br /><span class="badge badge-warn">ON LEAVE · {{ $wday['leave_type'] }}@if(!empty($wday['replacement_name'])) · Covered by {{ $wday['replacement_name'] }}@endif</span>
+                        @endif
+                    </td>
                     <td>{{ $wday['tasks_count'] }}</td>
                     <td>{{ $wday['held_count'] }}</td>
                     <td>{{ \App\Support\DurationFormatter::formatHours($wday['scheduled_hours']) }}</td>

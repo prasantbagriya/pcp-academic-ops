@@ -194,9 +194,10 @@ final class UserActivationAndDataRetentionTest extends TestCase
 
         // Admin deactivates the teacher -> existing token revoked + login blocked + past data preserved
         Sanctum::actingAs($this->admin);
-        $this->postJson("/api/v1/admin/users/{$teacherId}/toggle-active", [
-            'is_active' => false,
-        ])->assertOk()
+        $this->postJson(
+            "/api/v1/admin/users/{$teacherId}/toggle-active",
+            ['is_active' => false] + $this->issueActionOtp('DEACTIVATE', 'USER', $teacherId, $this->admin),
+        )->assertOk()
             ->assertJsonPath('data.user.is_active', false);
 
         // Existing token is rejected cleanly by middleware/revocation
@@ -244,7 +245,10 @@ final class UserActivationAndDataRetentionTest extends TestCase
         $this->assertSame(0, $alertStats['whatsapp_logged']);
 
         // Hard delete blocked so historical data stays protected
-        $this->deleteJson("/api/v1/admin/users/{$teacherId}")->assertStatus(422);
+        $this->deleteJson(
+            "/api/v1/admin/users/{$teacherId}",
+            $this->issueActionOtp('DELETE', 'USER', $teacherId, $this->admin),
+        )->assertStatus(422);
 
         // Verify ALL past historical data remains saved & visible in Admin Reports
         $this->assertDatabaseHas('ocs_slots', ['id' => $slotId, 'faculty_id' => $faculty->id]);
@@ -316,9 +320,10 @@ final class UserActivationAndDataRetentionTest extends TestCase
         ]);
 
         // Deactivate Floor Manager
-        $this->postJson("/api/v1/admin/users/{$fmId}/toggle-active", [
-            'is_active' => false,
-        ])->assertOk();
+        $this->postJson(
+            "/api/v1/admin/users/{$fmId}/toggle-active",
+            ['is_active' => false] + $this->issueActionOtp('DEACTIVATE', 'USER', $fmId, $this->admin),
+        )->assertOk();
 
         app('auth')->forgetGuards();
         $this->withToken($fmToken)->getJson('/api/v1/floor/queue?date=2026-12-08')->assertStatus(401);
@@ -330,6 +335,36 @@ final class UserActivationAndDataRetentionTest extends TestCase
         // Past monitoring log & delete guard preserved
         $this->assertDatabaseHas('monitoring_logs', ['dpr_task_id' => $taskId, 'logged_by_user_id' => $fmId]);
         Sanctum::actingAs($this->admin);
-        $this->deleteJson("/api/v1/admin/users/{$fmId}")->assertStatus(422);
+        $this->deleteJson(
+            "/api/v1/admin/users/{$fmId}",
+            $this->issueActionOtp('DELETE', 'USER', $fmId, $this->admin),
+        )->assertStatus(422);
+    }
+
+    /**
+     * @return array{otp_challenge_id: string, action_otp: string}
+     */
+    private function issueActionOtp(string $actionType, string $entityType, int $entityId, ?User $actor = null): array
+    {
+        config([
+            'services.firebase.web_api_key' => '',
+            'services.firebase.project_id' => '',
+        ]);
+
+        if ($actor && strlen(preg_replace('/\D+/', '', (string) $actor->phone)) < 10) {
+            $actor->phone = '9829011223';
+            $actor->save();
+        }
+
+        $res = $this->postJson('/api/v1/admin/action-otp/challenge', [
+            'action_type' => $actionType,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+        ])->assertOk();
+
+        return [
+            'otp_challenge_id' => (string) $res->json('data.challenge_id'),
+            'action_otp' => (string) $res->json('data.debug_otp'),
+        ];
     }
 }

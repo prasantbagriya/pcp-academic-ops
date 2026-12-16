@@ -25,6 +25,7 @@ use App\Services\ClashDetectionService;
 use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DualNotificationService;
 use App\Services\FloorAccountabilityReportService;
+use App\Services\LeaveAndCoverageService;
 use App\Services\PunctualityGovernanceService;
 use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
@@ -42,6 +43,7 @@ final class FloorMonitoringController extends Controller
         private readonly DualNotificationService $notificationService,
         private readonly FloorAccountabilityReportService $floorReportService,
         private readonly PunctualityGovernanceService $governanceService,
+        private readonly LeaveAndCoverageService $leaveService,
     ) {}
 
     public function queue(Request $request): JsonResponse
@@ -67,7 +69,10 @@ final class FloorMonitoringController extends Controller
         $isFloorViewer = $user->isFloorIncharge() && ! $user->isAdminHead();
         $isBuildingViewer = $user->isBuildingIncharge() && ! $user->isAdminHead();
         $wingCampusId = $user->wingRestrictedCampusId();
-        $allowedBuildingIds = $isBuildingViewer ? $user->assignedBuildingIds() : null;
+        $coveringBiBuildingIds = $isBuildingViewer ? $this->leaveService->coveringBuildingIdsForIncharge($user, $date) : [];
+        $allowedBuildingIds = $isBuildingViewer
+            ? array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringBiBuildingIds)))
+            : null;
         $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
         if ($wingCampusId !== null && ! $isBuildingViewer && $requestedCampusId !== null && ! $user->isVisibleInCampus($requestedCampusId)) {
@@ -93,6 +98,11 @@ final class FloorMonitoringController extends Controller
             ? trim($user->assigned_floor)
             : null;
 
+        $selfLeave = ($isFloorViewer || $isBuildingViewer)
+            ? $this->leaveService->activeUserLeave($user->id, $date)
+            : null;
+        $activeLeaveMap = $this->leaveService->activeLeavesMapForDate($date);
+
         $coverageOverrides = ($isFloorViewer && Schema::hasTable('floor_coverage_overrides'))
             ? DateFilter::eq(
                 FloorCoverageOverride::query()
@@ -110,6 +120,7 @@ final class FloorMonitoringController extends Controller
         $baseQuery = FacultyDprTask::query()
             ->with([
                 'faculty',
+                'substituteFaculty:id,faculty_code,name',
                 'campus',
                 'building',
                 'room',
@@ -372,6 +383,14 @@ final class FloorMonitoringController extends Controller
                     'is_floor_incharge' => $isFloorViewer,
                     'can_fix_missed_slots' => $user->isAdminHead() || $isBuildingViewer,
                     'assigned_buildings' => $isBuildingViewer ? $buildings->values() : [],
+                    'self_leave' => $selfLeave ? [
+                        'id' => $selfLeave->id,
+                        'leave_date' => $selfLeave->leave_date->toDateString(),
+                        'leave_type' => $selfLeave->leave_type,
+                        'leave_scope' => $selfLeave->leave_scope ?: 'FULL_DAY',
+                        'scope_label' => $selfLeave->scopeLabel(),
+                        'replacement_user_name' => $selfLeave->replacementUser?->name,
+                    ] : null,
                     'covered_scopes' => $coverageOverrides->map(fn (FloorCoverageOverride $ov): array => [
                         'id' => $ov->id,
                         'building_id' => $ov->building_id,
@@ -384,7 +403,7 @@ final class FloorMonitoringController extends Controller
                 'floor_options' => $floorOptions,
                 'rooms' => $rooms,
                 'time_windows' => $timeWindows,
-                'tasks' => $filteredTasks->map(function (FacultyDprTask $t) use ($user, $nowIst, $tasksByBuildingFloor, $policy, $isFloorViewer): array {
+                'tasks' => $filteredTasks->map(function (FacultyDprTask $t) use ($user, $nowIst, $tasksByBuildingFloor, $policy, $isFloorViewer, $activeLeaveMap, $date): array {
                     $log = $t->monitoringLog;
                     $win = $this->evaluateTaskWindow($t, $log, $policy, $nowIst);
                     $floorInfo = $t->room?->floor_label
@@ -408,12 +427,20 @@ final class FloorMonitoringController extends Controller
                         && ($entryExpired || $exitExpired || ! $isCompleted);
 
                     $escalation = $t->missedEscalation;
+                    $teacherLeave = $t->faculty_id !== null
+                        ? $this->leaveService->matchLeaveFromMap($activeLeaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
+                        : null;
 
                     return [
                         'id' => $t->id,
                         'faculty_id' => $t->faculty_id,
                         'faculty_code' => $t->faculty?->faculty_code,
                         'faculty_name' => $t->faculty?->name,
+                        'teacher_on_leave' => $teacherLeave !== null,
+                        'leave_type' => $teacherLeave?->leave_type,
+                        'scheduled_substitute_faculty_id' => $t->substitute_faculty_id,
+                        'scheduled_substitute_code' => $t->substituteFaculty?->faculty_code,
+                        'scheduled_substitute_name' => $t->substituteFaculty?->name,
                         'campus_code' => $t->campus?->code,
                         'building_id' => $t->building_id,
                         'building_code' => $t->building?->code,

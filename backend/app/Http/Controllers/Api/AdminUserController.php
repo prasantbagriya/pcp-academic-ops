@@ -24,6 +24,7 @@ use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\TeacherPunctualityFlag;
 use App\Models\User;
+use App\Services\AdminActionOtpService;
 use App\Support\ListPagination;
 use App\Support\PermissionCatalog;
 use App\Support\RoomFloorResolver;
@@ -34,6 +35,10 @@ use Illuminate\Validation\Rule;
 
 final class AdminUserController extends Controller
 {
+    public function __construct(
+        private readonly AdminActionOtpService $actionOtpService,
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
         $actor = $request->user();
@@ -531,6 +536,13 @@ final class AdminUserController extends Controller
             }
         }
 
+        if ($targetUser->is_active && ! $nextActive) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $actor, 'DEACTIVATE', 'USER', $targetUser->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $oldSnapshot = [
             'role' => $targetUser->role->value,
             'is_active' => $targetUser->is_active,
@@ -825,6 +837,13 @@ final class AdminUserController extends Controller
             return $guardError;
         }
 
+        if (! $nextActive) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $actor, 'DEACTIVATE', 'USER', $targetUser->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $oldActive = (bool) $targetUser->is_active;
 
         DB::transaction(function () use ($actor, $targetUser, $nextActive, $oldActive): void {
@@ -873,6 +892,11 @@ final class AdminUserController extends Controller
         );
         if ($guardError !== null) {
             return $guardError;
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $actor, 'DELETE', 'USER', $targetUser->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $hasHistory = Faculty::query()->where('user_id', $targetUser->id)->exists()

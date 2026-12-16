@@ -16,6 +16,7 @@ use App\Services\ClashDetectionService;
 use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
+use App\Services\LeaveAndCoverageService;
 use App\Services\ProfileDirectoryService;
 use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
@@ -28,6 +29,7 @@ final class FacultyDprController extends Controller
         private readonly DutyHoursCalculatorService $dutyService,
         private readonly DualNotificationService $notificationService,
         private readonly ProfileDirectoryService $profileService,
+        private readonly LeaveAndCoverageService $leaveService,
     ) {}
 
     public function show(Request $request, Faculty $faculty): JsonResponse
@@ -71,14 +73,22 @@ final class FacultyDprController extends Controller
             ], 403);
         }
 
+        $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $date);
+        $leaveMap = $this->leaveService->activeLeavesMapForDate($date);
+
         $tasksQuery = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'ocsSlot:id,ocs_division_id', 'substituteFaculty:id,faculty_code,name', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
-            ->where('faculty_id', $faculty->id)
+            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'ocsSlot:id,ocs_division_id', 'faculty:id,faculty_code,name', 'substituteFaculty:id,faculty_code,name', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id);
+            })
             ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->when($isTeacherViewer && $date === $tomorrowIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time');
-        $tasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        $tasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
+        $coveredTasks = $allFetchedTasks->where('faculty_id', '!=', $faculty->id)->values();
 
         $analytics = $this->dutyService->buildDailyAnalytics($date, $wingCampusId, $faculty->id);
         $facultyAudit = collect($analytics['faculty_audits'])
@@ -102,50 +112,82 @@ final class FacultyDprController extends Controller
             $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
         }
 
+        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty): array {
+            $rowLeave = $t->faculty_id !== null && ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
+                ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
+                : null;
+            $hasSub = $t->substitute_faculty_id !== null || $t->monitoringLog?->substitute_faculty_id !== null;
+            $covStatus = $rowLeave === null
+                ? 'ON_SCHEDULE'
+                : ($hasSub ? 'COVERED' : 'NEEDS_SUBSTITUTE');
+
+            return [
+                'id' => $t->id,
+                'ocs_slot_id' => $t->ocs_slot_id,
+                'ocs_division_id' => $t->ocsSlot?->ocs_division_id,
+                'campus_id' => $t->campus_id,
+                'credit_campus_id' => $t->credit_campus_id,
+                'building_id' => $t->building_id,
+                'room_id' => $t->room_id,
+                'batch_id' => $t->batch_id,
+                'campus_code' => $t->campus?->code,
+                'credit_campus_code' => $t->creditCampus?->code,
+                'building_code' => $t->building?->code,
+                'room_no' => $t->room?->room_no,
+                'batch_display' => $t->batch_display,
+                'short_class_label' => $t->short_class_label,
+                'subject' => $t->subject,
+                'topic_name' => $t->topic_name,
+                'faculty_id' => $t->faculty_id,
+                'faculty_code' => $t->faculty?->faculty_code,
+                'faculty_name' => $t->faculty?->name,
+                'substitute_faculty_id' => $t->substitute_faculty_id,
+                'substitute_faculty_code' => $t->substituteFaculty?->faculty_code,
+                'substitute_faculty_name' => $t->substituteFaculty?->name,
+                'is_substitute_duty' => $t->faculty_id !== $faculty->id && $t->substitute_faculty_id === $faculty->id,
+                'faculty_on_leave' => $rowLeave !== null,
+                'leave_type' => $rowLeave?->leave_type,
+                'leave_scope' => $rowLeave?->leave_scope,
+                'coverage_status' => $covStatus,
+                'is_self_study' => (bool) $t->is_self_study,
+                'task_type' => $t->task_type,
+                'task_label' => TaskTypeOption::labelFor($t->task_type),
+                'task_color' => TaskTypeOption::colorFor($t->task_type),
+                'start_time' => substr((string) $t->start_time, 0, 5),
+                'end_time' => substr((string) $t->end_time, 0, 5),
+                'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                'day_rule' => $t->day_rule,
+                'status' => $t->status->value,
+                'source' => $t->source,
+                'has_fac_clash' => $t->has_fac_clash,
+                'has_room_clash' => $t->has_room_clash,
+                'has_batch_clash' => (bool) $t->has_batch_clash,
+                'clash_details' => $t->clash_details,
+                'monitoring_log' => $t->monitoringLog,
+                'eod_teaching_log' => $t->eodTeachingLog,
+            ];
+        };
+
         return response()->json([
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
                 'faculty' => $faculty->loadMissing(['homeCampus', 'campusAssignments.campus']),
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
+                'active_leave' => $activeLeave ? [
+                    'id' => $activeLeave->id,
+                    'leave_date' => $activeLeave->leave_date->toDateString(),
+                    'leave_type' => $activeLeave->leave_type,
+                    'leave_scope' => $activeLeave->leave_scope ?: 'FULL_DAY',
+                    'scope_label' => $activeLeave->scopeLabel(),
+                    'start_time' => $activeLeave->start_time ? substr((string) $activeLeave->start_time, 0, 5) : null,
+                    'end_time' => $activeLeave->end_time ? substr((string) $activeLeave->end_time, 0, 5) : null,
+                    'status' => $activeLeave->status,
+                    'reason' => $activeLeave->reason,
+                ] : null,
                 'summary' => $facultyAudit,
-                'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
-                    'id' => $t->id,
-                    'ocs_slot_id' => $t->ocs_slot_id,
-                    'ocs_division_id' => $t->ocsSlot?->ocs_division_id,
-                    'campus_id' => $t->campus_id,
-                    'credit_campus_id' => $t->credit_campus_id,
-                    'building_id' => $t->building_id,
-                    'room_id' => $t->room_id,
-                    'batch_id' => $t->batch_id,
-                    'campus_code' => $t->campus?->code,
-                    'credit_campus_code' => $t->creditCampus?->code,
-                    'building_code' => $t->building?->code,
-                    'room_no' => $t->room?->room_no,
-                    'batch_display' => $t->batch_display,
-                    'short_class_label' => $t->short_class_label,
-                    'subject' => $t->subject,
-                    'topic_name' => $t->topic_name,
-                    'substitute_faculty_id' => $t->substitute_faculty_id,
-                    'substitute_faculty_code' => $t->substituteFaculty?->faculty_code,
-                    'substitute_faculty_name' => $t->substituteFaculty?->name,
-                    'is_self_study' => (bool) $t->is_self_study,
-                    'task_type' => $t->task_type,
-                    'task_label' => TaskTypeOption::labelFor($t->task_type),
-                    'task_color' => TaskTypeOption::colorFor($t->task_type),
-                    'start_time' => substr((string) $t->start_time, 0, 5),
-                    'end_time' => substr((string) $t->end_time, 0, 5),
-                    'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
-                    'day_rule' => $t->day_rule,
-                    'status' => $t->status->value,
-                    'source' => $t->source,
-                    'has_fac_clash' => $t->has_fac_clash,
-                    'has_room_clash' => $t->has_room_clash,
-                    'has_batch_clash' => (bool) $t->has_batch_clash,
-                    'clash_details' => $t->clash_details,
-                    'monitoring_log' => $t->monitoringLog,
-                    'eod_teaching_log' => $t->eodTeachingLog,
-                ])->values()->all(),
+                'tasks' => $tasks->map($serializeTaskRow)->values()->all(),
+                'covered_tasks' => $coveredTasks->map($serializeTaskRow)->values()->all(),
             ],
         ]);
     }
@@ -172,6 +214,22 @@ final class FacultyDprController extends Controller
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
+
+        if (! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
+            $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $data['schedule_date'], $startTime, $endTime);
+            if ($activeLeave !== null) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'FACULTY_ON_LEAVE',
+                    'message' => "Teacher {$faculty->faculty_code} is on approved leave ({$activeLeave->leave_type} · {$activeLeave->scopeLabel()}) on {$data['schedule_date']} and cannot be assigned duties during this window.",
+                    'data' => [
+                        'leave_id' => $activeLeave->id,
+                        'leave_type' => $activeLeave->leave_type,
+                        'leave_date' => $activeLeave->leave_date->toDateString(),
+                    ],
+                ], 422);
+            }
+        }
 
         $creditCampusId = $taskType === 'VIDEO_RECORDING'
             ? (int) ($data['credit_campus_id'] ?? $data['campus_id'])
@@ -368,5 +426,40 @@ final class FacultyDprController extends Controller
             'success' => true,
             'message' => 'Manual DPR task deleted.',
         ]);
+    }
+
+    public function assignSubstitute(Request $request, FacultyDprTask $task): JsonResponse
+    {
+        $user = $request->user();
+        $dateStr = $task->schedule_date->toDateString();
+        if (! $this->leaveService->canSchedulerOperateCampus($user, (int) $task->campus_id, $dateStr)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can assign substitutes only inside their assigned or covered wing.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'substitute_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'allow_clash' => ['sometimes', 'boolean'],
+        ]);
+
+        $substitute = ! empty($data['substitute_faculty_id'])
+            ? Faculty::query()->findOrFail((int) $data['substitute_faculty_id'])
+            : null;
+
+        $res = $this->leaveService->assignDprTaskSubstitute(
+            task: $task,
+            substituteFaculty: $substitute,
+            actor: $user,
+            allowClash: (bool) ($data['allow_clash'] ?? false),
+        );
+
+        return response()->json([
+            'success' => $res['ok'],
+            'code' => $res['code'] ?? null,
+            'message' => $res['message'],
+            'data' => $res['data'] ?? null,
+        ], $res['status']);
     }
 }

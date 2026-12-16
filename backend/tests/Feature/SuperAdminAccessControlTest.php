@@ -118,10 +118,43 @@ final class SuperAdminAccessControlTest extends TestCase
 
         // Super Admin cannot delete self or last active Super Admin
         Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
-        $this->deleteJson("/api/v1/admin/users/{$this->superAdmin->id}")->assertStatus(422);
+        $this->deleteJson(
+            "/api/v1/admin/users/{$this->superAdmin->id}",
+            $this->issueActionOtp('DELETE', 'USER', $this->superAdmin->id, $this->superAdmin),
+        )->assertStatus(422);
 
         // Super Admin removes the scheduler user cleanly
-        $this->deleteJson("/api/v1/admin/users/{$schedulerId}")->assertOk();
+        $this->deleteJson(
+            "/api/v1/admin/users/{$schedulerId}",
+            $this->issueActionOtp('DELETE', 'USER', $schedulerId, $this->superAdmin),
+        )->assertOk();
         $this->assertDatabaseMissing('users', ['id' => $schedulerId]);
+    }
+
+    /**
+     * @return array{otp_challenge_id: string, action_otp: string}
+     */
+    private function issueActionOtp(string $actionType, string $entityType, int $entityId, ?User $actor = null): array
+    {
+        config([
+            'services.firebase.web_api_key' => '',
+            'services.firebase.project_id' => '',
+        ]);
+
+        if ($actor && strlen(preg_replace('/\D+/', '', (string) $actor->phone)) < 10) {
+            $actor->phone = '9829011223';
+            $actor->save();
+        }
+
+        $res = $this->postJson('/api/v1/admin/action-otp/challenge', [
+            'action_type' => $actionType,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+        ])->assertOk();
+
+        return [
+            'otp_challenge_id' => (string) $res->json('data.challenge_id'),
+            'action_otp' => (string) $res->json('data.debug_otp'),
+        ];
     }
 }

@@ -67,6 +67,33 @@ final class AuditRemediationRegressionTest extends TestCase
         ]);
     }
 
+    /**
+     * @return array{otp_challenge_id: string, action_otp: string}
+     */
+    private function issueActionOtp(string $actionType, string $entityType, int $entityId, ?User $actor = null): array
+    {
+        config([
+            'services.firebase.web_api_key' => '',
+            'services.firebase.project_id' => '',
+        ]);
+
+        if ($actor && strlen(preg_replace('/\D+/', '', (string) $actor->phone)) < 10) {
+            $actor->phone = '9829011223';
+            $actor->save();
+        }
+
+        $res = $this->postJson('/api/v1/admin/action-otp/challenge', [
+            'action_type' => $actionType,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+        ])->assertOk();
+
+        return [
+            'otp_challenge_id' => (string) $res->json('data.challenge_id'),
+            'action_otp' => (string) $res->json('data.debug_otp'),
+        ];
+    }
+
     public function test_campus_delete_uses_credit_campus_id_and_room_update_eager_loads_building(): void
     {
         Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
@@ -78,7 +105,10 @@ final class AuditRemediationRegressionTest extends TestCase
         ])->assertCreated();
         $tempId = (int) $tempRes->json('data.campus.id');
 
-        $this->deleteJson("/api/v1/ocs/campuses/{$tempId}")
+        $this->deleteJson(
+            "/api/v1/ocs/campuses/{$tempId}",
+            $this->issueActionOtp('DELETE', 'CAMPUS', $tempId, $this->superAdmin),
+        )
             ->assertOk()
             ->assertJsonPath('success', true);
 

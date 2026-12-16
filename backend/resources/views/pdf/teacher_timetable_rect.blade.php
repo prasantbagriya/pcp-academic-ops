@@ -216,9 +216,15 @@
                     <tr>
                         <th style="width: 86px;">TIME SLOT</th>
                         @foreach (($grid['days'] ?? []) as $day)
+                            @php($wMeta = collect($weekly_days ?? [])->firstWhere('date', $day['date']))
                             <th>
                                 {{ $day['short_day'] }}<br />
-                                <span style="font-weight:normal;font-size:7.5px;color:#e2e8f0;">{{ $day['date'] }} · {{ $day['tasks_count'] }} prd</span>
+                                <span style="font-weight:normal;font-size:7.5px;color:#e2e8f0;">
+                                    {{ $day['date'] }} · {{ $day['tasks_count'] }} prd
+                                    @if(!empty($wMeta['on_leave']))
+                                        · ON LEAVE ({{ $wMeta['leave_type'] }})
+                                    @endif
+                                </span>
                             </th>
                         @endforeach
                     </tr>
@@ -292,6 +298,20 @@
                     <td style="width: 25%;"><div class="kpi-lbl">Wings Covered</div><div class="kpi-val">{{ !empty($daily_pattern['campuses']) ? implode(', ', $daily_pattern['campuses']) : ($faculty->homeCampus?->code ?: '—') }}</div></td>
                 </tr>
             </table>
+
+            @if(!empty($daily_leave))
+                <div style="margin: 6px 0 8px 0; padding: 6px 9px; background: #FFFBEB; border: 1px solid #FCD34D; border-left: 3px solid #D97706; border-radius: 3px; font-size: 9px; color: #78350F;">
+                    <strong>ON LEAVE ({{ data_get($daily_leave, 'status', 'APPROVED') }}):</strong>
+                    {{ str_replace('_', ' ', (string) data_get($daily_leave, 'leave_type', 'LEAVE')) }}
+                    · {{ data_get($daily_leave, 'scope_label') ?: str_replace('_', ' ', (string) data_get($daily_leave, 'leave_scope', 'FULL DAY')) }}
+                    @if(data_get($daily_leave, 'start_time') && data_get($daily_leave, 'end_time'))
+                        ({{ substr((string) data_get($daily_leave, 'start_time'), 0, 5) }}–{{ substr((string) data_get($daily_leave, 'end_time'), 0, 5) }})
+                    @endif
+                    @if(data_get($daily_leave, 'reason'))
+                        — {{ data_get($daily_leave, 'reason') }}
+                    @endif
+                </div>
+            @endif
 
             @if(!empty($continuous_stretches))
                 <div class="stretch-warn">

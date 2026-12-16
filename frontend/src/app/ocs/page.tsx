@@ -7,7 +7,6 @@ import {
   BellRing,
   Building2,
   Check,
-  Clock,
   Copy,
   Download,
   FileSpreadsheet,
@@ -29,7 +28,6 @@ import { AppShell } from "@/components/AppShell";
 import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
-import { RoomBreaksModal } from "@/components/RoomBreaksModal";
 import { SideDrawer } from "@/components/SideDrawer";
 import { SlotFormDrawer } from "@/components/SlotFormDrawer";
 import {
@@ -48,6 +46,7 @@ import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
   OcsDivision,
+  OcsMatrixLeaveAlerts,
   OcsSlotItem,
   RoomBreakSlotItem,
   TaskType,
@@ -96,6 +95,9 @@ interface PdfShiftCellItem {
   id: number;
   faculty_code: string | null;
   faculty_name: string | null;
+  substitute_faculty_id?: number | null;
+  substitute_faculty_code?: string | null;
+  substitute_faculty_name?: string | null;
   subject: string | null;
   task_type: TaskType;
   task_label?: string;
@@ -108,6 +110,10 @@ interface PdfShiftCellItem {
   has_fac_clash: boolean;
   has_room_clash: boolean;
   has_batch_clash?: boolean;
+  faculty_on_leave?: boolean;
+  leave_type?: string | null;
+  leave_scope?: string | null;
+  coverage_status?: "ON_SCHEDULE" | "NEEDS_SUBSTITUTE" | "COVERED" | string;
 }
 
 interface PdfShiftData {
@@ -262,6 +268,7 @@ interface MatrixResponse {
   pdf_divisions?: PdfDivisionData[];
   buildings_floor_view?: BuildingFloorViewData[];
   auxiliary_and_ssm_duties?: AuxiliaryDutyItem[];
+  leave_alerts?: OcsMatrixLeaveAlerts;
 }
 
 export default function OcsMatrixPage() {
@@ -312,8 +319,6 @@ export default function OcsMatrixPage() {
   const [gridSearch, setGridSearch] = useState("");
   const [debouncedGridSearch, setDebouncedGridSearch] = useState("");
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
-  const [roomBreaksOpen, setRoomBreaksOpen] = useState(false);
-  const [roomBreakPresetRoomId, setRoomBreakPresetRoomId] = useState<number | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedGridSearch(gridSearch), 180);
@@ -325,6 +330,9 @@ export default function OcsMatrixPage() {
     type: "ok" | "err";
     text: string;
   } | null>(null);
+  const [leaveSubMap, setLeaveSubMap] = useState<Record<number, number>>({});
+  const [leaveSubBusyId, setLeaveSubBusyId] = useState<number | null>(null);
+  const [showLeaveStrip, setShowLeaveStrip] = useState(true);
 
   useEffect(() => {
     if (!statusBanner || statusBanner.type !== "ok") return;
@@ -341,6 +349,7 @@ export default function OcsMatrixPage() {
     roomId?: number | null;
     timeKey?: string | null;
     batchDisplay?: string | null;
+    taskType?: TaskType | null;
   }>({});
   const [saving, setSaving] = useState(false);
 
@@ -543,6 +552,42 @@ export default function OcsMatrixPage() {
     };
   }, [user, loadMatrix]);
 
+  async function handleQuickAssignSubstitute(
+    slotId: number,
+    substituteId: number | null,
+    allowClash = false
+  ) {
+    if (substituteId === 0) {
+      setStatusBanner({ type: "err", text: "Select a substitute teacher first." });
+      return;
+    }
+    setLeaveSubBusyId(slotId);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/ocs/slots/${slotId}/assign-substitute`, {
+        method: "POST",
+        body: JSON.stringify({
+          substitute_faculty_id: substituteId,
+          allow_clash: allowClash,
+        }),
+      });
+      setStatusBanner({ type: "ok", text: res.message || "Substitute teacher assigned." });
+      await loadMatrix();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && !allowClash) {
+        if (window.confirm(`${err.message}\n\nAssign anyway and log clash?`)) {
+          await handleQuickAssignSubstitute(slotId, substituteId, true);
+        }
+        return;
+      }
+      setStatusBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to assign substitute.",
+      });
+    } finally {
+      setLeaveSubBusyId(null);
+    }
+  }
+
   const filteredDivisions = useMemo(() => {
     const all = meta?.ocs_divisions || [];
     if (selectedCampusFilter === "ALL") return all;
@@ -699,7 +744,8 @@ export default function OcsMatrixPage() {
     presetRoomId?: number,
     presetBuildingId?: number,
     presetDivisionId?: number,
-    presetBatchDisplay?: string
+    presetBatchDisplay?: string,
+    presetTaskType?: TaskType
   ) {
     const roomObj = presetRoomId ? meta?.rooms.find((r) => r.id === presetRoomId) : undefined;
     const matchedDiv =
@@ -719,6 +765,7 @@ export default function OcsMatrixPage() {
       roomId: presetRoomId || null,
       timeKey: presetTimeKey || null,
       batchDisplay: presetBatchDisplay || null,
+      taskType: presetTaskType || null,
     });
     setDrawerOpen(true);
   }
@@ -1115,7 +1162,7 @@ export default function OcsMatrixPage() {
       title="OCS Excel-Matrix Grids"
       subtitle="Room-time timetable canvas synced live with Faculty DPR timelines"
       headerActions={
-        <div className="flex flex-nowrap items-center gap-1.5 w-full sm:w-auto overflow-x-auto ocs-scroll">
+        <div className="flex flex-wrap items-center sm:justify-end gap-1.5 w-full sm:w-auto">
           <input
             type="date"
             value={scheduleDate}
@@ -1367,18 +1414,6 @@ export default function OcsMatrixPage() {
           <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => {
-                  setRoomBreakPresetRoomId(null);
-                  setRoomBreaksOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-300 hover:border-amber-500 bg-amber-50 text-amber-950 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
-              >
-                <Clock className="w-3.5 h-3.5 text-amber-700" />
-                Room Breaks
-              </button>
-
-              <button
-                type="button"
                 onClick={() => openCreateDrawer()}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
               >
@@ -1419,6 +1454,124 @@ export default function OcsMatrixPage() {
           </button>
         </div>
       )}
+
+      {(matrix?.leave_alerts?.covering_campus_ids?.length || 0) > 0 && (
+        <div className="no-print mb-3 px-4 py-2 rounded-[4px] border border-[#3B4FBF]/30 bg-[#3B4FBF]/10 text-[#010440] text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-medium">
+            <UserCheck className="w-4 h-4 text-[#3B4FBF] shrink-0" />
+            <span>
+              <strong>Temporary Wing Delegation Active:</strong> You are covering{" "}
+              {(matrix?.leave_alerts?.covering_campus_ids || [])
+                .map((cid) => meta?.campuses.find((c) => c.id === cid)?.code || `Wing #${cid}`)
+                .join(", ")}{" "}
+              for {scheduleDate}.
+            </span>
+          </div>
+          <Link href="/governance" className="text-[11px] font-semibold text-[#3B4FBF] hover:underline">
+            View Coverage Hub
+          </Link>
+        </div>
+      )}
+
+      {matrix?.leave_alerts &&
+        ((matrix.leave_alerts.uncovered_teacher_slots?.length || 0) > 0 ||
+          (matrix.leave_alerts.uncovered_floor_leaves?.length || 0) > 0 ||
+          (matrix.leave_alerts.uncovered_staff_leaves?.length || 0) > 0) && (
+          <div className="no-print mb-4 rounded-[4px] border border-amber-300 bg-amber-50/90 overflow-hidden text-xs">
+            <div className="px-4 py-2.5 bg-amber-100/80 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-amber-950 font-semibold">
+                <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                <span>
+                  On-Leave Coverage Alerts ({scheduleDate}):{" "}
+                  {matrix.leave_alerts.uncovered_teacher_slots?.length || 0} Teacher Slot(s) Need Sub
+                  {(matrix.leave_alerts.covered_teacher_slots?.length || 0) > 0
+                    ? ` · ${matrix.leave_alerts.covered_teacher_slots.length} Covered`
+                    : ""}
+                  {(matrix.leave_alerts.uncovered_floor_leaves?.length || 0) > 0
+                    ? ` · ${matrix.leave_alerts.uncovered_floor_leaves.length} Floor Uncovered`
+                    : ""}
+                  {(matrix.leave_alerts.uncovered_staff_leaves?.length || 0) > 0
+                    ? ` · ${matrix.leave_alerts.uncovered_staff_leaves.length} Staff Uncovered`
+                    : ""}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/governance"
+                  className="px-2.5 py-1 rounded-[4px] border border-amber-300 bg-white text-[#010440] text-[11px] font-semibold hover:bg-amber-100"
+                >
+                  Open Leave &amp; Coverage Hub
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveStrip((v) => !v)}
+                  className="px-2.5 py-1 rounded-[4px] border border-amber-300 bg-white text-amber-950 text-[11px] font-semibold"
+                >
+                  {showLeaveStrip ? "Hide" : "Expand"}
+                </button>
+              </div>
+            </div>
+            {showLeaveStrip && (matrix.leave_alerts.uncovered_teacher_slots?.length || 0) > 0 && (
+              <div className="divide-y divide-amber-200/70">
+                {matrix.leave_alerts.uncovered_teacher_slots.map((uSlot) => {
+                  const eligibleSubs = (meta?.faculty || []).filter(
+                    (f) =>
+                      f.id !== uSlot.faculty_id &&
+                      (f.visibility_mode === "GLOBAL" ||
+                        !f.visible_campus_ids ||
+                        !uSlot.campus_id ||
+                        f.visible_campus_ids.includes(uSlot.campus_id))
+                  );
+                  return (
+                    <div
+                      key={`ocs-uncov-${uSlot.slot_id}`}
+                      className="px-4 py-2 bg-white/80 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="text-[11px] text-[#010440]">
+                        <span className="font-mono font-bold">{uSlot.time_key}</span> ·{" "}
+                        <strong className="text-rose-800">
+                          {uSlot.faculty_code} ({uSlot.faculty_name})
+                        </strong>{" "}
+                        on <span className="font-semibold">{uSlot.leave_type}</span> ({uSlot.leave_scope}) ·{" "}
+                        {uSlot.campus_code} Room {uSlot.room_no} · {uSlot.batch_display}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <select
+                          value={leaveSubMap[uSlot.slot_id] || 0}
+                          onChange={(e) =>
+                            setLeaveSubMap((prev) => ({
+                              ...prev,
+                              [uSlot.slot_id]: Number(e.target.value),
+                            }))
+                          }
+                          className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px] min-w-[180px]"
+                        >
+                          <option value={0}>Select substitute teacher...</option>
+                          {eligibleSubs.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.faculty_code} — {f.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={leaveSubBusyId === uSlot.slot_id}
+                          onClick={() =>
+                            void handleQuickAssignSubstitute(uSlot.slot_id, leaveSubMap[uSlot.slot_id] || 0)
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold disabled:opacity-60"
+                        >
+                          <UserCheck className="w-3 h-3" />
+                          {leaveSubBusyId === uSlot.slot_id ? "Saving..." : "Assign Sub"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
       {/* Ultra-Clean Excel Matrix Grid OR Official OCS PDF Format View */}
       {viewMode === "pdf" ? (
@@ -1778,11 +1931,14 @@ export default function OcsMatrixPage() {
                                                     const isChanged =
                                                       cell.has_unpublished_changes ||
                                                       cell.status === "DRAFT";
+                                                    const needsSub = cell.coverage_status === "NEEDS_SUBSTITUTE";
+                                                    const isCoveredLeave = cell.coverage_status === "COVERED";
                                                     const matchQuery =
                                                       !normalizedSearch ||
                                                       [
                                                         cell.faculty_code,
                                                         cell.faculty_name,
+                                                        cell.substitute_faculty_code,
                                                         cell.subject,
                                                         cell.batch_display,
                                                       ]
@@ -1795,7 +1951,7 @@ export default function OcsMatrixPage() {
                                                       cell.task_type,
                                                       cell.task_color || taskTypeColorMap.get(cell.task_type)
                                                     );
-                                                    const useTypeBg = !clash && !isChanged;
+                                                    const useTypeBg = !clash && !isChanged && !needsSub;
 
                                                     const fullSlotObj = matrix?.slots.find(
                                                       (s) => s.id === cell.id
@@ -1808,7 +1964,11 @@ export default function OcsMatrixPage() {
                                                           onClick={() => {
                                                             if (fullSlotObj) openEditDrawer(fullSlotObj);
                                                           }}
-                                                          title={cell.last_change_note || undefined}
+                                                          title={
+                                                            needsSub
+                                                              ? `Teacher on ${cell.leave_type || "Leave"} — Substitute needed`
+                                                              : cell.last_change_note || undefined
+                                                          }
                                                           style={
                                                             useTypeBg
                                                               ? {
@@ -1820,7 +1980,7 @@ export default function OcsMatrixPage() {
                                                           className={`w-full text-center px-1.5 py-1 rounded-[4px] border transition-opacity ${
                                                             matchQuery ? "opacity-100" : "opacity-25"
                                                           } ${
-                                                            clash
+                                                            clash || needsSub
                                                               ? "bg-rose-50 border-rose-300 text-rose-950"
                                                               : isChanged
                                                               ? "bg-amber-50/95 border-amber-300 text-[#010440]"
@@ -1845,13 +2005,38 @@ export default function OcsMatrixPage() {
                                                             </span>
                                                           </div>
                                                           <div className="flex items-center justify-center gap-1 font-mono font-bold text-[11px] text-[#3B4FBF] truncate">
-                                                            <span className="truncate">{cell.faculty_code || "UNASSIGNED"}</span>
-                                                            {isChanged && (
+                                                            <span
+                                                              className={`truncate ${
+                                                                cell.faculty_on_leave ? "line-through text-rose-700" : ""
+                                                              }`}
+                                                            >
+                                                              {cell.faculty_code || "UNASSIGNED"}
+                                                            </span>
+                                                            {cell.substitute_faculty_code ? (
+                                                              <span className="text-[9px] font-sans font-bold text-[#010440] bg-[#99A637]/25 px-1 rounded shrink-0">
+                                                                → {cell.substitute_faculty_code}
+                                                              </span>
+                                                            ) : needsSub ? (
+                                                              <span className="text-[9px] font-sans font-bold text-rose-700 uppercase shrink-0">
+                                                                · LEAVE
+                                                              </span>
+                                                            ) : isChanged ? (
                                                               <span className="text-[9px] font-sans font-bold text-amber-800 uppercase shrink-0">
                                                                 · {cell.status === "DRAFT" ? "Draft" : "Edited"}
                                                               </span>
-                                                            )}
+                                                            ) : null}
                                                           </div>
+                                                          {(needsSub || isCoveredLeave) && (
+                                                            <div
+                                                              className={`text-[9px] font-bold uppercase truncate mt-0.5 ${
+                                                                needsSub ? "text-rose-700" : "text-emerald-800"
+                                                              }`}
+                                                            >
+                                                              {needsSub
+                                                                ? `ON ${cell.leave_type || "LEAVE"} · NEEDS SUB`
+                                                                : `COVERED (${cell.leave_type || "LEAVE"})`}
+                                                            </div>
+                                                          )}
                                                         </button>
                                                         {fullSlotObj && (
                                                           <button
@@ -2104,62 +2289,64 @@ export default function OcsMatrixPage() {
         </div>
       ) : (
         <div className="card-clean rounded-xl overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
-            <div className="flex flex-nowrap items-center gap-2 text-slate-600 tabular-nums overflow-x-auto ocs-scroll whitespace-nowrap">
-              <span className="shrink-0">
-                <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong> slots
-              </span>
-              <span className="text-[#CCD3D9] shrink-0">/</span>
-              <span className="shrink-0">
-                <strong className="text-[#010440]">{visibleColumns.length}</strong> of{" "}
-                {matrix?.columns.length || 0} rooms
-              </span>
-              <span className="text-[#CCD3D9] shrink-0">/</span>
-              <span className="shrink-0">
-                <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong> windows
-              </span>
-              {(matrix?.wing_lunch_policies || []).map((wp) => (
-                <span
-                  key={wp.campus_id}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-950 font-semibold text-[11px] shrink-0 whitespace-nowrap"
-                >
-                  {wp.campus_code} Lunch: {wp.lunch_window}
+          <div className="px-3.5 sm:px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-col gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-600 tabular-nums">
+                <span className="whitespace-nowrap">
+                  <strong className="text-[#010440]">{matrix?.slots.length || 0}</strong> slots
                 </span>
-              ))}
-              {(matrix?.publication_meta?.unpublished_changes_count || 0) > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 font-bold text-[11px] shrink-0 whitespace-nowrap">
-                  {matrix?.publication_meta?.unpublished_changes_count} Edited
+                <span className="text-[#CCD3D9]">/</span>
+                <span className="whitespace-nowrap">
+                  <strong className="text-[#010440]">{visibleColumns.length}</strong> of{" "}
+                  {matrix?.columns.length || 0} rooms
                 </span>
-              )}
-              {clashCount > 0 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold text-[11px] shrink-0 whitespace-nowrap">
-                  <AlertTriangle className="w-3 h-3 shrink-0" />
-                  {clashCount} Clash
+                <span className="text-[#CCD3D9]">/</span>
+                <span className="whitespace-nowrap">
+                  <strong className="text-[#010440]">{matrix?.time_rows.length || 0}</strong> windows
                 </span>
+              </div>
+
+              {((matrix?.publication_meta?.unpublished_changes_count || 0) > 0 ||
+                clashCount > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(matrix?.publication_meta?.unpublished_changes_count || 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 font-bold text-[11px] whitespace-nowrap">
+                      {matrix?.publication_meta?.unpublished_changes_count} Edited
+                    </span>
+                  )}
+                  {clashCount > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-bold text-[11px] whitespace-nowrap">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      {clashCount} Clash
+                    </span>
+                  )}
+                </div>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1.5 border-t border-slate-200/60 text-[11px] text-slate-600">
               {ocsTaskTypeOptions.map((tt) => {
                 const cTok = resolveTaskColorTokens(tt.code, tt.color);
                 return (
-                  <span key={tt.code} className="inline-flex items-center gap-1.5">
+                  <span key={tt.code} className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     <span
-                      className="w-2.5 h-2.5 rounded-xs border"
+                      className="w-2.5 h-2.5 rounded-xs border shrink-0"
                       style={{
                         backgroundColor: cTok.swatchBg,
                         borderColor: cTok.swatchBorder,
                       }}
-                    />{" "}
+                    />
                     {tt.name}
                   </span>
                 );
               })}
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 border border-amber-300" /> Edited / Draft
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 border border-amber-300 shrink-0" />
+                Edited / Draft
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-rose-100 border border-rose-400" /> Clash
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-2.5 h-2.5 rounded-xs bg-rose-100 border border-rose-400 shrink-0" />
+                Clash
               </span>
             </div>
           </div>
@@ -2173,29 +2360,54 @@ export default function OcsMatrixPage() {
             {busy ? (
               <LoadingState label="Loading OCS matrix..." compact />
             ) : !matrix || visibleColumns.length === 0 ? (
-              <div className="p-12 text-center space-y-3">
-                <p className="text-sm font-medium text-slate-600">
-                  No populated rooms match the current filter on {scheduleDate}.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setShowEmptyRooms(true)}
-                    className="text-xs font-semibold text-[#3B4FBF] hover:underline"
-                  >
-                    {emptyRoomsCount > 0
-                      ? `Show ${emptyRoomsCount} empty room(s) to assign new slots`
-                      : "Show empty rooms to assign new slots"}
-                  </button>
-                  <span className="text-slate-300">·</span>
-                  <button
-                    type="button"
-                    onClick={() => openCreateDrawer()}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#010440] hover:text-[#3B4FBF]"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add First Slot
-                  </button>
+              <div>
+                {(matrix?.lunch_breaks?.length || 0) > 0 && (
+                  <div className="divide-y divide-amber-200 border-b border-amber-300 bg-amber-50/95">
+                    {(matrix?.lunch_breaks || []).map((lb) => (
+                      <div
+                        key={`empty-lb-${lb.key}`}
+                        className="flex flex-wrap items-center gap-3 px-3.5 py-2 text-xs text-amber-950"
+                      >
+                        <span className="px-2 py-0.5 rounded-[4px] bg-amber-100 border border-amber-300 font-mono font-bold tabular-nums whitespace-nowrap">
+                          {lb.window}
+                        </span>
+                        <span className="font-bold tracking-wide">{lb.label}</span>
+                        {lb.custom_lunch_overrides && lb.custom_lunch_overrides.length > 0 && (
+                          <span className="font-medium text-[11px] text-amber-900">
+                            · Custom slot (global skipped):{" "}
+                            {lb.custom_lunch_overrides
+                              .map((ov) => `${ov.faculty_code || "Faculty"} (${ov.window})`)
+                              .join(", ")}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="p-12 text-center space-y-3">
+                  <p className="text-sm font-medium text-slate-600">
+                    No populated rooms match the current filter on {scheduleDate}.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowEmptyRooms(true)}
+                      className="text-xs font-semibold text-[#3B4FBF] hover:underline"
+                    >
+                      {emptyRoomsCount > 0
+                        ? `Show ${emptyRoomsCount} empty room(s) to assign new slots`
+                        : "Show empty rooms to assign new slots"}
+                    </button>
+                    <span className="text-slate-300">·</span>
+                    <button
+                      type="button"
+                      onClick={() => openCreateDrawer()}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#010440] hover:text-[#3B4FBF]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add First Slot
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -2326,11 +2538,15 @@ export default function OcsMatrixPage() {
                                 const isChanged =
                                   Boolean(slot.has_unpublished_changes) ||
                                   slot.status === "DRAFT";
+                                const needsSub = slot.coverage_status === "NEEDS_SUBSTITUTE";
+                                const isCoveredLeave = slot.coverage_status === "COVERED";
 
                                 const haystack = [
                                   slot.ocs_division_code,
                                   slot.faculty_code,
                                   slot.faculty_name,
+                                  slot.substitute_faculty_code,
+                                  slot.substitute_faculty_name,
                                   slot.batch_display,
                                   slot.short_class_label,
                                   slot.subject,
@@ -2347,14 +2563,18 @@ export default function OcsMatrixPage() {
                                   slot.task_type,
                                   slot.task_color || taskTypeColorMap.get(slot.task_type)
                                 );
-                                const useSlotTypeBg = !clash && !isChanged;
+                                const useSlotTypeBg = !clash && !isChanged && !needsSub;
 
                                 return (
                                   <div key={slot.id} className="relative group">
                                     <button
                                       type="button"
                                       onClick={() => openEditDrawer(slot)}
-                                      title={slot.last_change_note || undefined}
+                                      title={
+                                        needsSub
+                                          ? `Teacher on ${slot.leave_type || "Leave"} — Substitute needed`
+                                          : slot.last_change_note || undefined
+                                      }
                                       style={
                                         useSlotTypeBg
                                           ? {
@@ -2370,7 +2590,7 @@ export default function OcsMatrixPage() {
                                           ? "border-[#3B4FBF] shadow-none"
                                           : ""
                                       } ${
-                                        clash
+                                        clash || needsSub
                                           ? "bg-rose-50/90 border-rose-300 hover:border-rose-400 text-rose-950"
                                           : isChanged
                                           ? "bg-amber-50/95 border-amber-300 hover:border-amber-400 text-[#010440]"
@@ -2378,9 +2598,22 @@ export default function OcsMatrixPage() {
                                       }`}
                                     >
                                       <div className="flex items-center justify-between gap-1.5 pr-4">
-                                        <span className="font-mono font-bold text-xs text-[#010440] truncate">
-                                          {slot.faculty_code || "UNASSIGNED"}
-                                        </span>
+                                        <div className="flex items-center gap-1 min-w-0">
+                                          <span
+                                            className={`font-mono font-bold text-xs truncate ${
+                                              slot.faculty_on_leave
+                                                ? "line-through text-rose-700"
+                                                : "text-[#010440]"
+                                            }`}
+                                          >
+                                            {slot.faculty_code || "UNASSIGNED"}
+                                          </span>
+                                          {slot.substitute_faculty_code && (
+                                            <span className="font-mono font-bold text-[10px] px-1 rounded bg-[#99A637]/30 text-[#010440] shrink-0">
+                                              → {slot.substitute_faculty_code}
+                                            </span>
+                                          )}
+                                        </div>
                                         <span
                                           style={
                                             isChanged
@@ -2412,7 +2645,16 @@ export default function OcsMatrixPage() {
                                             taskTypeLabelMap.get(slot.task_type) ||
                                             slot.task_type}
                                         </span>
-                                        {clash ? (
+                                        {needsSub ? (
+                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
+                                            <AlertTriangle className="w-2.5 h-2.5" />
+                                            LEAVE · SUB
+                                          </span>
+                                        ) : isCoveredLeave ? (
+                                          <span className="font-mono font-bold text-[9px] text-emerald-800 shrink-0">
+                                            COVERED
+                                          </span>
+                                        ) : clash ? (
                                           <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-rose-700 shrink-0">
                                             <AlertTriangle className="w-2.5 h-2.5" />
                                             CLASH
@@ -2481,7 +2723,10 @@ export default function OcsMatrixPage() {
         presetRoomId={drawerPreset.roomId}
         presetTimeKey={drawerPreset.timeKey}
         presetBatchDisplay={drawerPreset.batchDisplay}
+        presetTaskType={drawerPreset.taskType}
         wingTimeSlots={matrix?.wing_time_slots || meta?.wing_time_slots || []}
+        roomBreaks={matrix?.room_break_slots || []}
+        onRoomBreaksChanged={loadMatrix}
         onSaved={async (msg) => {
           setStatusBanner({ type: "ok", text: msg });
           await loadMatrix();
@@ -2916,13 +3161,14 @@ export default function OcsMatrixPage() {
                       type="button"
                       onClick={() => {
                         const rid = inspectingCol.room_id;
+                        const bid = inspectingCol.building_id;
+                        const divId = inspectingCol.ocs_division_id || undefined;
                         setInspectingCol(null);
-                        setRoomBreakPresetRoomId(rid);
-                        setRoomBreaksOpen(true);
+                        openCreateDrawer(undefined, rid, bid, divId, undefined, "ROOM_BREAK");
                       }}
                       className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
                     >
-                      Manage Breaks
+                      Manage via Add Slot
                     </button>
                   </div>
                   {inspectingCol.break_slots && inspectingCol.break_slots.length > 0 ? (
@@ -3196,32 +3442,6 @@ export default function OcsMatrixPage() {
           </div>
         );
       })()}
-
-      <RoomBreaksModal
-        open={roomBreaksOpen}
-        onClose={() => {
-          setRoomBreaksOpen(false);
-          setRoomBreakPresetRoomId(null);
-        }}
-        scheduleDate={scheduleDate}
-        buildings={(meta?.buildings || []).filter((b) =>
-          division
-            ? b.campus_id === division.campus_id
-            : selectedCampusFilter !== "ALL"
-              ? b.campus_id === Number(selectedCampusFilter)
-              : true
-        )}
-        rooms={(meta?.rooms || []).filter((r) =>
-          division
-            ? r.campus_id === division.campus_id
-            : selectedCampusFilter !== "ALL"
-              ? r.campus_id === Number(selectedCampusFilter)
-              : true
-        )}
-        roomBreaks={matrix?.room_break_slots || []}
-        preselectedRoomId={roomBreakPresetRoomId}
-        onChanged={loadMatrix}
-      />
 
       <ConfirmActionModal
         open={deleteConfirmOpen}

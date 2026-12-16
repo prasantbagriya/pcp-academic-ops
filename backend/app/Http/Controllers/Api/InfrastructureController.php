@@ -17,6 +17,7 @@ use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\TaskTypeOption;
 use App\Models\User;
+use App\Services\AdminActionOtpService;
 use App\Support\ListPagination;
 use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
@@ -27,6 +28,10 @@ use Illuminate\Validation\Rule;
 
 final class InfrastructureController extends Controller
 {
+    public function __construct(
+        private readonly AdminActionOtpService $actionOtpService,
+    ) {}
+
     public function campusesIndex(Request $request): JsonResponse
     {
         $wingCampusId = $request->user()->wingRestrictedCampusId();
@@ -149,6 +154,13 @@ final class InfrastructureController extends Controller
             'sort_order' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
+        if ((bool) $campus->is_active && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DEACTIVATE', 'CAMPUS', $campus->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $oldValues = $campus->toArray();
         $nextCode = $validated['code'] ?? $campus->code;
         $nextShort = array_key_exists('short_name', $validated)
@@ -179,6 +191,11 @@ final class InfrastructureController extends Controller
                 'success' => false,
                 'message' => 'Forbidden: only Super Admin can archive or delete Campuses / Wings.',
             ], 403);
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DELETE', 'CAMPUS', $campus->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $linked = Building::query()->where('campus_id', $campus->id)->count()
@@ -342,6 +359,13 @@ final class InfrastructureController extends Controller
             'sort_order' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
+        if ((bool) ($ocsDivision->is_active ?? true) && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DEACTIVATE', 'DIVISION', $ocsDivision->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $nextCampusId = isset($validated['campus_id']) ? (int) $validated['campus_id'] : $ocsDivision->campus_id;
         if ($nextCampusId !== $ocsDivision->campus_id) {
             $linkedCount = Batch::query()->where('ocs_division_id', $ocsDivision->id)->count()
@@ -377,6 +401,11 @@ final class InfrastructureController extends Controller
     {
         if ($denied = $this->denyOutsideWing($request, $ocsDivision->campus_id)) {
             return $denied;
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DELETE', 'DIVISION', $ocsDivision->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $batchesCount = Batch::query()->where('ocs_division_id', $ocsDivision->id)->count();
@@ -599,6 +628,13 @@ final class InfrastructureController extends Controller
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
+        if ((bool) ($building->is_active ?? true) && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DEACTIVATE', 'BUILDING', $building->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $oldValues = $building->toArray();
         $floorData = $this->resolveBuildingFloorPayload($validated, $building);
 
@@ -640,6 +676,11 @@ final class InfrastructureController extends Controller
     {
         if ($denied = $this->denyOutsideWing($request, $building->campus_id)) {
             return $denied;
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DELETE', 'BUILDING', $building->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $linkedCount = Room::query()->where('building_id', $building->id)->count()
@@ -905,6 +946,14 @@ final class InfrastructureController extends Controller
         if (($denied = $this->denyOutsideWing($request, $room->campus_id)) || ($denied = $this->denyOutsideWing($request, $nextCampusId))) {
             return $denied;
         }
+
+        if ((bool) $room->is_active && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DEACTIVATE', 'ROOM', $room->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $nextRoomNo = isset($validated['room_no']) ? trim($validated['room_no']) : $room->room_no;
 
         $duplicate = Room::query()
@@ -961,6 +1010,11 @@ final class InfrastructureController extends Controller
     {
         if ($denied = $this->denyOutsideWing($request, $room->campus_id)) {
             return $denied;
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DELETE', 'ROOM', $room->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $usedCount = OcsSlot::query()->where('room_id', $room->id)->count()
@@ -1264,6 +1318,13 @@ final class InfrastructureController extends Controller
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
+        if ((bool) $roomType->is_active && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DEACTIVATE', 'ROOM_TYPE', $roomType->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $oldValues = $roomType->toArray();
         $oldCode = strtoupper((string) $roomType->code);
         $nextCode = isset($validated['code']) && ! $roomType->is_system
@@ -1329,6 +1390,11 @@ final class InfrastructureController extends Controller
                 'success' => false,
                 'message' => "Core room type '{$roomType->name}' cannot be deleted. You can rename or change its exclusivity instead.",
             ], 422);
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DELETE', 'ROOM_TYPE', $roomType->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $roomsCount = Room::query()->where('room_type', $roomType->code)->count();
@@ -1517,6 +1583,13 @@ final class InfrastructureController extends Controller
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
+        if ((bool) $taskTypeOption->is_active && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
+            $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DEACTIVATE', 'TASK_TYPE', $taskTypeOption->id);
+            if ($otpError !== null) {
+                return $otpError;
+            }
+        }
+
         $oldValues = $taskTypeOption->toArray();
         $oldCode = strtoupper((string) $taskTypeOption->code);
         $nextCode = isset($validated['code']) && ! $taskTypeOption->is_system
@@ -1599,6 +1672,11 @@ final class InfrastructureController extends Controller
                 'success' => false,
                 'message' => "Core task type '{$taskTypeOption->name}' cannot be deleted. You can rename or adjust its scope instead.",
             ], 422);
+        }
+
+        $otpError = $this->actionOtpService->verifyRequest($request, $request->user(), 'DELETE', 'TASK_TYPE', $taskTypeOption->id);
+        if ($otpError !== null) {
+            return $otpError;
         }
 
         $slotsCount = OcsSlot::query()->where('task_type', $taskTypeOption->code)->count();

@@ -126,7 +126,11 @@ final class BatchManagementAndSubjectSyncTest extends TestCase
             'name' => 'Temporary Batch',
             'short_class_label' => '11th NEET',
         ])->assertCreated();
-        $this->deleteJson('/api/v1/ocs/batches/'.$tempBatchRes->json('data.batch.id'))
+        $tempBatchId = (int) $tempBatchRes->json('data.batch.id');
+        $this->deleteJson(
+            "/api/v1/ocs/batches/{$tempBatchId}",
+            $this->issueActionOtp('DELETE', 'BATCH', $tempBatchId, $this->admin),
+        )
             ->assertOk()
             ->assertJsonPath('archived', false);
 
@@ -199,7 +203,10 @@ final class BatchManagementAndSubjectSyncTest extends TestCase
         ]);
 
         // Used batch archives safely instead of breaking foreign keys
-        $this->deleteJson("/api/v1/ocs/batches/{$batchId}")
+        $this->deleteJson(
+            "/api/v1/ocs/batches/{$batchId}",
+            $this->issueActionOtp('DELETE', 'BATCH', $batchId, $this->admin),
+        )
             ->assertOk()
             ->assertJsonPath('archived', true);
         $this->assertFalse((bool) Batch::query()->findOrFail($batchId)->is_active);
@@ -216,5 +223,32 @@ final class BatchManagementAndSubjectSyncTest extends TestCase
             'name' => 'Blocked',
             'short_class_label' => '11th',
         ])->assertStatus(403);
+    }
+
+    /**
+     * @return array{otp_challenge_id: string, action_otp: string}
+     */
+    private function issueActionOtp(string $actionType, string $entityType, int $entityId, ?User $actor = null): array
+    {
+        config([
+            'services.firebase.web_api_key' => '',
+            'services.firebase.project_id' => '',
+        ]);
+
+        if ($actor && strlen(preg_replace('/\D+/', '', (string) $actor->phone)) < 10) {
+            $actor->phone = '9829011223';
+            $actor->save();
+        }
+
+        $res = $this->postJson('/api/v1/admin/action-otp/challenge', [
+            'action_type' => $actionType,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+        ])->assertOk();
+
+        return [
+            'otp_challenge_id' => (string) $res->json('data.challenge_id'),
+            'action_otp' => (string) $res->json('data.debug_otp'),
+        ];
     }
 }

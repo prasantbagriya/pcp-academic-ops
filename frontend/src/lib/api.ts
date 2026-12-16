@@ -317,6 +317,7 @@ export async function downloadReportCsv(
     | "wing_breaks"
     | "late_flags"
     | "eod"
+    | "staff_leaves"
     | "governance",
   params: { scope?: string; facultyId?: number; campusId?: number; dateFrom?: string; dateTo?: string } = {}
 ): Promise<void> {

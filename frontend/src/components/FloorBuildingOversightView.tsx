@@ -896,7 +896,19 @@ export function FloorBuildingOversightView({
                     >
                       <td className="px-3 py-2">
                         <div className="max-w-[220px]">
-                          <div className="font-bold text-[#010440] truncate">{row.incharge.name}</div>
+                          <div className="font-bold text-[#010440] truncate flex flex-wrap items-center gap-1">
+                            <span className="truncate">{row.incharge.name}</span>
+                            {(row.kpis.approved_leave_days ?? 0) > 0 && (
+                              <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">
+                                {row.kpis.approved_leave_days}L
+                              </span>
+                            )}
+                            {(row.kpis.coverage_days_count ?? 0) > 0 && (
+                              <span className="px-1 py-0.5 rounded bg-[#99A637]/25 text-[#010440] text-[9px] font-bold">
+                                +{row.kpis.coverage_days_count}C
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10px] text-slate-500 truncate">
                             {[row.incharge.campus_code, row.incharge.building_code, row.incharge.floor_label]
                               .filter(Boolean)
@@ -995,9 +1007,23 @@ export function FloorBuildingOversightView({
             </thead>
             <tbody className="divide-y divide-[#CCD3D9]/60">
               {report.daily_rows.map((d) => (
-                <tr key={d.date} className="hover:bg-[#F6F8FA]">
+                <tr key={d.date} className={d.on_leave ? "bg-amber-50/40 hover:bg-amber-50/70" : "hover:bg-[#F6F8FA]"}>
                   <td className="px-3 py-2 font-semibold text-[#010440] whitespace-nowrap">
-                    {d.day_name} · <span className="font-mono">{d.date}</span>
+                    <div>
+                      {d.day_name} · <span className="font-mono">{d.date}</span>
+                      {d.on_leave && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[9px] font-bold">
+                          ON LEAVE ({d.leave_type || "LEAVE"})
+                        </span>
+                      )}
+                    </div>
+                    {(d.covered_by_name || d.covering_for_names) && (
+                      <div className="text-[10px] font-normal text-slate-600">
+                        {d.covered_by_name ? `Covered by ${d.covered_by_name}` : ""}
+                        {d.covered_by_name && d.covering_for_names ? " · " : ""}
+                        {d.covering_for_names ? `Covering ${d.covering_for_names}` : ""}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-center">{d.assigned_slots}</td>
                   <td className="px-3 py-2 text-center text-emerald-700 font-semibold">

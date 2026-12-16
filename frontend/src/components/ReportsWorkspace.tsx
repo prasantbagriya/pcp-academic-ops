@@ -56,6 +56,7 @@ type ReportSubTab =
   | "wing_breaks"
   | "late_flags"
   | "eod"
+  | "staff_leaves"
   | "governance";
 
 type PeriodPreset = "daily" | "weekly" | "monthly" | "custom";
@@ -400,8 +401,10 @@ export function ReportsWorkspace({
   const [expandedRoomKey, setExpandedRoomKey] = useState<string | null>(null);
   const [debouncedTableSearch, setDebouncedTableSearch] = useState<string>("");
   const [facultyComplianceFilter, setFacultyComplianceFilter] = useState<
-    "ALL" | "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT"
+    "ALL" | "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT" | "ON_LEAVE"
   >("ALL");
+  const [leaveRoleFilter, setLeaveRoleFilter] = useState<string>("ALL");
+  const [leaveCoverageFilter, setLeaveCoverageFilter] = useState<string>("ALL");
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedTableSearch(tableSearch), 180);
@@ -625,6 +628,18 @@ export function ReportsWorkspace({
     );
   }, [data, queryTerm]);
 
+  const filteredStaffLeaveRows = useMemo(() => {
+    const rows = data?.tables.staff_leave_ledger || [];
+    return rows.filter((r) => {
+      if (leaveRoleFilter !== "ALL" && r.role !== leaveRoleFilter) return false;
+      if (leaveCoverageFilter !== "ALL" && r.coverage_status !== leaveCoverageFilter) return false;
+      if (!queryTerm) return true;
+      return `${r.date} ${r.person_name} ${r.person_code || ""} ${r.role_label} ${r.campus_code} ${r.leave_type} ${r.replacement_summary}`
+        .toLowerCase()
+        .includes(queryTerm);
+    });
+  }, [data, leaveRoleFilter, leaveCoverageFilter, queryTerm]);
+
   const lateFlagsCount =
     (data?.punctuality_governance?.live_candidates.length || 0) +
     (data?.punctuality_governance?.persisted_flags.filter((f) => f.status === "OPEN").length || 0);
@@ -673,6 +688,7 @@ export function ReportsWorkspace({
       { id: "room_utilization", label: `Rooms (${filteredRoomRows.length})` },
       { id: "punctuality_proxy", label: `Punctuality (${filteredPunctualityRows.length})` },
       { id: "eod", label: `EOD (${filteredEodRows.length})` },
+      { id: "staff_leaves", label: `Leaves & Cover (${filteredStaffLeaveRows.length})` },
       { id: "governance", label: `Governance (${filteredGovernanceRows.length})` },
     ];
     if (canAllFaculty && !forcedFacultyId && scope === "ALL") {
@@ -718,6 +734,7 @@ export function ReportsWorkspace({
     filteredRoomRows.length,
     filteredPunctualityRows.length,
     filteredEodRows.length,
+    filteredStaffLeaveRows.length,
     filteredGovernanceRows.length,
   ]);
 
@@ -1116,6 +1133,7 @@ export function ReportsWorkspace({
                 </div>
                 <div className="text-[11px] text-slate-500">
                   {k.resolutions_pending} pending · {k.clash_count} clashes
+                  {(k.staff_leaves_count ?? 0) > 0 ? ` · ${k.staff_leaves_count} leaves` : ""}
                 </div>
               </div>
             </div>
@@ -1430,9 +1448,36 @@ export function ReportsWorkspace({
                             <option value="ALL">All Statuses</option>
                             <option value="COMPLIANT">Compliant</option>
                             <option value="LOW_DUTY">Low Duty</option>
+                            <option value="ON_LEAVE">On Leave</option>
                             <option value="CLASH">Clash Flagged</option>
                             <option value="EXEMPT">Exempt / HOD</option>
                           </select>
+                        )}
+
+                        {currentTab === "staff_leaves" && (
+                          <>
+                            <select
+                              value={leaveRoleFilter}
+                              onChange={(e) => setLeaveRoleFilter(e.target.value)}
+                              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
+                            >
+                              <option value="ALL">All Roles</option>
+                              <option value="TEACHER">Teacher / Faculty</option>
+                              <option value="FLOOR_INCHARGE">Floor Person</option>
+                              <option value="SCHEDULER">Scheduler</option>
+                              <option value="BUILDING_INCHARGE">Building Incharge</option>
+                            </select>
+                            <select
+                              value={leaveCoverageFilter}
+                              onChange={(e) => setLeaveCoverageFilter(e.target.value)}
+                              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
+                            >
+                              <option value="ALL">All Coverage</option>
+                              <option value="COVERED">Covered</option>
+                              <option value="PARTIAL">Partial</option>
+                              <option value="UNCOVERED">Uncovered</option>
+                            </select>
+                          </>
                         )}
 
                         <button
@@ -1448,7 +1493,7 @@ export function ReportsWorkspace({
 
                     {currentTab === "all_faculty" && (
                       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[620px] lg:min-w-0 text-xs text-left tabular-nums">
+                        <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
                           <thead className="bg-[#010440] text-white text-[11px] font-medium">
                             <tr>
                               <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
@@ -1457,6 +1502,7 @@ export function ReportsWorkspace({
                               <th className="px-3 py-2 whitespace-nowrap">Held / Slots</th>
                               <th className="px-3 py-2 whitespace-nowrap">Sched / Cred</th>
                               <th className="px-3 py-2 whitespace-nowrap">Norm</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Leave / Sub</th>
                               <th className="px-3 py-2 whitespace-nowrap">EOD</th>
                               <th className="px-3 py-2 whitespace-nowrap">Status</th>
                               {canSwitchScope && <th className="px-3 py-2 whitespace-nowrap">Action</th>}
@@ -1489,10 +1535,32 @@ export function ReportsWorkspace({
                                 <td className="px-3 py-2 whitespace-nowrap">
                                   {formatDurationHours(r.norm_hours)}
                                 </td>
+                                <td className="px-3 py-2 text-[11px] whitespace-nowrap">
+                                  {(r.approved_leave_days ?? 0) > 0 && (
+                                    <div className="text-amber-900 font-semibold">
+                                      {r.approved_leave_days}L{" "}
+                                      {r.leave_dates_summary ? `(${r.leave_dates_summary})` : ""}
+                                    </div>
+                                  )}
+                                  {(r.covered_in_count ?? 0) > 0 && (
+                                    <div className="text-[#3B4FBF] font-semibold">
+                                      +{r.covered_in_count} covered
+                                    </div>
+                                  )}
+                                  {(r.approved_leave_days ?? 0) === 0 && (r.covered_in_count ?? 0) === 0 && (
+                                    <span className="text-slate-400">—</span>
+                                  )}
+                                </td>
                                 <td className="px-3 py-2 whitespace-nowrap">{r.eod_count}</td>
                                 <td className="px-3 py-2 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 text-[10px] font-bold whitespace-nowrap">
-                                    {r.compliance_status}
+                                  <span
+                                    className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
+                                      r.compliance_status === "ON_LEAVE"
+                                        ? "bg-amber-50 border-amber-300 text-amber-900"
+                                        : "border-slate-200"
+                                    }`}
+                                  >
+                                    {r.compliance_status === "ON_LEAVE" ? "ON LEAVE" : r.compliance_status}
                                   </span>
                                 </td>
                                 {canSwitchScope && (
@@ -1539,7 +1607,10 @@ export function ReportsWorkspace({
                                 r.actual_in
                               );
                               return (
-                                <tr key={r.task_id} className="hover:bg-[#F6F8FA]">
+                                <tr
+                                  key={r.task_id}
+                                  className={r.faculty_on_leave ? "bg-amber-50/40 hover:bg-amber-50/70" : "hover:bg-[#F6F8FA]"}
+                                >
                                   <td className="px-3 py-2 font-mono whitespace-nowrap">
                                     {r.date} ({r.day})
                                   </td>
@@ -1550,6 +1621,11 @@ export function ReportsWorkspace({
                                       </span>{" "}
                                       {r.faculty_name}
                                     </div>
+                                    {r.is_substitute_duty && (
+                                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-[#99A637]/25 text-[#010440] text-[9px] font-bold">
+                                        Substitute Duty
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="px-3 py-2">
                                     <div className="cell-2line max-w-[160px]">
@@ -1569,13 +1645,22 @@ export function ReportsWorkspace({
                                     )}
                                   </td>
                                   <td className="px-3 py-2 whitespace-nowrap">
-                                    <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-bold whitespace-nowrap">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
+                                        r.log_status === "CHHUTTI" || r.faculty_on_leave
+                                          ? "bg-amber-50 border-amber-300 text-amber-900"
+                                          : "border-slate-200 bg-[#F6F8FA]"
+                                      }`}
+                                    >
                                       {r.log_status === "NAHI_HUA"
                                         ? "NOT HELD"
                                         : r.log_status === "CHHUTTI"
                                         ? "ON LEAVE"
                                         : r.log_status}
                                     </span>
+                                    {r.coverage_note && (
+                                      <div className="text-[10px] text-slate-600 mt-0.5">{r.coverage_note}</div>
+                                    )}
                                   </td>
                                   <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
                                     {formatDurationMinutes(r.credited_minutes)} /{" "}
@@ -2100,6 +2185,91 @@ export function ReportsWorkspace({
                                 </td>
                               </tr>
                             ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {currentTab === "staff_leaves" && (
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                        <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                            <tr>
+                              <th className="px-3 py-2 whitespace-nowrap">Date</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Person</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Role</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Wing</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Leave &amp; Scope</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Leave Status</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Coverage</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Substitute / Replacement</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#CCD3D9]/60">
+                            {filteredStaffLeaveRows.map((lv) => (
+                              <tr key={lv.leave_id} className="hover:bg-[#F6F8FA]">
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{lv.date}</td>
+                                <td className="px-3 py-2">
+                                  <div className="font-semibold text-[#010440]">
+                                    {lv.person_code ? (
+                                      <span className="font-mono text-[#3B4FBF] mr-1">{lv.person_code}</span>
+                                    ) : null}
+                                    {lv.person_name}
+                                  </div>
+                                  {lv.reason && (
+                                    <div className="text-[10px] text-slate-500 truncate max-w-[200px]">
+                                      {lv.reason}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">{lv.role_label}</td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">{lv.campus_code}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {lv.leave_type} · {lv.scope_label}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                      lv.status === "APPROVED"
+                                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                        : lv.status === "PENDING"
+                                        ? "bg-amber-50 border-amber-200 text-amber-800"
+                                        : "bg-slate-100 border-slate-200 text-slate-600"
+                                    }`}
+                                  >
+                                    {lv.status}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                      lv.coverage_status === "COVERED"
+                                        ? "bg-[#99A637]/20 border-[#99A637]/50 text-[#010440]"
+                                        : lv.coverage_status === "UNCOVERED"
+                                        ? "bg-rose-50 border-rose-200 text-rose-800"
+                                        : lv.coverage_status === "PARTIAL"
+                                        ? "bg-amber-50 border-amber-200 text-amber-900"
+                                        : "bg-slate-50 border-slate-200 text-slate-600"
+                                    }`}
+                                  >
+                                    {lv.coverage_status}
+                                  </span>
+                                  {lv.affected_count > 0 && (
+                                    <span className="ml-1 text-[10px] text-slate-500">
+                                      ({lv.affected_count - lv.uncovered_count}/{lv.affected_count})
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-[#010440]">{lv.replacement_summary}</td>
+                              </tr>
+                            ))}
+                            {filteredStaffLeaveRows.length === 0 && (
+                              <tr>
+                                <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
+                                  No staff leaves recorded in this range.
+                                </td>
+                              </tr>
+                            )}
                           </tbody>
                         </table>
                       </div>

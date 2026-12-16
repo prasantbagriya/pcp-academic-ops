@@ -17,6 +17,7 @@ final class DutyHoursCalculatorService
 {
     public function __construct(
         private readonly CrossWingBreakAnalysisService $breakService,
+        private readonly LeaveAndCoverageService $leaveService,
     ) {}
 
     /**
@@ -63,6 +64,8 @@ final class DutyHoursCalculatorService
             ->get()
             ->keyBy('id');
 
+        $leaveMap = $this->leaveService->activeLeavesMapForDate($scheduleDate);
+
         foreach ($tasksByFaculty as $facId => $tasks) {
             /** @var Faculty|null $faculty */
             $faculty = $allFaculty->get($facId);
@@ -77,15 +80,21 @@ final class DutyHoursCalculatorService
             $creditCampusCodes = $tasks->pluck('creditCampus.code')->filter()->unique()->values()->all();
             $hasClash = $tasks->contains(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash);
 
-            $auditedForNorm = $faculty->include_in_low_duty_audit && ! $faculty->is_hod_excluded;
+            $facLeave = $this->leaveService->matchLeaveFromMap($leaveMap, (int) $facId, null, $scheduleDate);
+            $leaveWeight = $facLeave?->dayWeight() ?? 0.0;
+            $effectiveNormMin = $faculty->is_hod_excluded
+                ? 0
+                : max(0, (int) round($faculty->min_daily_duty_minutes * max(0.0, 1.0 - $leaveWeight)));
+
+            $auditedForNorm = $faculty->include_in_low_duty_audit && ! $faculty->is_hod_excluded && $effectiveNormMin > 0;
             $deficitMinutes = $auditedForNorm
-                ? max(0, $faculty->min_daily_duty_minutes - $effective['admin_effective_working_minutes'])
+                ? max(0, $effectiveNormMin - $effective['admin_effective_working_minutes'])
                 : 0;
 
             $category = null;
             if ($auditedForNorm && $deficitMinutes > 0) {
-                $ratioThresholdA = max(1, (int) round($faculty->min_daily_duty_minutes * 0.125));
-                $ratioThresholdB = max(1, (int) round($faculty->min_daily_duty_minutes * 0.03125));
+                $ratioThresholdA = max(1, (int) round($effectiveNormMin * 0.125));
+                $ratioThresholdB = max(1, (int) round($effectiveNormMin * 0.03125));
                 if ($deficitMinutes > $ratioThresholdA) {
                     $category = 'A';
                 } elseif ($deficitMinutes > $ratioThresholdB) {
@@ -123,7 +132,12 @@ final class DutyHoursCalculatorService
                 'excess_uncredited_minutes' => $effective['excess_uncredited_minutes'],
                 'effective_duty_minutes' => $effective['admin_effective_working_minutes'],
                 'effective_duty_hours' => round($effective['admin_effective_working_minutes'] / 60, 2),
-                'norm_minutes' => $faculty->min_daily_duty_minutes,
+                'norm_minutes' => $effectiveNormMin,
+                'base_norm_minutes' => $faculty->min_daily_duty_minutes,
+                'on_leave' => $facLeave !== null,
+                'leave_type' => $facLeave?->leave_type,
+                'leave_scope' => $facLeave?->leave_scope,
+                'leave_scope_label' => $facLeave?->scopeLabel(),
                 'deficit_minutes' => $deficitMinutes,
                 'deficit_hours' => round($deficitMinutes / 60, 2),
                 'low_duty_category' => $category,

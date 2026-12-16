@@ -24,6 +24,7 @@ use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DspService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
+use App\Services\LeaveAndCoverageService;
 use App\Services\PenaltyLedgerService;
 use App\Services\ProfileDirectoryService;
 use App\Services\ResolutionWindowService;
@@ -46,6 +47,7 @@ final class TeacherPortalController extends Controller
         private readonly CrossWingBreakAnalysisService $breakService,
         private readonly DspService $dspService,
         private readonly PenaltyLedgerService $penaltyService,
+        private readonly LeaveAndCoverageService $leaveService,
     ) {}
 
     public function schedule(Request $request): JsonResponse
@@ -117,28 +119,39 @@ final class TeacherPortalController extends Controller
             ]);
         }
 
+        $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $date);
+        $leaveMap = $this->leaveService->activeLeavesMapForDate($date);
+
         $tasksQuery = FacultyDprTask::query()
             ->with([
                 'campus',
                 'creditCampus',
                 'building',
                 'room',
+                'faculty:id,faculty_code,name',
+                'substituteFaculty:id,faculty_code,name',
                 'monitoringLog.substituteFaculty',
                 'eodTeachingLog',
                 'objections.reviewer',
             ])
-            ->where('faculty_id', $faculty->id)
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id)
+                    ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
+            })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->when($isTeacherViewer && $isTomorrowPreview, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
-        $tasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        $ownTasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
+        $tasks = $allFetchedTasks->values();
 
         $analytics = $this->dutyService->buildDailyAnalytics($date, null, $faculty->id);
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
             if ($isTeacherViewer && $isTomorrowPreview) {
-                $pureMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($tasks);
+                $pureMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($ownTasks);
             } else {
                 // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
                 $pureMins = (int) ($rawSummary['pure_class_minutes'] ?? $rawSummary['effective_duty_minutes'] ?? 0);
@@ -153,11 +166,11 @@ final class TeacherPortalController extends Controller
             $summary['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $dayAnalysis = $this->breakService->analyzeDayTasks($tasks);
+        $dayAnalysis = $this->breakService->analyzeDayTasks($ownTasks);
         $teacherPattern = [
             'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
             'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,
-            'class_slots_count' => $tasks->filter(fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type))->count(),
+            'class_slots_count' => $ownTasks->filter(fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type))->count(),
             'pure_class_minutes' => (int) ($summary['effective_duty_minutes'] ?? $dayAnalysis['active_unique_minutes']),
             'lunch_window' => $dayAnalysis['lunch_window'],
             'lunch_break_enabled' => (bool) ($dayAnalysis['lunch_break_enabled'] ?? true),
@@ -191,6 +204,17 @@ final class TeacherPortalController extends Controller
                 'is_tomorrow_preview' => $isTomorrowPreview,
                 'future_locked' => false,
                 'is_teacher_owner' => $isOwnerTeacher,
+                'active_leave' => $activeLeave ? [
+                    'id' => $activeLeave->id,
+                    'leave_date' => $activeLeave->leave_date->toDateString(),
+                    'leave_type' => $activeLeave->leave_type,
+                    'leave_scope' => $activeLeave->leave_scope ?: 'FULL_DAY',
+                    'scope_label' => $activeLeave->scopeLabel(),
+                    'start_time' => $activeLeave->start_time ? substr((string) $activeLeave->start_time, 0, 5) : null,
+                    'end_time' => $activeLeave->end_time ? substr((string) $activeLeave->end_time, 0, 5) : null,
+                    'status' => $activeLeave->status,
+                    'reason' => $activeLeave->reason,
+                ] : null,
                 'window' => $this->serializeWindow($window),
                 'eod_window' => $this->windowService->eodWindowForDate($date),
                 'daily_eod_report' => $dailyEodReport,
@@ -200,7 +224,7 @@ final class TeacherPortalController extends Controller
                 'summary' => $summary,
                 'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                 'notices_count' => $noticesCount,
-                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window): array {
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap): array {
                     $nowIst = now('Asia/Kolkata');
                     $taskEndAt = Carbon::createFromFormat(
                         'Y-m-d H:i:s',
@@ -212,12 +236,19 @@ final class TeacherPortalController extends Controller
                     );
                     $slotCompleted = $nowIst->greaterThanOrEqualTo($taskEndAt);
                     $isBreakTask = CrossWingBreakAnalysisService::isBreakSlot($t->task_type);
+                    $isSubstituteDuty = $t->faculty_id !== $faculty->id
+                        && ($t->substitute_faculty_id === $faculty->id || $t->monitoringLog?->substitute_faculty_id === $faculty->id);
+                    $rowLeave = $t->faculty_id !== null && ! $isBreakTask
+                        ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
+                        : null;
                     $canRaiseResolution = $isOwnerTeacher
+                        && ! $isSubstituteDuty
                         && ! $window['is_finalized']
                         && ! $isBreakTask
                         && $slotCompleted
                         && ! $hasPendingResolution;
                     $resolutionBlockReason = match (true) {
+                        $isSubstituteDuty => 'Coverage/Arrangement slot',
                         $window['is_finalized'] => 'Week finalized after Monday cutoff',
                         $isBreakTask => 'Break slot (no resolution needed)',
                         ! $slotCompleted => 'Wait until '.substr((string) $t->end_time, 0, 5).' IST',
@@ -228,6 +259,7 @@ final class TeacherPortalController extends Controller
 
                     return [
                         'id' => $t->id,
+                        'ocs_slot_id' => $t->ocs_slot_id,
                         'campus_code' => $t->campus?->code,
                         'credit_campus_code' => $t->creditCampus?->code,
                         'building_code' => $t->building?->code,
@@ -235,6 +267,17 @@ final class TeacherPortalController extends Controller
                         'batch_display' => $t->batch_display,
                         'short_class_label' => $t->short_class_label,
                         'subject' => $t->subject,
+                        'faculty_id' => $t->faculty_id,
+                        'faculty_code' => $t->faculty?->faculty_code,
+                        'faculty_name' => $t->faculty?->name,
+                        'substitute_faculty_id' => $t->substitute_faculty_id,
+                        'substitute_faculty_code' => $t->substituteFaculty?->faculty_code,
+                        'substitute_faculty_name' => $t->substituteFaculty?->name,
+                        'is_substitute_duty' => $isSubstituteDuty,
+                        'covering_for_code' => $isSubstituteDuty ? $t->faculty?->faculty_code : null,
+                        'covering_for_name' => $isSubstituteDuty ? $t->faculty?->name : null,
+                        'faculty_on_leave' => $rowLeave !== null,
+                        'leave_type' => $rowLeave?->leave_type,
                         'task_type' => $t->task_type,
                         'task_label' => TaskTypeOption::labelFor($t->task_type),
                         'task_color' => TaskTypeOption::colorFor($t->task_type),
@@ -257,6 +300,8 @@ final class TeacherPortalController extends Controller
                             'actual_in_time' => $t->monitoringLog->effectiveTeacherInTime((string) $t->start_time),
                             'actual_out_time' => $t->monitoringLog->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
                             'credit_minutes' => $t->monitoringLog->credit_minutes,
+                            'substitute_faculty_code' => $t->monitoringLog->substituteFaculty?->faculty_code,
+                            'substitute_faculty_name' => $t->monitoringLog->substituteFaculty?->name,
                             'remark' => $t->monitoringLog->remark,
                         ] : null,
                         'eod_teaching_log' => $t->eodTeachingLog,
@@ -727,10 +772,13 @@ final class TeacherPortalController extends Controller
         $user = $request->user();
         if (! $user->isAdminHead()) {
             $user->loadMissing('faculty');
-            if ($user->faculty?->id !== $task->faculty_id) {
+            $task->loadMissing('monitoringLog');
+            $facId = $user->faculty?->id;
+            $subFacId = $task->monitoringLog?->substitute_faculty_id ?? $task->substitute_faculty_id;
+            if ($facId === null || ($facId !== $task->faculty_id && $facId !== $subFacId)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: you can submit EOD topic logs only for your own classes.',
+                    'message' => 'Forbidden: you can submit EOD topic logs only for your own or assigned coverage classes.',
                 ], 403);
             }
         }

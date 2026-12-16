@@ -14,10 +14,15 @@ import {
   UserX,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { ConfirmActionModal } from "@/components/ConfirmActionModal";
+import {
+  type ActionOtpProof,
+  type ActionOtpSpec,
+  ConfirmActionModal,
+} from "@/components/ConfirmActionModal";
 import { LoadingState } from "@/components/LoadingState";
 import { PaginationFooter } from "@/components/PaginationFooter";
 import { SideDrawer } from "@/components/SideDrawer";
+import { buildOtpHeaders, withOtpBody } from "@/lib/actionOtp";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type { Campus, ManagedUserItem, PermissionMeta, UserRole } from "@/lib/types";
@@ -62,7 +67,8 @@ interface PendingConfirmState {
   confirmLabel: string;
   tone: "danger" | "warning" | "primary";
   busy: boolean;
-  action: (() => Promise<void>) | null;
+  otpVerification?: ActionOtpSpec | null;
+  action: ((otpProof?: ActionOtpProof) => Promise<void>) | null;
 }
 
 const EMPTY_CONFIRM: PendingConfirmState = {
@@ -72,6 +78,7 @@ const EMPTY_CONFIRM: PendingConfirmState = {
   confirmLabel: "Confirm",
   tone: "danger",
   busy: false,
+  otpVerification: null,
   action: null,
 };
 
@@ -303,19 +310,57 @@ export default function UsersAccessControlPage() {
         }
       }
 
-      const res = editingUser
-        ? await apiRequest<{ success: boolean; message: string }>(
-            `/admin/users/${editingUser.id}`,
-            { method: "PUT", body: JSON.stringify(body) }
-          )
-        : await apiRequest<{ success: boolean; message: string }>("/admin/users", {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
+      const submitSave = async (otpProof?: ActionOtpProof) => {
+        const res = editingUser
+          ? await apiRequest<{ success: boolean; message: string }>(
+              `/admin/users/${editingUser.id}`,
+              {
+                method: "PUT",
+                headers: buildOtpHeaders(otpProof),
+                body: JSON.stringify(withOtpBody(body, otpProof)),
+              }
+            )
+          : await apiRequest<{ success: boolean; message: string }>("/admin/users", {
+              method: "POST",
+              body: JSON.stringify(body),
+            });
 
-      setDrawerOpen(false);
-      setBanner({ type: "ok", text: res.message });
-      await loadUsers();
+        setDrawerOpen(false);
+        setBanner({ type: "ok", text: res.message });
+        await loadUsers();
+      };
+
+      if (editingUser && editingUser.is_active && !formIsActive) {
+        setSaving(false);
+        setConfirmState({
+          open: true,
+          title: `Deactivate ${editingUser.name}?`,
+          description: `Deactivating "${editingUser.name}" blocks login & active sessions while preserving all past schedules and DPR records.`,
+          details: `${editingUser.email}${editingUser.faculty?.faculty_code ? ` · Code ${editingUser.faculty.faculty_code}` : ""}`,
+          safetyNote: "Mobile SMS OTP verification on your registered number is required before saving this deactivation.",
+          confirmLabel: "Deactivate & Save",
+          tone: "warning",
+          busy: false,
+          otpVerification: {
+            actionType: "DEACTIVATE",
+            entityType: "USER",
+            entityId: editingUser.id,
+          },
+          action: async (otpProof) => {
+            try {
+              await submitSave(otpProof);
+            } catch (err) {
+              if (err instanceof ApiError && (err.data as { requires_otp?: boolean })?.requires_otp) {
+                throw err;
+              }
+              setFormErr(err instanceof ApiError ? err.message : "Failed to save account.");
+            }
+          },
+        });
+        return;
+      }
+
+      await submitSave();
     } catch (err) {
       setFormErr(err instanceof ApiError ? err.message : "Failed to save account.");
     } finally {
@@ -338,18 +383,25 @@ export default function UsersAccessControlPage() {
       confirmLabel: deactivating ? "Deactivate User" : "Reactivate User",
       tone: deactivating ? "warning" : "primary",
       busy: false,
-      action: async () => {
+      otpVerification: deactivating
+        ? { actionType: "DEACTIVATE", entityType: "USER", entityId: u.id }
+        : null,
+      action: async (otpProof) => {
         try {
           const res = await apiRequest<{ success: boolean; message: string }>(
             `/admin/users/${u.id}/toggle-active`,
             {
               method: "POST",
-              body: JSON.stringify({ is_active: !u.is_active }),
+              headers: buildOtpHeaders(otpProof),
+              body: JSON.stringify(withOtpBody({ is_active: !u.is_active }, otpProof)),
             }
           );
           setBanner({ type: "ok", text: res.message });
           await loadUsers();
         } catch (err) {
+          if (err instanceof ApiError && (err.data as { requires_otp?: boolean })?.requires_otp) {
+            throw err;
+          }
           setBanner({
             type: "err",
             text: err instanceof ApiError ? err.message : "Failed to update account status.",
@@ -370,15 +422,23 @@ export default function UsersAccessControlPage() {
       confirmLabel: "Confirm Remove / Archive",
       tone: "danger",
       busy: false,
-      action: async () => {
+      otpVerification: { actionType: "DELETE", entityType: "USER", entityId: u.id },
+      action: async (otpProof) => {
         try {
           const res = await apiRequest<{ success: boolean; message: string }>(
             `/admin/users/${u.id}`,
-            { method: "DELETE" }
+            {
+              method: "DELETE",
+              headers: buildOtpHeaders(otpProof),
+              body: JSON.stringify(withOtpBody({}, otpProof)),
+            }
           );
           setBanner({ type: "ok", text: res.message });
           await loadUsers();
         } catch (err) {
+          if (err instanceof ApiError && (err.data as { requires_otp?: boolean })?.requires_otp) {
+            throw err;
+          }
           setBanner({
             type: "err",
             text: err instanceof ApiError ? err.message : "Failed to remove user.",
@@ -1206,14 +1266,17 @@ export default function UsersAccessControlPage() {
         confirmLabel={confirmState.confirmLabel}
         tone={confirmState.tone}
         busy={confirmState.busy}
+        otpVerification={confirmState.otpVerification ?? null}
         onCancel={() => setConfirmState(EMPTY_CONFIRM)}
-        onConfirm={async () => {
+        onConfirm={async (otpProof) => {
           if (!confirmState.action) return;
           setConfirmState((prev) => ({ ...prev, busy: true }));
           try {
-            await confirmState.action();
-          } finally {
+            await confirmState.action(otpProof);
             setConfirmState(EMPTY_CONFIRM);
+          } catch (err) {
+            setConfirmState((prev) => ({ ...prev, busy: false }));
+            throw err;
           }
         }}
       />

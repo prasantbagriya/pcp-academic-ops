@@ -74,6 +74,7 @@ final class ClashDetectionService
                 ->where('end_time', '>', $startHis)
                 ->where(function ($q) use ($facultyId): void {
                     $q->where('faculty_id', $facultyId)
+                        ->orWhere('substitute_faculty_id', $facultyId)
                         ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $facultyId));
                 });
 
@@ -84,9 +85,9 @@ final class ClashDetectionService
                 if ($this->monitoringCancelsTask($conflict)) {
                     continue;
                 }
-                // If scheduled faculty was replaced by an arrangement substitute on a completed log,
+                // If scheduled faculty was replaced by an assigned/monitored substitute,
                 // only treat it as conflicting with the substitute, not the absent scheduled teacher.
-                $subId = $conflict->monitoringLog?->substitute_faculty_id;
+                $subId = $conflict->monitoringLog?->substitute_faculty_id ?? $conflict->substitute_faculty_id;
                 if ($subId !== null && $subId !== $facultyId && $conflict->faculty_id === $facultyId) {
                     continue;
                 }
@@ -334,6 +335,7 @@ final class ClashDetectionService
                 'building:id,code',
                 'room:id,room_no,room_type',
                 'faculty:id,faculty_code',
+                'substituteFaculty:id,faculty_code',
                 'monitoringLog.substituteFaculty:id,faculty_code',
             ])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -346,6 +348,7 @@ final class ClashDetectionService
             'ocs_slot_id',
             'schedule_date',
             'faculty_id',
+            'substitute_faculty_id',
             'campus_id',
             'building_id',
             'room_id',
@@ -387,8 +390,10 @@ final class ClashDetectionService
             if ($this->monitoringCancelsTask($t)) {
                 continue;
             }
-            $effFacultyId = $t->monitoringLog?->substitute_faculty_id ?? $t->faculty_id;
-            $effFacultyCode = $t->monitoringLog?->substituteFaculty?->faculty_code ?? $t->faculty?->faculty_code;
+            $effFacultyId = $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id ?? $t->faculty_id;
+            $effFacultyCode = $t->monitoringLog?->substituteFaculty?->faculty_code
+                ?? $t->substituteFaculty?->faculty_code
+                ?? $t->faculty?->faculty_code;
             $items[] = [
                 'key' => "dpr:{$t->id}",
                 'kind' => 'dpr',

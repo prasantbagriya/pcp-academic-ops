@@ -13,13 +13,21 @@ import {
   Scale,
   ShieldAlert,
   UserCheck,
+  XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
-import type { BootstrapData, PenaltyEntryItem } from "@/lib/types";
+import type {
+  BootstrapData,
+  LeaveScopeType,
+  PenaltyEntryItem,
+  StaffCoverageOverrideItem,
+  UncoveredStaffLeaveItem,
+  UncoveredTeacherSlotItem,
+} from "@/lib/types";
 
 interface DspPlanItem {
   id: number;
@@ -79,9 +87,15 @@ interface LeaveItem {
   id: number;
   leave_date: string;
   leave_type: string;
+  leave_scope?: LeaveScopeType | string;
+  scope_label?: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  role_snapshot?: string | null;
   status: string;
   source: string;
   reason?: string | null;
+  decision_note?: string | null;
   faculty_id?: number | null;
   faculty_code?: string | null;
   faculty_name?: string | null;
@@ -89,9 +103,27 @@ interface LeaveItem {
   user_name?: string | null;
   user_role?: string | null;
   campus_code?: string | null;
+  building_id?: number | null;
   building_code?: string | null;
   assigned_floor?: string | null;
+  replacement_user_id?: number | null;
   replacement_user_name?: string | null;
+  approved_by_name?: string | null;
+  requested_by_name?: string | null;
+  affected_slots_count?: number;
+  uncovered_slots_count?: number;
+}
+
+interface StaffUserOption {
+  id: number;
+  name: string;
+  role: string;
+  role_label: string;
+  campus_id?: number | null;
+  campus_code?: string | null;
+  building_id?: number | null;
+  building_code?: string | null;
+  assigned_floor?: string;
 }
 
 interface UncoveredFloorItem {
@@ -204,12 +236,24 @@ export default function GovernancePage() {
   const [uncovered, setUncovered] = useState<UncoveredFloorItem[]>([]);
   const [overrides, setOverrides] = useState<FloorCoverageOverrideItem[]>([]);
   const [floorIncharges, setFloorIncharges] = useState<FloorInchargeOption[]>([]);
-  const [leaveKind, setLeaveKind] = useState<"FACULTY" | "FLOOR">("FACULTY");
+  const [uncoveredStaffLeaves, setUncoveredStaffLeaves] = useState<UncoveredStaffLeaveItem[]>([]);
+  const [uncoveredTeacherSlots, setUncoveredTeacherSlots] = useState<UncoveredTeacherSlotItem[]>([]);
+  const [coveredTeacherSlots, setCoveredTeacherSlots] = useState<UncoveredTeacherSlotItem[]>([]);
+  const [staffOverrides, setStaffOverrides] = useState<StaffCoverageOverrideItem[]>([]);
+  const [staffUsers, setStaffUsers] = useState<StaffUserOption[]>([]);
+  const [leaveKind, setLeaveKind] = useState<"FACULTY" | "FLOOR" | "STAFF">("FACULTY");
+  const [leaveToDate, setLeaveToDate] = useState(todayIst);
+  const [leaveScope, setLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
+  const [leaveStartTime, setLeaveStartTime] = useState("08:00");
+  const [leaveEndTime, setLeaveEndTime] = useState("13:00");
   const [leaveFacultyId, setLeaveFacultyId] = useState<number>(0);
   const [leaveFloorUserId, setLeaveFloorUserId] = useState<number>(0);
+  const [leaveStaffUserId, setLeaveStaffUserId] = useState<number>(0);
   const [leaveType, setLeaveType] = useState("CL");
   const [leaveReason, setLeaveReason] = useState("");
   const [replMap, setReplMap] = useState<Record<number, number>>({});
+  const [staffReplMap, setStaffReplMap] = useState<Record<number, number>>({});
+  const [slotSubMap, setSlotSubMap] = useState<Record<number, number>>({});
 
   // Compliance & Birthdays
   const [complianceLogs, setComplianceLogs] = useState<ComplianceLogItem[]>([]);
@@ -256,7 +300,15 @@ export default function GovernancePage() {
         const [lvRes, covRes] = await Promise.all([
           apiRequest<{
             success: boolean;
-            data: { leaves: LeaveItem[]; uncovered_floor_leaves: UncoveredFloorItem[] };
+            data: {
+              leaves: LeaveItem[];
+              uncovered_floor_leaves: UncoveredFloorItem[];
+              uncovered_staff_leaves?: UncoveredStaffLeaveItem[];
+              uncovered_teacher_slots?: UncoveredTeacherSlotItem[];
+              covered_teacher_slots?: UncoveredTeacherSlotItem[];
+              staff_overrides?: StaffCoverageOverrideItem[];
+              staff_users?: StaffUserOption[];
+            };
           }>(`/governance/leaves?date=${encodeURIComponent(leaveDate)}`),
           apiRequest<{
             success: boolean;
@@ -271,6 +323,11 @@ export default function GovernancePage() {
         setUncovered(covRes.data.uncovered_floor_leaves || lvRes.data.uncovered_floor_leaves || []);
         setOverrides(covRes.data.overrides || []);
         setFloorIncharges(covRes.data.floor_incharges || []);
+        setUncoveredStaffLeaves(lvRes.data.uncovered_staff_leaves || []);
+        setUncoveredTeacherSlots(lvRes.data.uncovered_teacher_slots || []);
+        setCoveredTeacherSlots(lvRes.data.covered_teacher_slots || []);
+        setStaffOverrides(lvRes.data.staff_overrides || []);
+        setStaffUsers(lvRes.data.staff_users || []);
       } else if (tab === "compliance") {
         const res = await apiRequest<{ success: boolean; data: ComplianceLogItem[] }>(
           "/governance/scheduler-compliance"
@@ -400,11 +457,31 @@ export default function GovernancePage() {
   async function handleStoreLeave(e: React.FormEvent) {
     e.preventDefault();
     setBanner(null);
+    const selectedUserId = leaveKind === "FLOOR" ? leaveFloorUserId : leaveStaffUserId;
+    if (leaveKind === "FACULTY" && !leaveFacultyId) {
+      setBanner({ type: "err", text: "Select a teacher/faculty first." });
+      return;
+    }
+    if (leaveKind !== "FACULTY" && !selectedUserId) {
+      setBanner({ type: "err", text: "Select a staff member first." });
+      return;
+    }
     try {
+      const baseScope: Record<string, unknown> = {
+        from_date: leaveDate,
+        to_date: leaveToDate && leaveToDate >= leaveDate ? leaveToDate : leaveDate,
+        leave_type: leaveType,
+        leave_scope: leaveScope,
+        reason: leaveReason || null,
+      };
+      if (leaveScope === "CUSTOM_WINDOW") {
+        baseScope.start_time = leaveStartTime;
+        baseScope.end_time = leaveEndTime;
+      }
       const payload =
         leaveKind === "FACULTY"
-          ? { faculty_id: leaveFacultyId, leave_date: leaveDate, leave_type: leaveType, reason: leaveReason || null }
-          : { user_id: leaveFloorUserId, leave_date: leaveDate, leave_type: leaveType, reason: leaveReason || null };
+          ? { ...baseScope, faculty_id: leaveFacultyId }
+          : { ...baseScope, user_id: selectedUserId };
       const res = await apiRequest<{ message?: string }>("/governance/leaves", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -414,6 +491,90 @@ export default function GovernancePage() {
       await loadActiveTab();
     } catch (err) {
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to mark leave." });
+    }
+  }
+
+  async function handleLeaveStatus(leaveId: number, status: "APPROVED" | "REJECTED" | "CANCELLED") {
+    let decisionNote: string | null = null;
+    if (status === "REJECTED") {
+      const note = window.prompt("Optional note for rejecting this leave request:", "");
+      if (note === null) return;
+      decisionNote = note.trim() || null;
+    }
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/leaves/${leaveId}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status, decision_note: decisionNote }),
+      });
+      setBanner({ type: "ok", text: res.message || `Leave marked ${status}.` });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to update leave status." });
+    }
+  }
+
+  async function handleAssignSlotSubstitute(slot: UncoveredTeacherSlotItem, substituteIdOverride?: number | null, allowClash = false) {
+    const chosenId = substituteIdOverride !== undefined ? substituteIdOverride : (slotSubMap[slot.slot_id] ?? null);
+    if (chosenId === 0) {
+      setBanner({ type: "err", text: "Select a substitute teacher first." });
+      return;
+    }
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/ocs/slots/${slot.slot_id}/assign-substitute`, {
+        method: "POST",
+        body: JSON.stringify({ substitute_faculty_id: chosenId, allow_clash: allowClash }),
+      });
+      setBanner({ type: "ok", text: res.message || "Substitute assignment updated." });
+      await loadActiveTab();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && !allowClash) {
+        if (window.confirm(`${err.message}\n\nAssign anyway and log clash?`)) {
+          await handleAssignSlotSubstitute(slot, chosenId, true);
+        }
+        return;
+      }
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to assign substitute." });
+    }
+  }
+
+  async function handleAssignStaffCoverage(item: UncoveredStaffLeaveItem) {
+    const replacementId = staffReplMap[item.user_id];
+    if (!replacementId || !item.campus_id) {
+      setBanner({ type: "err", text: "Select a covering backup user first." });
+      return;
+    }
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/staff-coverage", {
+        method: "POST",
+        body: JSON.stringify({
+          coverage_date: item.leave_date,
+          role_type: item.coverage_role_type,
+          campus_id: item.campus_id,
+          building_id: item.building_id || null,
+          original_user_id: item.user_id,
+          replacement_user_id: replacementId,
+        }),
+      });
+      setBanner({ type: "ok", text: res.message || "Staff coverage assigned." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to assign staff coverage." });
+    }
+  }
+
+  async function handleDeactivateStaffCoverage(overrideId: number) {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/staff-coverage/${overrideId}/deactivate`, {
+        method: "POST",
+      });
+      setBanner({ type: "ok", text: res.message || "Staff coverage deactivated." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to deactivate coverage." });
     }
   }
 
@@ -907,15 +1068,36 @@ export default function GovernancePage() {
         {tab === "leaves" && canAccessLeaves && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#010440]">
-                <span>Date:</span>
-                <input
-                  type="date"
-                  value={leaveDate}
-                  onChange={(e) => setLeaveDate(e.target.value)}
-                  className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                />
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#010440]">
+                  <span>Date:</span>
+                  <input
+                    type="date"
+                    value={leaveDate}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setLeaveDate(next);
+                      setLeaveToDate((prev) => (prev === leaveDate || prev < next ? next : prev));
+                    }}
+                    className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                  />
+                </label>
+                {leaves.filter((l) => l.status === "PENDING").length > 0 && (
+                  <span className="px-2 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold">
+                    {leaves.filter((l) => l.status === "PENDING").length} Pending Request(s)
+                  </span>
+                )}
+                {uncoveredTeacherSlots.length > 0 && (
+                  <span className="px-2 py-1 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-semibold">
+                    {uncoveredTeacherSlots.length} Slot(s) Need Sub
+                  </span>
+                )}
+                {(uncovered.length > 0 || uncoveredStaffLeaves.length > 0) && (
+                  <span className="px-2 py-1 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-semibold">
+                    {uncovered.length + uncoveredStaffLeaves.length} Staff Cover Needed
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => void handleFlagUncovered()}
@@ -925,6 +1107,138 @@ export default function GovernancePage() {
                 Check &amp; Alert Uncovered Floors
               </button>
             </div>
+
+            {leaves.some((l) => l.status === "PENDING") && (
+              <div className="card-clean rounded-md border-amber-300 bg-amber-50/70 p-4 space-y-2.5 text-xs">
+                <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 text-amber-700" />
+                  Pending Staff Leave Request(s) — Review Required
+                </div>
+                {leaves
+                  .filter((l) => l.status === "PENDING")
+                  .map((l) => (
+                    <div
+                      key={`pending-${l.id}`}
+                      className="p-2.5 rounded-[4px] bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#010440]">
+                          {l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}
+                        </span>{" "}
+                        <span className="text-[11px] text-slate-600">
+                          ({l.role_snapshot || l.user_role || "TEACHER"}) · {l.leave_type} ·{" "}
+                          {l.scope_label || l.leave_scope || "Full Day"}
+                          {l.start_time && l.end_time ? ` (${l.start_time}–${l.end_time})` : ""}
+                        </span>
+                        {l.reason && <div className="text-[11px] text-slate-600 mt-0.5">Reason: {l.reason}</div>}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleLeaveStatus(l.id, "APPROVED")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] text-[#010440] font-semibold"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleLeaveStatus(l.id, "REJECTED")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 font-semibold"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            {(uncoveredTeacherSlots.length > 0 || coveredTeacherSlots.length > 0) && (
+              <div className="card-clean rounded-md border-amber-300 bg-white overflow-hidden text-xs">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Teacher Leave Slot Substitutions ({uncoveredTeacherSlots.length} Uncovered ·{" "}
+                    {coveredTeacherSlots.length} Covered)
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {uncoveredTeacherSlots.map((slot) => (
+                    <div
+                      key={`uncov-slot-${slot.slot_id}`}
+                      className="p-3 bg-rose-50/40 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#010440]">
+                          <span className="font-mono">{slot.time_key}</span> · {slot.faculty_code} —{" "}
+                          {slot.faculty_name}{" "}
+                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                            ON LEAVE ({slot.leave_type})
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600 mt-0.5">
+                          {slot.campus_code} · {slot.building_code || "Bldg"} · Room {slot.room_no} ·{" "}
+                          {slot.batch_display}
+                          {slot.subject ? ` · ${slot.subject}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={slotSubMap[slot.slot_id] || 0}
+                          onChange={(e) =>
+                            setSlotSubMap((prev) => ({ ...prev, [slot.slot_id]: Number(e.target.value) }))
+                          }
+                          className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white min-w-[190px]"
+                        >
+                          <option value={0}>Select substitute teacher...</option>
+                          {(meta?.faculty || [])
+                            .filter((f) => f.id !== slot.faculty_id)
+                            .map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.faculty_code} — {f.name}
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void handleAssignSlotSubstitute(slot)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] text-white font-semibold"
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          Assign Sub
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {coveredTeacherSlots.map((slot) => (
+                    <div
+                      key={`cov-slot-${slot.slot_id}`}
+                      className="p-3 bg-[#99A637]/10 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#010440]">
+                          <span className="font-mono">{slot.time_key}</span> · {slot.faculty_code} (On Leave) →{" "}
+                          <span className="text-[#3B4FBF]">
+                            Covered by {slot.substitute_faculty_code} — {slot.substitute_faculty_name}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {slot.campus_code} · Room {slot.room_no} · {slot.batch_display}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleAssignSlotSubstitute(slot, null)}
+                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-700 text-[11px] font-semibold"
+                      >
+                        Clear Sub
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {uncovered.length > 0 && (
               <div className="card-clean rounded-md border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
@@ -975,20 +1289,72 @@ export default function GovernancePage() {
               </div>
             )}
 
+            {uncoveredStaffLeaves.length > 0 && (
+              <div className="card-clean rounded-md border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
+                <div className="font-bold text-rose-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" />
+                  Uncovered Scheduler / Building Incharge Leave(s) — Backup Delegation
+                </div>
+                {uncoveredStaffLeaves.map((item) => (
+                  <div
+                    key={`staff-uncov-${item.leave_id}`}
+                    className="p-2.5 rounded-[4px] bg-white border border-rose-200 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <strong>{item.user_name}</strong> ({item.role_label} · {item.campus_code || "Wing"}
+                      {item.building_code ? ` · ${item.building_code}` : ""}) on {item.leave_type} on{" "}
+                      <span className="font-mono">{item.leave_date}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={staffReplMap[item.user_id] || 0}
+                        onChange={(e) =>
+                          setStaffReplMap((prev) => ({ ...prev, [item.user_id]: Number(e.target.value) }))
+                        }
+                        className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value={0}>Select backup staff...</option>
+                        {staffUsers
+                          .filter(
+                            (su) =>
+                              su.id !== item.user_id &&
+                              (su.role === "SCHEDULER" || su.role === "BUILDING_INCHARGE")
+                          )
+                          .map((su) => (
+                            <option key={su.id} value={su.id}>
+                              {su.name} ({su.role_label} · {su.campus_code || "Wing"})
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void handleAssignStaffCoverage(item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] text-white font-semibold"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Delegate Cover
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             <form onSubmit={handleStoreLeave} className="card-clean rounded-md bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                Mark Approved Leave (Blocks OCS Assignment &amp; Shifts DSP)
+                Mark Approved Leave (Teachers, Floor Persons, Schedulers &amp; Building Incharges)
               </div>
-              <div className="p-4 grid grid-cols-1 md:grid-cols-5 gap-2.5 text-xs items-end">
+              <div className="p-4 grid grid-cols-1 md:grid-cols-6 gap-2.5 text-xs items-end">
                 <label className="space-y-1">
                   <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Staff Type</span>
                   <select
                     value={leaveKind}
-                    onChange={(e) => setLeaveKind(e.target.value as "FACULTY" | "FLOOR")}
+                    onChange={(e) => setLeaveKind(e.target.value as "FACULTY" | "FLOOR" | "STAFF")}
                     className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
                   >
                     <option value="FACULTY">Teacher / Faculty</option>
                     <option value="FLOOR">Floor Incharge</option>
+                    <option value="STAFF">Scheduler / Building Incharge</option>
                   </select>
                 </label>
 
@@ -1009,7 +1375,7 @@ export default function GovernancePage() {
                       ))}
                     </select>
                   </label>
-                ) : (
+                ) : leaveKind === "FLOOR" ? (
                   <label className="space-y-1 md:col-span-2">
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Floor Incharge</span>
                     <select
@@ -1026,7 +1392,53 @@ export default function GovernancePage() {
                       ))}
                     </select>
                   </label>
+                ) : (
+                  <label className="space-y-1 md:col-span-2">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Scheduler / Building Incharge
+                    </span>
+                    <select
+                      required
+                      value={leaveStaffUserId}
+                      onChange={(e) => setLeaveStaffUserId(Number(e.target.value))}
+                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                    >
+                      <option value={0}>Select scheduler / BI...</option>
+                      {staffUsers
+                        .filter((su) => su.role === "SCHEDULER" || su.role === "BUILDING_INCHARGE")
+                        .map((su) => (
+                          <option key={su.id} value={su.id}>
+                            {su.name} ({su.role_label} · {su.building_code || su.campus_code || "Wing"})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
                 )}
+
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Date</span>
+                  <input
+                    type="date"
+                    min={leaveDate}
+                    value={leaveToDate}
+                    onChange={(e) => setLeaveToDate(e.target.value)}
+                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Scope</span>
+                  <select
+                    value={leaveScope}
+                    onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
+                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  >
+                    <option value="FULL_DAY">Full Day</option>
+                    <option value="HALF_FIRST">1st Half (till 13:30)</option>
+                    <option value="HALF_SECOND">2nd Half (from 13:30)</option>
+                    <option value="CUSTOM_WINDOW">Custom Time Window</option>
+                  </select>
+                </label>
 
                 <label className="space-y-1">
                   <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Type</span>
@@ -1040,8 +1452,44 @@ export default function GovernancePage() {
                     <option value="SL">SL</option>
                     <option value="EL">EL</option>
                     <option value="LWP">LWP</option>
+                    <option value="OTHER">Other</option>
                   </select>
                 </label>
+
+                {leaveScope === "CUSTOM_WINDOW" && (
+                  <>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">From Time</span>
+                      <input
+                        type="time"
+                        required
+                        value={leaveStartTime}
+                        onChange={(e) => setLeaveStartTime(e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Time</span>
+                      <input
+                        type="time"
+                        required
+                        value={leaveEndTime}
+                        onChange={(e) => setLeaveEndTime(e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                      />
+                    </label>
+                  </>
+                )}
+
+                <input
+                  type="text"
+                  value={leaveReason}
+                  onChange={(e) => setLeaveReason(e.target.value)}
+                  placeholder="Optional reason / HRMS reference"
+                  className={`${
+                    leaveScope === "CUSTOM_WINDOW" ? "md:col-span-3" : "md:col-span-5"
+                  } px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white`}
+                />
 
                 <button
                   type="submit"
@@ -1049,14 +1497,6 @@ export default function GovernancePage() {
                 >
                   Record Leave
                 </button>
-
-                <input
-                  type="text"
-                  value={leaveReason}
-                  onChange={(e) => setLeaveReason(e.target.value)}
-                  placeholder="Optional reason / HRMS reference"
-                  className="md:col-span-5 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                />
               </div>
             </form>
 
@@ -1067,17 +1507,67 @@ export default function GovernancePage() {
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
                   {leaves.map((l) => (
-                    <div key={l.id} className="p-3 flex items-center justify-between gap-2">
+                    <div key={l.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <div className="font-semibold text-[#010440]">
-                          {l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}
+                        <div className="font-semibold text-[#010440] flex flex-wrap items-center gap-1.5">
+                          <span>{l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}</span>
+                          {l.role_snapshot && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                              {l.role_snapshot}
+                            </span>
+                          )}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              l.status === "APPROVED"
+                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                : l.status === "PENDING"
+                                ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {l.status}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          {l.leave_type} · {l.status} · {l.campus_code || ""}
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {l.leave_type} · {l.scope_label || l.leave_scope || "Full Day"}
+                          {l.start_time && l.end_time ? ` (${l.start_time}–${l.end_time})` : ""} ·{" "}
+                          {l.campus_code || ""}
                           {l.replacement_user_name ? ` · Covered by ${l.replacement_user_name}` : ""}
+                          {(l.affected_slots_count ?? 0) > 0
+                            ? ` · ${l.affected_slots_count} slot(s) (${l.uncovered_slots_count ?? 0} uncovered)`
+                            : ""}
                         </div>
                       </div>
-                      <span className="font-mono text-[11px] text-slate-500">{l.source}</span>
+                      <div className="flex items-center gap-1.5">
+                        {l.status === "PENDING" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleLeaveStatus(l.id, "APPROVED")}
+                              className="px-2 py-0.5 rounded-[4px] bg-[#99A637] text-[#010440] text-[10px] font-bold"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleLeaveStatus(l.id, "REJECTED")}
+                              className="px-2 py-0.5 rounded-[4px] bg-rose-100 text-rose-800 text-[10px] font-bold"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {l.status === "APPROVED" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleLeaveStatus(l.id, "CANCELLED")}
+                            className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-white text-slate-600 text-[10px] font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                        <span className="font-mono text-[10px] text-slate-400">{l.source}</span>
+                      </div>
                     </div>
                   ))}
                   {leaves.length === 0 && (
@@ -1086,24 +1576,61 @@ export default function GovernancePage() {
                 </div>
               </div>
 
-              <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                  Active Floor Replacements ({overrides.length})
+              <div className="space-y-4">
+                <div className="card-clean rounded-md bg-white overflow-hidden">
+                  <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                    Active Floor Replacements ({overrides.length})
+                  </div>
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {overrides.map((ov) => (
+                      <div key={ov.id} className="p-3">
+                        <div className="font-semibold text-[#010440]">
+                          {ov.replacement_floor_user_name} covering {ov.building_code} ({ov.floor_label})
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          For {ov.original_floor_user_name} · Assigned by {ov.assigned_by_name}
+                        </div>
+                      </div>
+                    ))}
+                    {overrides.length === 0 && (
+                      <div className="p-4 text-center text-slate-500">
+                        No floor overrides active for {leaveDate}.
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="divide-y divide-slate-100 text-xs">
-                  {overrides.map((ov) => (
-                    <div key={ov.id} className="p-3">
-                      <div className="font-semibold text-[#010440]">
-                        {ov.replacement_floor_user_name} covering {ov.building_code} ({ov.floor_label})
+
+                <div className="card-clean rounded-md bg-white overflow-hidden">
+                  <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                    Active Scheduler / Building Cover Delegations ({staffOverrides.length})
+                  </div>
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {staffOverrides.map((ov) => (
+                      <div key={`staff-ov-${ov.id}`} className="p-3 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-[#010440]">
+                            {ov.replacement_user_name} covering {ov.campus_code}
+                            {ov.building_code ? ` · ${ov.building_code}` : ""} ({ov.role_type})
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            For {ov.original_user_name} · By {ov.assigned_by_name}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeactivateStaffCoverage(ov.id)}
+                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-700 text-[10px] font-semibold"
+                        >
+                          Revoke
+                        </button>
                       </div>
-                      <div className="text-[11px] text-slate-500">
-                        For {ov.original_floor_user_name} · Assigned by {ov.assigned_by_name}
+                    ))}
+                    {staffOverrides.length === 0 && (
+                      <div className="p-4 text-center text-slate-500">
+                        No scheduler / building cover active for {leaveDate}.
                       </div>
-                    </div>
-                  ))}
-                  {overrides.length === 0 && (
-                    <div className="p-6 text-center text-slate-500">No coverage overrides active for {leaveDate}.</div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

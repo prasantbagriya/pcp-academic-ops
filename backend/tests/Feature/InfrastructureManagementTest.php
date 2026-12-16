@@ -41,6 +41,33 @@ final class InfrastructureManagementTest extends TestCase
         $this->parcJee = OcsDivision::query()->where('code', 'PARC_JEE')->firstOrFail();
     }
 
+    /**
+     * @return array{otp_challenge_id: string, action_otp: string}
+     */
+    private function issueActionOtp(string $actionType, string $entityType, int $entityId, ?User $actor = null): array
+    {
+        config([
+            'services.firebase.web_api_key' => '',
+            'services.firebase.project_id' => '',
+        ]);
+
+        if ($actor && strlen(preg_replace('/\D+/', '', (string) $actor->phone)) < 10) {
+            $actor->phone = '9829011223';
+            $actor->save();
+        }
+
+        $res = $this->postJson('/api/v1/admin/action-otp/challenge', [
+            'action_type' => $actionType,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+        ])->assertOk();
+
+        return [
+            'otp_challenge_id' => (string) $res->json('data.challenge_id'),
+            'action_otp' => (string) $res->json('data.debug_otp'),
+        ];
+    }
+
     public function test_admin_can_crud_buildings_and_rooms_with_explicit_floors(): void
     {
         Sanctum::actingAs($this->admin);
@@ -79,7 +106,10 @@ final class InfrastructureManagementTest extends TestCase
         $roomId = (int) $createRoom->json('data.room.id');
 
         // Deleting Building while room exists archives cleanly instead of cascade-deleting the room
-        $this->deleteJson("/api/v1/ocs/buildings/{$bldId}")
+        $this->deleteJson(
+            "/api/v1/ocs/buildings/{$bldId}",
+            $this->issueActionOtp('DELETE', 'BUILDING', $bldId, $this->admin),
+        )
             ->assertOk()
             ->assertJsonPath('archived', true);
         $this->assertFalse((bool) Building::query()->findOrFail($bldId)->is_active);
@@ -103,11 +133,17 @@ final class InfrastructureManagementTest extends TestCase
             ->assertJsonPath('data.room.floor_number', 0);
 
         // Delete empty room, then delete empty building
-        $this->deleteJson("/api/v1/ocs/rooms/{$roomId}")
+        $this->deleteJson(
+            "/api/v1/ocs/rooms/{$roomId}",
+            $this->issueActionOtp('DELETE', 'ROOM', $roomId, $this->admin),
+        )
             ->assertOk()
             ->assertJsonPath('archived', false);
 
-        $this->deleteJson("/api/v1/ocs/buildings/{$bldId}")
+        $this->deleteJson(
+            "/api/v1/ocs/buildings/{$bldId}",
+            $this->issueActionOtp('DELETE', 'BUILDING', $bldId, $this->admin),
+        )
             ->assertOk();
     }
 
@@ -144,7 +180,10 @@ final class InfrastructureManagementTest extends TestCase
             'status' => 'DRAFT',
         ]);
 
-        $this->deleteJson("/api/v1/ocs/rooms/{$room->id}")
+        $this->deleteJson(
+            "/api/v1/ocs/rooms/{$room->id}",
+            $this->issueActionOtp('DELETE', 'ROOM', $room->id, $this->admin),
+        )
             ->assertOk()
             ->assertJsonPath('archived', true);
 
@@ -244,7 +283,10 @@ final class InfrastructureManagementTest extends TestCase
         $divId = (int) $divRes->json('data.division.id');
 
         // Deleting Campus while Division belongs to it archives Campus cleanly without dropping Division
-        $this->deleteJson("/api/v1/ocs/campuses/{$campusId}")
+        $this->deleteJson(
+            "/api/v1/ocs/campuses/{$campusId}",
+            $this->issueActionOtp('DELETE', 'CAMPUS', $campusId, $this->admin),
+        )
             ->assertOk()
             ->assertJsonPath('archived', true);
         $this->assertFalse((bool) Campus::query()->findOrFail($campusId)->is_active);
@@ -271,9 +313,10 @@ final class InfrastructureManagementTest extends TestCase
             ->assertJsonCount(1, 'data.divisions');
 
         // Deactivating division & campus hides them from bootstrap active list while keeping in setup index
-        $this->putJson("/api/v1/ocs/divisions/{$divId}", [
-            'is_active' => false,
-        ])->assertOk()
+        $this->putJson(
+            "/api/v1/ocs/divisions/{$divId}",
+            ['is_active' => false] + $this->issueActionOtp('DEACTIVATE', 'DIVISION', $divId, $this->admin),
+        )->assertOk()
             ->assertJsonPath('data.division.is_active', false);
 
         $divBootCodes = collect($this->getJson('/api/v1/meta/bootstrap')->json('data.ocs_divisions'))
@@ -281,9 +324,10 @@ final class InfrastructureManagementTest extends TestCase
             ->all();
         $this->assertNotContains('KOTA_FDN', $divBootCodes);
 
-        $this->putJson("/api/v1/ocs/campuses/{$campusId}", [
-            'is_active' => false,
-        ])->assertOk()
+        $this->putJson(
+            "/api/v1/ocs/campuses/{$campusId}",
+            ['is_active' => false] + $this->issueActionOtp('DEACTIVATE', 'CAMPUS', $campusId, $this->admin),
+        )->assertOk()
             ->assertJsonPath('data.campus.is_active', false);
 
         $bootCodes = collect($this->getJson('/api/v1/meta/bootstrap')->json('data.campuses'))
@@ -292,8 +336,14 @@ final class InfrastructureManagementTest extends TestCase
         $this->assertNotContains('KOTA', $bootCodes);
 
         // Clean delete: delete empty division first, then empty campus
-        $this->deleteJson("/api/v1/ocs/divisions/{$divId}")->assertOk()->assertJsonPath('archived', false);
-        $this->deleteJson("/api/v1/ocs/campuses/{$campusId}")->assertOk()->assertJsonPath('archived', false);
+        $this->deleteJson(
+            "/api/v1/ocs/divisions/{$divId}",
+            $this->issueActionOtp('DELETE', 'DIVISION', $divId, $this->admin),
+        )->assertOk()->assertJsonPath('archived', false);
+        $this->deleteJson(
+            "/api/v1/ocs/campuses/{$campusId}",
+            $this->issueActionOtp('DELETE', 'CAMPUS', $campusId, $this->admin),
+        )->assertOk()->assertJsonPath('archived', false);
     }
 
     public function test_deleting_slot_with_historical_monitoring_or_eod_logs_is_blocked(): void

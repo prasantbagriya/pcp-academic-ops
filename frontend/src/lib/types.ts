@@ -155,6 +155,7 @@ export interface AuthUser {
   assigned_floor?: string | null;
   visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
   visible_campus_ids?: number[];
+  covering_campus_ids?: number[];
   faculty: {
     id: number;
     emp_code: string | null;
@@ -291,6 +292,14 @@ export interface ClashDetails {
     overlap_minutes: number;
   }>;
   room_break_warnings?: Array<RoomBreakSlotItem & { overlap_minutes?: number }>;
+  on_leave?: boolean;
+  leave_details?: {
+    leave_id: number;
+    leave_date: string;
+    leave_type: string;
+    leave_scope: string;
+    reason?: string | null;
+  } | null;
 }
 
 export interface RoomBreakSlotItem {
@@ -358,6 +367,10 @@ export interface OcsSlotItem {
   has_room_clash: boolean;
   has_batch_clash?: boolean;
   clash_details: ClashDetails | null;
+  faculty_on_leave?: boolean;
+  leave_type?: string | null;
+  leave_scope?: string | null;
+  coverage_status?: "ON_SCHEDULE" | "NEEDS_SUBSTITUTE" | "COVERED" | string;
 }
 
 export interface DprTaskItem {
@@ -377,9 +390,19 @@ export interface DprTaskItem {
   short_class_label: string | null;
   subject: string | null;
   topic_name?: string | null;
+  faculty_id?: number | null;
+  faculty_code?: string | null;
+  faculty_name?: string | null;
   substitute_faculty_id?: number | null;
   substitute_faculty_code?: string | null;
   substitute_faculty_name?: string | null;
+  faculty_on_leave?: boolean;
+  leave_type?: string | null;
+  leave_scope?: string | null;
+  coverage_status?: "ON_SCHEDULE" | "NEEDS_SUBSTITUTE" | "COVERED" | string;
+  is_substitute_duty?: boolean;
+  covering_for_code?: string | null;
+  covering_for_name?: string | null;
   is_self_study?: boolean;
   task_type: TaskType;
   task_label?: string;
@@ -728,6 +751,7 @@ export interface ManagedUserItem {
   assigned_floor?: string | null;
   visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
   visible_campus_ids?: number[];
+  covering_campus_ids?: number[];
   faculty: {
     id: number;
     faculty_code: string;
@@ -775,6 +799,8 @@ export interface ReportsOverviewData {
     late_arrivals_count?: number;
     avg_late_minutes?: number;
     substitute_classes_count?: number;
+    staff_leaves_count?: number;
+    uncovered_leaves_count?: number;
   };
   visual_series: {
     task_type_breakdown: Array<{
@@ -865,7 +891,12 @@ export interface ReportsOverviewData {
       clash_count: number;
       open_resolutions: number;
       notices_count: number;
-      compliance_status: "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT";
+      compliance_status: "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT" | "ON_LEAVE" | string;
+      approved_leave_days?: number;
+      leave_dates_summary?: string | null;
+      substituted_out_count?: number;
+      covered_in_count?: number;
+      covered_in_hours?: number;
     }>;
     daily_attendance: Array<{
       task_id: number;
@@ -884,6 +915,10 @@ export interface ReportsOverviewData {
       scheduled_minutes: number;
       credited_minutes: number;
       has_clash: boolean;
+      faculty_on_leave?: boolean;
+      leave_type?: string | null;
+      coverage_note?: string | null;
+      is_substitute_duty?: boolean;
     }>;
     weekly_summary: ReportsOverviewData["visual_series"]["weekly_trend"];
     monthly_summary: PeriodSummaryRow[];
@@ -1032,6 +1067,7 @@ export interface ReportsOverviewData {
       outcome_note: string;
     }>;
     wing_break_analysis?: WingBreakAnalysisPayload;
+    staff_leave_ledger?: StaffLeaveLedgerRow[];
   };
   punctuality_governance?: PunctualityGovernancePayload | null;
   campuses: Campus[];
@@ -1306,6 +1342,8 @@ export interface FloorAccountabilityKpis {
   rejected_objections_count: number;
   compliance_rate_pct: number;
   accuracy_rate_pct: number;
+  approved_leave_days?: number;
+  coverage_days_count?: number;
 }
 
 export interface FloorInchargeBadge {
@@ -1342,6 +1380,10 @@ export interface FloorBuildingOversightPayload {
     delayed_room_join_minutes?: number;
     resolutions_count: number;
     timing_objections_count: number;
+    on_leave?: boolean;
+    leave_type?: string | null;
+    covered_by_name?: string | null;
+    covering_for_names?: string | null;
   }>;
   floor_default_events?: FloorDefaultEventItem[];
   floor_warnings?: FloorInchargeWarningItem[];
@@ -1464,4 +1506,121 @@ export interface OcsDivisionManagedItem {
   sort_order: number;
   batches_count?: number;
   slots_count?: number;
+}
+
+export type LeaveScopeType = "FULL_DAY" | "HALF_FIRST" | "HALF_SECOND" | "CUSTOM_WINDOW";
+
+export interface ActiveLeaveBanner {
+  id: number;
+  leave_date: string;
+  leave_type: string;
+  leave_scope: LeaveScopeType | string;
+  scope_label: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  status: string;
+  source?: string;
+  reason?: string | null;
+  decision_note?: string | null;
+  replacement_user_name?: string | null;
+  approved_by_name?: string | null;
+}
+
+export interface UncoveredTeacherSlotItem {
+  slot_id: number;
+  ocs_division_id: number | null;
+  ocs_division_code: string | null;
+  campus_id: number;
+  campus_code: string | null;
+  building_id: number;
+  building_code: string | null;
+  room_id: number | null;
+  room_no: string;
+  start_time: string;
+  end_time: string;
+  time_key: string;
+  subject: string | null;
+  batch_display: string;
+  task_type: string;
+  task_label: string;
+  faculty_id: number;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  leave_id: number;
+  leave_type: string;
+  leave_scope: string;
+  substitute_faculty_id: number | null;
+  substitute_faculty_code: string | null;
+  substitute_faculty_name: string | null;
+  needs_substitute: boolean;
+}
+
+export interface UncoveredStaffLeaveItem {
+  leave_id: number;
+  leave_date: string;
+  leave_type: string;
+  user_id: number;
+  user_name: string;
+  user_role: string;
+  role_label: string;
+  coverage_role_type: "OCS_SCHEDULER" | "BUILDING_INCHARGE" | string;
+  campus_id: number | null;
+  campus_code: string | null;
+  building_id: number | null;
+  building_code: string | null;
+}
+
+export interface StaffCoverageOverrideItem {
+  id: number;
+  coverage_date: string;
+  role_type: "OCS_SCHEDULER" | "BUILDING_INCHARGE" | string;
+  campus_id: number | null;
+  campus_code: string | null;
+  building_id: number | null;
+  building_code: string | null;
+  original_user_id: number;
+  original_user_name: string | null;
+  original_user_role?: string | null;
+  replacement_user_id: number;
+  replacement_user_name: string | null;
+  assigned_by_name?: string | null;
+  reason?: string | null;
+}
+
+export interface StaffLeaveLedgerRow {
+  leave_id: number;
+  date: string;
+  person_name: string;
+  person_code?: string | null;
+  role: string;
+  role_label: string;
+  campus_code: string;
+  leave_type: string;
+  leave_scope: string;
+  scope_label: string;
+  status: string;
+  reason?: string | null;
+  affected_count: number;
+  uncovered_count: number;
+  replacement_summary: string;
+  coverage_status: "COVERED" | "PARTIAL" | "UNCOVERED" | "N/A" | string;
+  approved_by_name?: string | null;
+}
+
+export interface OcsMatrixLeaveAlerts {
+  uncovered_teacher_slots: UncoveredTeacherSlotItem[];
+  covered_teacher_slots: UncoveredTeacherSlotItem[];
+  teachers_on_leave_count: number;
+  uncovered_floor_leaves: Array<{
+    leave_id: number;
+    leave_date: string;
+    floor_user_id: number;
+    floor_user_name: string;
+    campus_code?: string | null;
+    building_id?: number | null;
+    building_code?: string | null;
+    assigned_floor: string;
+  }>;
+  uncovered_staff_leaves: UncoveredStaffLeaveItem[];
+  covering_campus_ids: number[];
 }
