@@ -192,11 +192,12 @@ final class FacultyDprController extends Controller
             ];
         };
 
-        $faculty->loadMissing(['homeCampus', 'campusAssignments.campus', 'user:id,date_of_birth']);
+        $faculty->loadMissing(['homeCampus', 'campusAssignments.campus', 'user']);
         $dob = $faculty->date_of_birth ?? $faculty->user?->date_of_birth;
         $todayMd = substr($todayIst, 5, 5);
         $dateMd = substr($date, 5, 5);
         $facultyPayload = $faculty->toArray();
+        unset($facultyPayload['user']);
         $facultyPayload['is_birthday_today'] = $dob !== null && $dob->format('m-d') === $todayMd;
         $facultyPayload['is_birthday_on_date'] = $dob !== null && $dob->format('m-d') === $dateMd;
         $facultyPayload['birth_day_label'] = $dob?->format('d M');

@@ -574,4 +574,20 @@ final class WingIsolationAndProfileScopeTest extends TestCase
             ->assertOk();
         $this->assertStringStartsWith('%PDF-', (string) $pdf->getContent());
     }
+
+    public function test_faculty_dpr_endpoint_succeeds_for_user_linked_faculty_with_birthday_flags(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 16, 10, 0, 0, 'Asia/Kolkata'));
+        $this->teacherUser->forceFill(['date_of_birth' => '1990-12-16'])->save();
+
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+        $res = $this->getJson("/api/v1/faculty/{$this->centralTeacher->id}/dpr?date=2026-12-16")
+            ->assertOk()
+            ->assertJsonPath('data.faculty.is_birthday_today', true)
+            ->assertJsonPath('data.faculty.is_birthday_on_date', true)
+            ->assertJsonPath('data.faculty.birth_day_label', '16 Dec')
+            ->assertJsonPath('data.profile.role', UserRole::TEACHER->value);
+
+        $this->assertArrayNotHasKey('user', $res->json('data.faculty'));
+    }
 }
