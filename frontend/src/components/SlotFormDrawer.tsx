@@ -202,7 +202,7 @@ export function SlotFormDrawer(props: SlotFormDrawerProps) {
       onClose={onClose}
       title={editingSlot ? `Edit Slot #${editingSlot.id}` : "Add Slot"}
       subtitle={activeDiv ? `${activeDiv.name} · ${scheduleDate}` : scheduleDate}
-      widthClass="max-w-md"
+      widthClass="max-w-2xl"
     >
       {open && meta && (
         <SlotFormDrawerInner key={resetKey} {...props} meta={meta} />
