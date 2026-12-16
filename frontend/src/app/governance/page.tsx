@@ -1,0 +1,1216 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  BookOpen,
+  Cake,
+  CalendarOff,
+  CheckCircle2,
+  ClipboardCheck,
+  Plus,
+  RefreshCw,
+  Scale,
+  ShieldAlert,
+  UserCheck,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { LoadingState } from "@/components/LoadingState";
+import { ApiError, apiRequest } from "@/lib/api";
+import { getTodayIstYmd } from "@/lib/dateIst";
+import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
+import type { BootstrapData, PenaltyEntryItem } from "@/lib/types";
+
+interface DspPlanItem {
+  id: number;
+  campus_id: number;
+  campus_code?: string;
+  batch_display: string;
+  subject: string;
+  title: string;
+  start_date: string;
+  total_lectures: number;
+  status: string;
+  uploaded_by_name?: string | null;
+}
+
+interface DspAdherenceItem {
+  id: number;
+  campus_code?: string;
+  batch_display: string;
+  subject: string;
+  title: string;
+  total_lectures: number;
+  expected_lecture_no: number;
+  completed_lecture_no: number;
+  leave_shifted_days: number;
+  lag_lectures: number;
+  status: string;
+}
+
+interface PenaltyRuleItem {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  default_points: number;
+  is_automated: boolean;
+  is_active: boolean;
+}
+
+interface MonthlyLedgerItem {
+  id: number;
+  faculty_id: number;
+  faculty_code?: string;
+  faculty_name?: string;
+  campus_code?: string;
+  billing_month: string;
+  opening_carry_forward_points: number;
+  month_fault_points: number;
+  gross_points: number;
+  points_per_half_cl: number;
+  half_cl_units: number;
+  cl_deducted: number;
+  closing_carry_forward_points: number;
+  notice_sent_at?: string | null;
+}
+
+interface LeaveItem {
+  id: number;
+  leave_date: string;
+  leave_type: string;
+  status: string;
+  source: string;
+  reason?: string | null;
+  faculty_id?: number | null;
+  faculty_code?: string | null;
+  faculty_name?: string | null;
+  user_id?: number | null;
+  user_name?: string | null;
+  user_role?: string | null;
+  campus_code?: string | null;
+  building_code?: string | null;
+  assigned_floor?: string | null;
+  replacement_user_name?: string | null;
+}
+
+interface UncoveredFloorItem {
+  leave_id: number;
+  leave_date: string;
+  floor_user_id: number;
+  floor_user_name: string;
+  campus_code?: string | null;
+  building_id?: number | null;
+  building_code?: string | null;
+  assigned_floor: string;
+}
+
+interface FloorCoverageOverrideItem {
+  id: number;
+  coverage_date: string;
+  campus_code?: string | null;
+  building_code?: string | null;
+  floor_label: string;
+  original_floor_user_name?: string | null;
+  replacement_floor_user_name?: string | null;
+  assigned_by_name?: string | null;
+  reason?: string | null;
+}
+
+interface FloorInchargeOption {
+  id: number;
+  name: string;
+  campus_id?: number | null;
+  campus_code?: string | null;
+  building_id?: number | null;
+  building_code?: string | null;
+  assigned_floor: string;
+}
+
+interface ComplianceLogItem {
+  id: number;
+  campus_code?: string;
+  schedule_date: string;
+  cutoff_time: string;
+  event_type: string;
+  actor_name?: string | null;
+  details?: string | null;
+  occurred_at: string;
+}
+
+interface BirthdayItem {
+  id: string;
+  kind: string;
+  name: string;
+  code?: string | null;
+  role: string;
+  campus_code?: string | null;
+  birth_day_label: string;
+  days_away: number;
+  is_today: boolean;
+}
+
+type GovTab = "dsp" | "penalties" | "leaves" | "compliance" | "birthdays";
+
+export default function GovernancePage() {
+  const { user, loading } = useAuthGuard({
+    permissions: [
+      "ocs_scheduler",
+      "building_incharge",
+      "resolutions_approval",
+      "reports_all_faculty",
+      "user_access_management",
+    ],
+  });
+
+  const canManagePenalties = Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD");
+  const canCreateDsp = user ? userHasPermission(user, "ocs_scheduler", "user_access_management") : false;
+  const canAccessLeaves = user
+    ? userHasPermission(user, "ocs_scheduler", "building_incharge", "user_access_management", "reports_all_faculty")
+    : false;
+
+  const [tab, setTab] = useState<GovTab>("dsp");
+  const [meta, setMeta] = useState<BootstrapData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const todayIst = getTodayIstYmd();
+  const [billingMonth, setBillingMonth] = useState(todayIst.slice(0, 7));
+  const [leaveDate, setLeaveDate] = useState(todayIst);
+
+  // DSP state
+  const [dspPlans, setDspPlans] = useState<DspPlanItem[]>([]);
+  const [dspAdherence, setDspAdherence] = useState<DspAdherenceItem[]>([]);
+  const [dspCampusId, setDspCampusId] = useState<number>(0);
+  const [dspBatchDisplay, setDspBatchDisplay] = useState("");
+  const [dspSubject, setDspSubject] = useState("");
+  const [dspTitle, setDspTitle] = useState("");
+  const [dspStartDate, setDspStartDate] = useState(todayIst);
+  const [dspRawText, setDspRawText] = useState("");
+
+  // Penalties state
+  const [penaltyRules, setPenaltyRules] = useState<PenaltyRuleItem[]>([]);
+  const [penaltyEntries, setPenaltyEntries] = useState<PenaltyEntryItem[]>([]);
+  const [monthlyLedgers, setMonthlyLedgers] = useState<MonthlyLedgerItem[]>([]);
+  const [penFacultyId, setPenFacultyId] = useState<number>(0);
+  const [penRuleId, setPenRuleId] = useState<number>(0);
+  const [penQty, setPenQty] = useState("1");
+  const [penDate, setPenDate] = useState(todayIst);
+  const [penReason, setPenReason] = useState("");
+  const [dispatchNotices, setDispatchNotices] = useState(false);
+
+  // Leaves & Coverage state
+  const [leaves, setLeaves] = useState<LeaveItem[]>([]);
+  const [uncovered, setUncovered] = useState<UncoveredFloorItem[]>([]);
+  const [overrides, setOverrides] = useState<FloorCoverageOverrideItem[]>([]);
+  const [floorIncharges, setFloorIncharges] = useState<FloorInchargeOption[]>([]);
+  const [leaveKind, setLeaveKind] = useState<"FACULTY" | "FLOOR">("FACULTY");
+  const [leaveFacultyId, setLeaveFacultyId] = useState<number>(0);
+  const [leaveFloorUserId, setLeaveFloorUserId] = useState<number>(0);
+  const [leaveType, setLeaveType] = useState("CL");
+  const [leaveReason, setLeaveReason] = useState("");
+  const [replMap, setReplMap] = useState<Record<number, number>>({});
+
+  // Compliance & Birthdays
+  const [complianceLogs, setComplianceLogs] = useState<ComplianceLogItem[]>([]);
+  const [birthdays, setBirthdays] = useState<BirthdayItem[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap")
+      .then((res) => {
+        setMeta(res.data);
+        const firstCampus = user.wing_restricted_campus_id || res.data.campuses[0]?.id || 0;
+        setDspCampusId((prev) => prev || firstCampus);
+      })
+      .catch(() => {});
+  }, [user]);
+
+  const loadActiveTab = useCallback(async () => {
+    if (!user) return;
+    setBusy(true);
+    try {
+      if (tab === "dsp") {
+        const res = await apiRequest<{
+          success: boolean;
+          data: { plans: DspPlanItem[]; adherence: DspAdherenceItem[] };
+        }>("/governance/dsp");
+        setDspPlans(res.data.plans || []);
+        setDspAdherence(res.data.adherence || []);
+      } else if (tab === "penalties" && canManagePenalties) {
+        const res = await apiRequest<{
+          success: boolean;
+          data: {
+            rules: PenaltyRuleItem[];
+            entries: PenaltyEntryItem[];
+            monthly_ledgers: MonthlyLedgerItem[];
+          };
+        }>(`/governance/penalties?billing_month=${encodeURIComponent(billingMonth)}`);
+        setPenaltyRules(res.data.rules || []);
+        setPenaltyEntries(res.data.entries || []);
+        setMonthlyLedgers(res.data.monthly_ledgers || []);
+        if (!penRuleId && res.data.rules?.length) {
+          setPenRuleId(res.data.rules[0].id);
+        }
+      } else if (tab === "leaves" && canAccessLeaves) {
+        const [lvRes, covRes] = await Promise.all([
+          apiRequest<{
+            success: boolean;
+            data: { leaves: LeaveItem[]; uncovered_floor_leaves: UncoveredFloorItem[] };
+          }>(`/governance/leaves?date=${encodeURIComponent(leaveDate)}`),
+          apiRequest<{
+            success: boolean;
+            data: {
+              overrides: FloorCoverageOverrideItem[];
+              uncovered_floor_leaves: UncoveredFloorItem[];
+              floor_incharges: FloorInchargeOption[];
+            };
+          }>(`/governance/floor-coverage?date=${encodeURIComponent(leaveDate)}`),
+        ]);
+        setLeaves(lvRes.data.leaves || []);
+        setUncovered(covRes.data.uncovered_floor_leaves || lvRes.data.uncovered_floor_leaves || []);
+        setOverrides(covRes.data.overrides || []);
+        setFloorIncharges(covRes.data.floor_incharges || []);
+      } else if (tab === "compliance") {
+        const res = await apiRequest<{ success: boolean; data: ComplianceLogItem[] }>(
+          "/governance/scheduler-compliance"
+        );
+        setComplianceLogs(res.data || []);
+      } else if (tab === "birthdays") {
+        const res = await apiRequest<{ success: boolean; data: { items: BirthdayItem[] } }>(
+          "/governance/birthdays"
+        );
+        setBirthdays(res.data.items || []);
+      }
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to load governance data.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }, [user, tab, canManagePenalties, canAccessLeaves, billingMonth, leaveDate, penRuleId]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadActiveTab();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, loadActiveTab]);
+
+  async function handleCreateDsp(e: React.FormEvent) {
+    e.preventDefault();
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/dsp", {
+        method: "POST",
+        body: JSON.stringify({
+          campus_id: dspCampusId,
+          batch_display: dspBatchDisplay,
+          subject: dspSubject,
+          title: dspTitle,
+          start_date: dspStartDate,
+          raw_text: dspRawText,
+        }),
+      });
+      setDspBatchDisplay("");
+      setDspSubject("");
+      setDspTitle("");
+      setDspRawText("");
+      setBanner({ type: "ok", text: res.message || "DSP plan created." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to create DSP plan." });
+    }
+  }
+
+  async function handleArchiveDsp(planId: number) {
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/archive`, {
+        method: "PUT",
+      });
+      setBanner({ type: "ok", text: res.message || "Plan archived." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Archive failed." });
+    }
+  }
+
+  async function handleRecordPenalty(e: React.FormEvent) {
+    e.preventDefault();
+    if (!penFacultyId || !penRuleId) return;
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/penalties", {
+        method: "POST",
+        body: JSON.stringify({
+          faculty_id: penFacultyId,
+          penalty_rule_id: penRuleId,
+          quantity: Number(penQty || 1),
+          entry_date: penDate,
+          reason: penReason || null,
+        }),
+      });
+      setPenReason("");
+      setPenQty("1");
+      setBanner({ type: "ok", text: res.message || "Fault point recorded." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to record fault." });
+    }
+  }
+
+  async function handleWaivePenalty(entryId: number) {
+    const reason = window.prompt("Enter reason for waiving this fault entry (retained in audit trail):");
+    if (!reason || reason.trim().length < 3) return;
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/waive`, {
+        method: "POST",
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      setBanner({ type: "ok", text: res.message || "Fault waived." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Waive failed." });
+    }
+  }
+
+  async function handleGenerateMonthly() {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/penalties/monthly-generate", {
+        method: "POST",
+        body: JSON.stringify({
+          billing_month: billingMonth,
+          dispatch_notices: dispatchNotices,
+        }),
+      });
+      setBanner({ type: "ok", text: res.message || "Monthly CL deduction ledger generated." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Ledger generation failed." });
+    }
+  }
+
+  async function handleStoreLeave(e: React.FormEvent) {
+    e.preventDefault();
+    setBanner(null);
+    try {
+      const payload =
+        leaveKind === "FACULTY"
+          ? { faculty_id: leaveFacultyId, leave_date: leaveDate, leave_type: leaveType, reason: leaveReason || null }
+          : { user_id: leaveFloorUserId, leave_date: leaveDate, leave_type: leaveType, reason: leaveReason || null };
+      const res = await apiRequest<{ message?: string }>("/governance/leaves", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setLeaveReason("");
+      setBanner({ type: "ok", text: res.message || "Leave recorded." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to mark leave." });
+    }
+  }
+
+  async function handleAssignReplacement(item: UncoveredFloorItem) {
+    const replacementId = replMap[item.floor_user_id];
+    if (!replacementId || !item.building_id) {
+      setBanner({ type: "err", text: "Select a replacement Floor Incharge first." });
+      return;
+    }
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/floor-coverage", {
+        method: "POST",
+        body: JSON.stringify({
+          coverage_date: item.leave_date,
+          building_id: item.building_id,
+          floor_label: item.assigned_floor || "ALL",
+          original_floor_user_id: item.floor_user_id,
+          replacement_floor_user_id: replacementId,
+        }),
+      });
+      setBanner({ type: "ok", text: res.message || "Floor replacement assigned." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Replacement assignment failed." });
+    }
+  }
+
+  async function handleFlagUncovered() {
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/floor-coverage/flag-uncovered", {
+        method: "POST",
+        body: JSON.stringify({ date: leaveDate }),
+      });
+      setBanner({ type: "ok", text: res.message || "Checked uncovered floor leaves." });
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Alert trigger failed." });
+    }
+  }
+
+  if (loading || !user) {
+    return <LoadingState label="Loading Governance & DSP Hub..." />;
+  }
+
+  const tabs: Array<{ id: GovTab; label: string; icon: React.ReactNode; show: boolean }> = [
+    { id: "dsp", label: "DSP Plans", icon: <BookOpen className="w-3.5 h-3.5" />, show: true },
+    {
+      id: "penalties",
+      label: "Penalty & CL Ledger",
+      icon: <Scale className="w-3.5 h-3.5" />,
+      show: canManagePenalties,
+    },
+    {
+      id: "leaves",
+      label: "Leaves & Floor Coverage",
+      icon: <CalendarOff className="w-3.5 h-3.5" />,
+      show: canAccessLeaves,
+    },
+    {
+      id: "compliance",
+      label: "Scheduler Compliance",
+      icon: <ClipboardCheck className="w-3.5 h-3.5" />,
+      show: true,
+    },
+    { id: "birthdays", label: "Birthdays", icon: <Cake className="w-3.5 h-3.5" />, show: true },
+  ];
+
+  return (
+    <AppShell
+      user={user}
+      title="Governance, DSP & Penalty Hub"
+      subtitle="Detailed Study Plans, Negative-Only Fault Ledger (9 pts = 0.5 CL), Leave Locks, Floor Coverage & Publish Compliance"
+      headerActions={
+        <button
+          type="button"
+          onClick={() => void loadActiveTab()}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
+          Refresh
+        </button>
+      }
+    >
+      <div className="w-full space-y-4">
+        <div className="flex flex-wrap gap-1.5">
+          {tabs
+            .filter((t) => t.show)
+            .map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile ${
+                  tab === t.id
+                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                    : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                {t.icon}
+                {t.label}
+              </button>
+            ))}
+        </div>
+
+        {banner && (
+          <div
+            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
+              banner.type === "ok"
+                ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                : "bg-rose-50 border-rose-200 text-rose-800"
+            }`}
+          >
+            {banner.type === "ok" ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#495113]" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-700" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+        )}
+
+        {/* TAB 1: DSP PLANS */}
+        {tab === "dsp" && (
+          <div className="space-y-4">
+            {canCreateDsp && (
+              <form onSubmit={handleCreateDsp} className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
+                  <span>Upload Detailed Study Plan (DSP)</span>
+                  <span className="text-[10px] text-[#CCD3D9]">Auto-feeds Teacher Target &amp; shifts +1d on Leave</span>
+                </div>
+                <div className="p-4 space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Wing</span>
+                      <select
+                        value={dspCampusId}
+                        onChange={(e) => setDspCampusId(Number(e.target.value))}
+                        required
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        {(meta?.campuses || []).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Batch</span>
+                      <input
+                        type="text"
+                        required
+                        value={dspBatchDisplay}
+                        onChange={(e) => setDspBatchDisplay(e.target.value)}
+                        placeholder="NEET-A1"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Subject</span>
+                      <input
+                        type="text"
+                        required
+                        value={dspSubject}
+                        onChange={(e) => setDspSubject(e.target.value)}
+                        placeholder="Physics"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Title</span>
+                      <input
+                        type="text"
+                        required
+                        value={dspTitle}
+                        onChange={(e) => setDspTitle(e.target.value)}
+                        placeholder="Mechanics DSP Q4"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Start Date</span>
+                      <input
+                        type="date"
+                        required
+                        value={dspStartDate}
+                        onChange={(e) => setDspStartDate(e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      />
+                    </label>
+                  </div>
+                  <label className="space-y-1 block">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Lecture Lines (format: LectureNo | Topic | Subtopic | PlannedDays)
+                    </span>
+                    <textarea
+                      rows={4}
+                      required
+                      value={dspRawText}
+                      onChange={(e) => setDspRawText(e.target.value)}
+                      placeholder={"1 | Kinematics | 1D Motion | 1\n2 | Kinematics | Projectile | 1\n3 | Newton Laws | Free Body Diagram | 1"}
+                      className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono text-[11px] bg-white"
+                    />
+                  </label>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Save DSP Plan
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                DSP Adherence Overview ({dspAdherence.length})
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left tabular-nums">
+                  <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2">Wing</th>
+                      <th className="px-3 py-2">Batch / Subject</th>
+                      <th className="px-3 py-2">System Target</th>
+                      <th className="px-3 py-2">Completed</th>
+                      <th className="px-3 py-2">Leave Shift</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {dspAdherence.map((row) => (
+                      <tr key={row.id}>
+                        <td className="px-3 py-2 font-mono font-bold">{row.campus_code}</td>
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-[#010440]">{row.batch_display} · {row.subject}</div>
+                          <div className="text-[11px] text-slate-500">{row.title}</div>
+                        </td>
+                        <td className="px-3 py-2 font-mono">L{row.expected_lecture_no} / {row.total_lectures}</td>
+                        <td className="px-3 py-2 font-mono">L{row.completed_lecture_no}</td>
+                        <td className="px-3 py-2 font-mono">+{row.leave_shifted_days}d</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              row.status === "BEHIND"
+                                ? "bg-rose-50 border-rose-200 text-rose-800"
+                                : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                            }`}
+                          >
+                            {row.status} {row.lag_lectures > 0 ? `(-${row.lag_lectures})` : ""}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {canCreateDsp && (
+                            <button
+                              type="button"
+                              onClick={() => void handleArchiveDsp(row.id)}
+                              className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                            >
+                              Archive
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {dspAdherence.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                          No active DSP plans yet ({dspPlans.length} total).
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: PENALTY & CL LEDGER */}
+        {tab === "penalties" && canManagePenalties && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <form onSubmit={handleRecordPenalty} className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  Record Negative Fault Point (AH / Super Admin Only)
+                </div>
+                <div className="p-4 space-y-3 text-xs">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Faculty</span>
+                      <select
+                        required
+                        value={penFacultyId}
+                        onChange={(e) => setPenFacultyId(Number(e.target.value))}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value={0}>Select faculty...</option>
+                        {(meta?.faculty || []).map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.faculty_code} — {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Fault Rule</span>
+                      <select
+                        required
+                        value={penRuleId}
+                        onChange={(e) => setPenRuleId(Number(e.target.value))}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        {penaltyRules.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name} (+{r.default_points} pt)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Date</span>
+                      <input
+                        type="date"
+                        required
+                        value={penDate}
+                        onChange={(e) => setPenDate(e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Quantity</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={penQty}
+                        onChange={(e) => setPenQty(e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                      />
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={penReason}
+                    onChange={(e) => setPenReason(e.target.value)}
+                    placeholder="Reason / remarks (e.g. 2 paper correction errors)"
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                  >
+                    Record Fault Point
+                  </button>
+                </div>
+              </form>
+
+              <div className="card-clean rounded-md bg-white overflow-hidden flex flex-col justify-between">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  Monthly Half-CL Deduction &amp; Carry-Forward Run
+                </div>
+                <div className="p-4 space-y-3 text-xs">
+                  <label className="space-y-1 block">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Billing Month</span>
+                    <input
+                      type="month"
+                      value={billingMonth}
+                      onChange={(e) => setBillingMonth(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={dispatchNotices}
+                      onChange={(e) => setDispatchNotices(e.target.checked)}
+                    />
+                    <span>Send official CL Deduction notice (CC: Accounts) to affected teachers</span>
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Carries forward previous month remainder (e.g. 17 pts / 9 = <strong>0.5 CL</strong> + <strong>8 pts carry</strong>).
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateMonthly()}
+                    className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
+                  >
+                    Generate {billingMonth} CL Ledger
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {monthlyLedgers.length > 0 && (
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  Monthly Statements ({billingMonth})
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left tabular-nums">
+                    <thead className="bg-[#F6F8FA] border-b border-slate-200">
+                      <tr>
+                        <th className="px-3 py-2">Faculty</th>
+                        <th className="px-3 py-2">Opening</th>
+                        <th className="px-3 py-2">Month</th>
+                        <th className="px-3 py-2">Gross</th>
+                        <th className="px-3 py-2">CL Deducted</th>
+                        <th className="px-3 py-2">Closing Carry</th>
+                        <th className="px-3 py-2">Notice</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {monthlyLedgers.map((l) => (
+                        <tr key={l.id}>
+                          <td className="px-3 py-2 font-semibold">{l.faculty_code} — {l.faculty_name}</td>
+                          <td className="px-3 py-2 font-mono">{l.opening_carry_forward_points}</td>
+                          <td className="px-3 py-2 font-mono">{l.month_fault_points}</td>
+                          <td className="px-3 py-2 font-mono font-bold">{l.gross_points}</td>
+                          <td className="px-3 py-2 font-mono text-rose-700 font-bold">{l.cl_deducted} CL</td>
+                          <td className="px-3 py-2 font-mono">{l.closing_carry_forward_points} pts</td>
+                          <td className="px-3 py-2 text-[11px]">
+                            {l.notice_sent_at ? "Sent (CC: Accounts)" : "Pending"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                Fault Entries ({penaltyEntries.length})
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left tabular-nums">
+                  <thead className="bg-[#F6F8FA] border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2">Date</th>
+                      <th className="px-3 py-2">Faculty</th>
+                      <th className="px-3 py-2">Rule / Source</th>
+                      <th className="px-3 py-2">Pts</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {penaltyEntries.map((pe) => (
+                      <tr key={pe.id}>
+                        <td className="px-3 py-2 font-mono">{pe.entry_date}</td>
+                        <td className="px-3 py-2 font-semibold">{pe.faculty_code} · {pe.faculty_name}</td>
+                        <td className="px-3 py-2">
+                          <div className="font-medium">{pe.rule_name} ({pe.source})</div>
+                          {pe.reason && <div className="text-[11px] text-slate-500">{pe.reason}</div>}
+                        </td>
+                        <td className="px-3 py-2 font-mono font-bold">+{pe.total_points}</td>
+                        <td className="px-3 py-2">{pe.status}</td>
+                        <td className="px-3 py-2 text-right">
+                          {pe.status === "ACTIVE" && (
+                            <button
+                              type="button"
+                              onClick={() => void handleWaivePenalty(pe.id)}
+                              className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold hover:border-rose-300"
+                            >
+                              Waive
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {penaltyEntries.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-6 text-center text-slate-500">
+                          No fault entries recorded for {billingMonth}.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: LEAVES & FLOOR COVERAGE */}
+        {tab === "leaves" && canAccessLeaves && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#010440]">
+                <span>Date:</span>
+                <input
+                  type="date"
+                  value={leaveDate}
+                  onChange={(e) => setLeaveDate(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => void handleFlagUncovered()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-950 text-xs font-semibold btn-tactile"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Check &amp; Alert Uncovered Floors
+              </button>
+            </div>
+
+            {uncovered.length > 0 && (
+              <div className="card-clean rounded-md border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
+                <div className="font-bold text-rose-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" />
+                  Uncovered Floor Incharge Leave(s) — Replacement Mandatory
+                </div>
+                {uncovered.map((item) => (
+                  <div
+                    key={item.leave_id}
+                    className="p-2.5 rounded-[4px] bg-white border border-rose-200 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <strong>{item.floor_user_name}</strong> ({item.building_code || "Building"} ·{" "}
+                      {item.assigned_floor}) is on leave on <span className="font-mono">{item.leave_date}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={replMap[item.floor_user_id] || 0}
+                        onChange={(e) =>
+                          setReplMap((prev) => ({
+                            ...prev,
+                            [item.floor_user_id]: Number(e.target.value),
+                          }))
+                        }
+                        className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
+                      >
+                        <option value={0}>Select replacement FI...</option>
+                        {floorIncharges
+                          .filter((fi) => fi.id !== item.floor_user_id)
+                          .map((fi) => (
+                            <option key={fi.id} value={fi.id}>
+                              {fi.name} ({fi.building_code || ""} {fi.assigned_floor})
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void handleAssignReplacement(item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] text-white font-semibold"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Assign
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleStoreLeave} className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                Mark Approved Leave (Blocks OCS Assignment &amp; Shifts DSP)
+              </div>
+              <div className="p-4 grid grid-cols-1 md:grid-cols-5 gap-2.5 text-xs items-end">
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Staff Type</span>
+                  <select
+                    value={leaveKind}
+                    onChange={(e) => setLeaveKind(e.target.value as "FACULTY" | "FLOOR")}
+                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  >
+                    <option value="FACULTY">Teacher / Faculty</option>
+                    <option value="FLOOR">Floor Incharge</option>
+                  </select>
+                </label>
+
+                {leaveKind === "FACULTY" ? (
+                  <label className="space-y-1 md:col-span-2">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Faculty</span>
+                    <select
+                      required
+                      value={leaveFacultyId}
+                      onChange={(e) => setLeaveFacultyId(Number(e.target.value))}
+                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                    >
+                      <option value={0}>Select faculty...</option>
+                      {(meta?.faculty || []).map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.faculty_code} — {f.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <label className="space-y-1 md:col-span-2">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Floor Incharge</span>
+                    <select
+                      required
+                      value={leaveFloorUserId}
+                      onChange={(e) => setLeaveFloorUserId(Number(e.target.value))}
+                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                    >
+                      <option value={0}>Select floor incharge...</option>
+                      {floorIncharges.map((fi) => (
+                        <option key={fi.id} value={fi.id}>
+                          {fi.name} ({fi.building_code || fi.campus_code || ""} · {fi.assigned_floor})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Type</span>
+                  <select
+                    value={leaveType}
+                    onChange={(e) => setLeaveType(e.target.value)}
+                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                  >
+                    <option value="CL">CL</option>
+                    <option value="HALF_CL">Half CL</option>
+                    <option value="SL">SL</option>
+                    <option value="EL">EL</option>
+                    <option value="LWP">LWP</option>
+                  </select>
+                </label>
+
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile"
+                >
+                  Record Leave
+                </button>
+
+                <input
+                  type="text"
+                  value={leaveReason}
+                  onChange={(e) => setLeaveReason(e.target.value)}
+                  placeholder="Optional reason / HRMS reference"
+                  className="md:col-span-5 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                />
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  Leaves on {leaveDate} ({leaves.length})
+                </div>
+                <div className="divide-y divide-slate-100 text-xs">
+                  {leaves.map((l) => (
+                    <div key={l.id} className="p-3 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-[#010440]">
+                          {l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {l.leave_type} · {l.status} · {l.campus_code || ""}
+                          {l.replacement_user_name ? ` · Covered by ${l.replacement_user_name}` : ""}
+                        </div>
+                      </div>
+                      <span className="font-mono text-[11px] text-slate-500">{l.source}</span>
+                    </div>
+                  ))}
+                  {leaves.length === 0 && (
+                    <div className="p-6 text-center text-slate-500">No leaves marked for {leaveDate}.</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  Active Floor Replacements ({overrides.length})
+                </div>
+                <div className="divide-y divide-slate-100 text-xs">
+                  {overrides.map((ov) => (
+                    <div key={ov.id} className="p-3">
+                      <div className="font-semibold text-[#010440]">
+                        {ov.replacement_floor_user_name} covering {ov.building_code} ({ov.floor_label})
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        For {ov.original_floor_user_name} · Assigned by {ov.assigned_by_name}
+                      </div>
+                    </div>
+                  ))}
+                  {overrides.length === 0 && (
+                    <div className="p-6 text-center text-slate-500">No coverage overrides active for {leaveDate}.</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: SCHEDULER COMPLIANCE */}
+        {tab === "compliance" && (
+          <div className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+              Scheduler Publish Compliance &amp; Post-Cutoff Audit ({complianceLogs.length})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left tabular-nums">
+                <thead className="bg-[#F6F8FA] border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2">Wing</th>
+                    <th className="px-3 py-2">Schedule Date</th>
+                    <th className="px-3 py-2">Event</th>
+                    <th className="px-3 py-2">Cutoff</th>
+                    <th className="px-3 py-2">Details</th>
+                    <th className="px-3 py-2">Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {complianceLogs.map((log) => (
+                    <tr key={log.id}>
+                      <td className="px-3 py-2 font-mono font-bold">{log.campus_code}</td>
+                      <td className="px-3 py-2 font-mono">{log.schedule_date}</td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            log.event_type === "MISSED_CUTOFF"
+                              ? "bg-rose-50 border-rose-200 text-rose-800"
+                              : log.event_type === "PUBLISHED_ON_TIME"
+                              ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                              : "bg-amber-50 border-amber-200 text-amber-900"
+                          }`}
+                        >
+                          {log.event_type}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 font-mono">{log.cutoff_time}</td>
+                      <td className="px-3 py-2 text-slate-600">{log.details}</td>
+                      <td className="px-3 py-2 font-mono text-[11px]">{log.occurred_at}</td>
+                    </tr>
+                  ))}
+                  {complianceLogs.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
+                        No publish compliance logs recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: BIRTHDAYS */}
+        {tab === "birthdays" && (
+          <div className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center gap-1.5">
+              <Cake className="w-3.5 h-3.5 text-[#99A637]" />
+              Today &amp; Upcoming 7 Days Birthdays ({birthdays.length})
+            </div>
+            <div className="divide-y divide-slate-100 text-xs">
+              {birthdays.map((b) => (
+                <div
+                  key={b.id}
+                  className={`p-3.5 flex flex-wrap items-center justify-between gap-2 ${
+                    b.is_today ? "bg-[#99A637]/10" : ""
+                  }`}
+                >
+                  <div>
+                    <div className="font-semibold text-[#010440]">
+                      {b.code ? `${b.code} · ` : ""}
+                      {b.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {b.kind} · {b.role} {b.campus_code ? `· ${b.campus_code}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-[#3B4FBF]">{b.birth_day_label}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        b.is_today
+                          ? "bg-[#99A637] text-[#010440] border-[#99A637]"
+                          : "bg-[#F6F8FA] text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {b.is_today ? "Today!" : `In ${b.days_away}d`}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {birthdays.length === 0 && (
+                <div className="p-8 text-center text-slate-500">
+                  No birthdays in the next 7 days (add Date of Birth in Profile Bio-Data to populate).
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}

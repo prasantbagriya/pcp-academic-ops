@@ -95,6 +95,7 @@ final class CrossWingBreakAnalysisService
         return [
             'lunch_window_start' => $globalPolicy->lunch_window_start,
             'lunch_window_end' => $globalPolicy->lunch_window_end,
+            'lunch_break_enabled' => (bool) ($globalPolicy->lunch_break_enabled ?? true),
             'mid_break_max_minutes' => (int) $globalPolicy->mid_break_max_minutes,
             'cross_wing_transit_max_minutes' => (int) ($globalPolicy->cross_wing_transit_max_minutes ?? 20),
             'lunch_break_late_alert_minutes' => (int) $globalPolicy->lunch_break_late_alert_minutes,
@@ -114,23 +115,57 @@ final class CrossWingBreakAnalysisService
             ->values();
 
         $explicitLunch = null;
+        $selectedLunchTaskId = null;
         $morningBreaks = [];
 
+        if ($lunchTasks->isNotEmpty()) {
+            // Priority:
+            // (1) explicit "LUNCH" in label/batch/subject (any duration),
+            // (2) slot near the wing/global lunch window,
+            // (3) any custom break slot >= 25 min not labeled MORNING/TEA (so a 15m morning break does NOT hijack lunch).
+            $chosen = $lunchTasks->first(function (FacultyDprTask $lt): bool {
+                $labelText = strtoupper(trim((string) ($lt->batch_display.' '.$lt->short_class_label.' '.$lt->subject)));
+
+                return str_contains($labelText, 'LUNCH');
+            }) ?? $lunchTasks->first(function (FacultyDprTask $lt) use ($policyStart, $policyEnd): bool {
+                $ls = $this->clashService->toMinutes((string) $lt->start_time);
+                $le = $this->clashService->toMinutes((string) $lt->end_time);
+
+                return $le > ($policyStart - 45) && $ls < ($policyEnd + 60);
+            }) ?? $lunchTasks
+                ->filter(function (FacultyDprTask $lt): bool {
+                    $ls = $this->clashService->toMinutes((string) $lt->start_time);
+                    $le = $this->clashService->toMinutes((string) $lt->end_time);
+                    $dur = max(0, $le - $ls);
+                    $labelText = strtoupper(trim((string) ($lt->batch_display.' '.$lt->short_class_label.' '.$lt->subject)));
+                    if (str_contains($labelText, 'MORNING') || str_contains($labelText, 'TEA')) {
+                        return false;
+                    }
+
+                    return $dur >= 25;
+                })
+                ->sortByDesc(function (FacultyDprTask $lt): int {
+                    return max(0, $this->clashService->toMinutes((string) $lt->end_time) - $this->clashService->toMinutes((string) $lt->start_time));
+                })
+                ->first();
+
+            if ($chosen !== null) {
+                $selectedLunchTaskId = $chosen->id;
+                $explicitLunch = [
+                    $this->clashService->toMinutes((string) $chosen->start_time),
+                    $this->clashService->toMinutes((string) $chosen->end_time),
+                ];
+            }
+        }
+
         foreach ($lunchTasks as $lt) {
-            $ls = $this->clashService->toMinutes((string) $lt->start_time);
-            $le = $this->clashService->toMinutes((string) $lt->end_time);
-            $labelText = strtoupper(trim((string) ($lt->batch_display.' '.$lt->short_class_label.' '.$lt->subject)));
-
-            $isExplicitLunchLabel = str_contains($labelText, 'LUNCH');
-            $nearPolicyWindow = $le > ($policyStart - 45) && $ls < ($policyEnd + 60);
-
-            if ($explicitLunch === null && ($isExplicitLunchLabel || $nearPolicyWindow)) {
-                $explicitLunch = [$ls, $le];
-
+            if ($selectedLunchTaskId !== null && $lt->id === $selectedLunchTaskId) {
                 continue;
             }
-
-            if ($ls < $policyStart) {
+            $ls = $this->clashService->toMinutes((string) $lt->start_time);
+            $le = $this->clashService->toMinutes((string) $lt->end_time);
+            $refStart = $explicitLunch !== null ? $explicitLunch[0] : $policyStart;
+            if ($ls < $refStart) {
                 $morningBreaks[] = [
                     'start' => $ls,
                     'end' => $le,
@@ -145,14 +180,44 @@ final class CrossWingBreakAnalysisService
                 'start' => $explicitLunch[0],
                 'end' => $explicitLunch[1],
                 'has_explicit_lunch' => true,
+                'source' => 'TEACHER_SLOT',
                 'morning_breaks' => $morningBreaks,
             ];
+        }
+
+        // Priority 2: Room-level LUNCH_BREAK slot configured for the teacher's active classroom on this date
+        $sampleDate = $dayTasks->first()?->schedule_date?->toDateString();
+        $activeRoomIds = $dayTasks
+            ->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && $t->room_id !== null)
+            ->pluck('room_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        if ($sampleDate !== null && $activeRoomIds !== []) {
+            $roomBreaksMap = app(RoomBreakSlotService::class)->effectiveBreaksByRoomIds($activeRoomIds, $sampleDate);
+            foreach ($activeRoomIds as $rid) {
+                foreach ($roomBreaksMap[$rid] ?? [] as $rb) {
+                    if (($rb['break_kind'] ?? '') === 'LUNCH_BREAK') {
+                        return [
+                            'start' => $this->clashService->toMinutes((string) $rb['start_time']),
+                            'end' => $this->clashService->toMinutes((string) $rb['end_time']),
+                            'has_explicit_lunch' => true,
+                            'source' => 'ROOM_BREAK_SLOT',
+                            'room_no' => $rb['room_no'] ?? null,
+                            'morning_breaks' => $morningBreaks,
+                        ];
+                    }
+                }
+            }
         }
 
         return [
             'start' => $policyStart,
             'end' => $policyEnd,
             'has_explicit_lunch' => false,
+            'source' => 'WING_POLICY',
             'morning_breaks' => $morningBreaks,
         ];
     }
@@ -185,6 +250,8 @@ final class CrossWingBreakAnalysisService
             ->values();
 
         if ($dutyTasks->isEmpty()) {
+            $emptyLunchEnabled = $hasExplicitLunch || (bool) ($effectivePolicy['lunch_break_enabled'] ?? true);
+
             return [
                 'raw_minutes' => 0,
                 'overlap_deducted_minutes' => 0,
@@ -198,7 +265,17 @@ final class CrossWingBreakAnalysisService
                 'wings_covered' => [],
                 'is_multi_wing' => false,
                 'cross_wing_hops' => 0,
-                'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+                'lunch_window' => $emptyLunchEnabled ? $this->formatRange($lunchStart, $lunchEnd) : 'Disabled',
+                'lunch_break_enabled' => $emptyLunchEnabled,
+                'lunch_break_tracking' => $this->buildLunchBreakTracking(
+                    dayTasks: $dayTasks,
+                    dutyTasks: $dutyTasks,
+                    lunchStart: $lunchStart,
+                    lunchEnd: $lunchEnd,
+                    hasExplicitLunch: $hasExplicitLunch,
+                    lunchEnabled: $emptyLunchEnabled,
+                    lateAlertMins: (int) ($effectivePolicy['lunch_break_late_alert_minutes'] ?? 5),
+                ),
                 'morning_breaks' => $resolvedLunch['morning_breaks'],
                 'gap_events' => [],
                 'daily_pattern' => [
@@ -232,6 +309,8 @@ final class CrossWingBreakAnalysisService
         }
 
         if ($segments === []) {
+            $zeroLunchEnabled = $hasExplicitLunch || (bool) ($effectivePolicy['lunch_break_enabled'] ?? true);
+
             return [
                 'raw_minutes' => 0,
                 'overlap_deducted_minutes' => 0,
@@ -245,7 +324,17 @@ final class CrossWingBreakAnalysisService
                 'wings_covered' => [],
                 'is_multi_wing' => false,
                 'cross_wing_hops' => 0,
-                'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+                'lunch_window' => $zeroLunchEnabled ? $this->formatRange($lunchStart, $lunchEnd) : 'Disabled',
+                'lunch_break_enabled' => $zeroLunchEnabled,
+                'lunch_break_tracking' => $this->buildLunchBreakTracking(
+                    dayTasks: $dayTasks,
+                    dutyTasks: $dutyTasks,
+                    lunchStart: $lunchStart,
+                    lunchEnd: $lunchEnd,
+                    hasExplicitLunch: $hasExplicitLunch,
+                    lunchEnabled: $zeroLunchEnabled,
+                    lateAlertMins: (int) ($effectivePolicy['lunch_break_late_alert_minutes'] ?? 5),
+                ),
                 'gap_events' => [],
             ];
         }
@@ -395,7 +484,7 @@ final class CrossWingBreakAnalysisService
             $ts = $this->clashService->toMinutes((string) $t->start_time);
             $te = $this->clashService->toMinutes((string) $t->end_time);
             $kind = $t->task_type === 'LUNCH_BREAK'
-                ? ($ts >= ($lunchStart - 45) && $te <= ($lunchEnd + 60) ? 'LUNCH_WINDOW' : 'MORNING_BREAK')
+                ? (($hasExplicitLunch && $ts === $lunchStart && $te === $lunchEnd) || ($ts >= ($lunchStart - 45) && $te <= ($lunchEnd + 60)) ? 'LUNCH_WINDOW' : 'MORNING_BREAK')
                 : 'TASK';
             $patternBlocks[] = [
                 'kind' => $kind,
@@ -433,6 +522,17 @@ final class CrossWingBreakAnalysisService
 
         $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
 
+        $lunchEnabled = $hasExplicitLunch || (bool) ($effectivePolicy['lunch_break_enabled'] ?? true);
+        $lunchTracking = $this->buildLunchBreakTracking(
+            dayTasks: $dayTasks,
+            dutyTasks: $dutyTasks,
+            lunchStart: $lunchStart,
+            lunchEnd: $lunchEnd,
+            hasExplicitLunch: $hasExplicitLunch,
+            lunchEnabled: $lunchEnabled,
+            lateAlertMins: (int) ($effectivePolicy['lunch_break_late_alert_minutes'] ?? 5),
+        );
+
         return [
             'raw_minutes' => $rawMinutes,
             'overlap_deducted_minutes' => max(0, $rawMinutes - $uniqueClassMinutes),
@@ -446,7 +546,9 @@ final class CrossWingBreakAnalysisService
             'wings_covered' => $wingsUnique,
             'is_multi_wing' => count($wingsUnique) > 1,
             'cross_wing_hops' => $crossWingHops,
-            'lunch_window' => $this->formatRange($lunchStart, $lunchEnd),
+            'lunch_window' => $lunchEnabled ? $this->formatRange($lunchStart, $lunchEnd) : 'Disabled',
+            'lunch_break_enabled' => $lunchEnabled,
+            'lunch_break_tracking' => $lunchTracking,
             'morning_breaks' => $resolvedLunch['morning_breaks'],
             'gap_events' => $gapEvents,
             'daily_pattern' => [
@@ -454,6 +556,134 @@ final class CrossWingBreakAnalysisService
                 'last_end' => $fmt($lastEndMin),
                 'blocks' => $patternBlocks,
             ],
+        ];
+    }
+
+    /**
+     * Compute scheduled vs actual lunch break received for a teacher on a given day.
+     *
+     * @param  Collection<int, FacultyDprTask>  $dayTasks
+     * @param  Collection<int, FacultyDprTask>  $dutyTasks
+     * @return array<string, mixed>
+     */
+    private function buildLunchBreakTracking(
+        Collection $dayTasks,
+        Collection $dutyTasks,
+        int $lunchStart,
+        int $lunchEnd,
+        bool $hasExplicitLunch,
+        bool $lunchEnabled,
+        int $lateAlertMins,
+    ): array {
+        $scheduledMinutes = max(0, $lunchEnd - $lunchStart);
+        $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+
+        if (! $lunchEnabled) {
+            return [
+                'mode' => 'DISABLED',
+                'enabled' => false,
+                'scheduled_start' => null,
+                'scheduled_end' => null,
+                'scheduled_window' => 'Disabled',
+                'scheduled_minutes' => 0,
+                'actual_start' => null,
+                'actual_end' => null,
+                'actual_received_minutes' => null,
+                'shortfall_minutes' => 0,
+                'overrun_minutes' => 0,
+                'is_estimated' => false,
+                'status' => 'DISABLED',
+            ];
+        }
+
+        $mode = $hasExplicitLunch ? 'SLOT' : 'WING_POLICY';
+        $scheduledWindow = $this->formatRange($lunchStart, $lunchEnd);
+
+        // Identify last duty ending before/near lunch and first duty starting after/near lunch
+        $preTask = null;
+        $postTask = null;
+        foreach ($dutyTasks as $t) {
+            $ts = $this->clashService->toMinutes((string) $t->start_time);
+            $te = $this->clashService->toMinutes((string) $t->end_time);
+            if ($te <= $lunchStart + 30) {
+                $preTask = $t;
+            } elseif ($postTask === null && $ts >= $lunchEnd - 30) {
+                $postTask = $t;
+            }
+        }
+
+        if ($preTask === null && $postTask === null) {
+            return [
+                'mode' => $mode,
+                'enabled' => true,
+                'scheduled_start' => $fmt($lunchStart),
+                'scheduled_end' => $fmt($lunchEnd),
+                'scheduled_window' => $scheduledWindow,
+                'scheduled_minutes' => $scheduledMinutes,
+                'actual_start' => null,
+                'actual_end' => null,
+                'actual_received_minutes' => null,
+                'shortfall_minutes' => 0,
+                'overrun_minutes' => 0,
+                'is_estimated' => false,
+                'status' => 'SCHEDULED',
+            ];
+        }
+
+        $preTask?->loadMissing('monitoringLog');
+        $postTask?->loadMissing('monitoringLog');
+        $preLog = $preTask?->monitoringLog;
+        $postLog = $postTask?->monitoringLog;
+        $hasActualTimes = $preLog?->actual_out_time !== null && $postLog?->actual_in_time !== null;
+
+        if ($preTask !== null && $postTask !== null) {
+            $actualStart = $hasActualTimes
+                ? $this->clashService->toMinutes((string) $preLog->actual_out_time)
+                : $this->clashService->toMinutes((string) $preTask->end_time);
+            $actualEnd = $hasActualTimes
+                ? $this->clashService->toMinutes((string) $postLog->actual_in_time)
+                : $this->clashService->toMinutes((string) $postTask->start_time);
+            $received = max(0, $actualEnd - $actualStart);
+            $shortfall = max(0, $scheduledMinutes - $received);
+            $overrun = max(0, $received - $scheduledMinutes);
+            $status = match (true) {
+                $received <= 0 => 'MISSED',
+                $shortfall > 2 => 'SHORT_LUNCH',
+                $overrun > $lateAlertMins => 'OVERRUN',
+                default => 'RECEIVED_FULL',
+            };
+
+            return [
+                'mode' => $mode,
+                'enabled' => true,
+                'scheduled_start' => $fmt($lunchStart),
+                'scheduled_end' => $fmt($lunchEnd),
+                'scheduled_window' => $scheduledWindow,
+                'scheduled_minutes' => $scheduledMinutes,
+                'actual_start' => $fmt($actualStart),
+                'actual_end' => $fmt($actualEnd),
+                'actual_received_minutes' => $received,
+                'shortfall_minutes' => $shortfall,
+                'overrun_minutes' => $overrun,
+                'is_estimated' => ! $hasActualTimes,
+                'status' => $status,
+            ];
+        }
+
+        return [
+            'mode' => $mode,
+            'enabled' => true,
+            'scheduled_start' => $fmt($lunchStart),
+            'scheduled_end' => $fmt($lunchEnd),
+            'scheduled_window' => $scheduledWindow,
+            'scheduled_minutes' => $scheduledMinutes,
+            'actual_start' => $fmt($lunchStart),
+            'actual_end' => $fmt($lunchEnd),
+            'actual_received_minutes' => $scheduledMinutes,
+            'shortfall_minutes' => 0,
+            'overrun_minutes' => 0,
+            'is_estimated' => true,
+            'status' => 'SCHEDULED',
         ];
     }
 
@@ -585,6 +815,114 @@ final class CrossWingBreakAnalysisService
             'summary' => $summary,
             'rows' => $rows,
         ];
+    }
+
+    public static function isBreakSlot(\App\Enums\TaskType|string|null $taskType): bool
+    {
+        return in_array(TaskTypeOption::normalizeCode($taskType), ['LUNCH_BREAK', 'ROOM_BREAK'], true);
+    }
+
+    public static function timeToMinutes(?string $raw): ?int
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '' || ! str_contains($clean, ':')) {
+            return null;
+        }
+        $parts = explode(':', substr($clean, 0, 5));
+        if (count($parts) < 2 || ! is_numeric($parts[0]) || ! is_numeric($parts[1])) {
+            return null;
+        }
+
+        return ((int) $parts[0]) * 60 + ((int) $parts[1]);
+    }
+
+    /**
+     * Derive canonical duration in minutes from start_time/end_time (falling back to stored duration_minutes).
+     */
+    public static function taskDurationMinutes(FacultyDprTask $task): int
+    {
+        $start = self::timeToMinutes((string) $task->start_time);
+        $end = self::timeToMinutes((string) $task->end_time);
+        if ($start !== null && $end !== null && $end > $start) {
+            return $end - $start;
+        }
+
+        return max(0, (int) $task->duration_minutes);
+    }
+
+    /**
+     * Sum deduplicated active duty minutes per (faculty, date) using merged [start_time, end_time) intervals.
+     * Excludes break slots and any task type where counts_toward_duty_hours is false.
+     *
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     */
+    public static function uniqueDutyMinutesForTasks(Collection $tasks): int
+    {
+        $buckets = [];
+        $fallbackTotal = 0;
+
+        foreach ($tasks as $task) {
+            if (! $task instanceof FacultyDprTask) {
+                continue;
+            }
+            if (self::isBreakSlot($task->task_type) || ! TaskTypeOption::countsTowardDutyHoursFor($task->task_type)) {
+                continue;
+            }
+
+            $dateKey = $task->schedule_date instanceof \DateTimeInterface
+                ? $task->schedule_date->format('Y-m-d')
+                : substr((string) $task->schedule_date, 0, 10);
+            $facKey = $task->faculty_id !== null ? 'fac-'.$task->faculty_id : 'slot-'.$task->id;
+            $key = $facKey.'|'.$dateKey;
+
+            $start = self::timeToMinutes((string) $task->start_time);
+            $end = self::timeToMinutes((string) $task->end_time);
+            if ($start === null || $end === null || $end <= $start) {
+                $fallbackTotal += max(0, (int) $task->duration_minutes);
+
+                continue;
+            }
+
+            $buckets[$key][] = [$start, $end];
+        }
+
+        $total = $fallbackTotal;
+        foreach ($buckets as $intervals) {
+            usort($intervals, static fn (array $a, array $b): int => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+            $curStart = $intervals[0][0];
+            $curEnd = $intervals[0][1];
+            for ($i = 1, $n = count($intervals); $i < $n; $i++) {
+                [$s, $e] = $intervals[$i];
+                if ($s <= $curEnd) {
+                    if ($e > $curEnd) {
+                        $curEnd = $e;
+                    }
+                } else {
+                    $total += $curEnd - $curStart;
+                    $curStart = $s;
+                    $curEnd = $e;
+                }
+            }
+            $total += $curEnd - $curStart;
+        }
+
+        return $total;
+    }
+
+    /**
+     * Resolve credited minutes for a task; when $facultyId is given, zero out minutes credited to a substitute.
+     */
+    public static function creditMinutesForFacultyTask(FacultyDprTask $task, ?int $facultyId = null): int
+    {
+        $log = $task->monitoringLog;
+        if ($log === null) {
+            return 0;
+        }
+        if ($facultyId !== null && $log->credit_faculty_id !== null && (int) $log->credit_faculty_id !== $facultyId) {
+            return 0;
+        }
+
+        return max(0, (int) $log->credit_minutes);
     }
 
     private function formatRange(int $startMin, int $endMin): string

@@ -425,21 +425,26 @@ export default function NoticesPage() {
 
           <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
             {facultyId && (
-              <button
-                type="button"
-                onClick={() => {
-                  const fac = meta?.faculty.find((f) => String(f.id) === facultyId);
-                  void downloadTeacherReportPdf(
-                    date,
-                    fac?.faculty_code || "FACULTY",
-                    Number(facultyId)
-                  );
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Preview PDF
-              </button>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fac = meta?.faculty.find((f) => String(f.id) === facultyId);
+                    void downloadTeacherReportPdf(
+                      date,
+                      fac?.faculty_code || "FACULTY",
+                      Number(facultyId)
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Preview PDF ({date})
+                </button>
+                <div className="text-[11px] text-slate-500">
+                  Shows the teacher&apos;s report for {date}; if no slots exist on this date, pick an active class date above.
+                </div>
+              </div>
             )}
 
             <div className="flex gap-2 ml-auto">

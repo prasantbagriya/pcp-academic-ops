@@ -27,7 +27,9 @@ use App\Models\User;
 use App\Models\WingTimeSlot;
 use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
+use App\Services\LeaveAndCoverageService;
 use App\Services\OcsToDprSyncService;
+use App\Services\RoomBreakSlotService;
 use App\Services\SchedulePublicationService;
 use App\Services\ScheduleTextSetService;
 use App\Support\DateFilter;
@@ -55,6 +57,8 @@ final class OcsMatrixController extends Controller
         private readonly SchedulePublicationService $publicationService,
         private readonly DualNotificationService $notificationService,
         private readonly ScheduleTextSetService $textSetService,
+        private readonly LeaveAndCoverageService $leaveService,
+        private readonly RoomBreakSlotService $roomBreakService,
     ) {}
 
     public function matrix(Request $request): JsonResponse
@@ -169,7 +173,7 @@ final class OcsMatrixController extends Controller
         $slots = ($divisionIds === [] && ! $isAllDivisions)
             ? collect()
             : OcsSlot::query()
-                ->with(['ocsDivision', 'campus', 'building.campus', 'room', 'batch', 'faculty', 'executionCampus', 'dprTask'])
+                ->with(['ocsDivision', 'campus', 'building.campus', 'room', 'batch', 'faculty', 'substituteFaculty', 'executionCampus', 'dprTask'])
                 ->tap(fn ($q) => DateFilter::eq($q, 'schedule_date', $date))
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
                 ->when($division !== null, fn ($q) => $q->where('ocs_division_id', $division->id))
@@ -330,6 +334,24 @@ final class OcsMatrixController extends Controller
             (string) ($b['room_no'] ?? ''),
         ]);
 
+        $columnRoomIds = array_values(array_filter(array_map(
+            static fn (array $c): int => (int) ($c['room_id'] ?? 0),
+            $columns,
+        ), static fn (int $id): bool => $id > 0));
+        $roomBreaksMap = $this->roomBreakService->effectiveBreaksByRoomIds($columnRoomIds, $date);
+        $flatRoomBreakSlots = [];
+        foreach ($columns as &$col) {
+            $rid = (int) ($col['room_id'] ?? 0);
+            $rBreaks = $rid > 0 ? ($roomBreaksMap[$rid] ?? []) : [];
+            $col['break_slots'] = $rBreaks;
+            $rLunch = collect($rBreaks)->firstWhere('break_kind', 'LUNCH_BREAK');
+            $col['lunch_break_window'] = is_array($rLunch) ? ($rLunch['window'] ?? null) : null;
+            foreach ($rBreaks as $rb) {
+                $flatRoomBreakSlots[] = $rb;
+            }
+        }
+        unset($col);
+
         $scopedWingCampusId = $wingCampusId ?? ($division?->campus_id ?? ($campusId > 0 ? $campusId : null));
         $wingTimeSlots = $this->loadWingTimeSlotsForCampus($scopedWingCampusId);
 
@@ -371,9 +393,14 @@ final class OcsMatrixController extends Controller
                 'faculty_id' => $s->faculty_id,
                 'faculty_code' => $s->faculty?->faculty_code,
                 'faculty_name' => $s->faculty?->name,
+                'substitute_faculty_id' => $s->substitute_faculty_id,
+                'substitute_faculty_code' => $s->substituteFaculty?->faculty_code,
+                'substitute_faculty_name' => $s->substituteFaculty?->name,
                 'emp_code' => $s->faculty?->emp_code,
                 'subject' => $s->subject,
+                'topic_name' => $s->topic_name,
                 'task_type' => $s->task_type,
+                'is_self_study' => (bool) $s->is_self_study,
                 'task_label' => TaskTypeOption::labelFor($s->task_type),
                 'task_color' => TaskTypeOption::colorFor($s->task_type),
                 'execution_campus_id' => $s->execution_campus_id,
@@ -385,6 +412,8 @@ final class OcsMatrixController extends Controller
                 'status' => $s->status->value,
                 'has_unpublished_changes' => (bool) $s->has_unpublished_changes || $s->status === ScheduleStatus::DRAFT,
                 'last_change_note' => $s->last_change_note,
+                'last_published_changed_at' => $s->last_published_changed_at?->toIso8601String(),
+                'last_published_changed_at_ist' => $s->last_published_changed_at?->copy()->setTimezone('Asia/Kolkata')->format('h:i A').($s->last_published_changed_at ? ' IST' : ''),
                 'has_fac_clash' => (bool) ($s->dprTask?->has_fac_clash ?? ($s->clash_summary['has_fac_clash'] ?? false)),
                 'has_room_clash' => (bool) ($s->dprTask?->has_room_clash ?? ($s->clash_summary['has_room_clash'] ?? false)),
                 'has_batch_clash' => (bool) ($s->dprTask?->has_batch_clash ?? ($s->clash_summary['has_batch_clash'] ?? false)),
@@ -419,7 +448,8 @@ final class OcsMatrixController extends Controller
                 'short_name' => $c->short_name ?: $c->code,
                 'lunch_window_start' => $eff['lunch_window_start'],
                 'lunch_window_end' => $eff['lunch_window_end'],
-                'lunch_window' => "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}",
+                'lunch_break_enabled' => $eff['lunch_break_enabled'],
+                'lunch_window' => $eff['lunch_break_enabled'] ? "{$eff['lunch_window_start']}–{$eff['lunch_window_end']}" : 'Off',
                 'mid_break_max_minutes' => $eff['mid_break_max_minutes'],
                 'cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                 'is_wing_override' => $eff['is_wing_override'],
@@ -428,6 +458,9 @@ final class OcsMatrixController extends Controller
 
         $lunchGrouped = [];
         foreach ($wingLunchPolicies as $wp) {
+            if (! ($wp['lunch_break_enabled'] ?? true)) {
+                continue;
+            }
             $wKey = "{$wp['lunch_window_start']}-{$wp['lunch_window_end']}";
             if (! isset($lunchGrouped[$wKey])) {
                 $lunchGrouped[$wKey] = [
@@ -444,11 +477,37 @@ final class OcsMatrixController extends Controller
                 $lunchGrouped[$wKey]['is_wing_override'] = true;
             }
         }
+        $customLunchByCampus = [];
+        foreach ($slots as $slot) {
+            if ($slot->task_type !== 'LUNCH_BREAK' || $slot->faculty_id === null) {
+                continue;
+            }
+            $sTime = substr((string) $slot->start_time, 0, 5);
+            $eTime = substr((string) $slot->end_time, 0, 5);
+            $customLunchByCampus[(int) $slot->campus_id][] = [
+                'slot_id' => $slot->id,
+                'faculty_id' => $slot->faculty_id,
+                'faculty_code' => $slot->faculty?->faculty_code,
+                'faculty_name' => $slot->faculty?->name,
+                'campus_code' => $slot->campus?->code,
+                'window' => "{$sTime}–{$eTime}",
+            ];
+        }
+
         $lunchBreaks = array_values($lunchGrouped);
         usort($lunchBreaks, fn (array $a, array $b): int => strcmp((string) $a['start_time'], (string) $b['start_time']));
         foreach ($lunchBreaks as &$lb) {
             $codes = array_values(array_unique($lb['campus_codes']));
             $lb['campus_codes'] = $codes;
+            $overrides = [];
+            foreach ($wingLunchPolicies as $wp) {
+                if (in_array($wp['campus_code'], $codes, true) && ! empty($customLunchByCampus[(int) $wp['campus_id']])) {
+                    foreach ($customLunchByCampus[(int) $wp['campus_id']] as $ovItem) {
+                        $overrides[] = $ovItem;
+                    }
+                }
+            }
+            $lb['custom_lunch_overrides'] = $overrides;
             $lb['label'] = count($codes) === 1
                 ? "{$codes[0]} LUNCH BREAK ({$lb['start_time']}–{$lb['end_time']})"
                 : 'LUNCH BREAK ('.implode(', ', $codes)." · {$lb['start_time']}–{$lb['end_time']})";
@@ -465,6 +524,7 @@ final class OcsMatrixController extends Controller
             'columns' => $columns,
             'time_rows' => $timeRows,
             'wing_time_slots' => $wingTimeSlots,
+            'room_break_slots' => $flatRoomBreakSlots,
             'slots' => $serializedSlots,
             'publication_meta' => $publicationMeta,
             'wing_lunch_policies' => $wingLunchPolicies,
@@ -566,6 +626,20 @@ final class OcsMatrixController extends Controller
             $request->user()->wingRestrictedCampusId(),
         );
 
+        if (! empty($validated['faculty_id']) && $taskType !== 'LUNCH_BREAK') {
+            $activeLeave = $this->leaveService->activeFacultyLeave((int) $validated['faculty_id'], $validated['schedule_date']);
+            if ($activeLeave !== null) {
+                $result['on_leave'] = true;
+                $result['leave_details'] = [
+                    'leave_id' => $activeLeave->id,
+                    'leave_date' => $activeLeave->leave_date->toDateString(),
+                    'leave_type' => $activeLeave->leave_type,
+                    'reason' => $activeLeave->reason,
+                ];
+                $result['has_clash'] = true;
+            }
+        }
+
         return response()->json([
             'success' => true,
             'data' => $result,
@@ -600,6 +674,21 @@ final class OcsMatrixController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
+        if (! empty($data['faculty_id']) && $taskType !== 'LUNCH_BREAK') {
+            $activeLeave = $this->leaveService->activeFacultyLeave((int) $data['faculty_id'], $data['schedule_date']);
+            if ($activeLeave !== null) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'FACULTY_ON_LEAVE',
+                    'message' => "Teacher is on approved leave ({$activeLeave->leave_type}) on {$data['schedule_date']} and cannot be assigned classes/duties. Reassign to another faculty.",
+                    'data' => [
+                        'leave_id' => $activeLeave->id,
+                        'leave_type' => $activeLeave->leave_type,
+                        'leave_date' => $activeLeave->leave_date->toDateString(),
+                    ],
+                ], 422);
+            }
+        }
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
         $resolvedMeta = $this->resolveBatchAndSubject($data);
@@ -656,8 +745,11 @@ final class OcsMatrixController extends Controller
             'batch_display' => $resolvedMeta['batch_display'],
             'short_class_label' => $resolvedMeta['short_class_label'],
             'faculty_id' => $data['faculty_id'] ?? null,
+            'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
             'subject' => $resolvedMeta['subject'],
+            'topic_name' => isset($data['topic_name']) && trim((string) $data['topic_name']) !== '' ? trim((string) $data['topic_name']) : null,
             'task_type' => $taskType,
+            'is_self_study' => filter_var($data['is_self_study'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
             'start_time' => $startTime,
             'end_time' => $endTime,
@@ -672,7 +764,7 @@ final class OcsMatrixController extends Controller
         ]);
 
         $dprTask = $this->syncService->syncSlot($slot);
-        $freshSlot = $slot->fresh(['faculty.user', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
+        $freshSlot = $slot->fresh(['faculty.user', 'substituteFaculty', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
         AuditTrail::query()->create([
             'actor_user_id' => $request->user()->id,
@@ -756,6 +848,21 @@ final class OcsMatrixController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
         $taskType = TaskTypeOption::normalizeCode($data['task_type']);
+        if ($incomingFacId !== null && $taskType !== 'LUNCH_BREAK') {
+            $activeLeave = $this->leaveService->activeFacultyLeave($incomingFacId, $data['schedule_date']);
+            if ($activeLeave !== null) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'FACULTY_ON_LEAVE',
+                    'message' => "Teacher is on approved leave ({$activeLeave->leave_type}) on {$data['schedule_date']} and cannot be assigned classes/duties. Reassign to another faculty.",
+                    'data' => [
+                        'leave_id' => $activeLeave->id,
+                        'leave_type' => $activeLeave->leave_type,
+                        'leave_date' => $activeLeave->leave_date->toDateString(),
+                    ],
+                ], 422);
+            }
+        }
         $oldSlot = $ocsSlot->loadMissing(['faculty.user', 'campus', 'building', 'room', 'executionCampus']);
         $dateObj = Carbon::createFromFormat('Y-m-d', $data['schedule_date']);
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
@@ -830,6 +937,7 @@ final class OcsMatrixController extends Controller
             }
         }
 
+        $wasPublished = $oldSlot->status === ScheduleStatus::PUBLISHED || $oldSlot->published_at !== null;
         $ocsSlot->update([
             'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
             'schedule_date' => $data['schedule_date'],
@@ -841,8 +949,15 @@ final class OcsMatrixController extends Controller
             'batch_display' => $resolvedMeta['batch_display'],
             'short_class_label' => $resolvedMeta['short_class_label'],
             'faculty_id' => $data['faculty_id'] ?? null,
+            'substitute_faculty_id' => array_key_exists('substitute_faculty_id', $data) ? ($data['substitute_faculty_id'] ?: null) : $ocsSlot->substitute_faculty_id,
             'subject' => $resolvedMeta['subject'],
+            'topic_name' => array_key_exists('topic_name', $data)
+                ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
+                : $ocsSlot->topic_name,
             'task_type' => $taskType,
+            'is_self_study' => array_key_exists('is_self_study', $data)
+                ? filter_var($data['is_self_study'], FILTER_VALIDATE_BOOLEAN)
+                : (bool) $ocsSlot->is_self_study,
             'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
             'start_time' => $startTime,
             'end_time' => $endTime,
@@ -850,12 +965,13 @@ final class OcsMatrixController extends Controller
             'day_rule' => $data['day_rule'] ?? $ocsSlot->day_rule,
             'has_unpublished_changes' => true,
             'last_change_note' => 'Schedule slot edited',
+            'last_published_changed_at' => $wasPublished ? now() : $ocsSlot->last_published_changed_at,
             'is_clash_ignored' => $clash['has_clash'] && $allowClash,
             'clash_summary' => $clash['has_clash'] ? $clash : null,
         ]);
 
         $dprTask = $this->syncService->syncSlot($ocsSlot->fresh());
-        $freshSlot = $ocsSlot->fresh(['faculty.user', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
+        $freshSlot = $ocsSlot->fresh(['faculty.user', 'substituteFaculty', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
         $newLocation = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
         $newTime = substr((string) $freshSlot?->start_time, 0, 5).'–'.substr((string) $freshSlot?->end_time, 0, 5);
@@ -1268,6 +1384,22 @@ final class OcsMatrixController extends Controller
             }
         }
 
+        $normalizedTaskType = TaskTypeOption::normalizeCode($data['task_type'] ?? '');
+        if (in_array($normalizedTaskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
+            $submittedSubject = isset($data['subject']) && trim((string) $data['subject']) !== ''
+                ? trim((string) $data['subject'])
+                : null;
+            $isRoomBreak = $normalizedTaskType === 'ROOM_BREAK';
+
+            return [
+                'ocs_division_id' => $divisionId,
+                'batch_id' => null,
+                'batch_display' => $batchDisplay ?? ($isRoomBreak ? 'ROOM BREAK' : 'LUNCH BREAK'),
+                'short_class_label' => $shortLabel ?? ($isRoomBreak ? 'BREAK' : 'LUNCH'),
+                'subject' => $submittedSubject,
+            ];
+        }
+
         $newFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
         $newFaculty = $newFacultyId !== null ? Faculty::query()->find($newFacultyId) : null;
         $submittedSubject = isset($data['subject']) && trim((string) $data['subject']) !== ''
@@ -1563,6 +1695,8 @@ final class OcsMatrixController extends Controller
                 ->get();
 
         $slotsByRoom = $allBldSlots->groupBy('room_id');
+        $allBldRoomIds = $rooms->pluck('id')->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        $bldRoomBreaksMap = $this->roomBreakService->effectiveBreaksByRoomIds($allBldRoomIds, $date);
         $roomsByBld = $rooms->groupBy('building_id');
 
         $out = [];
@@ -1574,7 +1708,7 @@ final class OcsMatrixController extends Controller
             }
 
             $effPolicy = $bld->campus?->effectiveBreakPolicy($globalPolicy);
-            $lunchStart = $effPolicy['lunch_window_start'] ?? $globalPolicy->lunch_window_start;
+            $wingLunchStart = $effPolicy['lunch_window_start'] ?? $globalPolicy->lunch_window_start;
 
             $floorsMap = [];
             foreach ($bldRooms as $room) {
@@ -1585,8 +1719,15 @@ final class OcsMatrixController extends Controller
                 $fNum = $floorInfo['floor_number'];
                 $fLabel = $floorInfo['floor_label'];
 
+                $rBreaks = $bldRoomBreaksMap[$room->id] ?? [];
+                $rLunchBreak = collect($rBreaks)->firstWhere('break_kind', 'LUNCH_BREAK');
+                $lunchStart = is_array($rLunchBreak) && ! empty($rLunchBreak['start_time'])
+                    ? (string) $rLunchBreak['start_time']
+                    : $wingLunchStart;
+
                 /** @var Collection<int, OcsSlot> $rSlots */
-                $rSlots = $slotsByRoom->get($room->id, collect());
+                $rSlots = $slotsByRoom->get($room->id, collect())
+                    ->filter(fn (OcsSlot $s): bool => ! in_array($s->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true));
                 $mSlots = $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) < $lunchStart);
                 $eSlots = $rSlots->filter(fn (OcsSlot $s): bool => substr((string) $s->start_time, 0, 5) >= $lunchStart);
                 $mSlot = $mSlots->first();
@@ -1641,6 +1782,8 @@ final class OcsMatrixController extends Controller
                     'evening_batch' => $summarizeBatches($eSlots),
                     'evening_faculty' => $summarizeFac($eSlots),
                     'evening_slots_count' => $eSlots->count(),
+                    'break_slots' => $rBreaks,
+                    'lunch_break_window' => is_array($rLunchBreak) ? ($rLunchBreak['window'] ?? null) : null,
                 ];
             }
 

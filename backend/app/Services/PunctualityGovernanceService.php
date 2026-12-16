@@ -25,6 +25,7 @@ final class PunctualityGovernanceService
         private readonly ResolutionWindowService $windowService,
         private readonly DualNotificationService $notificationService,
         private readonly CrossWingBreakAnalysisService $breakAnalysisService,
+        private readonly PenaltyLedgerService $penaltyLedgerService,
     ) {}
 
     /**
@@ -43,6 +44,8 @@ final class PunctualityGovernanceService
         $lateMins = ($log->status === MonitoringStatus::HELD && ! $log->teacher_arrived_on_time)
             ? $this->computeGenuineLateMinutes($task, $log)
             : 0;
+
+        $this->penaltyLedgerService->syncAutoLatePenalty($task, $log, $lateMins, $actor);
 
         if ($lateMins <= 0) {
             TeacherPunctualityFlag::query()
@@ -360,7 +363,7 @@ final class PunctualityGovernanceService
         ?Collection $preloadedDayTasks = null,
         ?Campus $wingCampus = null,
     ): bool {
-        if ($task->faculty_id === null || $task->task_type === 'LUNCH_BREAK') {
+        if ($task->faculty_id === null || CrossWingBreakAnalysisService::isBreakSlot($task->task_type)) {
             return false;
         }
 

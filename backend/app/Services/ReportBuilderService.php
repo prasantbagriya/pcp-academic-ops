@@ -136,7 +136,7 @@ final class ReportBuilderService
         $objections = $objectionsQuery->get();
         $notices = $noticesQuery->get();
 
-        $reportableTasks = $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->values();
+        $reportableTasks = $tasks->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true))->values();
 
         $allFacultySummary = $this->buildAllFacultySummaryTable(
             faculties: $faculties,
@@ -146,14 +146,15 @@ final class ReportBuilderService
         );
 
         $dailyRows = $this->buildDailyAttendanceRows($reportableTasks);
-        $weeklyRows = $this->buildWeeklySummaryRows($reportableTasks, $objections, $notices);
-        $monthlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'MONTH');
-        $yearlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'YEAR');
+        $weeklyRows = $this->buildWeeklySummaryRows($reportableTasks, $objections, $notices, $facultyId);
+        $monthlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'MONTH', $facultyId);
+        $yearlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'YEAR', $facultyId);
         $eodRows = $this->buildEodCoverageRows($reportableTasks);
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
         $batchRows = $this->buildBatchSummaryRows($reportableTasks);
-        $roomRows = $this->buildRoomUtilizationRows($reportableTasks);
+        $roomRows = $this->buildRoomUtilizationRows($reportableTasks, $tasks, $dateFrom, $dateTo);
+        $roomBreaksReport = $this->buildRoomBreaksDeepDownReport($reportableTasks, $tasks, $campusId, $dateFrom, $dateTo);
         $punctualityRows = $this->buildPunctualityAndProxyRows($reportableTasks);
         $lateRows = array_values(array_filter($punctualityRows, fn (array $r): bool => $r['late_minutes'] > 0));
         $avgLateMinutes = $lateRows !== []
@@ -166,8 +167,10 @@ final class ReportBuilderService
         $heldTasks = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
         $eodCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
         $reportableCount = $totalTasks;
-        $scheduledMinutes = (int) $reportableTasks->sum('duration_minutes');
-        $creditedMinutes = (int) $reportableTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+        $scheduledMinutes = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableTasks);
+        $creditedMinutes = (int) $reportableTasks->sum(
+            fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $facultyId)
+        );
         $clashCount = $reportableTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
 
         $headlineKpis = [
@@ -196,9 +199,9 @@ final class ReportBuilderService
         $visualSeries = [
             'task_type_breakdown' => $this->buildTaskTypeVisual($reportableTasks),
             'status_breakdown' => $this->buildStatusVisual($reportableTasks),
-            'campus_comparison' => $this->buildCampusVisual($reportableTasks),
+            'campus_comparison' => $this->buildCampusVisual($reportableTasks, $facultyId),
             'subject_breakdown' => array_slice($subjectRows, 0, 12),
-            'daily_trend' => $this->buildDailyTrendVisual($reportableTasks),
+            'daily_trend' => $this->buildDailyTrendVisual($reportableTasks, $facultyId),
             'weekly_trend' => array_reverse($weeklyRows),
             'monthly_trend' => array_reverse($monthlyRows),
             'yearly_trend' => array_reverse($yearlyRows),
@@ -247,6 +250,7 @@ final class ReportBuilderService
                 'subject_summary' => $subjectRows,
                 'batch_summary' => $batchRows,
                 'room_utilization' => $roomRows,
+                'room_breaks_report' => $roomBreaksReport,
                 'punctuality_proxy' => $punctualityRows,
                 'wing_break_analysis' => $wingBreakAnalysis,
                 'eod_coverage' => $eodRows,
@@ -371,14 +375,18 @@ final class ReportBuilderService
             $fObjs = $objByFac->get($f->id, collect());
             $fNotices = $noticesByFac->get($f->id, collect());
 
-            $reportableFacTasks = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
-            $activeDays = max(1, $fTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->unique()->count());
-            $schedMin = (int) $reportableFacTasks->sum('duration_minutes');
-            $credMin = (int) $fTasks->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
-            $normTotalMin = $f->is_hod_excluded ? 0 : ($f->min_daily_duty_minutes * ($fTasks->isEmpty() ? 1 : $activeDays));
-            $heldCount = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-            $eodCount = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
-            $clashCount = $fTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
+            $reportableFacTasks = $fTasks->filter(
+                fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
+            );
+            $activeDays = max(1, $reportableFacTasks->pluck('schedule_date')->map(fn ($d) => $d?->toDateString())->unique()->count());
+            $schedMin = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableFacTasks);
+            $credMin = (int) $reportableFacTasks->sum(
+                fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $f->id)
+            );
+            $normTotalMin = $f->is_hod_excluded ? 0 : ($f->min_daily_duty_minutes * ($reportableFacTasks->isEmpty() ? 1 : $activeDays));
+            $heldCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
+            $eodCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
+            $clashCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
             $openRes = $fObjs->filter(fn (PunctualityObjection $o): bool => $o->status->value === 'PENDING_AH')->count();
 
             $complianceStatus = 'COMPLIANT';
@@ -397,7 +405,7 @@ final class ReportBuilderService
                 'name' => $f->name,
                 'department' => $f->department ?: ($f->subject ?: 'General'),
                 'home_campus_code' => $f->homeCampus?->code ?? 'NA',
-                'tasks_count' => $fTasks->count(),
+                'tasks_count' => $reportableFacTasks->count(),
                 'held_count' => $heldCount,
                 'scheduled_hours' => round($schedMin / 60, 2),
                 'credited_hours' => round($credMin / 60, 2),
@@ -432,8 +440,8 @@ final class ReportBuilderService
             'actual_in' => $t->monitoringLog?->effectiveTeacherInTime((string) $t->start_time),
             'actual_out' => $t->monitoringLog?->actual_out_time ? substr((string) $t->monitoringLog->actual_out_time, 0, 5) : null,
             'log_status' => $t->monitoringLog?->status?->value ?? 'PENDING',
-            'scheduled_minutes' => $t->duration_minutes,
-            'credited_minutes' => (int) ($t->monitoringLog?->credit_minutes ?? 0),
+            'scheduled_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+            'credited_minutes' => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $t->faculty_id !== null ? (int) $t->faculty_id : null),
             'has_clash' => $t->has_fac_clash || $t->has_room_clash,
         ])->values()->all();
     }
@@ -448,6 +456,7 @@ final class ReportBuilderService
         Collection $tasks,
         Collection $objections,
         Collection $notices,
+        ?int $creditOwnerFacultyId = null,
     ): array {
         $buckets = [];
 
@@ -461,6 +470,7 @@ final class ReportBuilderService
                     'week_label' => $win['week_label'],
                     'is_finalized' => $win['is_finalized'],
                     'dates' => [],
+                    'tasks' => [],
                     'tasks_count' => 0,
                     'held_count' => 0,
                     'scheduled_minutes' => 0,
@@ -471,6 +481,7 @@ final class ReportBuilderService
                 ];
             }
             $buckets[$wk]['dates'][$dateStr] = true;
+            $buckets[$wk]['tasks'][] = $t;
             $buckets[$wk]['tasks_count']++;
             if ($t->monitoringLog?->status?->value === 'HELD') {
                 $buckets[$wk]['held_count']++;
@@ -478,8 +489,11 @@ final class ReportBuilderService
             if ($t->eodTeachingLog !== null) {
                 $buckets[$wk]['eod_count']++;
             }
-            $buckets[$wk]['scheduled_minutes'] += $t->duration_minutes;
-            $buckets[$wk]['credited_minutes'] += (int) ($t->monitoringLog?->credit_minutes ?? 0);
+            $buckets[$wk]['credited_minutes'] += CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerFacultyId);
+        }
+
+        foreach ($buckets as $wk => $b) {
+            $buckets[$wk]['scheduled_minutes'] = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks(collect($b['tasks']));
         }
 
         foreach ($objections as $o) {
@@ -599,11 +613,11 @@ final class ReportBuilderService
      */
     private function buildTaskTypeVisual(Collection $tasks): array
     {
-        $totalMinutes = max(1, (int) $tasks->sum('duration_minutes'));
+        $totalMinutes = max(1, (int) $tasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t)));
 
         return $tasks->groupBy(fn (FacultyDprTask $t): string => TaskTypeOption::normalizeCode($t->task_type))
             ->map(function (Collection $group, string $type) use ($totalMinutes): array {
-                $minutes = (int) $group->sum('duration_minutes');
+                $minutes = (int) $group->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
 
                 return [
                     'task_type' => $type,
@@ -657,13 +671,15 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyDprTask>  $tasks
      * @return list<array<string, mixed>>
      */
-    private function buildCampusVisual(Collection $tasks): array
+    private function buildCampusVisual(Collection $tasks, ?int $creditOwnerFacultyId = null): array
     {
         return $tasks->groupBy('campus_id')
-            ->map(function (Collection $group): array {
+            ->map(function (Collection $group) use ($creditOwnerFacultyId): array {
                 $campus = $group->first()?->campus;
-                $schedMin = (int) $group->sum('duration_minutes');
-                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $schedMin = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($group);
+                $credMin = (int) $group->sum(
+                    fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerFacultyId)
+                );
                 $held = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
                 $clashes = $group->filter(fn (FacultyDprTask $t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
 
@@ -687,12 +703,14 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyDprTask>  $tasks
      * @return list<array<string, mixed>>
      */
-    private function buildDailyTrendVisual(Collection $tasks): array
+    private function buildDailyTrendVisual(Collection $tasks, ?int $creditOwnerFacultyId = null): array
     {
         return $tasks->groupBy(fn (FacultyDprTask $t): string => $t->schedule_date->toDateString())
-            ->map(function (Collection $group, string $dateStr): array {
-                $schedMin = (int) $group->sum('duration_minutes');
-                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+            ->map(function (Collection $group, string $dateStr) use ($creditOwnerFacultyId): array {
+                $schedMin = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($group);
+                $credMin = (int) $group->sum(
+                    fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerFacultyId)
+                );
                 $held = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
                 $eod = $group->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
 
@@ -722,6 +740,7 @@ final class ReportBuilderService
         Collection $objections,
         Collection $notices,
         string $granularity,
+        ?int $creditOwnerFacultyId = null,
     ): array {
         $buckets = [];
 
@@ -730,6 +749,7 @@ final class ReportBuilderService
                 'period_key' => $key,
                 'period_label' => $label,
                 'dates' => [],
+                'tasks' => [],
                 'tasks_count' => 0,
                 'held_count' => 0,
                 'eod_count' => 0,
@@ -754,6 +774,7 @@ final class ReportBuilderService
                 $buckets[$pk] = $initBucket($pk, $pl);
             }
             $buckets[$pk]['dates'][$t->schedule_date->toDateString()] = true;
+            $buckets[$pk]['tasks'][] = $t;
             $buckets[$pk]['tasks_count']++;
             if ($t->monitoringLog?->status?->value === 'HELD') {
                 $buckets[$pk]['held_count']++;
@@ -761,8 +782,11 @@ final class ReportBuilderService
             if ($t->eodTeachingLog !== null) {
                 $buckets[$pk]['eod_count']++;
             }
-            $buckets[$pk]['scheduled_minutes'] += $t->duration_minutes;
-            $buckets[$pk]['credited_minutes'] += (int) ($t->monitoringLog?->credit_minutes ?? 0);
+            $buckets[$pk]['credited_minutes'] += CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $creditOwnerFacultyId);
+        }
+
+        foreach ($buckets as $pk => $b) {
+            $buckets[$pk]['scheduled_minutes'] = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks(collect($b['tasks']));
         }
 
         foreach ($objections as $o) {
@@ -823,7 +847,7 @@ final class ReportBuilderService
      */
     private function buildSubjectSummaryRows(Collection $tasks): array
     {
-        $totalScheduled = max(1, (int) $tasks->sum('duration_minutes'));
+        $totalScheduled = max(1, (int) $tasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t)));
 
         return $tasks
             ->groupBy(function (FacultyDprTask $t): string {
@@ -832,8 +856,8 @@ final class ReportBuilderService
                 return $subj !== '' ? $subj : TaskTypeOption::labelFor($t->task_type);
             })
             ->map(function (Collection $group, string $subject) use ($totalScheduled): array {
-                $schedMin = (int) $group->sum('duration_minutes');
-                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $schedMin = (int) $group->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t));
                 $heldCount = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
                 $eodCount = $group->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
                 $offlineCount = $group->where('task_type', 'OFFLINE_CLASS')->count();
@@ -872,8 +896,8 @@ final class ReportBuilderService
                 return $label !== '' ? $label : TaskTypeOption::labelFor($t->task_type);
             })
             ->map(function (Collection $group, string $batch): array {
-                $schedMin = (int) $group->sum('duration_minutes');
-                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $schedMin = (int) $group->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t));
                 $heldCount = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
                 $eodCount = $group->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
                 $subjects = $group->pluck('subject')->filter()->unique()->values()->all();
@@ -900,34 +924,78 @@ final class ReportBuilderService
 
     /**
      * @param  Collection<int, FacultyDprTask>  $tasks
+     * @param  Collection<int, FacultyDprTask>  $allTasks
      * @return list<array<string, mixed>>
      */
-    private function buildRoomUtilizationRows(Collection $tasks): array
+    private function buildRoomUtilizationRows(Collection $tasks, Collection $allTasks, string $dateFrom, string $dateTo): array
     {
+        $roomBreakSvc = app(RoomBreakSlotService::class);
+        $roomIds = $tasks->pluck('room_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        $breaksByRoom = $roomBreakSvc->effectiveBreaksByRoomIds($roomIds, $dateTo);
+
+        $explicitBreaksByRoom = $allTasks
+            ->filter(fn (FacultyDprTask $t): bool => in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && $t->room_id !== null)
+            ->groupBy('room_id');
+
         return $tasks
             ->groupBy(fn (FacultyDprTask $t): string => implode('::', [
                 $t->campus?->code ?? 'NA',
                 $t->building?->code ?? 'GEN',
                 $t->room?->room_no ?? 'COMMON',
             ]))
-            ->map(function (Collection $group): array {
+            ->map(function (Collection $group) use ($breaksByRoom, $explicitBreaksByRoom, $roomBreakSvc): array {
                 $first = $group->first();
+                $roomId = (int) ($first?->room_id ?? 0);
                 $bCode = $first?->building?->code ?? 'GEN';
                 $rNo = $first?->room?->room_no ?? 'COMMON';
                 $floorLabel = $first?->room?->floor_label
                     ?? RoomFloorResolver::resolve($bCode, $rNo)['floor_label'];
 
-                $schedMin = (int) $group->sum('duration_minutes');
-                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => (int) ($t->monitoringLog?->credit_minutes ?? 0));
+                $roomBreaks = $roomId > 0 ? ($breaksByRoom[$roomId] ?? []) : [];
+                $explicitRoomBreaks = $roomId > 0 ? $explicitBreaksByRoom->get($roomId, collect()) : collect();
+                $breakWindows = array_map(
+                    static fn (array $b): string => "{$b['label']} ({$b['window']})",
+                    $roomBreaks,
+                );
+                foreach ($explicitRoomBreaks as $eb) {
+                    $w = substr((string) $eb->start_time, 0, 5).'–'.substr((string) $eb->end_time, 0, 5);
+                    $breakWindows[] = ($eb->batch_display ?: TaskTypeOption::labelFor($eb->task_type))." ({$w})";
+                }
+                $breakWindows = array_values(array_unique($breakWindows));
+                $breakMinutes = (int) array_sum(array_column($roomBreaks, 'duration_minutes'));
+
+                $breakOverlapCount = 0;
+                if ($roomBreaks !== []) {
+                    foreach ($group as $t) {
+                        $ts = $roomBreakSvc->toMinutes((string) $t->start_time);
+                        $te = $roomBreakSvc->toMinutes((string) $t->end_time);
+                        foreach ($roomBreaks as $b) {
+                            $bs = $roomBreakSvc->toMinutes((string) $b['start_time']);
+                            $be = $roomBreakSvc->toMinutes((string) $b['end_time']);
+                            if ($ts < $be && $te > $bs) {
+                                $breakOverlapCount++;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                $schedMin = (int) $group->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+                $credMin = (int) $group->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t));
                 $held = $group->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
                 $notHeld = $group->filter(fn (FacultyDprTask $t): bool => in_array($t->monitoringLog?->status?->value, ['NAHI_HUA', 'CHHUTTI'], true))->count();
                 $subCount = $group->filter(fn (FacultyDprTask $t): bool => (bool) ($t->monitoringLog?->substitute_faculty_id))->count();
 
                 return [
+                    'room_id' => $roomId > 0 ? $roomId : null,
                     'campus_code' => $first?->campus?->code ?? 'NA',
                     'building_code' => $bCode,
                     'floor_label' => $floorLabel,
                     'room_no' => $rNo,
+                    'configured_breaks' => $breakWindows !== [] ? implode(' · ', $breakWindows) : null,
+                    'break_slots_count' => count($roomBreaks) + $explicitRoomBreaks->count(),
+                    'break_minutes_per_day' => $breakMinutes,
+                    'break_overlap_count' => $breakOverlapCount,
                     'faculty_count' => $group->pluck('faculty_id')->filter()->unique()->count(),
                     'tasks_count' => $group->count(),
                     'held_count' => $held,
@@ -941,6 +1009,193 @@ final class ReportBuilderService
             ->sortByDesc('tasks_count')
             ->values()
             ->all();
+    }
+
+    /**
+     * Build deep-down room-by-room break & session drilldown report across Campus -> Building -> Floor -> Room.
+     *
+     * @param  Collection<int, FacultyDprTask>  $reportableTasks
+     * @param  Collection<int, FacultyDprTask>  $allTasks
+     * @return array<string, mixed>
+     */
+    private function buildRoomBreaksDeepDownReport(
+        Collection $reportableTasks,
+        Collection $allTasks,
+        ?int $campusId,
+        string $dateFrom,
+        string $dateTo,
+    ): array {
+        $roomBreakSvc = app(RoomBreakSlotService::class);
+        $tasksByRoomId = $reportableTasks->whereNotNull('room_id')->groupBy('room_id');
+        $explicitBreaksByRoomId = $allTasks
+            ->filter(fn (FacultyDprTask $t): bool => in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true) && $t->room_id !== null)
+            ->groupBy('room_id');
+
+        $candidateRoomIds = $tasksByRoomId->keys()
+            ->concat($explicitBreaksByRoomId->keys())
+            ->map(static fn ($id): int => (int) $id)
+            ->filter(static fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $configuredRoomIds = \Illuminate\Support\Facades\Schema::hasTable('room_break_slots')
+            ? \App\Models\RoomBreakSlot::query()
+                ->where('is_active', true)
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->pluck('room_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all()
+            : [];
+
+        $allRoomIds = array_values(array_unique([...$candidateRoomIds, ...$configuredRoomIds]));
+        if ($allRoomIds === []) {
+            return [
+                'summary' => [
+                    'rooms_total' => 0,
+                    'rooms_with_breaks' => 0,
+                    'total_break_slots' => 0,
+                    'total_break_overlaps' => 0,
+                ],
+                'rooms' => [],
+            ];
+        }
+
+        $rooms = \App\Models\Room::query()
+            ->with(['campus:id,code', 'building:id,code,name'])
+            ->whereIn('id', $allRoomIds)
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->orderBy('campus_id')
+            ->orderBy('building_id')
+            ->orderBy('room_no')
+            ->get();
+
+        $breaksMap = $roomBreakSvc->effectiveBreaksByRoomIds($rooms->pluck('id')->all(), $dateTo);
+
+        $roomEntries = [];
+        $roomsWithBreaks = 0;
+        $totalBreakSlots = 0;
+        $totalOverlaps = 0;
+
+        foreach ($rooms as $room) {
+            $bCode = $room->building?->code ?? 'GEN';
+            $floorLabel = $room->floor_label
+                ?? RoomFloorResolver::resolve($bCode, $room->room_no)['floor_label'];
+
+            $configuredBreaks = $breaksMap[$room->id] ?? [];
+            $slotBreaks = $explicitBreaksByRoomId->get($room->id, collect())->map(fn (FacultyDprTask $bt): array => [
+                'id' => $bt->id,
+                'schedule_date' => $bt->schedule_date->toDateString(),
+                'scope' => 'DATE_SLOT',
+                'break_kind' => $bt->task_type,
+                'label' => $bt->batch_display ?: TaskTypeOption::labelFor($bt->task_type),
+                'start_time' => substr((string) $bt->start_time, 0, 5),
+                'end_time' => substr((string) $bt->end_time, 0, 5),
+                'window' => substr((string) $bt->start_time, 0, 5).'–'.substr((string) $bt->end_time, 0, 5),
+                'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($bt),
+            ])->values()->all();
+
+            $combinedBreaks = array_values(array_merge($configuredBreaks, $slotBreaks));
+            if ($combinedBreaks !== []) {
+                $roomsWithBreaks++;
+            }
+            $totalBreakSlots += count($combinedBreaks);
+
+            $rTasks = $tasksByRoomId->get($room->id, collect())->sortBy(
+                fn (FacultyDprTask $t): string => $t->schedule_date->toDateString().' '.substr((string) $t->start_time, 0, 5)
+            )->values();
+
+            $held = 0;
+            $notHeld = 0;
+            $late = 0;
+            $overlapsHere = 0;
+            $sessions = [];
+
+            foreach ($rTasks as $t) {
+                $log = $t->monitoringLog;
+                $statusVal = $log?->status?->value ?? 'PENDING';
+                if ($statusVal === 'HELD') {
+                    $held++;
+                } elseif (in_array($statusVal, ['NAHI_HUA', 'CHHUTTI'], true)) {
+                    $notHeld++;
+                }
+                if ($log !== null && $statusVal === 'HELD' && ! $log->teacher_arrived_on_time) {
+                    $late++;
+                }
+
+                $ts = $roomBreakSvc->toMinutes((string) $t->start_time);
+                $te = $roomBreakSvc->toMinutes((string) $t->end_time);
+                $overlapLabels = [];
+                foreach ($combinedBreaks as $brk) {
+                    $bs = $roomBreakSvc->toMinutes((string) $brk['start_time']);
+                    $be = $roomBreakSvc->toMinutes((string) $brk['end_time']);
+                    if ($ts < $be && $te > $bs) {
+                        $overlapLabels[] = "{$brk['label']} ({$brk['window']})";
+                    }
+                }
+                if ($overlapLabels !== []) {
+                    $overlapsHere++;
+                }
+
+                if (count($sessions) < 60) {
+                    $sessions[] = [
+                        'task_id' => $t->id,
+                        'date' => $t->schedule_date->toDateString(),
+                        'time' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
+                        'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                        'faculty_code' => $t->faculty?->faculty_code,
+                        'faculty_name' => $t->faculty?->name,
+                        'batch_display' => $t->batch_display ?: ($t->short_class_label ?: '—'),
+                        'task_label' => TaskTypeOption::labelFor($t->task_type),
+                        'status' => $statusVal,
+                        'actual_in' => $log?->effectiveTeacherInTime((string) $t->start_time),
+                        'actual_out' => $log?->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null,
+                        'break_overlap' => $overlapLabels !== [],
+                        'break_overlap_details' => $overlapLabels !== [] ? implode(', ', array_unique($overlapLabels)) : null,
+                    ];
+                }
+            }
+
+            $totalOverlaps += $overlapsHere;
+            $schedMin = (int) $rTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+            $credMin = (int) $rTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t));
+
+            $roomEntries[] = [
+                'room_id' => $room->id,
+                'campus_code' => $room->campus?->code ?? 'NA',
+                'building_code' => $bCode,
+                'building_name' => $room->building?->name ?? $bCode,
+                'floor_label' => $floorLabel,
+                'room_no' => $room->room_no,
+                'room_type' => $room->room_type,
+                'break_slots_count' => count($combinedBreaks),
+                'break_minutes_per_day' => (int) array_sum(array_column($configuredBreaks, 'duration_minutes')),
+                'break_slots' => $combinedBreaks,
+                'tasks_count' => $rTasks->count(),
+                'held_count' => $held,
+                'not_held_count' => $notHeld,
+                'late_count' => $late,
+                'break_overlap_count' => $overlapsHere,
+                'scheduled_minutes' => $schedMin,
+                'credited_minutes' => $credMin,
+                'utilization_pct' => $schedMin > 0 ? round(($credMin / $schedMin) * 100, 1) : 0.0,
+                'sessions' => $sessions,
+            ];
+        }
+
+        return [
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'summary' => [
+                'rooms_total' => count($roomEntries),
+                'rooms_with_breaks' => $roomsWithBreaks,
+                'total_break_slots' => $totalBreakSlots,
+                'total_break_overlaps' => $totalOverlaps,
+            ],
+            'rooms' => $roomEntries,
+        ];
     }
 
     /**
@@ -990,8 +1245,8 @@ final class ReportBuilderService
                 'status' => $log?->status?->value ?? 'PENDING',
                 'late_minutes' => $lateMinutes,
                 'early_exit_minutes' => $earlyExitMinutes,
-                'scheduled_minutes' => $t->duration_minutes,
-                'credited_minutes' => (int) ($log?->credit_minutes ?? 0),
+                'scheduled_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                'credited_minutes' => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t),
                 'is_substitute' => $log?->substitute_faculty_id !== null,
                 'substitute_faculty_code' => $log?->substituteFaculty?->faculty_code,
                 'substitute_faculty_name' => $log?->substituteFaculty?->name,

@@ -263,6 +263,8 @@ export default function SetupMasterPage() {
   const [batchName, setBatchName] = useState("");
   const [batchShortLabel, setBatchShortLabel] = useState("11th NEET");
   const [batchCode, setBatchCode] = useState("");
+  const [batchCoordinatorName, setBatchCoordinatorName] = useState("");
+  const [batchCoordinatorPhone, setBatchCoordinatorPhone] = useState("");
   const [batchActive, setBatchActive] = useState(true);
   const [batchSaving, setBatchSaving] = useState(false);
 
@@ -616,6 +618,8 @@ export default function SetupMasterPage() {
       setBatchName("");
       setBatchCode("");
       setBatchShortLabel("11th NEET");
+      setBatchCoordinatorName("");
+      setBatchCoordinatorPhone("");
       setBatchActive(true);
     }
     setDrawerOpen(true);
@@ -1339,6 +1343,8 @@ export default function SetupMasterPage() {
     setBatchName(b.name);
     setBatchShortLabel(b.short_class_label);
     setBatchCode(b.code || "");
+    setBatchCoordinatorName(b.coordinator_name || "");
+    setBatchCoordinatorPhone(b.coordinator_phone || "");
     setBatchActive(b.is_active !== false);
     setDrawerOpen(true);
   }
@@ -1358,6 +1364,8 @@ export default function SetupMasterPage() {
         name: batchName.trim(),
         short_class_label: batchShortLabel.trim(),
         code: batchCode.trim() || undefined,
+        coordinator_name: batchCoordinatorName.trim() || null,
+        coordinator_phone: batchCoordinatorPhone.trim() || null,
         is_active: batchActive,
       };
       if (batchEditingId) {
@@ -3552,6 +3560,29 @@ export default function SetupMasterPage() {
                     value={batchCode}
                     onChange={(e) => setBatchCode(e.target.value)}
                     placeholder="Auto if blank"
+                    className={`${inputCls} font-mono`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Coordinator Name (Optional)</label>
+                  <input
+                    type="text"
+                    value={batchCoordinatorName}
+                    onChange={(e) => setBatchCoordinatorName(e.target.value)}
+                    placeholder="e.g. Mr. R. Sharma"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Coordinator Phone (Optional)</label>
+                  <input
+                    type="tel"
+                    value={batchCoordinatorPhone}
+                    onChange={(e) => setBatchCoordinatorPhone(e.target.value)}
+                    placeholder="e.g. 98290XXXXX"
                     className={`${inputCls} font-mono`}
                   />
                 </div>

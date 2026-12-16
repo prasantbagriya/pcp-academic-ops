@@ -64,8 +64,12 @@ interface DailyAnalytics {
     name: string;
     home_campus: string | null;
     scheduled_campuses: string[];
+    effective_duty_minutes?: number;
     effective_duty_hours: number;
+    pure_class_minutes?: number;
+    gap_credit_minutes?: number;
     norm_minutes: number;
+    deficit_minutes?: number;
     deficit_hours: number;
     low_duty_category: string;
   }>;
@@ -432,8 +436,8 @@ export default function AnalyticsPage() {
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <span className="font-mono font-bold text-[#3B4FBF] w-14 text-right whitespace-nowrap">
-                            {c.credit_hours} h
+                          <span className="font-mono font-bold text-[#3B4FBF] w-16 text-right whitespace-nowrap">
+                            {formatDurationMinutes(Math.round(c.credit_hours * 60))}
                           </span>
                         </div>
                       </td>
@@ -592,9 +596,20 @@ export default function AnalyticsPage() {
                       <td className="px-3 py-2.5">
                         <div className="cell-2line max-w-[180px]">{d.scheduled_campuses.join(", ")}</div>
                       </td>
-                      <td className="px-3 py-2.5 font-semibold whitespace-nowrap">{d.effective_duty_hours} h</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{(d.norm_minutes / 60).toFixed(1)} h</td>
-                      <td className="px-3 py-2.5 font-bold text-rose-700 whitespace-nowrap">-{d.deficit_hours} h</td>
+                      <td className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                        {formatDurationMinutes(
+                          d.pure_class_minutes ?? d.effective_duty_minutes ?? Math.round(d.effective_duty_hours * 60)
+                        )}
+                        {(d.gap_credit_minutes || 0) > 0 && (
+                          <span className="ml-1 text-[10px] font-medium text-[#495113]">
+                            (+{formatDurationMinutes(d.gap_credit_minutes)})
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{formatDurationMinutes(d.norm_minutes)}</td>
+                      <td className="px-3 py-2.5 font-bold text-rose-700 whitespace-nowrap">
+                        -{formatDurationMinutes(d.deficit_minutes ?? Math.round(d.deficit_hours * 60))}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

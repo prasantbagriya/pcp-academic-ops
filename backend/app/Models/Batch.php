@@ -15,6 +15,8 @@ final class Batch extends Model
         'code',
         'name',
         'short_class_label',
+        'coordinator_name',
+        'coordinator_phone',
         'is_active',
     ];
 

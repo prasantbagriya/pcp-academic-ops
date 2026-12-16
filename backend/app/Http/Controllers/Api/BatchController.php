@@ -65,6 +65,8 @@ final class BatchController extends Controller
             'code' => $b->code,
             'name' => $b->name,
             'short_class_label' => $b->short_class_label,
+            'coordinator_name' => $b->coordinator_name,
+            'coordinator_phone' => $b->coordinator_phone,
             'is_active' => (bool) $b->is_active,
             'slots_count' => (int) ($slotCounts[$b->id] ?? 0),
         ])->values()->all();
@@ -87,6 +89,8 @@ final class BatchController extends Controller
             'ocs_division_id' => ['required', 'integer', 'exists:ocs_divisions,id'],
             'name' => ['required', 'string', 'max:128'],
             'short_class_label' => ['required', 'string', 'max:64'],
+            'coordinator_name' => ['nullable', 'string', 'max:120'],
+            'coordinator_phone' => ['nullable', 'string', 'max:32'],
             'code' => ['nullable', 'string', 'max:64'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
@@ -121,6 +125,8 @@ final class BatchController extends Controller
                 'code' => $code,
                 'name' => $name,
                 'short_class_label' => $shortLabel,
+                'coordinator_name' => isset($validated['coordinator_name']) && trim((string) $validated['coordinator_name']) !== '' ? trim((string) $validated['coordinator_name']) : null,
+                'coordinator_phone' => isset($validated['coordinator_phone']) && trim((string) $validated['coordinator_phone']) !== '' ? trim((string) $validated['coordinator_phone']) : null,
                 'is_active' => (bool) ($validated['is_active'] ?? true),
             ]);
 
@@ -152,6 +158,8 @@ final class BatchController extends Controller
             'ocs_division_id' => ['sometimes', 'required', 'integer', 'exists:ocs_divisions,id'],
             'name' => ['sometimes', 'required', 'string', 'max:128'],
             'short_class_label' => ['sometimes', 'required', 'string', 'max:64'],
+            'coordinator_name' => ['nullable', 'string', 'max:120'],
+            'coordinator_phone' => ['nullable', 'string', 'max:32'],
             'code' => [
                 'sometimes',
                 'required',
@@ -196,6 +204,12 @@ final class BatchController extends Controller
                 'code' => isset($validated['code']) ? strtoupper(trim($validated['code'])) : $batch->code,
                 'name' => isset($validated['name']) ? trim($validated['name']) : $batch->name,
                 'short_class_label' => isset($validated['short_class_label']) ? trim($validated['short_class_label']) : $batch->short_class_label,
+                'coordinator_name' => array_key_exists('coordinator_name', $validated)
+                    ? (trim((string) ($validated['coordinator_name'] ?? '')) !== '' ? trim((string) $validated['coordinator_name']) : null)
+                    : $batch->coordinator_name,
+                'coordinator_phone' => array_key_exists('coordinator_phone', $validated)
+                    ? (trim((string) ($validated['coordinator_phone'] ?? '')) !== '' ? trim((string) $validated['coordinator_phone']) : null)
+                    : $batch->coordinator_phone,
                 'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $batch->is_active,
             ]);
 

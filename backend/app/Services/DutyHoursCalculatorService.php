@@ -153,7 +153,7 @@ final class DutyHoursCalculatorService
                 'scheduled_tasks' => $scheduledTasks->count(),
                 'offline_classes' => $scheduledTasks->where('task_type', 'OFFLINE_CLASS')->count(),
                 'video_recordings' => $creditedTasks->where('task_type', 'VIDEO_RECORDING')->count(),
-                'credit_hours' => round($creditedTasks->sum('duration_minutes') / 60, 2),
+                'credit_hours' => round(CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($creditedTasks) / 60, 2),
                 'unique_faculty_count' => $creditedTasks->pluck('faculty_id')->unique()->count(),
                 'faculty_clash_count' => $scheduledTasks->where('has_fac_clash', true)->count(),
                 'room_clash_count' => $scheduledTasks->where('has_room_clash', true)->count(),

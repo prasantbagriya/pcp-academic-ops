@@ -8,10 +8,12 @@ use App\Enums\ScheduleStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDprTaskRequest;
 use App\Models\AuditTrail;
+use App\Models\Batch;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\TaskTypeOption;
 use App\Services\ClashDetectionService;
+use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
 use App\Services\ProfileDirectoryService;
@@ -70,7 +72,7 @@ final class FacultyDprController extends Controller
         }
 
         $tasksQuery = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
+            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'ocsSlot:id,ocs_division_id', 'substituteFaculty:id,faculty_code,name', 'monitoringLog.creditFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
             ->when($isTeacherViewer && $date === $tomorrowIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
@@ -82,13 +84,17 @@ final class FacultyDprController extends Controller
         $facultyAudit = collect($analytics['faculty_audits'])
             ->firstWhere('faculty_id', $faculty->id);
 
-        if ($isTeacherViewer && is_array($facultyAudit)) {
-            $pureMins = $date === $tomorrowIst
-                ? (int) $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))->sum('duration_minutes')
-                : (int) ($facultyAudit['pure_class_minutes'] ?? $facultyAudit['effective_duty_minutes'] ?? 0);
+        if (is_array($facultyAudit)) {
+            $adminEffectiveMins = (int) ($facultyAudit['effective_duty_minutes'] ?? 0);
+            $rawGapCreditMins = (int) ($facultyAudit['gap_credit_minutes'] ?? 0);
+            $pureMins = ($isTeacherViewer && $date === $tomorrowIst)
+                ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($tasks)
+                : (int) ($facultyAudit['pure_class_minutes'] ?? $adminEffectiveMins);
+            $facultyAudit['admin_effective_working_minutes'] = $isTeacherViewer ? $pureMins : $adminEffectiveMins;
+            $facultyAudit['admin_effective_duty_hours'] = round(($isTeacherViewer ? $pureMins : $adminEffectiveMins) / 60, 2);
             $facultyAudit['effective_duty_minutes'] = $pureMins;
             $facultyAudit['effective_duty_hours'] = round($pureMins / 60, 2);
-            $facultyAudit['gap_credit_minutes'] = 0;
+            $facultyAudit['gap_credit_minutes'] = $isTeacherViewer ? 0 : $rawGapCreditMins;
             $auditedNorm = (bool) ($facultyAudit['audited_for_norm'] ?? false);
             $normMins = (int) ($facultyAudit['norm_minutes'] ?? 0);
             $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
@@ -106,6 +112,12 @@ final class FacultyDprController extends Controller
                 'tasks' => $tasks->map(fn (FacultyDprTask $t): array => [
                     'id' => $t->id,
                     'ocs_slot_id' => $t->ocs_slot_id,
+                    'ocs_division_id' => $t->ocsSlot?->ocs_division_id,
+                    'campus_id' => $t->campus_id,
+                    'credit_campus_id' => $t->credit_campus_id,
+                    'building_id' => $t->building_id,
+                    'room_id' => $t->room_id,
+                    'batch_id' => $t->batch_id,
                     'campus_code' => $t->campus?->code,
                     'credit_campus_code' => $t->creditCampus?->code,
                     'building_code' => $t->building?->code,
@@ -113,12 +125,17 @@ final class FacultyDprController extends Controller
                     'batch_display' => $t->batch_display,
                     'short_class_label' => $t->short_class_label,
                     'subject' => $t->subject,
+                    'topic_name' => $t->topic_name,
+                    'substitute_faculty_id' => $t->substitute_faculty_id,
+                    'substitute_faculty_code' => $t->substituteFaculty?->faculty_code,
+                    'substitute_faculty_name' => $t->substituteFaculty?->name,
+                    'is_self_study' => (bool) $t->is_self_study,
                     'task_type' => $t->task_type,
                     'task_label' => TaskTypeOption::labelFor($t->task_type),
                     'task_color' => TaskTypeOption::colorFor($t->task_type),
                     'start_time' => substr((string) $t->start_time, 0, 5),
                     'end_time' => substr((string) $t->end_time, 0, 5),
-                    'duration_minutes' => $t->duration_minutes,
+                    'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
                     'day_rule' => $t->day_rule,
                     'status' => $t->status->value,
                     'source' => $t->source,
@@ -216,18 +233,29 @@ final class FacultyDprController extends Controller
         }
 
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
+        $batchDisplay = $data['batch_display'] ?? null;
+        if (($batchDisplay === null || trim((string) $batchDisplay) === '') && ! empty($data['batch_id'])) {
+            $batchRow = Batch::query()->find((int) $data['batch_id']);
+            if ($batchRow !== null) {
+                $batchDisplay = $batchRow->name;
+            }
+        }
 
         $task = FacultyDprTask::query()->create([
             'schedule_date' => $data['schedule_date'],
             'faculty_id' => $faculty->id,
+            'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
             'campus_id' => (int) $data['campus_id'],
             'credit_campus_id' => $creditCampusId,
             'building_id' => $data['building_id'] ?? null,
             'room_id' => $data['room_id'] ?? null,
-            'batch_display' => $data['batch_display'] ?? null,
+            'batch_id' => $data['batch_id'] ?? null,
+            'batch_display' => $batchDisplay,
             'short_class_label' => $data['short_class_label'] ?? null,
             'subject' => $data['subject'] ?? $faculty->subject,
+            'topic_name' => $data['topic_name'] ?? null,
             'task_type' => $taskType,
+            'is_self_study' => (bool) ($data['is_self_study'] ?? false),
             'start_time' => $startTime,
             'end_time' => $endTime,
             'duration_minutes' => $duration,

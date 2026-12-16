@@ -17,14 +17,22 @@ import {
   LogOut,
   Menu,
   PieChart,
+  Scale,
   Search,
   Settings,
   Shield,
   ShieldCheck,
   UserCircle,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
+import {
+  isNotificationSoundMuted,
+  playNotificationChime,
+  setNotificationSoundMuted,
+} from "@/lib/notificationSound";
 import {
   apiRequest,
   clearAuthSession,
@@ -40,6 +48,7 @@ import {
 import { dismissRuntimeBug } from "@/support-desk/bugBus";
 import { defaultRouteForUser, userHasPermission } from "@/lib/useAuthGuard";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
+import { ForcePasswordChangeModal } from "@/components/ForcePasswordChangeModal";
 import type { AuthUser, BootstrapData, NotificationLogItem } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -155,6 +164,21 @@ const NAV_ITEMS: NavItem[] = [
     permissions: ["notices_self", "notices_dispatch"],
   },
   {
+    href: "/governance",
+    label: "Governance & DSP",
+    mobileLabel: "Gov",
+    showOnMobileBar: false,
+    group: "Governance & Workflows",
+    icon: <Scale className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
+    permissions: [
+      "ocs_scheduler",
+      "building_incharge",
+      "resolutions_approval",
+      "reports_all_faculty",
+      "user_access_management",
+    ],
+  },
+  {
     href: "/analytics",
     label: "Audit & Imports",
     mobileLabel: "Audit",
@@ -258,6 +282,8 @@ export function AppShell({
   const [pushBusy, setPushBusy] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [soundMuted, setSoundMuted] = useState<boolean>(() => isNotificationSoundMuted());
+  const prevUnreadCountRef = useRef<number | null>(null);
 
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
@@ -425,6 +451,15 @@ export function AppShell({
   );
 
   useEffect(() => {
+    if (prevUnreadCountRef.current !== null && unreadNotifCount > prevUnreadCountRef.current) {
+      playNotificationChime();
+    }
+    if (notifLogs.length > 0 || prevUnreadCountRef.current !== null) {
+      prevUnreadCountRef.current = unreadNotifCount;
+    }
+  }, [unreadNotifCount, notifLogs.length]);
+
+  useEffect(() => {
     if (!pushMsg) return;
     const timer = setTimeout(() => setPushMsg(null), 5000);
     return () => clearTimeout(timer);
@@ -457,6 +492,7 @@ export function AppShell({
 
     const unsub = listenForegroundFcmMessages((msgTitle, reason) => {
       setPushMsg(`${msgTitle}: ${reason}`);
+      playNotificationChime();
       void loadNotifications();
     });
 
@@ -1017,6 +1053,36 @@ export function AppShell({
                     Send Test Push
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundMuted;
+                    setSoundMuted(next);
+                    setNotificationSoundMuted(next);
+                    if (!next) playNotificationChime(true);
+                  }}
+                  title={soundMuted ? "Unmute alert chime" : "Mute alert chime"}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#010440] btn-tactile"
+                >
+                  {soundMuted ? (
+                    <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                  )}
+                  <span>{soundMuted ? "Sound Off" : "Sound On"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const played = playNotificationChime(true);
+                    if (!played) {
+                      setPushMsg("Audio playback is blocked by browser until you interact with the page.");
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#010440] btn-tactile"
+                >
+                  Test Bell
+                </button>
               </div>
               {notifLogs.length > 0 && (
                 <button
@@ -1173,6 +1239,7 @@ export function AppShell({
           </div>
         </div>
       )}
+      <ForcePasswordChangeModal user={user} />
     </div>
   );
 }

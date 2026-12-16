@@ -103,6 +103,8 @@ export interface Batch {
   code: string;
   name: string;
   short_class_label: string;
+  coordinator_name?: string | null;
+  coordinator_phone?: string | null;
   is_active?: boolean;
   slots_count?: number;
   campus?: Campus;
@@ -142,6 +144,8 @@ export interface AuthUser {
   role: UserRole;
   role_label: string;
   is_super_admin?: boolean;
+  must_change_password?: boolean;
+  two_factor_otp_enabled?: boolean;
   wing_restricted_campus_id?: number | null;
   permissions?: string[];
   campus: Campus | null;
@@ -286,6 +290,27 @@ export interface ClashDetails {
     time?: string;
     overlap_minutes: number;
   }>;
+  room_break_warnings?: Array<RoomBreakSlotItem & { overlap_minutes?: number }>;
+}
+
+export interface RoomBreakSlotItem {
+  id: number;
+  campus_id?: number;
+  campus_code?: string | null;
+  building_id?: number;
+  building_code?: string | null;
+  room_id: number;
+  room_no?: string | null;
+  floor_label?: string | null;
+  schedule_date?: string | null;
+  scope: "RECURRING" | "DATE" | "DATE_SLOT" | string;
+  break_kind: "LUNCH_BREAK" | "CLASS_BREAK" | "SHORT_BREAK" | "ROOM_BREAK" | string;
+  label: string;
+  start_time: string;
+  end_time: string;
+  window: string;
+  duration_minutes: number;
+  is_active?: boolean;
 }
 
 export interface OcsSlotItem {
@@ -308,11 +333,18 @@ export interface OcsSlotItem {
   faculty_id: number | null;
   faculty_code: string | null;
   faculty_name: string | null;
+  substitute_faculty_id?: number | null;
+  substitute_faculty_code?: string | null;
+  substitute_faculty_name?: string | null;
   emp_code: string | null;
   subject: string | null;
+  topic_name?: string | null;
   task_type: TaskType;
+  is_self_study?: boolean;
   task_label?: string;
   task_color?: string | null;
+  last_published_changed_at?: string | null;
+  last_published_changed_at_ist?: string | null;
   execution_campus_id: number | null;
   execution_campus_code: string | null;
   start_time: string;
@@ -331,6 +363,12 @@ export interface OcsSlotItem {
 export interface DprTaskItem {
   id: number;
   ocs_slot_id?: number | null;
+  ocs_division_id?: number | null;
+  campus_id?: number | null;
+  credit_campus_id?: number | null;
+  building_id?: number | null;
+  room_id?: number | null;
+  batch_id?: number | null;
   campus_code: string | null;
   credit_campus_code: string | null;
   building_code: string | null;
@@ -338,6 +376,11 @@ export interface DprTaskItem {
   batch_display: string | null;
   short_class_label: string | null;
   subject: string | null;
+  topic_name?: string | null;
+  substitute_faculty_id?: number | null;
+  substitute_faculty_code?: string | null;
+  substitute_faculty_name?: string | null;
+  is_self_study?: boolean;
   task_type: TaskType;
   task_label?: string;
   task_color?: string | null;
@@ -370,13 +413,84 @@ export interface DprTaskItem {
     eod_status?: EodStatus;
     topic_name: string | null;
     lecture_no: string | null;
+    dsp_plan_id?: number | null;
+    dsp_target_lecture_no?: number | null;
+    dsp_completed_lecture_no?: number | null;
+    dsp_progress_status?: string | null;
     test_name?: string | null;
     students_count?: number | null;
     remarks: string | null;
     is_auto_accepted: boolean;
     submitted_at: string;
   } | null;
+  dsp_progress?: DspProgressMeta | null;
   objections?: TeacherResolutionItem[];
+}
+
+export interface LunchBreakTracking {
+  mode: "SLOT" | "WING_POLICY" | "DISABLED" | string;
+  enabled: boolean;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  scheduled_window: string;
+  scheduled_minutes: number;
+  actual_start: string | null;
+  actual_end: string | null;
+  actual_received_minutes: number | null;
+  shortfall_minutes: number;
+  overrun_minutes: number;
+  is_estimated: boolean;
+  status: "SCHEDULED" | "RECEIVED_FULL" | "SHORT_LUNCH" | "OVERRUN" | "MISSED" | "DISABLED" | string;
+}
+
+export interface DspProgressMeta {
+  dsp_plan_id: number;
+  title: string;
+  batch_display: string;
+  subject: string;
+  total_lectures: number;
+  target_lecture_no: number;
+  target_topic?: string | null;
+  target_subtopic?: string | null;
+  completed_lecture_no: number;
+  lag_lectures: number;
+  ahead_lectures: number;
+  leaves_shifted_days: number;
+  revised_end_date: string;
+  adherence_status: "COMPLETED" | "ON_TRACK" | "SLIGHT_LAG" | "BEHIND" | string;
+}
+
+export interface PenaltyEntryItem {
+  id: number;
+  faculty_id: number;
+  faculty_code?: string | null;
+  faculty_name?: string | null;
+  campus_code?: string | null;
+  entry_date: string;
+  billing_month: string;
+  rule_code: string;
+  rule_name: string;
+  points: number;
+  quantity: number;
+  total_points: number;
+  source: "AUTO_LATE" | "MANUAL_AH" | string;
+  status: "ACTIVE" | "WAIVED" | string;
+  reason?: string | null;
+  waived_reason?: string | null;
+  recorded_by_name?: string | null;
+  waived_by_name?: string | null;
+}
+
+export interface PenaltySummary {
+  billing_month: string;
+  points_per_half_cl: number;
+  cycle_day: number;
+  opening_carry_forward_points: number;
+  month_fault_points: number;
+  gross_points: number;
+  projected_cl_deduction: number;
+  projected_carry_forward_points: number;
+  entries: PenaltyEntryItem[];
 }
 
 export type EodStatus = "COMPLETED" | "IN_PROCESS" | "PENDING" | "NOT_COMPLETED";
@@ -803,10 +917,15 @@ export interface ReportsOverviewData {
       attainment_pct: number;
     }>;
     room_utilization?: Array<{
+      room_id?: number | null;
       campus_code: string;
       building_code: string;
       floor_label: string;
       room_no: string;
+      configured_breaks?: string | null;
+      break_slots_count?: number;
+      break_minutes_per_day?: number;
+      break_overlap_count?: number;
       faculty_count: number;
       tasks_count: number;
       held_count: number;
@@ -816,6 +935,51 @@ export interface ReportsOverviewData {
       credited_minutes: number;
       utilization_pct: number;
     }>;
+    room_breaks_report?: {
+      date_from?: string;
+      date_to?: string;
+      summary: {
+        rooms_total: number;
+        rooms_with_breaks: number;
+        total_break_slots: number;
+        total_break_overlaps: number;
+      };
+      rooms: Array<{
+        room_id: number;
+        campus_code: string;
+        building_code: string;
+        building_name: string;
+        floor_label: string;
+        room_no: string;
+        room_type: string;
+        break_slots_count: number;
+        break_minutes_per_day: number;
+        break_slots: RoomBreakSlotItem[];
+        tasks_count: number;
+        held_count: number;
+        not_held_count: number;
+        late_count: number;
+        break_overlap_count: number;
+        scheduled_minutes: number;
+        credited_minutes: number;
+        utilization_pct: number;
+        sessions: Array<{
+          task_id: number;
+          date: string;
+          time: string;
+          duration_minutes: number;
+          faculty_code: string | null;
+          faculty_name: string | null;
+          batch_display: string;
+          task_label: string;
+          status: string;
+          actual_in: string | null;
+          actual_out: string | null;
+          break_overlap: boolean;
+          break_overlap_details: string | null;
+        }>;
+      }>;
+    };
     punctuality_proxy?: Array<{
       task_id: number;
       date: string;
@@ -885,11 +1049,13 @@ export interface WingPolicyOverride {
   name: string;
   lunch_window_start: string | null;
   lunch_window_end: string | null;
+  lunch_break_enabled?: boolean | null;
   mid_break_max_minutes: number | null;
   cross_wing_transit_max_minutes?: number | null;
   lunch_break_late_alert_minutes: number | null;
   effective_lunch_window_start: string;
   effective_lunch_window_end: string;
+  effective_lunch_break_enabled?: boolean;
   effective_mid_break_max_minutes: number;
   effective_cross_wing_transit_max_minutes?: number;
   effective_lunch_break_late_alert_minutes: number;
@@ -900,6 +1066,7 @@ export interface OperationalPolicySettings {
   id: number;
   lunch_window_start: string;
   lunch_window_end: string;
+  lunch_break_enabled?: boolean;
   mid_break_max_minutes: number;
   cross_wing_transit_max_minutes?: number;
   lunch_break_late_alert_minutes: number;
@@ -910,6 +1077,10 @@ export interface OperationalPolicySettings {
   floor_submission_window_minutes: number;
   daily_publish_time?: string;
   auto_publish_enabled?: boolean;
+  penalty_points_per_half_cl?: number;
+  penalty_cycle_day?: number;
+  show_emp_in_pdf?: boolean;
+  require_room_to_publish?: boolean;
   updated_at?: string | null;
   updated_by?: { id: number; name: string } | null;
   wing_policies?: WingPolicyOverride[];

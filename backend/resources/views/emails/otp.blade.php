@@ -26,12 +26,12 @@
                                 Hello {{ $user->name ?? 'Team Member' }},
                             </p>
                             <p style="margin:0 0 20px 0;font-size:14px;line-height:1.55;color:#334155;">
-                                Use the following 6-digit One-Time Password (OTP) to reset your PCP Academic Ops account password. This code is valid for 15 minutes.
+                                {{ $introText ?? 'Use the following 6-digit One-Time Password (OTP) to reset your PCP Academic Ops account password. This code is valid for 15 minutes.' }}
                             </p>
 
                             <div style="background-color:#f6f8fa;border:1px solid #ccd3d9;border-radius:10px;padding:18px;text-align:center;margin-bottom:20px;">
                                 <div style="font-size:11px;font-weight:700;letter-spacing:1px;color:#4b71bf;text-transform:uppercase;margin-bottom:8px;">
-                                    Password Reset Code
+                                    {{ $codeLabel ?? 'Password Reset Code' }}
                                 </div>
                                 <div style="font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:700;letter-spacing:10px;color:#010440;">
                                     {{ $otp }}
@@ -41,13 +41,13 @@
                             @if (! empty($resetUrl))
                             <div style="text-align:center;margin-bottom:20px;">
                                 <a href="{{ $resetUrl }}" target="_blank" style="display:inline-block;background-color:#3b4fbf;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 22px;border-radius:8px;">
-                                    Open Password Reset Page
+                                    Open Portal
                                 </a>
                             </div>
                             @endif
 
                             <p style="margin:0;font-size:12px;line-height:1.5;color:#64748b;">
-                                If you did not request a password reset, please ignore this email or notify your Campus Academic Coordinator.
+                                If you did not request this verification code, please ignore this email or notify your Campus Academic Coordinator.
                             </p>
                         </td>
                     </tr>

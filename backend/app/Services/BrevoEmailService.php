@@ -124,6 +124,107 @@ final class BrevoEmailService
     }
 
     /**
+     * Send a 6-digit verification OTP email for passwordless sign-in or Super Admin 2FA.
+     *
+     * @return array{success: bool, provider: string, message: string}
+     */
+    public function sendVerificationOtp(User $user, string $otp, string $purpose = 'LOGIN'): array
+    {
+        $toEmail = trim((string) $user->email);
+        if ($toEmail === '') {
+            return [
+                'success' => false,
+                'provider' => 'none',
+                'message' => 'Registered email address missing on account.',
+            ];
+        }
+
+        $is2fa = strtoupper($purpose) === 'TWO_FACTOR';
+        $subject = $is2fa
+            ? 'PCP Staff Portal — Two-Factor Sign-In Verification Code'
+            : 'PCP Staff Portal — One-Time Sign-In Code';
+        $codeLabel = $is2fa ? 'Two-Factor Verification Code' : 'Sign-In OTP Code';
+        $introText = $is2fa
+            ? 'Use the following 6-digit verification code to complete your Super Admin sign-in to the PCP Staff Portal. This code is valid for 10 minutes.'
+            : 'Use the following 6-digit One-Time Password (OTP) to sign in to the PCP Staff Portal. This code is valid for 10 minutes.';
+
+        $html = view('emails.otp', [
+            'user' => $user,
+            'otp' => $otp,
+            'codeLabel' => $codeLabel,
+            'introText' => $introText,
+            'resetUrl' => null,
+        ])->render();
+
+        $brevoApiKey = trim((string) config('services.brevo.api_key', ''));
+        if ($brevoApiKey !== '' && ! app()->environment('testing')) {
+            try {
+                $senderEmail = trim((string) config('services.brevo.sender_email', 'noreply@coachingsinsikar.com'));
+                $senderName = trim((string) config('services.brevo.sender_name', 'PCP Academic Ops'));
+
+                $response = Http::withHeaders([
+                    'api-key' => $brevoApiKey,
+                    'accept' => 'application/json',
+                    'content-type' => 'application/json',
+                ])->timeout(10)->post('https://api.brevo.com/v3/smtp/email', [
+                    'sender' => [
+                        'name' => $senderName !== '' ? $senderName : 'PCP Academic Ops',
+                        'email' => $senderEmail !== '' ? $senderEmail : 'noreply@coachingsinsikar.com',
+                    ],
+                    'to' => [
+                        [
+                            'email' => $toEmail,
+                            'name' => $user->name,
+                        ],
+                    ],
+                    'subject' => $subject,
+                    'htmlContent' => $html,
+                    'textContent' => "Hello {$user->name}, your PCP Staff Portal {$codeLabel} is {$otp}. Valid for 10 minutes.",
+                ]);
+
+                if ($response->successful()) {
+                    return [
+                        'success' => true,
+                        'provider' => 'brevo_api',
+                        'message' => 'Verification OTP email sent.',
+                    ];
+                }
+
+                Log::warning("Brevo verification OTP failed for user #{$user->id}: HTTP {$response->status()}");
+            } catch (\Throwable $e) {
+                Log::warning("Brevo verification OTP exception for user #{$user->id}: ".$e::class);
+            }
+        }
+
+        try {
+            Mail::send('emails.otp', [
+                'user' => $user,
+                'otp' => $otp,
+                'codeLabel' => $codeLabel,
+                'introText' => $introText,
+                'resetUrl' => null,
+            ], function ($msg) use ($user, $toEmail, $subject): void {
+                $msg->to($toEmail, $user->name)
+                    ->subject($subject);
+            });
+
+            return [
+                'success' => true,
+                'provider' => 'laravel_mail',
+                'message' => 'Verification OTP email dispatched.',
+            ];
+        } catch (\Throwable $e) {
+            Log::warning("Laravel mail verification OTP fallback failed for user #{$user->id}: ".$e::class);
+
+            return [
+                'success' => false,
+                'provider' => 'failed',
+                'message' => 'Unable to send verification OTP right now.',
+            ];
+        }
+    }
+
+    /**
      * Dispatch a formal Teacher Notice / Complaint / Resolution decision email via Brevo API
      * (or Laravel Mail fallback) with the Teacher's PDF Daily+Weekly+Complaints report attached.
      *

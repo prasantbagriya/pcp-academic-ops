@@ -5,17 +5,23 @@ import { AlertTriangle, Building2, Clock, Download, Plus, Search, Trash2 } from 
 import { AppShell } from "@/components/AppShell";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import { SlotFormDrawer } from "@/components/SlotFormDrawer";
 import { ApiError, apiRequest, downloadTeacherReportPdf } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
+import { formatDurationMinutes } from "@/lib/formatDuration";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard } from "@/lib/useAuthGuard";
-import type { BootstrapData, DprTaskItem, FacultySummary, TaskType } from "@/lib/types";
+import type { BootstrapData, DprTaskItem, FacultySummary } from "@/lib/types";
 
 interface FacultyDprResponse {
   schedule_date: string;
   faculty: FacultySummary & { legacy_name_variants?: string[] };
   summary: {
+    effective_duty_minutes?: number;
     effective_duty_hours: number;
+    pure_class_minutes?: number;
+    admin_effective_working_minutes?: number;
+    admin_effective_duty_hours?: number;
     norm_minutes: number;
     deficit_minutes: number;
     overlap_deducted_minutes: number;
@@ -43,33 +49,7 @@ export default function FacultyDprPage() {
   const [dpr, setDpr] = useState<FacultyDprResponse | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const dprTaskTypeOptions = useMemo(() => {
-    const fallback = [
-      { code: "DOUBT_CLEARING", name: "Doubt Clearing (DC)" },
-      { code: "SMDP", name: "SMDP" },
-      { code: "SMTP", name: "SMTP" },
-      { code: "AJC", name: "AJC" },
-      { code: "TPF", name: "TPF" },
-      { code: "OTHER_DUTY", name: "Other Duty (SSM)" },
-      { code: "TRANSIT", name: "Transit" },
-      { code: "LUNCH_BREAK", name: "Lunch / Break" },
-      { code: "SELF_REPORTING", name: "Biometric SR" },
-    ];
-    const items = (meta?.task_types || []).filter(
-      (t) => t.is_active !== false && (t.scope === "ALL" || t.scope === "DPR")
-    );
-    return items.length > 0 ? items : fallback;
-  }, [meta?.task_types]);
-
-  const [taskType, setTaskType] = useState<TaskType>("DOUBT_CLEARING");
-  const [campusId, setCampusId] = useState<number>(0);
-  const [startTime, setStartTime] = useState("16:00");
-  const [endTime, setEndTime] = useState("17:30");
-  const [batchDisplay, setBatchDisplay] = useState("Offline Doubt Clearing");
-  const [allowClash, setAllowClash] = useState(false);
-  const [clashWarning, setClashWarning] = useState<string | null>(null);
-  const [hasFacultyOverlap, setHasFacultyOverlap] = useState(false);
-  const [addingTask, setAddingTask] = useState(false);
+  const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
@@ -95,7 +75,6 @@ export default function FacultyDprPage() {
           : res.data.faculty.find((f) => f.faculty_code === "RSZ");
         setSelectedFacultyId(match?.id || res.data.faculty[0]?.id || 0);
         if (urlCode) setSearch(urlCode);
-        if (res.data.campuses[0]) setCampusId(res.data.campuses[0].id);
       })
       .catch((err) => {
         setFormMsg(err instanceof Error ? err.message : "Failed to load faculty directory.");
@@ -151,98 +130,6 @@ export default function FacultyDprPage() {
       cancelled = true;
     };
   }, [user, selectedFacultyId, date, loadDpr]);
-
-  useEffect(() => {
-    if (!user || !selectedFacultyId || !campusId || !startTime || !endTime || startTime >= endTime) {
-      const clearTimer = setTimeout(() => {
-        setClashWarning(null);
-        setHasFacultyOverlap(false);
-      }, 0);
-      return () => clearTimeout(clearTimer);
-    }
-    const timer = setTimeout(() => {
-      apiRequest<{
-        success: boolean;
-        data: {
-          has_clash?: boolean;
-          faculty_clashes?: Array<{ start_time?: string; end_time?: string; campus_code?: string | null; cross_campus?: boolean }>;
-          batch_clashes?: Array<{ start_time?: string; end_time?: string; batch_display?: string | null }>;
-        };
-      }>("/ocs/slots/check-clash", {
-        method: "POST",
-        body: JSON.stringify({
-          schedule_date: date,
-          faculty_id: selectedFacultyId,
-          campus_id: campusId,
-          batch_display: batchDisplay || null,
-          start_time: startTime,
-          end_time: endTime,
-          task_type: taskType,
-        }),
-      })
-        .then((res) => {
-          if (!res.data?.has_clash) {
-            setClashWarning(null);
-            setHasFacultyOverlap(false);
-            return;
-          }
-          const facList = res.data.faculty_clashes || [];
-          const hasFac = facList.length > 0;
-          setHasFacultyOverlap(hasFac);
-          if (hasFac) setAllowClash(false);
-          const parts: string[] = [];
-          facList.forEach((c) => {
-            parts.push(
-              c.cross_campus && c.campus_code === "OTHER_WING"
-                ? `Faculty overlap ${c.start_time || ""}-${c.end_time || ""} (Busy in another wing)`
-                : `Faculty overlap ${c.start_time || ""}-${c.end_time || ""} at ${c.campus_code || "campus"}`
-            );
-          });
-          (res.data.batch_clashes || []).forEach((b) => {
-            parts.push(`Batch ${b.batch_display || ""} overlap ${b.start_time || ""}-${b.end_time || ""}`);
-          });
-          setClashWarning(parts.join(" · ") || "Time overlap detected on selected date.");
-        })
-        .catch(() => {});
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [user, selectedFacultyId, date, campusId, taskType, startTime, endTime, batchDisplay]);
-
-  async function addManualTask(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedFacultyId || addingTask) return;
-    if (startTime >= endTime) {
-      setFormMsg("End time must be strictly after Start time.");
-      return;
-    }
-    setAddingTask(true);
-    setFormMsg(null);
-    try {
-      await apiRequest(`/faculty/${selectedFacultyId}/dpr-tasks`, {
-        method: "POST",
-        body: JSON.stringify({
-          schedule_date: date,
-          campus_id: campusId,
-          task_type: taskType,
-          start_time: startTime,
-          end_time: endTime,
-          batch_display: batchDisplay,
-          allow_clash: allowClash,
-        }),
-      });
-      setAllowClash(false);
-      setFormMsg("Added duty task to faculty DPR.");
-      await loadDpr();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setFormMsg(err.message);
-      } else {
-        setFormMsg("Could not add task.");
-      }
-    } finally {
-      setAddingTask(false);
-    }
-  }
 
   async function removeManualTask(taskId: number) {
     try {
@@ -462,7 +349,7 @@ export default function FacultyDprPage() {
                         Home Campus: <strong>{dpr.faculty.home_campus_code || "N/A"}</strong> ·
                         Norm:{" "}
                         <strong className="tabular-nums">
-                          {(dpr.faculty.min_daily_duty_minutes / 60).toFixed(1)} hrs
+                          {formatDurationMinutes(dpr.faculty.min_daily_duty_minutes)}
                         </strong>
                       </span>
                       <span
@@ -690,12 +577,24 @@ export default function FacultyDprPage() {
 
                     {dpr.summary && (
                       <div className="flex flex-wrap gap-2 text-xs tabular-nums">
-                        <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
+                        <div
+                          className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200"
+                          title={
+                            (dpr.summary.admin_effective_working_minutes ?? 0) >
+                            (dpr.summary.pure_class_minutes ?? dpr.summary.effective_duty_minutes ?? 0)
+                              ? `Admin Break-Adjusted Total: ${formatDurationMinutes(dpr.summary.admin_effective_working_minutes)}`
+                              : undefined
+                          }
+                        >
                           <div className="text-[10px] font-semibold text-[#4B71BF] uppercase">
                             Effective Duty
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
-                            {dpr.summary.effective_duty_hours} hrs
+                            {formatDurationMinutes(
+                              dpr.summary.pure_class_minutes ??
+                                dpr.summary.effective_duty_minutes ??
+                                Math.round(dpr.summary.effective_duty_hours * 60)
+                            )}
                           </div>
                         </div>
                         <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
@@ -703,7 +602,7 @@ export default function FacultyDprPage() {
                             Overlap Cut
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
-                            -{dpr.summary.overlap_deducted_minutes} min
+                            -{formatDurationMinutes(dpr.summary.overlap_deducted_minutes)}
                           </div>
                         </div>
                         <div className="px-3 py-2 rounded-lg bg-[#99A637]/15 border border-[#99A637]/35">
@@ -711,7 +610,7 @@ export default function FacultyDprPage() {
                             Gap Credit
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
-                            +{dpr.summary.gap_credit_minutes} min
+                            +{formatDurationMinutes(dpr.summary.gap_credit_minutes)}
                           </div>
                         </div>
                       </div>
@@ -779,15 +678,40 @@ export default function FacultyDprPage() {
 
               {/* Merged Entries List */}
               <div className="card-clean rounded-xl overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex items-center justify-between text-xs font-bold text-[#010440]">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#010440]">
                   <span className="inline-flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
                     Merged Schedule ({dpr.tasks.length} entries on {dpr.schedule_date})
                   </span>
-                  <span className="text-[11px] font-normal text-slate-500">
-                    Campuses: {dpr.summary?.scheduled_campuses.join(" + ") || "—"}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-normal text-slate-500">
+                      Campuses: {dpr.summary?.scheduled_campuses.join(" + ") || "—"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormMsg(null);
+                        setSlotDrawerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      Add Slot
+                    </button>
+                  </div>
                 </div>
+                {formMsg && (
+                  <div className="px-4 py-2 bg-[#EEF2FF] border-b border-[#3B4FBF]/20 text-xs text-[#3B4FBF] font-medium flex items-center justify-between gap-2">
+                    <span>{formMsg}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFormMsg(null)}
+                      className="text-[10px] font-bold text-[#010440] hover:underline"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
                 <div className="divide-y divide-[#CCD3D9]/50">
                   {dpr.tasks.map((t) => {
                     const clash = t.has_fac_clash || t.has_room_clash || Boolean(t.has_batch_clash);
@@ -827,10 +751,23 @@ export default function FacultyDprPage() {
                                 {t.short_class_label}
                               </span>
                             )}
+                            {t.is_self_study && (
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-semibold">
+                                Self-Study
+                              </span>
+                            )}
+                            {t.substitute_faculty_code && (
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                                Sub: {t.substitute_faculty_code}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-600">
-                            {t.batch_display || "—"} ·{" "}
-                            <span className="tabular-nums font-medium">{t.duration_minutes} min</span>
+                            {t.batch_display || "—"}
+                            {t.topic_name ? ` · ${t.topic_name}` : ""} ·{" "}
+                            <span className="tabular-nums font-medium">
+                              {formatDurationMinutes(t.duration_minutes)}
+                            </span>
                           </div>
                           {clash && (
                             <div className="text-[11px] font-semibold text-rose-700">
@@ -879,88 +816,21 @@ export default function FacultyDprPage() {
                 </div>
               </div>
 
-              <form onSubmit={addManualTask} className="card-clean rounded-xl p-4 space-y-3">
-                <div className="text-xs font-bold text-[#010440]">
-                  Add Duty Slot (DC / SMDP / SMTP / AJC / TPF / Lunch / Transit / Custom)
-                </div>
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 items-center">
-                  <select
-                    value={taskType}
-                    onChange={(e) => setTaskType(e.target.value as TaskType)}
-                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white min-w-0"
-                  >
-                    {dprTaskTypeOptions.map((opt) => (
-                      <option key={opt.code} value={opt.code}>
-                        {opt.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={campusId}
-                    onChange={(e) => setCampusId(Number(e.target.value))}
-                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white min-w-0"
-                  >
-                    {(meta?.campuses || []).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code}
-                      </option>
-                    ))}
-                  </select>
-
-                  <input
-                    type="time"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    required
-                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums min-w-0"
-                  />
-
-                  <input
-                    type="time"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    required
-                    className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums min-w-0"
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={hasFacultyOverlap || addingTask}
-                    className="col-span-2 lg:col-span-1 w-full h-9 inline-flex items-center justify-center gap-1 px-3 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50"
-                  >
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
-                    {addingTask ? "Adding..." : "Add Task"}
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={batchDisplay}
-                  onChange={(e) => setBatchDisplay(e.target.value)}
-                  placeholder="Task / description"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg"
-                />
-                {clashWarning && (
-                  <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1.5">
-                    <div className="font-semibold">⚠ {clashWarning}</div>
-                    {hasFacultyOverlap ? (
-                      <div className="text-[11px] font-semibold text-rose-900">
-                        Blocked: a teacher cannot be assigned to two overlapping slots at the same time.
-                      </div>
-                    ) : (
-                      <label className="inline-flex items-center gap-2 font-semibold text-[#010440]">
-                        <input
-                          type="checkbox"
-                          checked={allowClash}
-                          onChange={(e) => setAllowClash(e.target.checked)}
-                        />
-                        Admin Override (Allow batch/room overlap)
-                      </label>
-                    )}
-                  </div>
-                )}
-                {formMsg && <p className="text-xs text-[#3B4FBF] font-medium">{formMsg}</p>}
-              </form>
+              <SlotFormDrawer
+                open={slotDrawerOpen}
+                onClose={() => setSlotDrawerOpen(false)}
+                meta={meta}
+                scheduleDate={date}
+                user={user}
+                presetFacultyId={dpr.faculty.id}
+                presetCampusId={dpr.faculty.home_campus_id}
+                presetTaskType="DOUBT_CLEARING"
+                wingTimeSlots={meta?.wing_time_slots || []}
+                onSaved={async (msg) => {
+                  setFormMsg(msg);
+                  await loadDpr();
+                }}
+              />
             </>
           )}
         </div>

@@ -1,0 +1,954 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Enums\UserRole;
+use App\Http\Controllers\Controller;
+use App\Models\Building;
+use App\Models\DspPlan;
+use App\Models\Faculty;
+use App\Models\FacultyLeave;
+use App\Models\FacultyPenaltyEntry;
+use App\Models\FacultyPenaltyMonthlyLedger;
+use App\Models\FloorCoverageOverride;
+use App\Models\PenaltyRule;
+use App\Models\SchedulerComplianceLog;
+use App\Models\User;
+use App\Services\DspService;
+use App\Services\LeaveAndCoverageService;
+use App\Services\PenaltyLedgerService;
+use App\Support\DateFilter;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
+
+final class GovernanceController extends Controller
+{
+    public function __construct(
+        private readonly DspService $dspService,
+        private readonly PenaltyLedgerService $penaltyService,
+        private readonly LeaveAndCoverageService $leaveService,
+    ) {}
+
+    // -------------------------------------------------------------------------
+    // DSP (Detailed Study Plan)
+    // -------------------------------------------------------------------------
+
+    public function indexDsp(Request $request): JsonResponse
+    {
+        if (! Schema::hasTable('dsp_plans')) {
+            return response()->json(['success' => true, 'data' => ['plans' => [], 'adherence' => []]]);
+        }
+
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
+
+        $plans = DspPlan::query()
+            ->with(['campus:id,code,name', 'uploadedBy:id,name', 'lectures'])
+            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when(in_array($statusFilter, ['ACTIVE', 'ARCHIVED'], true), fn ($q) => $q->where('status', $statusFilter))
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get();
+
+        $adherence = $this->dspService->buildAdherenceOverview($effectiveCampusId)->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'plans' => $plans->map(fn (DspPlan $p): array => [
+                    'id' => $p->id,
+                    'campus_id' => $p->campus_id,
+                    'campus_code' => $p->campus?->code,
+                    'campus_name' => $p->campus?->name,
+                    'batch_id' => $p->batch_id,
+                    'batch_display' => $p->batch_display,
+                    'subject' => $p->subject,
+                    'title' => $p->title,
+                    'start_date' => $p->start_date->toDateString(),
+                    'total_lectures' => $p->total_lectures,
+                    'total_planned_days' => $p->total_planned_days,
+                    'status' => $p->status,
+                    'uploaded_by_name' => $p->uploadedBy?->name,
+                    'lectures' => $p->lectures->map(static fn ($l): array => [
+                        'id' => $l->id,
+                        'lecture_no' => $l->lecture_no,
+                        'topic_name' => $l->topic_name,
+                        'subtopic' => $l->subtopic,
+                        'topic_planned_days' => $l->topic_planned_days,
+                        'planned_day_index' => $l->planned_day_index,
+                        'planned_date' => $l->planned_date?->toDateString(),
+                    ])->values()->all(),
+                ])->values()->all(),
+                'adherence' => $adherence,
+            ],
+        ]);
+    }
+
+    public function dspAdherence(Request $request): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
+            ], 403);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->dspService->buildAdherenceOverview($wingCampusId ?? $requestedCampusId)->values()->all(),
+        ]);
+    }
+
+    public function storeDsp(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'batch_id' => ['nullable', 'integer', 'exists:batches,id'],
+            'batch_display' => ['required', 'string', 'max:120'],
+            'subject' => ['required', 'string', 'max:80'],
+            'title' => ['required', 'string', 'max:160'],
+            'start_date' => ['required', 'date_format:Y-m-d'],
+            'raw_text' => ['nullable', 'string', 'max:50000'],
+            'lectures' => ['nullable', 'array'],
+            'lectures.*.lecture_no' => ['required_with:lectures', 'integer', 'min:1', 'max:2000'],
+            'lectures.*.topic_name' => ['required_with:lectures', 'string', 'max:160'],
+            'lectures.*.subtopic' => ['nullable', 'string', 'max:255'],
+            'lectures.*.topic_planned_days' => ['nullable', 'integer', 'min:1', 'max:30'],
+        ]);
+
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can create DSP plans only for their assigned wing.',
+            ], 403);
+        }
+
+        $lectures = ! empty($data['lectures'])
+            ? $data['lectures']
+            : $this->dspService->parseLines((string) ($data['raw_text'] ?? ''));
+
+        if ($lectures === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Provide at least one valid lecture line (`1 | Topic | Subtopic | 1`) or structured lecture row.',
+            ], 422);
+        }
+
+        $plan = $this->dspService->createPlan(
+            campusId: (int) $data['campus_id'],
+            batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+            batchDisplay: $data['batch_display'],
+            subject: $data['subject'],
+            title: $data['title'],
+            startDate: $data['start_date'],
+            lectures: $lectures,
+            actorUserId: $user->id,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "DSP plan created with {$plan->total_lectures} lecture(s).",
+            'data' => $plan->load(['campus:id,code,name', 'lectures']),
+        ], 201);
+    }
+
+    public function archiveDsp(Request $request, DspPlan $plan): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can archive DSP plans only for their assigned wing.',
+            ], 403);
+        }
+
+        $plan->update(['status' => 'ARCHIVED']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'DSP plan archived safely (historical logs preserved).',
+            'data' => $plan->fresh(),
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // Negative-Only Penalty / Fault Credit Points & Half-CL Carry-Forward
+    // -------------------------------------------------------------------------
+
+    public function penaltyRules(Request $request): JsonResponse
+    {
+        if (! PenaltyLedgerService::canManagePenalties($request->user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can manage the penalty fault catalog.',
+            ], 403);
+        }
+
+        PenaltyRule::ensureDefaults();
+
+        return response()->json([
+            'success' => true,
+            'data' => PenaltyRule::query()->orderBy('sort_order')->orderBy('id')->get(),
+        ]);
+    }
+
+    public function storePenaltyRule(Request $request): JsonResponse
+    {
+        if (! PenaltyLedgerService::canManagePenalties($request->user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can create penalty rules.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:48', 'alpha_dash', Rule::unique('penalty_rules', 'code')],
+            'name' => ['required', 'string', 'max:120'],
+            'category' => ['required', 'string', Rule::in(['PUNCTUALITY', 'DISCIPLINE', 'ACADEMIC', 'DUTY', 'OTHER'])],
+            'default_points' => ['required', 'integer', 'min:1', 'max:50'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $rule = PenaltyRule::query()->create([
+            'code' => strtoupper(trim($data['code'])),
+            'name' => trim($data['name']),
+            'category' => $data['category'],
+            'default_points' => (int) $data['default_points'],
+            'is_automated' => false,
+            'description' => $data['description'] ?? null,
+            'is_active' => true,
+            'sort_order' => 50,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Penalty fault rule added.',
+            'data' => $rule,
+        ], 201);
+    }
+
+    public function updatePenaltyRule(Request $request, PenaltyRule $penaltyRule): JsonResponse
+    {
+        if (! PenaltyLedgerService::canManagePenalties($request->user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can update penalty rules.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:120'],
+            'category' => ['sometimes', 'string', Rule::in(['PUNCTUALITY', 'DISCIPLINE', 'ACADEMIC', 'DUTY', 'OTHER'])],
+            'default_points' => ['sometimes', 'integer', 'min:1', 'max:50'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $penaltyRule->fill($data)->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Penalty rule updated.',
+            'data' => $penaltyRule->fresh(),
+        ]);
+    }
+
+    public function indexPenalties(Request $request): JsonResponse
+    {
+        if (! PenaltyLedgerService::canManagePenalties($request->user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Penalty ledger management is restricted to Academic Head / Super Admin.',
+            ], 403);
+        }
+
+        PenaltyRule::ensureDefaults();
+        $month = trim((string) $request->query('billing_month', now('Asia/Kolkata')->format('Y-m')));
+        if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $month = now('Asia/Kolkata')->format('Y-m');
+        }
+        $facultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
+        $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+
+        $entries = FacultyPenaltyEntry::query()
+            ->with(['faculty:id,faculty_code,name,home_campus_id', 'faculty.homeCampus:id,code', 'recordedBy:id,name', 'waivedBy:id,name'])
+            ->where('billing_month', $month)
+            ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->orderByDesc('entry_date')
+            ->orderByDesc('id')
+            ->limit(250)
+            ->get();
+
+        $ledgers = FacultyPenaltyMonthlyLedger::query()
+            ->with(['faculty:id,faculty_code,name,home_campus_id', 'faculty.homeCampus:id,code'])
+            ->where('billing_month', $month)
+            ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId)))
+            ->orderByDesc('gross_points')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'billing_month' => $month,
+                'rules' => PenaltyRule::query()->orderBy('sort_order')->get(),
+                'entries' => $entries->map(static fn (FacultyPenaltyEntry $e): array => [
+                    'id' => $e->id,
+                    'faculty_id' => $e->faculty_id,
+                    'faculty_code' => $e->faculty?->faculty_code,
+                    'faculty_name' => $e->faculty?->name,
+                    'campus_code' => $e->faculty?->homeCampus?->code,
+                    'entry_date' => $e->entry_date->toDateString(),
+                    'billing_month' => $e->billing_month,
+                    'rule_code' => $e->rule_code,
+                    'rule_name' => $e->rule_name,
+                    'points' => $e->points,
+                    'quantity' => $e->quantity,
+                    'total_points' => $e->total_points,
+                    'source' => $e->source,
+                    'status' => $e->status,
+                    'reason' => $e->reason,
+                    'waived_reason' => $e->waived_reason,
+                    'recorded_by_name' => $e->recordedBy?->name,
+                    'waived_by_name' => $e->waivedBy?->name,
+                ])->values()->all(),
+                'monthly_ledgers' => $ledgers->map(static fn (FacultyPenaltyMonthlyLedger $l): array => [
+                    'id' => $l->id,
+                    'faculty_id' => $l->faculty_id,
+                    'faculty_code' => $l->faculty?->faculty_code,
+                    'faculty_name' => $l->faculty?->name,
+                    'campus_code' => $l->faculty?->homeCampus?->code,
+                    'billing_month' => $l->billing_month,
+                    'opening_carry_forward_points' => $l->opening_carry_forward_points,
+                    'month_fault_points' => $l->month_fault_points,
+                    'gross_points' => $l->gross_points,
+                    'points_per_half_cl' => $l->points_per_half_cl,
+                    'half_cl_units' => $l->half_cl_units,
+                    'cl_deducted' => (float) $l->cl_deducted,
+                    'closing_carry_forward_points' => $l->closing_carry_forward_points,
+                    'cc_accounts' => (bool) $l->cc_accounts,
+                    'notice_sent_at' => $l->notice_sent_at?->toIso8601String(),
+                ])->values()->all(),
+            ],
+        ]);
+    }
+
+    public function storePenalty(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! PenaltyLedgerService::canManagePenalties($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can record manual fault points.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'faculty_id' => ['required', 'integer', 'exists:faculty,id'],
+            'penalty_rule_id' => ['required', 'integer', 'exists:penalty_rules,id'],
+            'quantity' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'points_override' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'entry_date' => ['required', 'date_format:Y-m-d'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $faculty = Faculty::query()->with('user.pushSubscriptions')->findOrFail((int) $data['faculty_id']);
+        $rule = PenaltyRule::query()->findOrFail((int) $data['penalty_rule_id']);
+
+        $entry = $this->penaltyService->recordManualFault(
+            faculty: $faculty,
+            rule: $rule,
+            quantity: (int) ($data['quantity'] ?? 1),
+            entryDate: $data['entry_date'],
+            reason: $data['reason'] ?? null,
+            actor: $user,
+            pointsOverride: isset($data['points_override']) ? (int) $data['points_override'] : null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Recorded +{$entry->total_points} negative fault point(s) for {$faculty->faculty_code}.",
+            'data' => $entry,
+        ], 201);
+    }
+
+    public function waivePenalty(Request $request, FacultyPenaltyEntry $entry): JsonResponse
+    {
+        $user = $request->user();
+        if (! PenaltyLedgerService::canManagePenalties($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can waive fault points.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        $waived = $this->penaltyService->waiveEntry($entry, $data['reason'], $user);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Fault entry waived safely (audit trail retained).',
+            'data' => $waived,
+        ]);
+    }
+
+    public function generateMonthlyPenalties(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! PenaltyLedgerService::canManagePenalties($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can run monthly CL deduction ledgers.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'billing_month' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'dispatch_notices' => ['sometimes', 'boolean'],
+        ]);
+
+        $results = $this->penaltyService->generateMonthlyLedgers(
+            billingMonth: $data['billing_month'],
+            actor: $user,
+            campusId: isset($data['campus_id']) ? (int) $data['campus_id'] : null,
+            dispatchNotices: filter_var($data['dispatch_notices'] ?? false, FILTER_VALIDATE_BOOLEAN),
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Generated monthly CL deduction & carry-forward ledger for '.count($results).' faculty.',
+            'data' => $results,
+        ]);
+    }
+
+    public function teacherPenalties(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing('faculty');
+        $month = trim((string) $request->query('billing_month', now('Asia/Kolkata')->format('Y-m')));
+        if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
+            $month = now('Asia/Kolkata')->format('Y-m');
+        }
+
+        $facultyId = null;
+        if ($request->filled('faculty_id') && PenaltyLedgerService::canManagePenalties($user)) {
+            $facultyId = (int) $request->query('faculty_id');
+        } elseif ($user->faculty !== null) {
+            $facultyId = $user->faculty->id;
+        }
+
+        if ($facultyId === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No faculty profile linked to this account.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->penaltyService->summaryForFaculty($facultyId, $month),
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // Teacher & Floor Incharge Leaves + Mandatory BI Replacement
+    // -------------------------------------------------------------------------
+
+    public function indexLeaves(Request $request): JsonResponse
+    {
+        $user = $request->user()->loadMissing('assignedBuildings');
+        $date = trim((string) $request->query('date', now('Asia/Kolkata')->toDateString()));
+        if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
+            $date = now('Asia/Kolkata')->toDateString();
+        }
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $isBuildingViewer = $user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
+        $allowedBuildingIds = $isBuildingViewer ? $user->assignedBuildingIds() : [];
+
+        $query = FacultyLeave::query()
+            ->with([
+                'faculty:id,faculty_code,name,home_campus_id',
+                'faculty.homeCampus:id,code',
+                'user:id,name,role,campus_id,assigned_building_id,assigned_floor',
+                'user.campus:id,code',
+                'user.assignedBuilding:id,code',
+                'replacementUser:id,name',
+                'approvedBy:id,name',
+            ])
+            ->where(function ($q): void {
+                $q->whereNull('user_id')
+                    ->orWhereHas('user', fn ($uq) => $uq->where('role', '!=', UserRole::PLATFORM_OWNER->value));
+            })
+            ->orderByDesc('leave_date')
+            ->orderByDesc('id');
+
+        if ($request->filled('date')) {
+            DateFilter::eq($query, 'leave_date', $date);
+        }
+
+        if ($wingCampusId !== null && ! $isBuildingViewer) {
+            $query->where(function ($wq) use ($wingCampusId): void {
+                $wq->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId))
+                    ->orWhereHas('user', fn ($uq) => $uq->where('campus_id', $wingCampusId));
+            });
+        } elseif ($isBuildingViewer) {
+            $query->whereHas('user', fn ($uq) => $uq->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]));
+        }
+
+        $leaves = $query->limit(150)->get();
+        $uncovered = $this->leaveService->uncoveredFloorLeaves($date, $wingCampusId);
+        if ($isBuildingViewer) {
+            $uncovered = array_values(array_filter(
+                $uncovered,
+                static fn (array $item): bool => in_array((int) ($item['building_id'] ?? -1), $allowedBuildingIds, true),
+            ));
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'date' => $date,
+                'leaves' => $leaves->map(fn (FacultyLeave $l): array => [
+                    'id' => $l->id,
+                    'leave_date' => $l->leave_date->toDateString(),
+                    'leave_type' => $l->leave_type,
+                    'status' => $l->status,
+                    'source' => $l->source,
+                    'reason' => $l->reason,
+                    'faculty_id' => $l->faculty_id,
+                    'faculty_code' => $l->faculty?->faculty_code,
+                    'faculty_name' => $l->faculty?->name,
+                    'user_id' => $l->user_id,
+                    'user_name' => $l->user?->name,
+                    'user_role' => $l->user?->role?->value,
+                    'campus_code' => $l->faculty?->homeCampus?->code ?? $l->user?->campus?->code,
+                    'building_id' => $l->user?->assigned_building_id,
+                    'building_code' => $l->user?->assignedBuilding?->code,
+                    'assigned_floor' => $l->user?->assigned_floor,
+                    'replacement_user_id' => $l->replacement_user_id,
+                    'replacement_user_name' => $l->replacementUser?->name,
+                    'approved_by_name' => $l->approvedBy?->name,
+                ])->values()->all(),
+                'uncovered_floor_leaves' => $uncovered,
+            ],
+        ]);
+    }
+
+    public function storeLeave(Request $request): JsonResponse
+    {
+        $actor = $request->user()->loadMissing('assignedBuildings');
+        $data = $request->validate([
+            'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'leave_date' => ['required', 'date_format:Y-m-d'],
+            'leave_type' => ['required', 'string', Rule::in(['CL', 'SL', 'EL', 'LWP', 'HALF_CL', 'OTHER'])],
+            'status' => ['sometimes', 'string', Rule::in(['APPROVED', 'PENDING', 'CANCELLED'])],
+            'source' => ['sometimes', 'string', Rule::in(['MANUAL', 'HRMS_API'])],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if (empty($data['faculty_id']) && empty($data['user_id'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select either a Faculty member or a Floor Incharge user.',
+            ], 422);
+        }
+
+        $faculty = ! empty($data['faculty_id']) ? Faculty::query()->with('user')->findOrFail((int) $data['faculty_id']) : null;
+        $targetUser = ! empty($data['user_id']) ? User::query()->findOrFail((int) $data['user_id']) : $faculty?->user;
+
+        if ($targetUser?->role === UserRole::PLATFORM_OWNER) {
+            return response()->json(['success' => false, 'message' => 'Invalid target user.'], 422);
+        }
+
+        $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        if (! $isAdmin) {
+            if ($faculty !== null && ! $this->leaveService->canMarkFacultyLeave($actor, $faculty)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can mark leave only for faculty inside their assigned wing.',
+                ], 403);
+            }
+            if ($faculty === null && $targetUser !== null) {
+                $isBiForTarget = $actor->isBuildingIncharge()
+                    && $targetUser->assigned_building_id !== null
+                    && in_array((int) $targetUser->assigned_building_id, $actor->assignedBuildingIds(), true);
+                $wingId = $actor->wingRestrictedCampusId();
+                $isWingAdminForTarget = $wingId !== null && (int) $targetUser->campus_id === $wingId;
+                if (! $isBiForTarget && ! $isWingAdminForTarget) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden: you do not have scope to mark leave for this staff member.',
+                    ], 403);
+                }
+            }
+        }
+
+        $leave = FacultyLeave::query()->create([
+            'faculty_id' => $faculty?->id,
+            'user_id' => $targetUser?->id,
+            'leave_date' => $data['leave_date'],
+            'leave_type' => $data['leave_type'],
+            'status' => $data['status'] ?? 'APPROVED',
+            'source' => $data['source'] ?? 'MANUAL',
+            'reason' => $data['reason'] ?? null,
+            'approved_by_user_id' => $actor->id,
+        ]);
+
+        $affectedSlots = $faculty !== null
+            ? $this->leaveService->affectedSlotsForFacultyLeave($faculty->id, $data['leave_date'])
+                ->map(static fn ($s): array => [
+                    'id' => $s->id,
+                    'time' => substr((string) $s->start_time, 0, 5).'–'.substr((string) $s->end_time, 0, 5),
+                    'campus_code' => $s->campus?->code,
+                    'building_code' => $s->building?->code,
+                    'room_no' => $s->room?->room_no,
+                    'batch_display' => $s->batch_display,
+                ])->values()->all()
+            : [];
+
+        $requiresReplacement = $targetUser?->role === UserRole::FLOOR_INCHARGE && $leave->status === 'APPROVED';
+
+        return response()->json([
+            'success' => true,
+            'message' => $requiresReplacement
+                ? 'Floor Incharge leave recorded. Building Incharge MUST assign a replacement.'
+                : ($affectedSlots !== []
+                    ? 'Teacher leave recorded. '.count($affectedSlots).' existing slot(s) need reassignment; new OCS slots blocked.'
+                    : 'Leave recorded cleanly. OCS assignment blocked & DSP dates auto-shift.'),
+            'data' => [
+                'leave' => $leave->load(['faculty:id,faculty_code,name', 'user:id,name,role,assigned_building_id,assigned_floor']),
+                'affected_slots' => $affectedSlots,
+                'requires_floor_replacement' => $requiresReplacement,
+            ],
+        ], 201);
+    }
+
+    public function updateLeaveStatus(Request $request, FacultyLeave $leave): JsonResponse
+    {
+        $actor = $request->user()->loadMissing('assignedBuildings');
+        $leave->loadMissing(['faculty', 'user']);
+        $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        if (! $isAdmin) {
+            $wingId = $actor->wingRestrictedCampusId();
+            $matchesWing = ($leave->faculty !== null && $wingId !== null && $leave->faculty->isVisibleInCampus($wingId))
+                || ($leave->user !== null && $wingId !== null && (int) $leave->user->campus_id === $wingId);
+            $matchesBi = $actor->isBuildingIncharge()
+                && $leave->user?->assigned_building_id !== null
+                && in_array((int) $leave->user->assigned_building_id, $actor->assignedBuildingIds(), true);
+            if (! $matchesWing && ! $matchesBi) {
+                return response()->json(['success' => false, 'message' => 'Forbidden: outside your assigned scope.'], 403);
+            }
+        }
+
+        $data = $request->validate([
+            'status' => ['required', 'string', Rule::in(['APPROVED', 'PENDING', 'CANCELLED'])],
+        ]);
+
+        $leave->update(['status' => $data['status']]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Leave status updated to {$data['status']}.",
+            'data' => $leave->fresh(),
+        ]);
+    }
+
+    public function indexFloorCoverage(Request $request): JsonResponse
+    {
+        $actor = $request->user()->loadMissing('assignedBuildings');
+        $date = trim((string) $request->query('date', now('Asia/Kolkata')->toDateString()));
+        if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
+            $date = now('Asia/Kolkata')->toDateString();
+        }
+        $wingCampusId = $actor->wingRestrictedCampusId();
+        $isBuildingViewer = $actor->isBuildingIncharge() && ! $actor->isAdminHead() && ! $actor->isSuperAdmin();
+        $allowedBuildingIds = $isBuildingViewer ? $actor->assignedBuildingIds() : [];
+
+        $overrides = DateFilter::eq(
+            FloorCoverageOverride::query()
+                ->with(['campus:id,code', 'building:id,code,name', 'originalFloorUser:id,name', 'replacementFloorUser:id,name', 'assignedBy:id,name'])
+                ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('campus_id', $wingCampusId))
+                ->when($isBuildingViewer, fn ($q) => $q->whereIn('building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]))
+                ->orderByDesc('id'),
+            'coverage_date',
+            $date,
+        )->get();
+
+        $uncovered = $this->leaveService->uncoveredFloorLeaves($date, $wingCampusId);
+        if ($isBuildingViewer) {
+            $uncovered = array_values(array_filter(
+                $uncovered,
+                static fn (array $u): bool => in_array((int) ($u['building_id'] ?? -1), $allowedBuildingIds, true),
+            ));
+        }
+
+        $floorUsers = User::query()
+            ->with(['campus:id,code', 'assignedBuilding:id,code'])
+            ->where('role', UserRole::FLOOR_INCHARGE->value)
+            ->where('is_active', true)
+            ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->when($isBuildingViewer, fn ($q) => $q->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]))
+            ->orderBy('name')
+            ->get(['id', 'name', 'campus_id', 'assigned_building_id', 'assigned_floor']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'date' => $date,
+                'overrides' => $overrides->map(static fn (FloorCoverageOverride $ov): array => [
+                    'id' => $ov->id,
+                    'coverage_date' => $ov->coverage_date->toDateString(),
+                    'campus_code' => $ov->campus?->code,
+                    'building_id' => $ov->building_id,
+                    'building_code' => $ov->building?->code,
+                    'floor_label' => $ov->floor_label,
+                    'original_floor_user_id' => $ov->original_floor_user_id,
+                    'original_floor_user_name' => $ov->originalFloorUser?->name,
+                    'replacement_floor_user_id' => $ov->replacement_floor_user_id,
+                    'replacement_floor_user_name' => $ov->replacementFloorUser?->name,
+                    'assigned_by_name' => $ov->assignedBy?->name,
+                    'reason' => $ov->reason,
+                ])->values()->all(),
+                'uncovered_floor_leaves' => $uncovered,
+                'floor_incharges' => $floorUsers->map(static fn (User $u): array => [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'campus_id' => $u->campus_id,
+                    'campus_code' => $u->campus?->code,
+                    'building_id' => $u->assigned_building_id,
+                    'building_code' => $u->assignedBuilding?->code,
+                    'assigned_floor' => $u->assigned_floor ?: 'ALL',
+                ])->values()->all(),
+            ],
+        ]);
+    }
+
+    public function storeFloorCoverage(Request $request): JsonResponse
+    {
+        $actor = $request->user()->loadMissing('assignedBuildings');
+        $data = $request->validate([
+            'coverage_date' => ['required', 'date_format:Y-m-d'],
+            'building_id' => ['required', 'integer', 'exists:buildings,id'],
+            'floor_label' => ['required', 'string', 'max:64'],
+            'original_floor_user_id' => ['required', 'integer', 'exists:users,id'],
+            'replacement_floor_user_id' => ['required', 'integer', 'different:original_floor_user_id', 'exists:users,id'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $building = Building::query()->findOrFail((int) $data['building_id']);
+        $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        if (! $isAdmin) {
+            $wingId = $actor->wingRestrictedCampusId();
+            $isBi = $actor->isBuildingIncharge() && in_array($building->id, $actor->assignedBuildingIds(), true);
+            $isWingAdmin = $wingId !== null && (int) $building->campus_id === $wingId && $actor->hasPermission('ocs_scheduler');
+            if (! $isBi && ! $isWingAdmin) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only the assigned Building Incharge, Wing Admin, or Super Admin can assign floor replacements.',
+                ], 403);
+            }
+        }
+
+        $origUser = User::query()->findOrFail((int) $data['original_floor_user_id']);
+        $replUser = User::query()->with('pushSubscriptions')->findOrFail((int) $data['replacement_floor_user_id']);
+
+        if ($origUser->role !== UserRole::FLOOR_INCHARGE || $replUser->role !== UserRole::FLOOR_INCHARGE) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Both original and replacement users must be Floor Incharge accounts.',
+            ], 422);
+        }
+
+        $override = $this->leaveService->assignFloorReplacement(
+            coverageDate: $data['coverage_date'],
+            building: $building,
+            floorLabel: $data['floor_label'],
+            originalFloorUser: $origUser,
+            replacementFloorUser: $replUser,
+            assignedBy: $actor,
+            reason: $data['reason'] ?? null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$replUser->name} assigned to cover {$building->code} ({$override->floor_label}) on {$data['coverage_date']}.",
+            'data' => $override,
+        ], 201);
+    }
+
+    public function flagUncoveredFloors(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        if (! $actor->isSuperAdmin() && $actor->role !== UserRole::ADMIN_HEAD && ! $actor->isBuildingIncharge()) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $date = (string) $request->input('date', now('Asia/Kolkata')->toDateString());
+        if (! Carbon::canBeCreatedFromFormat($date, 'Y-m-d')) {
+            $date = now('Asia/Kolkata')->toDateString();
+        }
+
+        $flagged = $this->leaveService->flagUncoveredFloorsForBuildingIncharge($date, $actor);
+
+        return response()->json([
+            'success' => true,
+            'message' => $flagged > 0
+                ? "Issued {$flagged} alert(s) to Building Incharge(s) for uncovered floor leave(s)."
+                : 'All Floor Incharges on leave already have replacement coverage.',
+            'data' => ['flagged_count' => $flagged],
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // Scheduler Publish Compliance & Post-Cutoff Audit Logs
+    // -------------------------------------------------------------------------
+
+    public function schedulerCompliance(Request $request): JsonResponse
+    {
+        if (! Schema::hasTable('scheduler_compliance_logs')) {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $campusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->query('campus_id') : null);
+        $dateFrom = $request->filled('date_from') ? (string) $request->query('date_from') : now('Asia/Kolkata')->subDays(14)->toDateString();
+        $dateTo = $request->filled('date_to') ? (string) $request->query('date_to') : now('Asia/Kolkata')->addDays(1)->toDateString();
+
+        $logs = SchedulerComplianceLog::query()
+            ->with(['campus:id,code,name', 'actor:id,name'])
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $dateFrom, $dateTo))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $logs->map(static fn (SchedulerComplianceLog $log): array => [
+                'id' => $log->id,
+                'campus_id' => $log->campus_id,
+                'campus_code' => $log->campus?->code,
+                'campus_name' => $log->campus?->name,
+                'schedule_date' => $log->schedule_date->toDateString(),
+                'cutoff_time' => $log->cutoff_time,
+                'event_type' => $log->event_type,
+                'actor_name' => $log->actor?->name,
+                'details' => $log->details,
+                'occurred_at' => $log->occurred_at?->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+            ])->values()->all(),
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // Birthdays Roster (Today + Next 7 Days)
+    // -------------------------------------------------------------------------
+
+    public function birthdays(Request $request): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $today = now('Asia/Kolkata')->startOfDay();
+        $upcomingMap = [];
+        for ($i = 0; $i <= 7; $i++) {
+            $d = $today->copy()->addDays($i);
+            $upcomingMap[$d->format('m-d')] = $i;
+        }
+
+        $items = [];
+        $seenKeys = [];
+
+        $faculties = Faculty::query()
+            ->with('homeCampus:id,code')
+            ->whereNotNull('date_of_birth')
+            ->when($wingCampusId !== null, fn ($q) => $q->where('home_campus_id', $wingCampusId))
+            ->get(['id', 'user_id', 'faculty_code', 'name', 'home_campus_id', 'date_of_birth']);
+
+        foreach ($faculties as $fac) {
+            if ($fac->date_of_birth === null) {
+                continue;
+            }
+            $md = $fac->date_of_birth->format('m-d');
+            if (! array_key_exists($md, $upcomingMap)) {
+                continue;
+            }
+            $key = $fac->user_id ? "u:{$fac->user_id}" : "f:{$fac->id}";
+            $seenKeys[$key] = true;
+            $items[] = [
+                'id' => $key,
+                'kind' => 'FACULTY',
+                'name' => $fac->name,
+                'code' => $fac->faculty_code,
+                'role' => 'TEACHER',
+                'campus_code' => $fac->homeCampus?->code,
+                'birth_day_label' => $fac->date_of_birth->format('d M'),
+                'days_away' => $upcomingMap[$md],
+                'is_today' => $upcomingMap[$md] === 0,
+            ];
+        }
+
+        $users = User::query()
+            ->with('campus:id,code')
+            ->where('is_active', true)
+            ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
+            ->whereNotNull('date_of_birth')
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->get(['id', 'name', 'role', 'campus_id', 'date_of_birth']);
+
+        foreach ($users as $u) {
+            if ($u->date_of_birth === null || isset($seenKeys["u:{$u->id}"])) {
+                continue;
+            }
+            $md = $u->date_of_birth->format('m-d');
+            if (! array_key_exists($md, $upcomingMap)) {
+                continue;
+            }
+            $items[] = [
+                'id' => "u:{$u->id}",
+                'kind' => 'STAFF',
+                'name' => $u->name,
+                'code' => null,
+                'role' => $u->role->value,
+                'campus_code' => $u->campus?->code,
+                'birth_day_label' => $u->date_of_birth->format('d M'),
+                'days_away' => $upcomingMap[$md],
+                'is_today' => $upcomingMap[$md] === 0,
+            ];
+        }
+
+        usort($items, static fn (array $a, array $b): int => [$a['days_away'], $a['name']] <=> [$b['days_away'], $b['name']]);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'today_date' => $today->toDateString(),
+                'today_count' => count(array_filter($items, static fn (array $x): bool => $x['is_today'])),
+                'items' => $items,
+            ],
+        ]);
+    }
+}

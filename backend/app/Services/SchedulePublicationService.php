@@ -13,6 +13,8 @@ use App\Models\FacultyDprTask;
 use App\Models\OcsSlot;
 use App\Models\OperationalPolicy;
 use App\Models\SchedulePublication;
+use App\Models\SchedulerComplianceLog;
+use App\Models\TaskTypeOption;
 use App\Models\User;
 use App\Support\DateFilter;
 use App\Support\DurationFormatter;
@@ -20,6 +22,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 final class SchedulePublicationService
 {
@@ -43,6 +46,19 @@ final class SchedulePublicationService
         $dailyPublishTime = $policy->daily_publish_time ?: '18:00';
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
+
+        if (! $isAutoDispatched && ($policy->require_room_to_publish ?? true)) {
+            $missingRooms = $this->slotsMissingRequiredRoom($scheduleDate, $campusId);
+            if ($missingRooms !== []) {
+                $preview = implode(', ', array_slice($missingRooms, 0, 5));
+                $extra = count($missingRooms) > 5 ? ' and '.(count($missingRooms) - 5).' more' : '';
+                throw ValidationException::withMessages([
+                    'room_id' => [
+                        'Cannot publish schedule: room assignment is required for '.$preview.$extra.'. Assign rooms first or toggle off "Require Room to Publish" in Settings.',
+                    ],
+                ]);
+            }
+        }
 
         $resolvedStage = $stage ?? (
             $isAutoDispatched
@@ -221,6 +237,21 @@ final class SchedulePublicationService
             );
         }
 
+        $this->recordComplianceLog(
+            scheduleDate: $scheduleDate,
+            campusId: $campusId,
+            cutoffTime: $dailyPublishTime,
+            eventType: $isPostDispatchDelta
+                ? 'POST_CUTOFF_EDIT'
+                : ($nowIst->format('H:i') > $dailyPublishTime && $scheduleDate <= $todayIst ? 'PUBLISHED_LATE' : ($isAutoDispatched ? 'PUBLISHED_LATE' : 'PUBLISHED_ON_TIME')),
+            actorUserId: $actorUserId,
+            details: $isAutoDispatched
+                ? "Auto-published after cutoff ({$dailyPublishTime} IST); {$publication->slots_count} slots."
+                : ($isPostDispatchDelta
+                    ? "Post-publish edit dispatched to {$publication->notified_teachers_count} teacher(s)."
+                    : "Published {$publication->slots_count} slots (stage: {$resolvedStage->value})."),
+        );
+
         return $publication;
     }
 
@@ -277,6 +308,15 @@ final class SchedulePublicationService
                     if (! $hasSlots) {
                         continue;
                     }
+
+                    $this->recordComplianceLog(
+                        scheduleDate: $tomorrowIst,
+                        campusId: $campus->id,
+                        cutoffTime: $dailyPublishTime,
+                        eventType: 'MISSED_CUTOFF',
+                        actorUserId: $systemActorId,
+                        details: "Cutoff {$dailyPublishTime} IST passed without manual wing publish; auto-publish triggered.",
+                    );
 
                     $pub = $this->publishForDate(
                         scheduleDate: $tomorrowIst,
@@ -581,7 +621,7 @@ final class SchedulePublicationService
         $facultySummaryQuery = DateFilter::eq(
             FacultyDprTask::query()
                 ->where('status', ScheduleStatus::PUBLISHED->value)
-                ->where('task_type', '!=', 'LUNCH_BREAK'),
+                ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK']),
             'schedule_date',
             $scheduleDate,
         );
@@ -619,7 +659,7 @@ final class SchedulePublicationService
                 continue;
             }
 
-            $totalMins = $tasks->sum('duration_minutes');
+            $totalMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($tasks);
             $durationText = DurationFormatter::formatMinutes($totalMins);
             $clashCount = $tasks->filter(fn ($t): bool => $t->has_fac_clash || $t->has_room_clash)->count();
 
@@ -649,9 +689,83 @@ final class SchedulePublicationService
         return $dispatchJobs;
     }
 
+    private function recordComplianceLog(
+        string $scheduleDate,
+        ?int $campusId,
+        string $cutoffTime,
+        string $eventType,
+        ?int $actorUserId,
+        string $details,
+    ): void {
+        if (! Schema::hasTable('scheduler_compliance_logs')) {
+            return;
+        }
+
+        $campusIds = $campusId !== null
+            ? [$campusId]
+            : Campus::query()->where('is_active', true)->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
+        $now = now();
+        foreach ($campusIds as $cid) {
+            if ($eventType === 'MISSED_CUTOFF') {
+                $exists = DateFilter::eq(
+                    SchedulerComplianceLog::query()
+                        ->where('campus_id', $cid)
+                        ->where('event_type', 'MISSED_CUTOFF'),
+                    'schedule_date',
+                    $scheduleDate,
+                )->exists();
+                if ($exists) {
+                    continue;
+                }
+            }
+
+            SchedulerComplianceLog::query()->create([
+                'campus_id' => $cid,
+                'schedule_date' => $scheduleDate,
+                'cutoff_time' => substr($cutoffTime, 0, 5),
+                'event_type' => $eventType,
+                'actor_user_id' => $actorUserId,
+                'details' => $details,
+                'occurred_at' => $now,
+            ]);
+        }
+    }
+
     private function hasExtendedPublicationColumns(): bool
     {
         return Schema::hasTable('schedule_publications')
             && Schema::hasColumn('schedule_publications', 'notifications_dispatched');
+    }
+
+    /**
+     * Find any active room-occupying OCS slots missing a room assignment on the given date/wing.
+     *
+     * @return list<string>
+     */
+    private function slotsMissingRequiredRoom(string $scheduleDate, ?int $campusId = null): array
+    {
+        $slots = DateFilter::eq(
+            OcsSlot::query()
+                ->with(['faculty:id,faculty_code', 'campus:id,code'])
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->whereNull('room_id')
+                ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId)),
+            'schedule_date',
+            $scheduleDate,
+        )->orderBy('start_time')->get(['id', 'campus_id', 'faculty_id', 'task_type', 'start_time', 'end_time', 'batch_display']);
+
+        $missing = [];
+        foreach ($slots as $slot) {
+            if (! TaskTypeOption::occupiesRoomFor($slot->task_type)) {
+                continue;
+            }
+            $time = substr((string) $slot->start_time, 0, 5).'–'.substr((string) $slot->end_time, 0, 5);
+            $who = $slot->faculty?->faculty_code ?: ($slot->batch_display ?: TaskTypeOption::labelFor($slot->task_type));
+            $wing = $slot->campus?->code ?: '';
+            $missing[] = trim("{$wing} {$time} ({$who})");
+        }
+
+        return $missing;
     }
 }

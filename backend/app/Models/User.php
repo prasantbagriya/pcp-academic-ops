@@ -51,6 +51,9 @@ final class User extends Authenticatable
         'is_active' => true,
         'is_super_admin' => false,
         'visibility_mode' => 'WING_SCOPED',
+        'must_change_password' => false,
+        'failed_login_attempts' => 0,
+        'two_factor_otp_enabled' => false,
     ];
 
     /**
@@ -79,6 +82,10 @@ final class User extends Authenticatable
             'joining_date' => 'date',
             'notifications_seen_before_id' => 'integer',
             'notifications_cleared_before_id' => 'integer',
+            'must_change_password' => 'boolean',
+            'failed_login_attempts' => 'integer',
+            'locked_until' => 'datetime',
+            'two_factor_otp_enabled' => 'boolean',
         ];
     }
 

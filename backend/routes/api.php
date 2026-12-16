@@ -8,12 +8,14 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\FacultyDprController;
 use App\Http\Controllers\Api\FloorMonitoringController;
+use App\Http\Controllers\Api\GovernanceController;
 use App\Http\Controllers\Api\InfrastructureController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\ResolutionAndNoticeController;
+use App\Http\Controllers\Api\RoomBreakSlotController;
 use App\Http\Controllers\Api\SettingsAndGovernanceController;
 use App\Http\Controllers\Api\TeacherPortalController;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +25,9 @@ Route::prefix('v1')->group(function (): void {
 
     Route::get('/auth/client-config', [AuthController::class, 'clientConfig']);
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
+    Route::post('/auth/login/verify-otp', [AuthController::class, 'verifyTwoFactorLoginOtp'])->middleware('throttle:otp');
+    Route::post('/auth/login-otp/send', [AuthController::class, 'sendLoginOtp'])->middleware('throttle:otp');
+    Route::post('/auth/login-otp/verify', [AuthController::class, 'verifyLoginOtp'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/send-email-otp', [AuthController::class, 'sendEmailResetOtp'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/verify-email-reset', [AuthController::class, 'verifyEmailResetOtp'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/phone-lookup', [AuthController::class, 'phoneLookup'])->middleware('throttle:otp');
@@ -32,6 +37,7 @@ Route::prefix('v1')->group(function (): void {
 
     Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function (): void {
         Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
         Route::post('/push-subscriptions', [AuthController::class, 'subscribePush']);
         Route::delete('/push-subscriptions', [AuthController::class, 'unsubscribePush']);
         Route::post('/push-subscriptions/test', [AuthController::class, 'testPush']);
@@ -93,7 +99,12 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/wing-time-slots', [SettingsAndGovernanceController::class, 'storeWingTimeSlot']);
             Route::delete('/wing-time-slots/{wingTimeSlot}', [SettingsAndGovernanceController::class, 'destroyWingTimeSlot']);
             Route::put('/wing-lunch', [SettingsAndGovernanceController::class, 'updateWingLunch']);
+            Route::post('/room-breaks', [RoomBreakSlotController::class, 'store']);
+            Route::put('/room-breaks/{roomBreakSlot}', [RoomBreakSlotController::class, 'update']);
+            Route::delete('/room-breaks/{roomBreakSlot}', [RoomBreakSlotController::class, 'destroy']);
         });
+        Route::get('/ocs/room-breaks', [RoomBreakSlotController::class, 'index'])
+            ->middleware('perm:ocs_scheduler,user_access_management,reports_all_faculty,floor_manager,building_incharge');
 
         // Campus Infrastructure & Batch Setup (Head / Super Admin only)
         Route::middleware('perm:user_access_management')->prefix('ocs')->group(function (): void {
@@ -200,6 +211,8 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware('perm:notices_self,notices_dispatch,teacher_portal');
             Route::get('/report-pdf', [TeacherPortalController::class, 'downloadReportPdf'])
                 ->middleware('perm:notices_self,reports_self,notices_dispatch,teacher_portal,ocs_scheduler,faculty_dpr');
+            Route::get('/penalties', [GovernanceController::class, 'teacherPenalties'])
+                ->middleware('perm:teacher_portal,reports_self,resolutions_approval,faculty_dpr');
             Route::get('/weekly-grid', [TeacherPortalController::class, 'weeklyGrid'])
                 ->middleware('perm:teacher_portal,faculty_dpr,ocs_scheduler,resolutions_approval,reports_self');
             Route::post('/dpr-tasks/{task}/eod', [TeacherPortalController::class, 'submitEod'])
@@ -228,6 +241,42 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:building_incharge,user_access_management');
         Route::get('/floor/weekly-report', [FloorMonitoringController::class, 'weeklyReport'])
             ->middleware('perm:floor_manager,building_incharge,reports_all_faculty,audit_alerts');
+
+        // Academic Governance Hub: DSP Plans, Negative Penalty Ledger, Leaves & Floor Coverage, Scheduler Compliance, Birthdays
+        Route::prefix('governance')->group(function (): void {
+            Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management')->group(function (): void {
+                Route::get('/dsp', [GovernanceController::class, 'indexDsp']);
+                Route::get('/dsp/adherence', [GovernanceController::class, 'dspAdherence']);
+            });
+            Route::middleware('perm:ocs_scheduler,user_access_management')->group(function (): void {
+                Route::post('/dsp', [GovernanceController::class, 'storeDsp']);
+                Route::put('/dsp/{plan}/archive', [GovernanceController::class, 'archiveDsp']);
+            });
+
+            Route::middleware('perm:resolutions_approval,user_access_management')->group(function (): void {
+                Route::get('/penalty-rules', [GovernanceController::class, 'penaltyRules']);
+                Route::post('/penalty-rules', [GovernanceController::class, 'storePenaltyRule']);
+                Route::put('/penalty-rules/{penaltyRule}', [GovernanceController::class, 'updatePenaltyRule']);
+                Route::get('/penalties', [GovernanceController::class, 'indexPenalties']);
+                Route::post('/penalties', [GovernanceController::class, 'storePenalty']);
+                Route::post('/penalties/{entry}/waive', [GovernanceController::class, 'waivePenalty']);
+                Route::post('/penalties/monthly-generate', [GovernanceController::class, 'generateMonthlyPenalties']);
+            });
+
+            Route::middleware('perm:ocs_scheduler,building_incharge,user_access_management,reports_all_faculty')->group(function (): void {
+                Route::get('/leaves', [GovernanceController::class, 'indexLeaves']);
+                Route::post('/leaves', [GovernanceController::class, 'storeLeave']);
+                Route::put('/leaves/{leave}/status', [GovernanceController::class, 'updateLeaveStatus']);
+                Route::get('/floor-coverage', [GovernanceController::class, 'indexFloorCoverage']);
+                Route::post('/floor-coverage', [GovernanceController::class, 'storeFloorCoverage']);
+                Route::post('/floor-coverage/flag-uncovered', [GovernanceController::class, 'flagUncoveredFloors']);
+            });
+
+            Route::get('/scheduler-compliance', [GovernanceController::class, 'schedulerCompliance'])
+                ->middleware('perm:ocs_scheduler,reports_all_faculty,audit_alerts,user_access_management');
+            Route::get('/birthdays', [GovernanceController::class, 'birthdays'])
+                ->middleware('perm:ocs_scheduler,reports_all_faculty,audit_alerts,user_access_management,profile_directory');
+        });
     });
 
     require app_path('SupportDesk/routes.php');

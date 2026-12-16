@@ -18,6 +18,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 final class AuthController extends Controller
 {
@@ -50,8 +52,47 @@ final class AuthController extends Controller
         $deviceName = (string) ($request->validated('device_name') ?: 'web-client');
 
         $user = $this->resolveUserByIdentifier($identifier);
+        $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
+
+        if ($user !== null && $hasSecurityCols && $user->locked_until !== null && $user->locked_until->isFuture()) {
+            $minsLeft = max(1, (int) ceil(now()->diffInSeconds($user->locked_until) / 60));
+
+            return response()->json([
+                'success' => false,
+                'code' => 'ACCOUNT_LOCKED',
+                'message' => "Account temporarily locked due to repeated failed sign-in attempts. Try again in {$minsLeft} minute(s) or reset your password.",
+                'data' => [
+                    'locked_until' => $user->locked_until->toIso8601String(),
+                    'retry_after_minutes' => $minsLeft,
+                ],
+            ], 423);
+        }
 
         if ($user === null || ! Hash::check($password, (string) $user->password)) {
+            if ($user !== null && $hasSecurityCols) {
+                $attempts = (int) ($user->failed_login_attempts ?? 0) + 1;
+                if ($attempts >= 5) {
+                    $lockedUntil = now()->addMinutes(15);
+                    $user->forceFill([
+                        'failed_login_attempts' => 0,
+                        'locked_until' => $lockedUntil,
+                    ])->save();
+                    $this->notifyOwnerOfLockout($user, $request);
+
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'ACCOUNT_LOCKED',
+                        'message' => 'Account locked for 15 minutes after 5 failed sign-in attempts. Administrators have been alerted.',
+                        'data' => [
+                            'locked_until' => $lockedUntil->toIso8601String(),
+                            'retry_after_minutes' => 15,
+                        ],
+                    ], 423);
+                }
+
+                $user->forceFill(['failed_login_attempts' => $attempts])->save();
+            }
+
             return response()->json([
                 'success' => false,
                 'message' => 'Invalid credentials or member not registered by Admin.',
@@ -67,6 +108,49 @@ final class AuthController extends Controller
             ], 403);
         }
 
+        if ($hasSecurityCols && ((int) ($user->failed_login_attempts ?? 0) > 0 || $user->locked_until !== null)) {
+            $user->forceFill([
+                'failed_login_attempts' => 0,
+                'locked_until' => null,
+            ])->save();
+        }
+
+        if (
+            $hasSecurityCols
+            && (bool) ($user->two_factor_otp_enabled ?? false)
+            && trim((string) $user->email) !== ''
+        ) {
+            $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+            $challengeToken = Str::random(48);
+            Cache::put("auth_2fa_challenge_{$challengeToken}", [
+                'user_id' => $user->id,
+                'otp' => $otp,
+                'device_name' => $deviceName,
+                'attempts' => 0,
+            ], now()->addMinutes(10));
+
+            $sendResult = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'TWO_FACTOR');
+            if (! $sendResult['success']) {
+                Cache::forget("auth_2fa_challenge_{$challengeToken}");
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Two-factor verification code could not be delivered. Please try again shortly.',
+                ], 502);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Verification OTP sent to '.$this->maskEmail((string) $user->email).'.',
+                'data' => [
+                    'requires_2fa' => true,
+                    'challenge_token' => $challengeToken,
+                    'masked_email' => $this->maskEmail((string) $user->email),
+                    'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
+                ],
+            ]);
+        }
+
         $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
 
         return response()->json([
@@ -74,6 +158,235 @@ final class AuthController extends Controller
             'data' => [
                 'token' => $token,
                 'user' => $this->serializeUser($user),
+            ],
+        ]);
+    }
+
+    public function verifyTwoFactorLoginOtp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge_token' => ['required', 'string', 'min:20', 'max:128'],
+            'otp' => ['required', 'string', 'digits:6'],
+            'device_name' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $key = 'auth_2fa_challenge_'.trim((string) $validated['challenge_token']);
+        $state = Cache::get($key);
+        if (! is_array($state) || empty($state['user_id']) || empty($state['otp'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Verification session expired. Please sign in again.',
+            ], 422);
+        }
+
+        $attempts = (int) ($state['attempts'] ?? 0);
+        if ($attempts >= 5) {
+            Cache::forget($key);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Too many incorrect verification codes. Please sign in again.',
+            ], 429);
+        }
+
+        if (! hash_equals((string) $state['otp'], trim((string) $validated['otp']))) {
+            $state['attempts'] = $attempts + 1;
+            Cache::put($key, $state, now()->addMinutes(10));
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Incorrect 6-digit verification code.',
+            ], 422);
+        }
+
+        Cache::forget($key);
+        $user = User::query()->with(['campus', 'faculty.homeCampus'])->find((int) $state['user_id']);
+        if ($user === null || ! $user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account is inactive or unavailable.',
+            ], 403);
+        }
+
+        if (Schema::hasColumn('users', 'locked_until')) {
+            $user->forceFill([
+                'failed_login_attempts' => 0,
+                'locked_until' => null,
+            ])->save();
+        }
+
+        $deviceName = (string) ($validated['device_name'] ?? $state['device_name'] ?? 'web-client');
+        $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'token' => $token,
+                'user' => $this->serializeUser($user),
+            ],
+        ]);
+    }
+
+    public function sendLoginOtp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'identifier' => ['required', 'string', 'max:160'],
+        ]);
+
+        $user = $this->resolveUserByIdentifier(trim((string) $validated['identifier']));
+        if ($user === null || $user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No active account found with that email, faculty code, or mobile number.',
+            ], 404);
+        }
+
+        if (! $user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This account is inactive. Please contact Academic Head.',
+            ], 403);
+        }
+
+        if (trim((string) $user->email) === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'No email address is registered for this account. Please sign in with your password.',
+            ], 422);
+        }
+
+        $cooldownKey = "login_otp_cooldown_{$user->id}";
+        if (! Cache::add($cooldownKey, 1, now()->addSeconds(45))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'An OTP was already sent recently. Please wait 45 seconds before requesting another.',
+            ], 429);
+        }
+
+        $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        Cache::put("auth_login_otp_user_{$user->id}", $otp, now()->addMinutes(10));
+        Cache::put("auth_login_otp_attempts_{$user->id}", 0, now()->addMinutes(10));
+
+        $result = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'LOGIN');
+        if (! $result['success']) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'],
+            ], 502);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => '6-digit sign-in OTP sent to '.$this->maskEmail((string) $user->email).'.',
+            'data' => [
+                'masked_email' => $this->maskEmail((string) $user->email),
+                'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
+            ],
+        ]);
+    }
+
+    public function verifyLoginOtp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'identifier' => ['required', 'string', 'max:160'],
+            'otp' => ['required', 'string', 'digits:6'],
+            'device_name' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $user = $this->resolveUserByIdentifier(trim((string) $validated['identifier']));
+        if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No active account found for that identifier.',
+            ], 404);
+        }
+
+        $cacheKey = "auth_login_otp_user_{$user->id}";
+        $attemptsKey = "auth_login_otp_attempts_{$user->id}";
+        $storedOtp = Cache::get($cacheKey);
+        $attempts = (int) Cache::get($attemptsKey, 0);
+
+        if (! is_string($storedOtp) || $storedOtp === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Sign-in OTP has expired or was not requested. Please request a new code.',
+            ], 422);
+        }
+
+        if ($attempts >= 5) {
+            Cache::forget($cacheKey);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Too many invalid OTP attempts. Please request a new code.',
+            ], 429);
+        }
+
+        if (! hash_equals($storedOtp, trim((string) $validated['otp']))) {
+            Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(10));
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Incorrect 6-digit OTP code.',
+            ], 422);
+        }
+
+        Cache::forget($cacheKey);
+        Cache::forget($attemptsKey);
+
+        if (Schema::hasColumn('users', 'locked_until')) {
+            $user->forceFill([
+                'failed_login_attempts' => 0,
+                'locked_until' => null,
+            ])->save();
+        }
+
+        $deviceName = (string) ($validated['device_name'] ?? 'web-client');
+        $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'token' => $token,
+                'user' => $this->serializeUser($user),
+            ],
+        ]);
+    }
+
+    public function changePassword(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $validated = $request->validate([
+            'current_password' => ['required', 'string', 'max:128'],
+            'password' => ['required', 'string', 'min:8', 'max:128', 'confirmed', 'different:current_password'],
+        ]);
+
+        if (! Hash::check((string) $validated['current_password'], (string) $user->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Current password is incorrect.',
+            ], 422);
+        }
+
+        $updates = [
+            'password' => Hash::make((string) $validated['password']),
+        ];
+        if (Schema::hasColumn('users', 'must_change_password')) {
+            $updates['must_change_password'] = false;
+        }
+        if (Schema::hasColumn('users', 'locked_until')) {
+            $updates['failed_login_attempts'] = 0;
+            $updates['locked_until'] = null;
+        }
+
+        $user->forceFill($updates)->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password updated cleanly.',
+            'data' => [
+                'user' => $this->serializeUser($user->fresh(['campus', 'faculty.homeCampus'])),
             ],
         ]);
     }
@@ -186,6 +499,13 @@ final class AuthController extends Controller
         }
 
         $user->update(['password' => Hash::make((string) $validated['password'])]);
+        if (Schema::hasColumn('users', 'locked_until')) {
+            $user->forceFill([
+                'must_change_password' => false,
+                'failed_login_attempts' => 0,
+                'locked_until' => null,
+            ])->save();
+        }
         $user->tokens()->delete();
         Cache::forget($cacheKey);
         Cache::forget($attemptsKey);
@@ -207,7 +527,7 @@ final class AuthController extends Controller
         if (strlen($digits) < 10) {
             return response()->json([
                 'success' => false,
-                'message' => 'Please enter your registered 10-digit mobile number to request a Firebase SMS OTP.',
+                'message' => 'Please enter your registered 10-digit mobile number to request an SMS OTP.',
             ], 422);
         }
 
@@ -232,7 +552,7 @@ final class AuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Registered mobile confirmed. Ready for Firebase SMS OTP.',
+            'message' => 'Registered mobile confirmed. Ready for Mobile SMS OTP.',
             'data' => [
                 'masked_phone' => $this->maskPhone($e164Phone),
                 'firebase_phone_ready' => $this->fcmService->isPhoneAuthConfigured(),
@@ -296,11 +616,18 @@ final class AuthController extends Controller
         }
 
         $user->update(['password' => Hash::make((string) $validated['password'])]);
+        if (Schema::hasColumn('users', 'locked_until')) {
+            $user->forceFill([
+                'must_change_password' => false,
+                'failed_login_attempts' => 0,
+                'locked_until' => null,
+            ])->save();
+        }
         $user->tokens()->delete();
 
         return response()->json([
             'success' => true,
-            'message' => 'Password reset verified via Firebase Phone Auth. Please sign in.',
+            'message' => 'Password reset verified via Mobile SMS OTP. Please sign in.',
         ]);
     }
 
@@ -585,6 +912,40 @@ final class AuthController extends Controller
         return '+91 ******'.substr($digits, -4);
     }
 
+    private function notifyOwnerOfLockout(User $lockedUser, Request $request): void
+    {
+        $owners = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', $lockedUser->id)
+            ->where(function ($q): void {
+                $q->where('role', 'ADMIN_HEAD')
+                    ->orWhere('is_super_admin', true)
+                    ->orWhere('role', 'PLATFORM_OWNER');
+            })
+            ->limit(5)
+            ->get();
+
+        $today = now('Asia/Kolkata')->toDateString();
+        $ip = (string) ($request->ip() ?? 'unknown');
+        foreach ($owners as $owner) {
+            $this->notificationService->notifyChange(
+                faculty: null,
+                targetUser: $owner,
+                scheduleDate: $today,
+                eventType: 'SECURITY_ACCOUNT_LOCKOUT',
+                eventLabel: 'Security Lockout Alert',
+                title: "Account Locked: {$lockedUser->email}",
+                reason: '5 consecutive failed password attempts triggered a 15-minute lockout.',
+                changes: [
+                    ['field' => 'Account', 'old' => 'Active', 'new' => "Locked 15m ({$lockedUser->email})"],
+                    ['field' => 'Source IP', 'old' => '—', 'new' => $ip],
+                ],
+                actor: $lockedUser,
+                targetUrl: '/setup',
+            );
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -617,6 +978,8 @@ final class AuthController extends Controller
             'role' => $user->role->value,
             'role_label' => $user->role->label(),
             'is_super_admin' => $user->isSuperAdmin(),
+            'must_change_password' => (bool) ($user->must_change_password ?? false),
+            'two_factor_otp_enabled' => (bool) ($user->two_factor_otp_enabled ?? false),
             'wing_restricted_campus_id' => $user->wingRestrictedCampusId(),
             'permissions' => $user->resolvedPermissions(),
             'campus' => $user->campus ? [

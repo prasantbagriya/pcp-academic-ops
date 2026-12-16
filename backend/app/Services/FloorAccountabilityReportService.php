@@ -114,7 +114,7 @@ final class FloorAccountabilityReportService
         $tasksQuery = FacultyDprTask::query()
             ->with(['campus', 'building', 'room', 'monitoringLog.logger', 'monitoringLog.corrector'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->where('task_type', '!=', 'LUNCH_BREAK')
+            ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
             ->when($effectiveCampusId !== null, fn ($q) => $q->where('campus_id', $effectiveCampusId))
             ->orderBy('schedule_date')

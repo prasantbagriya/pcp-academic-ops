@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class Room extends Model
 {
@@ -37,5 +38,10 @@ final class Room extends Model
     public function building(): BelongsTo
     {
         return $this->belongsTo(Building::class);
+    }
+
+    public function breakSlots(): HasMany
+    {
+        return $this->hasMany(RoomBreakSlot::class)->orderBy('start_time');
     }
 }

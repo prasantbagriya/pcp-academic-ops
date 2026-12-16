@@ -109,18 +109,32 @@
 </head>
 <body>
     <div class="header">
-        <div class="header-sub">Prince Eduhub · Sikar · Academic Operations</div>
-        <div class="header-title">
-            {{ $faculty->faculty_code }} — {{ $faculty->name }}
-        </div>
-        <div class="meta-line">
-            EMP: {{ $faculty->emp_code ?: '—' }} · Campus: {{ $faculty->homeCampus?->code ?: '—' }} · Subject: {{ $faculty->subject ?: 'General' }}
-            <br />
-            @if (!empty($date_from) && !empty($date_to) && $date_from !== $date_to)
-                Selected Period: {{ $date_from }} to {{ $date_to }} ({{ $period_summary['tasks_count'] ?? 0 }} tasks · {{ \App\Support\DurationFormatter::formatHours($period_summary['scheduled_hours'] ?? 0) }} sched / {{ \App\Support\DurationFormatter::formatHours($period_summary['credited_hours'] ?? 0) }} cred) ·
-            @endif
-            Daily Date: {{ $date }} ({{ $window['day_name'] }}) · Week: {{ $window['week_label'] }} · Resolution Cutoff: {{ $window['resolution_deadline_label'] }} ({{ $window['is_finalized'] ? 'FINALIZED' : 'OPEN' }})
-        </div>
+        <table style="width:100%;border-collapse:collapse;">
+            <tr>
+                @if(!empty($logo_data_uri))
+                    <td style="width:46px;padding-right:10px;border:none;vertical-align:middle;">
+                        <img src="{{ $logo_data_uri }}" alt="Prince Eduhub" style="height:36px;width:auto;background:#ffffff;border-radius:3px;padding:2px;" />
+                    </td>
+                @endif
+                <td style="border:none;vertical-align:middle;">
+                    <div class="header-sub">Prince Eduhub · Sikar · Academic Operations</div>
+                    <div class="header-title">
+                        {{ $faculty->faculty_code }} — {{ $faculty->name }}
+                    </div>
+                    <div class="meta-line">
+                        @if(!empty($show_emp_in_pdf) && $faculty->emp_code)
+                            EMP: {{ $faculty->emp_code }} ·
+                        @endif
+                        Campus: {{ $faculty->homeCampus?->code ?: '—' }} · Subject: {{ $faculty->subject ?: 'General' }}
+                        <br />
+                        @if (!empty($date_from) && !empty($date_to) && $date_from !== $date_to)
+                            Selected Period: {{ $date_from }} to {{ $date_to }} ({{ $period_summary['tasks_count'] ?? 0 }} tasks · {{ \App\Support\DurationFormatter::formatHours($period_summary['scheduled_hours'] ?? 0) }} sched / {{ \App\Support\DurationFormatter::formatHours($period_summary['credited_hours'] ?? 0) }} cred) ·
+                        @endif
+                        Date: {{ $date }} ({{ $window['day_name'] }}) · Week: {{ $window['week_label'] }} · Resolution Cutoff: {{ $window['resolution_deadline_label'] }} ({{ $window['is_finalized'] ? 'FINALIZED' : 'OPEN' }})
+                    </div>
+                </td>
+            </tr>
+        </table>
     </div>
 
     <table class="summary-grid">
@@ -144,6 +158,15 @@
         </tr>
     </table>
 
+    @if(!empty($continuous_stretches))
+        <div style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;padding:6px 10px;border-radius:4px;font-size:8.5px;margin-bottom:10px;">
+            <strong>&#9888; Long Continuous Stretch:</strong>
+            @foreach($continuous_stretches as $idx => $st)
+                {{ $idx > 0 ? ' · ' : '' }}{{ $st['start_time'] }}–{{ $st['end_time'] }} ({{ $st['duration_minutes'] }} min without &ge;10m break)
+            @endforeach
+        </div>
+    @endif
+
     <h2>1. Daily Schedule, Monitoring &amp; EOD Report ({{ $date }})</h2>
     <table class="data">
         <thead>
@@ -157,6 +180,8 @@
         </thead>
         <tbody>
             @forelse ($daily_tasks as $task)
+                @php($showRowSubject = $task->subject && strtolower(trim((string) $task->subject)) !== strtolower(trim((string) ($faculty->subject ?? ''))))
+                @php($changedAtIst = $task->last_published_changed_at ? $task->last_published_changed_at->copy()->setTimezone('Asia/Kolkata')->format('h:i A').' IST' : null)
                 <tr>
                     <td>{{ substr((string) $task->start_time, 0, 5) }}–{{ substr((string) $task->end_time, 0, 5) }}<br />({{ $task->duration_minutes }}m)</td>
                     <td>
@@ -169,19 +194,30 @@
                     </td>
                     <td>
                         <strong>{{ \App\Models\TaskTypeOption::labelFor($task->task_type) }}</strong>
-                        @if ($task->subject) · {{ $task->subject }} @endif
+                        @if ($showRowSubject) · {{ $task->subject }} @endif
+                        @if ($task->is_self_study) <span class="badge">Self-Study</span> @endif
+                        @if ($changedAtIst) <span class="badge" style="background:#fef3c7;border-color:#d97706;color:#92400e;">&#9888; {{ $changedAtIst }}</span> @endif
                         <br />{{ $task->batch_display ?: ($task->short_class_label ?: '—') }}
+                        @if ($task->topic_name)
+                            <br /><span style="font-size:8px;color:#334155;">Topic: {{ $task->topic_name }}</span>
+                        @endif
+                        @if ($task->substituteFaculty)
+                            <br /><span style="font-size:8px;color:#334155;">Sub: {{ $task->substituteFaculty->faculty_code }}</span>
+                        @endif
+                        @if ($task->batch && ($task->batch->coordinator_name || $task->batch->coordinator_phone))
+                            <br /><span style="font-size:8px;color:#475569;">Coord: {{ collect([$task->batch->coordinator_name, $task->batch->coordinator_phone])->filter()->implode(' · ') }}</span>
+                        @endif
                     </td>
                     <td>
-                        @if ($task->task_type === 'LUNCH_BREAK')
-                            <span class="badge badge-ok">Wing Lunch Break</span>
+                        @if (in_array($task->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true))
+                            <span class="badge badge-ok">{{ $task->task_type === 'ROOM_BREAK' ? 'Room Break' : 'Lunch Break' }}</span>
                         @elseif ($task->monitoringLog)
                             <span class="badge badge-ok">{{ $task->monitoringLog->status->value }}</span>
-                            ({{ $task->monitoringLog->credit_minutes }}m)<br />
+                            ({{ ($task->monitoringLog->credit_faculty_id !== null && (int) $task->monitoringLog->credit_faculty_id !== $faculty->id) ? 0 : $task->monitoringLog->credit_minutes }}m)<br />
                             In: {{ $task->monitoringLog->effectiveTeacherInTime((string) $task->start_time) ?? '—' }} /
                             Out: {{ $task->monitoringLog->actual_out_time ? substr((string) $task->monitoringLog->actual_out_time, 0, 5) : '—' }}
                         @else
-                            <span class="badge">Pending Floor Log</span>
+                            <span class="badge">{{ $task->status->value === 'DRAFT' ? 'Unpublished' : 'Pending Floor Log' }}</span>
                         @endif
                     </td>
                     <td>
@@ -332,8 +368,14 @@
         </tbody>
     </table>
 
+    @if(!empty($abbreviation_legend))
+        <div style="margin-top: 10px; padding: 6px 8px; background: #f8fafc; border: 1px solid #ccd3d9; border-radius: 3px; font-size: 7.8px; color: #475569;">
+            <strong>Legend:</strong> {{ implode(' · ', $abbreviation_legend) }}
+        </div>
+    @endif
+
     <div class="footer">
-        Generated at {{ $generated_at }} · PCP Academic Operations Platform · Confidential Institutional Report
+        Generated at {{ $generated_at }} · Official Faculty Report · Prince Eduhub, Sikar · Confidential Institutional Record
     </div>
 </body>
 </html>

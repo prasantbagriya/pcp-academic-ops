@@ -17,6 +17,7 @@ final class Campus extends Model
         'sort_order',
         'lunch_window_start',
         'lunch_window_end',
+        'lunch_break_enabled',
         'mid_break_max_minutes',
         'cross_wing_transit_max_minutes',
         'lunch_break_late_alert_minutes',
@@ -27,6 +28,7 @@ final class Campus extends Model
         return [
             'is_active' => 'boolean',
             'sort_order' => 'integer',
+            'lunch_break_enabled' => 'boolean',
             'mid_break_max_minutes' => 'integer',
             'cross_wing_transit_max_minutes' => 'integer',
             'lunch_break_late_alert_minutes' => 'integer',
@@ -39,6 +41,7 @@ final class Campus extends Model
      * @return array{
      *   lunch_window_start: string,
      *   lunch_window_end: string,
+     *   lunch_break_enabled: bool,
      *   mid_break_max_minutes: int,
      *   cross_wing_transit_max_minutes: int,
      *   lunch_break_late_alert_minutes: int,
@@ -51,6 +54,7 @@ final class Campus extends Model
 
         $hasOverride = ($this->lunch_window_start !== null && $this->lunch_window_start !== '')
             || ($this->lunch_window_end !== null && $this->lunch_window_end !== '')
+            || $this->lunch_break_enabled !== null
             || $this->mid_break_max_minutes !== null
             || $this->cross_wing_transit_max_minutes !== null
             || $this->lunch_break_late_alert_minutes !== null;
@@ -62,6 +66,9 @@ final class Campus extends Model
             'lunch_window_end' => ($this->lunch_window_end !== null && $this->lunch_window_end !== '')
                 ? $this->lunch_window_end
                 : $globalPolicy->lunch_window_end,
+            'lunch_break_enabled' => $this->lunch_break_enabled !== null
+                ? (bool) $this->lunch_break_enabled
+                : (bool) ($globalPolicy->lunch_break_enabled ?? true),
             'mid_break_max_minutes' => $this->mid_break_max_minutes !== null
                 ? (int) $this->mid_break_max_minutes
                 : (int) $globalPolicy->mid_break_max_minutes,

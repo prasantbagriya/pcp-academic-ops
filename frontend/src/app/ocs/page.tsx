@@ -7,9 +7,9 @@ import {
   BellRing,
   Building2,
   Check,
+  Clock,
   Copy,
   Download,
-  ExternalLink,
   FileSpreadsheet,
   FileText,
   Layers,
@@ -25,19 +25,18 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import { RoomBreaksModal } from "@/components/RoomBreaksModal";
 import { SideDrawer } from "@/components/SideDrawer";
+import { SlotFormDrawer } from "@/components/SlotFormDrawer";
 import {
   ApiError,
   apiRequest,
   downloadOcsMasterExcel,
   downloadOcsMasterPdf,
-  IS_STATIC_EXPORT,
-  navigateClientHref,
 } from "@/lib/api";
 import {
   getMsUntilNextIstMidnight,
@@ -48,9 +47,9 @@ import { resolveTaskColorTokens } from "@/lib/taskColors";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
-  ClashDetails,
   OcsDivision,
   OcsSlotItem,
+  RoomBreakSlotItem,
   TaskType,
   WingTimeSlotItem,
 } from "@/lib/types";
@@ -72,6 +71,8 @@ interface MatrixColumn {
   primary_batch?: string | null;
   primary_class?: string | null;
   has_unpublished_changes?: boolean;
+  break_slots?: RoomBreakSlotItem[];
+  lunch_break_window?: string | null;
   label: string;
 }
 
@@ -152,6 +153,14 @@ interface MatrixLunchBreakItem {
   campus_codes: string[];
   is_wing_override: boolean;
   label: string;
+  custom_lunch_overrides?: Array<{
+    slot_id: number;
+    faculty_id: number;
+    faculty_code?: string | null;
+    faculty_name?: string | null;
+    campus_code?: string | null;
+    window: string;
+  }>;
 }
 
 interface BuildingFloorViewData {
@@ -245,6 +254,7 @@ interface MatrixResponse {
   columns: MatrixColumn[];
   time_rows: string[];
   wing_time_slots?: WingTimeSlotItem[];
+  room_break_slots?: RoomBreakSlotItem[];
   slots: OcsSlotItem[];
   publication_meta?: PublicationMeta;
   wing_lunch_policies?: WingLunchPolicyItem[];
@@ -255,7 +265,6 @@ interface MatrixResponse {
 }
 
 export default function OcsMatrixPage() {
-  const router = useRouter();
   const { user, loading } = useAuthGuard({ permissions: ["ocs_scheduler"] });
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [selectedCampusFilter, setSelectedCampusFilter] = useState<string>("ALL");
@@ -303,6 +312,8 @@ export default function OcsMatrixPage() {
   const [gridSearch, setGridSearch] = useState("");
   const [debouncedGridSearch, setDebouncedGridSearch] = useState("");
   const [showEmptyRooms, setShowEmptyRooms] = useState(false);
+  const [roomBreaksOpen, setRoomBreaksOpen] = useState(false);
+  const [roomBreakPresetRoomId, setRoomBreakPresetRoomId] = useState<number | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedGridSearch(gridSearch), 180);
@@ -323,49 +334,34 @@ export default function OcsMatrixPage() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState<OcsSlotItem | null>(null);
-  const [formDivisionId, setFormDivisionId] = useState<number>(0);
-  const [formBuildingId, setFormBuildingId] = useState<number>(0);
-  const [formRoomId, setFormRoomId] = useState<number>(0);
-  const [formFacultyId, setFormFacultyId] = useState<string>("");
-  const [formBatchId, setFormBatchId] = useState<number>(0);
-  const [formBatch, setFormBatch] = useState("");
-  const [formShortLabel, setFormShortLabel] = useState("");
-  const [formSubject, setFormSubject] = useState("");
-  const [formTaskType, setFormTaskType] = useState<TaskType>("OFFLINE_CLASS");
-  const [formExecCampusId, setFormExecCampusId] = useState<string>("");
-  const [formStartTime, setFormStartTime] = useState("08:00");
-  const [formEndTime, setFormEndTime] = useState("09:20");
-  const [allowClash, setAllowClash] = useState(false);
-  const [clashPreview, setClashPreview] = useState<ClashDetails | null>(null);
-  const [slotFormErr, setSlotFormErr] = useState<string | null>(null);
+  const [drawerPreset, setDrawerPreset] = useState<{
+    divisionId?: number | null;
+    campusId?: number | null;
+    buildingId?: number | null;
+    roomId?: number | null;
+    timeKey?: string | null;
+    batchDisplay?: string | null;
+  }>({});
   const [saving, setSaving] = useState(false);
 
   const ocsTaskTypeOptions = useMemo(() => {
     const fallback = [
-      { code: "OFFLINE_CLASS", name: "Class", scope: "ALL", color: "#E0E7FF" },
+      { code: "OFFLINE_CLASS", name: "Class", scope: "OCS", color: "#E0E7FF" },
       { code: "VIDEO_RECORDING", name: "Recording", scope: "ALL", color: "#ECF2C8" },
       { code: "SMTP", name: "SMTP", scope: "ALL", color: "#DDF4FF" },
       { code: "AJC", name: "AJC", scope: "ALL", color: "#EFE4FF" },
       { code: "TPF", name: "TPF", scope: "ALL", color: "#DCFCE7" },
+      { code: "DOUBT_CLEARING", name: "Doubt Clearing (DC)", scope: "ALL", color: "#CCFBF1" },
+      { code: "SMDP", name: "SMDP", scope: "ALL", color: "#E2E8F0" },
+      { code: "OTHER_DUTY", name: "Other Duty (SSM)", scope: "ALL", color: "#E8EEF7" },
+      { code: "LUNCH_BREAK", name: "Lunch / Break", scope: "ALL", color: "#FEF3C7" },
+      { code: "ROOM_BREAK", name: "Room Break", scope: "ALL", color: "#FDE68A" },
     ];
     const active = (meta?.task_types || []).filter(
       (t) => t.is_active !== false && (t.scope === "ALL" || t.scope === "OCS")
     );
-    const base = active.length > 0 ? active : fallback;
-    if (formTaskType && !base.some((t) => t.code === formTaskType)) {
-      const matched = (meta?.task_types || []).find((t) => t.code === formTaskType);
-      return [
-        ...base,
-        {
-          code: formTaskType,
-          name: matched?.name || formTaskType,
-          scope: matched?.scope || "ALL",
-          color: matched?.color || null,
-        },
-      ];
-    }
-    return base;
-  }, [meta?.task_types, formTaskType]);
+    return active.length > 0 ? active : fallback;
+  }, [meta?.task_types]);
 
   const taskTypeLabelMap = useMemo(() => {
     const m = new Map<string, string>([
@@ -554,43 +550,6 @@ export default function OcsMatrixPage() {
   }, [meta, selectedCampusFilter]);
 
   const division = matrix?.division || null;
-  const activeDrawerDivision = useMemo(() => {
-    if (formDivisionId > 0) {
-      return meta?.ocs_divisions.find((d) => d.id === formDivisionId) || division || null;
-    }
-    if (division) return division;
-    return filteredDivisions[0] || meta?.ocs_divisions[0] || null;
-  }, [formDivisionId, meta, division, filteredDivisions]);
-
-  const drawerWingTimeSlots = useMemo(() => {
-    const cid = activeDrawerDivision?.campus_id;
-    if (!cid) return [];
-    const fromMatrix = (matrix?.wing_time_slots || []).filter((w) => w.campus_id === cid);
-    const fromMeta = (meta?.wing_time_slots || []).filter((w) => w.campus_id === cid);
-    return fromMatrix.length > 0 ? fromMatrix : fromMeta;
-  }, [activeDrawerDivision, matrix, meta]);
-
-  const divisionCampusRooms = useMemo(() => {
-    if (!meta || !activeDrawerDivision) return [];
-    return meta.rooms.filter((r) => r.campus_id === activeDrawerDivision.campus_id);
-  }, [meta, activeDrawerDivision]);
-
-  const divisionBuildings = useMemo(() => {
-    if (!meta || !activeDrawerDivision) return [];
-    return meta.buildings.filter((b) => b.campus_id === activeDrawerDivision.campus_id);
-  }, [meta, activeDrawerDivision]);
-
-  const divisionBatches = useMemo(() => {
-    if (!meta || !activeDrawerDivision) return [];
-    return [...(meta.batches || [])]
-      .filter((b) => b.campus_id === activeDrawerDivision.campus_id)
-      .sort((a, b) => {
-        const aExact = a.ocs_division_id === activeDrawerDivision.id ? 0 : 1;
-        const bExact = b.ocs_division_id === activeDrawerDivision.id ? 0 : 1;
-        if (aExact !== bExact) return aExact - bExact;
-        return a.name.localeCompare(b.name);
-      });
-  }, [meta, activeDrawerDivision]);
 
   const { slotLookup, roomSlotCounts, clashCount } = useMemo(() => {
     const map = new Map<string, OcsSlotItem[]>();
@@ -678,31 +637,6 @@ export default function OcsMatrixPage() {
     return m;
   }, [meta]);
 
-  const eligibleDrawerFaculty = useMemo(() => {
-    const list = meta?.faculty || [];
-    const targetCampusId = activeDrawerDivision?.campus_id || null;
-    const execCampusId = formExecCampusId ? Number(formExecCampusId) : targetCampusId;
-    return list
-      .filter((f) => {
-        if (String(f.id) === formFacultyId) return true;
-        if (f.is_active === false) return false;
-        if (f.visibility_mode !== "GLOBAL") {
-          const allowed = f.visible_campus_ids || (f.home_campus_id ? [f.home_campus_id] : []);
-          if (targetCampusId && !allowed.includes(targetCampusId)) return false;
-          if (execCampusId && execCampusId !== targetCampusId && !allowed.includes(execCampusId)) {
-            return false;
-          }
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        const aHome = targetCampusId && a.home_campus_id === targetCampusId ? 0 : 1;
-        const bHome = targetCampusId && b.home_campus_id === targetCampusId ? 0 : 1;
-        if (aHome !== bHome) return aHome - bHome;
-        return a.faculty_code.localeCompare(b.faculty_code);
-      });
-  }, [meta, activeDrawerDivision, formExecCampusId, formFacultyId]);
-
   const emptyRoomsCount = useMemo(() => {
     if (!matrix) return 0;
     return matrix.columns.filter((col) => {
@@ -760,60 +694,6 @@ export default function OcsMatrixPage() {
     });
   }, [matrix, visibleColumns.length]);
 
-  useEffect(() => {
-    if (
-      !drawerOpen ||
-      !activeDrawerDivision ||
-      !formStartTime ||
-      !formEndTime ||
-      formStartTime >= formEndTime
-    ) {
-      const clearTimer = setTimeout(() => setClashPreview(null), 0);
-      return () => clearTimeout(clearTimer);
-    }
-
-    const timer = setTimeout(() => {
-      apiRequest<{ success: boolean; data: ClashDetails }>("/ocs/slots/check-clash", {
-        method: "POST",
-        body: JSON.stringify({
-          schedule_date: scheduleDate,
-          faculty_id: formFacultyId ? Number(formFacultyId) : null,
-          campus_id: activeDrawerDivision.campus_id,
-          building_id: formBuildingId || null,
-          room_id: formRoomId || null,
-          batch_id: formBatchId > 0 ? formBatchId : null,
-          batch_display: formBatch || null,
-          start_time: formStartTime,
-          end_time: formEndTime,
-          task_type: formTaskType,
-          ignore_ocs_slot_id: editingSlot?.id ?? null,
-        }),
-      })
-        .then((res) => {
-          setClashPreview(res.data);
-          if ((res.data.faculty_clashes?.length || 0) > 0) {
-            setAllowClash(false);
-          }
-        })
-        .catch(() => {});
-    }, 200);
-
-    return () => clearTimeout(timer);
-  }, [
-    drawerOpen,
-    activeDrawerDivision,
-    scheduleDate,
-    formFacultyId,
-    formBuildingId,
-    formRoomId,
-    formBatchId,
-    formBatch,
-    formStartTime,
-    formEndTime,
-    formTaskType,
-    editingSlot,
-  ]);
-
   function openCreateDrawer(
     presetTimeKey?: string,
     presetRoomId?: number,
@@ -830,141 +710,30 @@ export default function OcsMatrixPage() {
       meta?.ocs_divisions[0];
     if (!matchedDiv || !meta) return;
 
-    const divRooms = meta.rooms.filter((r) => r.campus_id === matchedDiv.campus_id);
-    const divBuildings = meta.buildings.filter((b) => b.campus_id === matchedDiv.campus_id);
-    const defaultRoom = roomObj || divRooms[0];
-
     setEditingSlot(null);
     setQuickDeleteSlot(null);
-    setFormDivisionId(matchedDiv.id);
-    setFormBuildingId(presetBuildingId || defaultRoom?.building_id || divBuildings[0]?.id || 0);
-    setFormRoomId(presetRoomId || defaultRoom?.id || 0);
-    setFormFacultyId("");
-    const cleanBatch = presetBatchDisplay?.trim() || "";
-    const matchedBatch = cleanBatch
-      ? (meta.batches || []).find(
-          (b) => b.campus_id === matchedDiv.campus_id && b.name.toLowerCase() === cleanBatch.toLowerCase()
-        )
-      : undefined;
-    setFormBatchId(matchedBatch?.id || 0);
-    setFormBatch(matchedBatch?.name || cleanBatch);
-    setFormShortLabel(matchedBatch?.short_class_label || (matchedDiv.stream === "JEE" ? "11th JEE" : "11th NEET"));
-    setFormSubject("");
-    setFormTaskType("OFFLINE_CLASS");
-    setFormExecCampusId(String(matchedDiv.campus_id));
-    if (presetTimeKey && presetTimeKey.includes("-")) {
-      const [s, e] = presetTimeKey.split("-");
-      setFormStartTime(s);
-      setFormEndTime(e);
-    } else {
-      setFormStartTime("08:00");
-      setFormEndTime("09:20");
-    }
-    setAllowClash(false);
-    setClashPreview(null);
-    setSlotFormErr(null);
+    setDrawerPreset({
+      divisionId: matchedDiv.id,
+      campusId: matchedDiv.campus_id,
+      buildingId: presetBuildingId || roomObj?.building_id || null,
+      roomId: presetRoomId || null,
+      timeKey: presetTimeKey || null,
+      batchDisplay: presetBatchDisplay || null,
+    });
     setDrawerOpen(true);
   }
 
   function openEditDrawer(slot: OcsSlotItem) {
     setEditingSlot(slot);
     setQuickDeleteSlot(null);
-    setFormDivisionId(slot.ocs_division_id || 0);
-    setFormBuildingId(slot.building_id);
-    setFormRoomId(slot.room_id || 0);
-    setFormFacultyId(slot.faculty_id ? String(slot.faculty_id) : "");
-    setFormBatchId(slot.batch_id || 0);
-    setFormBatch(slot.batch_display || "");
-    setFormShortLabel(slot.short_class_label || "");
-    setFormSubject(slot.subject || "");
-    setFormTaskType(slot.task_type);
-    setFormExecCampusId(String(slot.execution_campus_id || slot.campus_id));
-    setFormStartTime(slot.start_time);
-    setFormEndTime(slot.end_time);
-    setAllowClash(false);
-    setClashPreview(null);
-    setSlotFormErr(null);
+    setDrawerPreset({});
     setDrawerOpen(true);
-  }
-
-  async function saveSlot(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeDrawerDivision || saving) return;
-    if (formEndTime <= formStartTime) {
-      setSlotFormErr("End time must be strictly after Start time.");
-      return;
-    }
-    setSaving(true);
-    setSlotFormErr(null);
-    setStatusBanner(null);
-
-    const payload = {
-      ocs_division_id: activeDrawerDivision.id,
-      schedule_date: scheduleDate,
-      campus_id: activeDrawerDivision.campus_id,
-      building_id: formBuildingId,
-      room_id: formRoomId || null,
-      batch_id: formBatchId > 0 ? formBatchId : null,
-      batch_display: formBatch || null,
-      short_class_label: formShortLabel || null,
-      faculty_id: formFacultyId ? Number(formFacultyId) : null,
-      subject: formSubject || null,
-      task_type: formTaskType,
-      execution_campus_id: formExecCampusId
-        ? Number(formExecCampusId)
-        : activeDrawerDivision.campus_id,
-      start_time: formStartTime,
-      end_time: formEndTime,
-      allow_clash: allowClash,
-    };
-
-    try {
-      if (editingSlot) {
-        await apiRequest(`/ocs/slots/${editingSlot.id}`, {
-          method: "PUT",
-          body: JSON.stringify(payload),
-        });
-      } else {
-        await apiRequest("/ocs/slots", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      }
-      setDrawerOpen(false);
-      setSlotFormErr(null);
-      setStatusBanner({
-        type: "ok",
-        text: "OCS slot saved and synced to Faculty DPR.",
-      });
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("pcp:notifications-refresh"));
-      }
-      await loadMatrix();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        const clashData = (err.data as { data?: ClashDetails })?.data;
-        if (clashData) setClashPreview(clashData);
-        if (clashData?.faculty_clashes && clashData.faculty_clashes.length > 0) {
-          setAllowClash(false);
-          setSlotFormErr(
-            "Teacher time overlap blocked: a faculty member cannot be assigned to two overlapping slots at the same time."
-          );
-        } else {
-          setSlotFormErr("Clash detected — inspect conflict details above or tick Override Clash to proceed.");
-        }
-      } else {
-        setSlotFormErr(err instanceof Error ? err.message : "Failed to save OCS slot.");
-      }
-    } finally {
-      setSaving(false);
-    }
   }
 
   async function deleteSlot(explicitSlot?: OcsSlotItem | null) {
     const target = explicitSlot || quickDeleteSlot || editingSlot;
     if (!target || saving) return;
     setSaving(true);
-    setSlotFormErr(null);
     try {
       await apiRequest(`/ocs/slots/${target.id}`, { method: "DELETE" });
       if (editingSlot?.id === target.id) {
@@ -978,12 +747,8 @@ export default function OcsMatrixPage() {
       await loadMatrix();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to delete slot.";
-      if (quickDeleteSlot) {
-        setQuickDeleteSlot(null);
-        setStatusBanner({ type: "err", text: msg });
-      } else {
-        setSlotFormErr(msg);
-      }
+      setQuickDeleteSlot(null);
+      setStatusBanner({ type: "err", text: msg });
     } finally {
       setSaving(false);
     }
@@ -1600,6 +1365,18 @@ export default function OcsMatrixPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setRoomBreakPresetRoomId(null);
+                  setRoomBreaksOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-300 hover:border-amber-500 bg-amber-50 text-amber-950 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+              >
+                <Clock className="w-3.5 h-3.5 text-amber-700" />
+                Room Breaks
+              </button>
+
               <button
                 type="button"
                 onClick={() => openCreateDrawer()}
@@ -2484,6 +2261,17 @@ export default function OcsMatrixPage() {
                           <div className="font-bold text-white text-xs truncate mt-0.5">
                             {col.room_no}
                           </div>
+                          {col.break_slots && col.break_slots.length > 0 && (
+                            <div
+                              className="mt-0.5 text-[9px] font-mono text-amber-200 truncate"
+                              title={col.break_slots
+                                .map((b) => `${b.label}: ${b.window}`)
+                                .join(" · ")}
+                            >
+                              {col.break_slots[0].label.replace(" Break", "")}: {col.break_slots[0].window}
+                              {col.break_slots.length > 1 ? ` +${col.break_slots.length - 1}` : ""}
+                            </div>
+                          )}
                         </th>
                       );
                     })}
@@ -2501,7 +2289,16 @@ export default function OcsMatrixPage() {
                             colSpan={Math.max(1, visibleColumns.length)}
                             className="border-b border-amber-300 px-4 py-2 text-center font-bold text-xs text-amber-950 tracking-wide"
                           >
-                            {rowItem.lunch.label}
+                            <span>{rowItem.lunch.label}</span>
+                            {rowItem.lunch.custom_lunch_overrides &&
+                              rowItem.lunch.custom_lunch_overrides.length > 0 && (
+                                <span className="ml-2 inline-flex flex-wrap items-center gap-1 font-medium text-[11px] text-amber-900">
+                                  · Custom slot (global skipped):{" "}
+                                  {rowItem.lunch.custom_lunch_overrides
+                                    .map((ov) => `${ov.faculty_code || "Faculty"} (${ov.window})`)
+                                    .join(", ")}
+                                </span>
+                              )}
                           </td>
                         </tr>
                       );
@@ -2670,426 +2467,30 @@ export default function OcsMatrixPage() {
         </div>
       )}
 
-      {/* Right Slide-Over Slot Inspector Drawer */}
-      <SideDrawer
-        open={Boolean(drawerOpen && activeDrawerDivision)}
+      {/* Unified Right Slide-Over Slot Inspector Drawer */}
+      <SlotFormDrawer
+        open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        title={editingSlot ? `Edit Slot #${editingSlot.id}` : "Create OCS Slot"}
-        subtitle={
-          activeDrawerDivision
-            ? `${activeDrawerDivision.name} · ${scheduleDate}`
-            : scheduleDate
-        }
-        widthClass="max-w-md"
-      >
-        {activeDrawerDivision && (
-          <form onSubmit={saveSlot} className="card-clean rounded-md p-4 bg-white space-y-4">
-            <div>
-                <label className="block text-xs font-semibold text-[#010440] mb-1">
-                  OCS Division / Wing
-                </label>
-                <select
-                  value={activeDrawerDivision.id}
-                  onChange={(e) => {
-                    const nextId = Number(e.target.value);
-                    const nextDiv = meta?.ocs_divisions.find((d) => d.id === nextId);
-                    setFormDivisionId(nextId);
-                    if (nextDiv && meta) {
-                      const nextBuildings = meta.buildings.filter(
-                        (b) => b.campus_id === nextDiv.campus_id
-                      );
-                      const nextRooms = meta.rooms.filter(
-                        (r) => r.campus_id === nextDiv.campus_id
-                      );
-                      setFormBuildingId(nextBuildings[0]?.id || 0);
-                      setFormRoomId(nextRooms[0]?.id || 0);
-                      setFormExecCampusId(String(nextDiv.campus_id));
-                    }
-                  }}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
-                >
-                  {(meta?.ocs_divisions || []).map((div) => (
-                    <option key={div.id} value={div.id}>
-                      {div.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Task Type
-                  </label>
-                  <select
-                    value={formTaskType}
-                    onChange={(e) => setFormTaskType(e.target.value as TaskType)}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    {ocsTaskTypeOptions.map((tt) => (
-                      <option key={tt.code} value={tt.code}>
-                        {tt.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Execution Campus
-                  </label>
-                  <select
-                    value={formExecCampusId}
-                    onChange={(e) => setFormExecCampusId(e.target.value)}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    {(meta?.campuses || []).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} — {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Building
-                  </label>
-                  <select
-                    value={formBuildingId}
-                    onChange={(e) => {
-                      const bId = Number(e.target.value);
-                      setFormBuildingId(bId);
-                      const firstRoom = divisionCampusRooms.find((r) => r.building_id === bId);
-                      setFormRoomId(firstRoom?.id || 0);
-                    }}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    {divisionBuildings.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.code} — {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">Room</label>
-                  <select
-                    value={formRoomId}
-                    onChange={(e) => setFormRoomId(Number(e.target.value))}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    {divisionCampusRooms
-                      .filter((r) => r.building_id === formBuildingId)
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.room_no} ({roomTypeNameByCode.get(r.room_type) || r.room_type})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
-              {drawerWingTimeSlots.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-[#4B71BF]">
-                      Wing Standard Slots (
-                      {meta?.campuses.find((c) => c.id === activeDrawerDivision.campus_id)?.code ||
-                        "Wing"}
-                      )
-                    </span>
-                    <Link
-                      href="/settings"
-                      className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
-                    >
-                      Configure in Settings →
-                    </Link>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {drawerWingTimeSlots.map((wts) => {
-                      const active = formStartTime === wts.start_time && formEndTime === wts.end_time;
-                      return (
-                        <button
-                          key={wts.id}
-                          type="button"
-                          onClick={() => {
-                            setFormStartTime(wts.start_time);
-                            setFormEndTime(wts.end_time);
-                          }}
-                          className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums btn-tactile ${
-                            active
-                              ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                              : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                          }`}
-                        >
-                          {wts.label ? `${wts.label} · ` : ""}
-                          {wts.time_key}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Start Time
-                  </label>
-                  <input
-                    type="time"
-                    value={formStartTime}
-                    onChange={(e) => setFormStartTime(e.target.value)}
-                    required
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    End Time
-                  </label>
-                  <input
-                    type="time"
-                    value={formEndTime}
-                    onChange={(e) => setFormEndTime(e.target.value)}
-                    required
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-[#010440]">Faculty</label>
-                  {editingSlot?.faculty_code && (
-                    <Link
-                      href={`/faculty?code=${encodeURIComponent(editingSlot.faculty_code)}`}
-                      prefetch={!IS_STATIC_EXPORT}
-                      onClick={(e) =>
-                        navigateClientHref(
-                          `/faculty?code=${encodeURIComponent(editingSlot.faculty_code || "")}`,
-                          router,
-                          e
-                        )
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3B4FBF] hover:underline"
-                    >
-                      Open {editingSlot.faculty_code} DPR
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
-                  )}
-                </div>
-                <select
-                  value={formFacultyId}
-                  onChange={(e) => {
-                    const nextFacId = e.target.value;
-                    setFormFacultyId(nextFacId);
-                    const f = meta?.faculty.find((item) => String(item.id) === nextFacId);
-                    setFormSubject(f?.subject ? f.subject : "");
-                  }}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white"
-                >
-                  <option value="">-- Select Faculty --</option>
-                  {eligibleDrawerFaculty.map((f) => {
-                    const scopeBadge =
-                      f.visibility_mode === "GLOBAL"
-                        ? "Global"
-                        : `Wing-Scoped: ${(f.visible_campus_ids || [])
-                            .map((cid) => meta?.campuses.find((c) => c.id === cid)?.code || `#${cid}`)
-                            .join("/")}`;
-                    return (
-                      <option key={f.id} value={f.id}>
-                        {f.faculty_code} — {f.name} ({f.subject || "General"}) [
-                        {f.home_campus_code || "NA"} · {scopeBadge}]
-                        {f.is_active === false ? " [DEACTIVATED]" : ""}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Short Label
-                  </label>
-                  <input
-                    type="text"
-                    value={formShortLabel}
-                    onChange={(e) => setFormShortLabel(e.target.value)}
-                    placeholder="11th NEET"
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Subject
-                  </label>
-                  <input
-                    type="text"
-                    value={formSubject}
-                    onChange={(e) => setFormSubject(e.target.value)}
-                    placeholder="Physics"
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-[#010440]">
-                  Batch ({activeDrawerDivision.name})
-                </label>
-
-                <select
-                  value={
-                    formBatchId > 0
-                      ? formBatchId
-                      : formBatchId === -1 || formBatch.trim() !== ""
-                        ? -1
-                        : 0
-                  }
-                  onChange={(e) => {
-                    const nextId = Number(e.target.value);
-                    setFormBatchId(nextId);
-                    if (nextId > 0) {
-                      const picked = divisionBatches.find((b) => b.id === nextId);
-                      if (picked) {
-                        setFormBatch(picked.name);
-                        setFormShortLabel(picked.short_class_label);
-                      }
-                    } else if (nextId === 0) {
-                      setFormBatch("");
-                    }
-                  }}
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-white font-medium"
-                >
-                  <option value={0}>-- Select Batch --</option>
-                  {divisionBatches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} ({b.short_class_label})
-                      {b.ocs_division_code ? ` [${b.ocs_division_code}]` : ""}
-                    </option>
-                  ))}
-                  <option value={-1}>+ Custom Batch Label</option>
-                </select>
-
-                {(formBatchId === -1 || (formBatchId === 0 && formBatch.trim() !== "")) && (
-                  <input
-                    type="text"
-                    value={formBatch}
-                    onChange={(e) => {
-                      setFormBatchId(-1);
-                      setFormBatch(e.target.value);
-                    }}
-                    placeholder="Enter batch label (e.g. N-Striker Beta EM)"
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg"
-                  />
-                )}
-              </div>
-
-              {clashPreview?.has_clash && (
-                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4 text-rose-700" />
-                    Real-Time Clash Shield
-                  </div>
-                  {(clashPreview.faculty_clashes || []).map((c, idx) => (
-                    <div key={`fc-${idx}`}>
-                      • Faculty overlap ({c.overlap_minutes}m){" "}
-                      {c.cross_campus && c.campus_code === "OTHER_WING" ? (
-                        <strong>(Busy in another wing)</strong>
-                      ) : (
-                        <>
-                          at <strong>{c.campus_code}</strong>
-                        </>
-                      )}{" "}
-                      ({c.task_type}, {c.start_time}-{c.end_time})
-                    </div>
-                  ))}
-                  {(clashPreview.room_clashes || []).map((c, idx) => (
-                    <div key={`rc-${idx}`}>
-                      • Room overlap ({c.overlap_minutes}m) with{" "}
-                      <strong>{c.faculty_code || c.with_faculty || "Slot"}</strong> ({c.start_time || c.time}
-                      {c.end_time ? `-${c.end_time}` : ""})
-                    </div>
-                  ))}
-                  {(clashPreview.batch_clashes || []).map((c, idx) => (
-                    <div key={`bc-${idx}`}>
-                      • Batch overlap ({c.overlap_minutes}m) for{" "}
-                      <strong>{c.batch_display || "Batch"}</strong> with{" "}
-                      <strong>{c.faculty_code || c.with_faculty || "Faculty"}</strong>{" "}
-                      ({c.start_time || c.time}
-                      {c.end_time ? `-${c.end_time}` : ""})
-                    </div>
-                  ))}
-                  {(clashPreview.faculty_clashes?.length || 0) > 0 ? (
-                    <div className="pt-1 font-semibold text-rose-900">
-                      Blocked: a teacher cannot be assigned to two overlapping slots at the same time.
-                    </div>
-                  ) : (
-                    <label className="flex items-center gap-2 pt-1 font-semibold">
-                      <input
-                        type="checkbox"
-                        checked={allowClash}
-                        onChange={(e) => setAllowClash(e.target.checked)}
-                      />
-                      Admin Override (Allow batch/room clash &amp; log audit trail)
-                    </label>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200/60">
-                {editingSlot ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuickDeleteSlot(null);
-                      setDeleteConfirmOpen(true);
-                    }}
-                    disabled={saving}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold btn-tactile"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete
-                  </button>
-                ) : (
-                  <div />
-                )}
-
-                <div className="flex flex-col items-end gap-2">
-                  {slotFormErr && (
-                    <div className="w-full p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
-                      {slotFormErr}
-                    </div>
-                  )}
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDrawerOpen(false);
-                        setSlotFormErr(null);
-                      }}
-                      className="px-3.5 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 hover:bg-[#F6F8FA] btn-tactile"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving || (clashPreview?.faculty_clashes?.length || 0) > 0}
-                      className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                    >
-                      {saving ? "Saving..." : "Save & Sync DPR"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-          </form>
-        )}
-      </SideDrawer>
+        meta={meta}
+        scheduleDate={scheduleDate}
+        user={user}
+        editingSlot={editingSlot}
+        presetDivisionId={drawerPreset.divisionId}
+        presetCampusId={drawerPreset.campusId}
+        presetBuildingId={drawerPreset.buildingId}
+        presetRoomId={drawerPreset.roomId}
+        presetTimeKey={drawerPreset.timeKey}
+        presetBatchDisplay={drawerPreset.batchDisplay}
+        wingTimeSlots={matrix?.wing_time_slots || meta?.wing_time_slots || []}
+        onSaved={async (msg) => {
+          setStatusBanner({ type: "ok", text: msg });
+          await loadMatrix();
+        }}
+        onRequestDelete={() => {
+          setQuickDeleteSlot(null);
+          setDeleteConfirmOpen(true);
+        }}
+      />
 
       {/* Right Slide-Over Schedule Set Copy / Text Editor & Publish Drawer */}
       <SideDrawer
@@ -3506,6 +2907,42 @@ export default function OcsMatrixPage() {
                   )}
                 </div>
 
+                <div className="p-2.5 rounded-[4px] bg-amber-50/60 border border-amber-200 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] uppercase font-bold text-amber-900">
+                      Room Break Slots
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rid = inspectingCol.room_id;
+                        setInspectingCol(null);
+                        setRoomBreakPresetRoomId(rid);
+                        setRoomBreaksOpen(true);
+                      }}
+                      className="text-[11px] font-semibold text-[#3B4FBF] hover:underline"
+                    >
+                      Manage Breaks
+                    </button>
+                  </div>
+                  {inspectingCol.break_slots && inspectingCol.break_slots.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {inspectingCol.break_slots.map((bs) => (
+                        <span
+                          key={`insp-brk-${bs.id}`}
+                          className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 font-mono text-[11px]"
+                        >
+                          {bs.label} · {bs.window} ({bs.duration_minutes}m)
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-amber-900/75 text-[11px]">
+                      No room-specific break slots set (uses wing default lunch window).
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200">
                   <div className="text-slate-600 tabular-nums">
                     <strong className="text-[#010440]">{colSlots.length}</strong> scheduled slots
@@ -3759,6 +3196,32 @@ export default function OcsMatrixPage() {
           </div>
         );
       })()}
+
+      <RoomBreaksModal
+        open={roomBreaksOpen}
+        onClose={() => {
+          setRoomBreaksOpen(false);
+          setRoomBreakPresetRoomId(null);
+        }}
+        scheduleDate={scheduleDate}
+        buildings={(meta?.buildings || []).filter((b) =>
+          division
+            ? b.campus_id === division.campus_id
+            : selectedCampusFilter !== "ALL"
+              ? b.campus_id === Number(selectedCampusFilter)
+              : true
+        )}
+        rooms={(meta?.rooms || []).filter((r) =>
+          division
+            ? r.campus_id === division.campus_id
+            : selectedCampusFilter !== "ALL"
+              ? r.campus_id === Number(selectedCampusFilter)
+              : true
+        )}
+        roomBreaks={matrix?.room_break_slots || []}
+        preselectedRoomId={roomBreakPresetRoomId}
+        onChanged={loadMatrix}
+      />
 
       <ConfirmActionModal
         open={deleteConfirmOpen}

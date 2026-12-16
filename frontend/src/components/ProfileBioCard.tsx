@@ -24,6 +24,7 @@ import {
   type HeroActionItem,
 } from "@/components/RoleAppHomeHero";
 import { apiRequest, updateStoredUser } from "@/lib/api";
+import { formatDurationMinutes } from "@/lib/formatDuration";
 import { compressAvatarUnder20Kb } from "@/lib/imageCompress";
 import type { FullProfile } from "@/lib/types";
 
@@ -184,7 +185,7 @@ export function ProfileBioCard({
   }
 
   const dutyHours = profile.min_daily_duty_minutes
-    ? `${(profile.min_daily_duty_minutes / 60).toFixed(1)} hrs/day`
+    ? `${formatDurationMinutes(profile.min_daily_duty_minutes)}/day`
     : "Role Standard";
 
   async function handlePhotoSelected(e: React.ChangeEvent<HTMLInputElement>) {

@@ -53,7 +53,7 @@ final class TeacherReportPdfService
         $window = $this->windowService->windowForDate($resolvedTo);
 
         $dailyQuery = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
+            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -62,7 +62,7 @@ final class TeacherReportPdfService
         $dailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
 
         $periodQuery = FacultyDprTask::query()
-            ->with(['campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
+            ->with(['campus', 'creditCampus', 'building', 'room', 'batch', 'substituteFaculty', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
@@ -83,30 +83,26 @@ final class TeacherReportPdfService
             })
             ->values();
 
-        $reportablePeriodTasks = $periodTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
+        $reportablePeriodTasks = $periodTasks->filter(
+            fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
+        );
         $periodSummary = [
             'tasks_count' => $reportablePeriodTasks->count(),
             'held_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count(),
             'eod_count' => $reportablePeriodTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count(),
-            'scheduled_hours' => round(((int) $reportablePeriodTasks->sum('duration_minutes')) / 60, 2),
-            'credited_hours' => round(((int) $reportablePeriodTasks->sum(function (FacultyDprTask $t) use ($faculty): int {
-                $log = $t->monitoringLog;
-                if ($log === null) {
-                    return 0;
-                }
-                if ($log->credit_faculty_id !== null && (int) $log->credit_faculty_id !== $faculty->id) {
-                    return 0;
-                }
-
-                return (int) $log->credit_minutes;
-            })) / 60, 2),
+            'scheduled_hours' => round(CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportablePeriodTasks) / 60, 2),
+            'credited_hours' => round(((int) $reportablePeriodTasks->sum(
+                fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
+            )) / 60, 2),
         ];
 
         $dailyAnalytics = $this->dutyService->buildDailyAnalytics($resolvedTo, $restrictCampusId, $faculty->id);
         $dailySummary = collect($dailyAnalytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
-        if ($teacherSelfView && is_array($dailySummary)) {
+        if (is_array($dailySummary)) {
+            // Always show pure scheduled/credited task duration on Teacher Reports & Timetable Cards
+            // so top KPI matches the weekly table (cross-wing gap credits stay in Admin Analysis only).
             $pureMins = $resolvedTo > $todayIst
-                ? (int) $dailyTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))->sum('duration_minutes')
+                ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dailyTasks)
                 : (int) ($dailySummary['pure_class_minutes'] ?? $dailySummary['effective_duty_minutes'] ?? 0);
             $dailySummary['effective_duty_minutes'] = $pureMins;
             $dailySummary['effective_duty_hours'] = round($pureMins / 60, 2);
@@ -144,20 +140,14 @@ final class TeacherReportPdfService
         $cursor = Carbon::createFromFormat('Y-m-d', $window['week_start'], 'Asia/Kolkata');
         for ($i = 0; $i < 7; $i++) {
             $dayStr = $cursor->toDateString();
-            $dayTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $dayStr && $t->task_type !== 'LUNCH_BREAK');
+            $dayTasks = $weekTasks->filter(
+                fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $dayStr && ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
+            );
             $heldCount = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
-            $creditMins = $dayTasks->sum(function (FacultyDprTask $t) use ($faculty): int {
-                $log = $t->monitoringLog;
-                if ($log === null) {
-                    return 0;
-                }
-                if ($log->credit_faculty_id !== null && (int) $log->credit_faculty_id !== $faculty->id) {
-                    return 0;
-                }
-
-                return (int) $log->credit_minutes;
-            });
-            $scheduledMins = $dayTasks->sum('duration_minutes');
+            $creditMins = $dayTasks->sum(
+                fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
+            );
+            $scheduledMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dayTasks);
 
             $weeklyDays[] = [
                 'date' => $dayStr,
@@ -173,17 +163,26 @@ final class TeacherReportPdfService
 
         $policy = OperationalPolicy::current();
         $dayAnalysis = $this->breakService->analyzeDayTasks($dailyTasks, $policy);
+        $reportableDailyTasks = $dailyTasks->filter(
+            fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
+        )->values();
+        $pureDailyMinutes = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableDailyTasks);
         $teacherPattern = [
             'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
             'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,
-            'class_slots_count' => $dailyTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->count(),
-            'pure_class_minutes' => (int) ($dailySummary['effective_duty_minutes'] ?? $dayAnalysis['active_unique_minutes']),
+            'class_slots_count' => $reportableDailyTasks->count(),
+            'period_breakdown' => $this->buildPeriodBreakdown($reportableDailyTasks),
+            'pure_class_minutes' => $pureDailyMinutes,
             'lunch_window' => $dayAnalysis['lunch_window'],
             'campuses' => $dayAnalysis['wings_covered'] ?? [],
         ];
 
-        $dailyTimelineItems = $this->buildDailyTimelineItems($dailyTasks, $dayAnalysis['lunch_window']);
+        $dailyTimelineItems = $this->buildDailyTimelineItems($dailyTasks, $dayAnalysis['lunch_window'], $faculty);
+        $continuousStretches = $this->detectContinuousStretches($reportableDailyTasks);
         $weeklyRectGrid = $this->buildWeeklyRectangularGrid($faculty, $weekTasks, $weeklyDays, $policy);
+        $abbreviationLegend = $this->buildAbbreviationLegend($dailyTasks->concat($weekTasks));
+        $showEmpInPdf = (bool) ($policy->show_emp_in_pdf ?? false);
+        $logoDataUri = $this->resolveInstitutionalLogoDataUri();
 
         $periodStartFilter = $resolvedFrom !== $resolvedTo ? $resolvedFrom : $window['week_start'];
         $periodEndFilter = $resolvedFrom !== $resolvedTo ? $resolvedTo : $window['week_end'];
@@ -226,6 +225,8 @@ final class TeacherReportPdfService
             'layout' => $layout,
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
             'faculty' => $faculty,
+            'show_emp_in_pdf' => $showEmpInPdf,
+            'logo_data_uri' => $logoDataUri,
             'date' => $resolvedTo,
             'date_from' => $resolvedFrom,
             'date_to' => $resolvedTo,
@@ -233,6 +234,8 @@ final class TeacherReportPdfService
             'daily_summary' => $dailySummary,
             'daily_pattern' => $teacherPattern,
             'daily_timeline_items' => $dailyTimelineItems,
+            'continuous_stretches' => $continuousStretches,
+            'abbreviation_legend' => $abbreviationLegend,
             'weekly_rect_grid' => $weeklyRectGrid,
             'period_summary' => $periodSummary,
             'daily_tasks' => $dailyTasks,
@@ -270,37 +273,45 @@ final class TeacherReportPdfService
     }
 
     /**
-     * Build chronological rectangular daily timetable entries with the Wing Lunch Break banner inserted cleanly.
+     * Build chronological daily timetable entries with Lunch Break and Free gap rows inserted cleanly.
      *
      * @param  Collection<int, FacultyDprTask>  $dailyTasks
      * @return list<array<string, mixed>>
      */
-    private function buildDailyTimelineItems(Collection $dailyTasks, string $lunchWindow): array
+    private function buildDailyTimelineItems(Collection $dailyTasks, string $lunchWindow, Faculty $faculty): array
     {
         $items = [];
         $hasExplicitLunchTask = $dailyTasks->contains(fn (FacultyDprTask $t): bool => $t->task_type === 'LUNCH_BREAK');
+        $facultySubjectNorm = strtolower(trim((string) ($faculty->subject ?? '')));
 
         foreach ($dailyTasks as $t) {
             $floorLabel = $t->room?->floor_label
                 ?? ($t->room ? RoomFloorResolver::resolve($t->building?->code, $t->room->room_no)['floor_label'] : null);
 
-            if ($t->task_type === 'LUNCH_BREAK') {
+            if (CrossWingBreakAnalysisService::isBreakSlot($t->task_type)) {
+                $isRoomBreak = $t->task_type === 'ROOM_BREAK';
                 $items[] = [
                     'kind' => 'LUNCH_BREAK',
                     'start_time' => substr((string) $t->start_time, 0, 5),
                     'end_time' => substr((string) $t->end_time, 0, 5),
-                    'duration_minutes' => (int) $t->duration_minutes,
-                    'label' => ($t->batch_display ?: 'Wing Lunch Break').($t->campus?->code ? " · {$t->campus->code}" : ''),
+                    'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
+                    'label' => ($t->batch_display ?: ($isRoomBreak ? 'Room Break' : 'Lunch Break')).($t->campus?->code ? " · {$t->campus->code}" : ''),
                 ];
 
                 continue;
             }
 
+            $taskSubject = trim((string) ($t->subject ?? ''));
+            $isRepeatedSubject = $taskSubject !== '' && $facultySubjectNorm !== '' && strtolower($taskSubject) === $facultySubjectNorm;
+            $changedAtIst = $t->last_published_changed_at
+                ? $t->last_published_changed_at->copy()->setTimezone('Asia/Kolkata')->format('h:i A').' IST'
+                : null;
+
             $items[] = [
                 'kind' => 'TASK',
                 'start_time' => substr((string) $t->start_time, 0, 5),
                 'end_time' => substr((string) $t->end_time, 0, 5),
-                'duration_minutes' => (int) $t->duration_minutes,
+                'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
                 'campus_code' => $t->campus?->code,
                 'credit_campus_code' => $t->creditCampus?->code,
                 'building_code' => $t->building?->code,
@@ -308,11 +319,20 @@ final class TeacherReportPdfService
                 'floor_label' => $floorLabel,
                 'batch_display' => $t->batch_display,
                 'short_class_label' => $t->short_class_label,
-                'subject' => $t->subject,
+                'coordinator_name' => $t->batch?->coordinator_name,
+                'coordinator_phone' => $t->batch?->coordinator_phone,
+                'subject' => $taskSubject !== '' ? $taskSubject : null,
+                'show_subject' => $taskSubject !== '' && ! $isRepeatedSubject,
+                'topic_name' => $t->topic_name,
+                'substitute_faculty_code' => $t->substituteFaculty?->faculty_code,
+                'substitute_faculty_name' => $t->substituteFaculty?->name,
+                'is_self_study' => (bool) $t->is_self_study,
                 'task_type' => $t->task_type,
                 'task_label' => TaskTypeOption::labelFor($t->task_type),
                 'task_color' => TaskTypeOption::colorFor($t->task_type),
-                'schedule_status' => $t->status->value,
+                'schedule_status' => $this->humanizeScheduleStatus($t->status->value),
+                'is_changed_after_publish' => $changedAtIst !== null,
+                'changed_at_ist' => $changedAtIst,
                 'has_clash' => (bool) ($t->has_fac_clash || $t->has_room_clash || $t->has_batch_clash),
                 'monitoring_status' => $t->monitoringLog?->status?->value,
                 'credit_minutes' => $t->monitoringLog?->credit_minutes,
@@ -326,13 +346,12 @@ final class TeacherReportPdfService
             if ($lStart !== '' && $lEnd !== '' && $dailyTasks->isNotEmpty()) {
                 $lStartMin = $this->toMinutes($lStart);
                 $lEndMin = $this->toMinutes($lEnd);
-                $wingLabel = $dailyTasks->pluck('campus.code')->filter()->unique()->implode(' / ') ?: 'Wing Default';
                 $items[] = [
                     'kind' => 'LUNCH_BREAK',
                     'start_time' => trim($lStart),
                     'end_time' => trim($lEnd),
                     'duration_minutes' => max(0, $lEndMin - $lStartMin),
-                    'label' => "{$wingLabel} Scheduled Lunch Window",
+                    'label' => 'Lunch Break',
                 ];
             }
         }
@@ -345,7 +364,189 @@ final class TeacherReportPdfService
             $b['kind'] === 'LUNCH_BREAK' ? 1 : 0,
         ]);
 
-        return $items;
+        // Insert Free gap rows between non-overlapping chronological blocks >= 15 minutes
+        $withGaps = [];
+        $highWater = null;
+        $highWaterStr = null;
+        foreach ($items as $item) {
+            $sMin = $this->toMinutes((string) $item['start_time']);
+            $eMin = $this->toMinutes((string) $item['end_time']);
+            if ($highWater !== null && $highWaterStr !== null && $sMin - $highWater >= 15) {
+                $withGaps[] = [
+                    'kind' => 'FREE',
+                    'start_time' => $highWaterStr,
+                    'end_time' => (string) $item['start_time'],
+                    'duration_minutes' => $sMin - $highWater,
+                    'label' => 'Free',
+                ];
+            }
+            $withGaps[] = $item;
+            if ($highWater === null || $eMin > $highWater) {
+                $highWater = $eMin;
+                $highWaterStr = (string) $item['end_time'];
+            }
+        }
+
+        return $withGaps;
+    }
+
+    /**
+     * Summarize daily period count breakdown (e.g. "Class 2 · DC 1 · Other 2").
+     *
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     */
+    private function buildPeriodBreakdown(Collection $tasks): string
+    {
+        if ($tasks->isEmpty()) {
+            return '';
+        }
+
+        $counts = [
+            'Class' => 0,
+            'DC' => 0,
+            'Recording' => 0,
+            'Other' => 0,
+        ];
+        foreach ($tasks as $t) {
+            match ($t->task_type) {
+                'OFFLINE_CLASS' => $counts['Class']++,
+                'DOUBT_CLEARING' => $counts['DC']++,
+                'VIDEO_RECORDING' => $counts['Recording']++,
+                default => $counts['Other']++,
+            };
+        }
+
+        $parts = [];
+        foreach ($counts as $label => $cnt) {
+            if ($cnt > 0) {
+                $parts[] = "{$label} {$cnt}";
+            }
+        }
+
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * Detect continuous teaching/duty stretches exceeding 180 min without at least a 10-min break.
+     *
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<array{start_time: string, end_time: string, duration_minutes: int}>
+     */
+    private function detectContinuousStretches(Collection $tasks): array
+    {
+        if ($tasks->isEmpty()) {
+            return [];
+        }
+
+        $sorted = $tasks->sortBy('start_time')->values();
+        $stretches = [];
+        $runStartStr = substr((string) $sorted[0]->start_time, 0, 5);
+        $runStartMin = $this->toMinutes($runStartStr);
+        $runEndStr = substr((string) $sorted[0]->end_time, 0, 5);
+        $runEndMin = $this->toMinutes($runEndStr);
+
+        for ($i = 1; $i < $sorted->count(); $i++) {
+            $nextStartStr = substr((string) $sorted[$i]->start_time, 0, 5);
+            $nextEndStr = substr((string) $sorted[$i]->end_time, 0, 5);
+            $nextStartMin = $this->toMinutes($nextStartStr);
+            $nextEndMin = $this->toMinutes($nextEndStr);
+
+            if ($nextStartMin - $runEndMin < 10) {
+                if ($nextEndMin > $runEndMin) {
+                    $runEndMin = $nextEndMin;
+                    $runEndStr = $nextEndStr;
+                }
+            } else {
+                if ($runEndMin - $runStartMin > 180) {
+                    $stretches[] = [
+                        'start_time' => $runStartStr,
+                        'end_time' => $runEndStr,
+                        'duration_minutes' => $runEndMin - $runStartMin,
+                    ];
+                }
+                $runStartStr = $nextStartStr;
+                $runStartMin = $nextStartMin;
+                $runEndStr = $nextEndStr;
+                $runEndMin = $nextEndMin;
+            }
+        }
+
+        if ($runEndMin - $runStartMin > 180) {
+            $stretches[] = [
+                'start_time' => $runStartStr,
+                'end_time' => $runEndStr,
+                'duration_minutes' => $runEndMin - $runStartMin,
+            ];
+        }
+
+        return $stretches;
+    }
+
+    /**
+     * Dynamically build bottom abbreviation legend from active TaskTypeOption entries.
+     *
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return list<string>
+     */
+    private function buildAbbreviationLegend(Collection $tasks): array
+    {
+        $usedCodes = $tasks->pluck('task_type')->filter()->unique()->values()->all();
+        $legend = [];
+        $shortMap = [
+            'DOUBT_CLEARING' => 'DC',
+            'OTHER_DUTY' => 'SSM',
+            'SELF_REPORTING' => 'Biometric SR',
+            'SMTP' => 'SMTP',
+            'AJC' => 'AJC',
+            'TPF' => 'TPF',
+            'SMDP' => 'SMDP',
+        ];
+        $catalog = TaskTypeOption::catalog();
+        foreach ($shortMap as $code => $abbr) {
+            $entry = $catalog[$code] ?? null;
+            if ($entry === null) {
+                continue;
+            }
+            if ($usedCodes !== [] && ! in_array($code, $usedCodes, true) && ! in_array($code, ['DOUBT_CLEARING', 'OTHER_DUTY', 'TPF', 'AJC', 'SMTP', 'SMDP'], true)) {
+                continue;
+            }
+            $desc = trim((string) ($entry['description'] ?? ''));
+            $full = $desc !== ''
+                ? rtrim(explode(';', $desc)[0], '.')
+                : (string) $entry['name'];
+            $legend[] = "{$abbr} = {$full}";
+        }
+
+        return $legend;
+    }
+
+    private function humanizeScheduleStatus(string $raw): string
+    {
+        return match (strtoupper(trim($raw))) {
+            'DRAFT' => 'Unpublished',
+            'PUBLISHED' => 'Published',
+            'CANCELLED' => 'Cancelled',
+            default => ucwords(strtolower(str_replace('_', ' ', $raw))),
+        };
+    }
+
+    private function resolveInstitutionalLogoDataUri(): ?string
+    {
+        $candidates = [
+            public_path('pcp-logo.png'),
+            base_path('../frontend/public/pcp-logo.png'),
+            base_path('../web/pcp-logo.png'),
+        ];
+        foreach ($candidates as $path) {
+            if (is_file($path) && is_readable($path)) {
+                $bytes = file_get_contents($path);
+                if (is_string($bytes) && $bytes !== '') {
+                    return 'data:image/png;base64,'.base64_encode($bytes);
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -363,11 +564,13 @@ final class TeacherReportPdfService
     ): array {
         $sundayStr = end($weeklyDays)['date'] ?? null;
         $hasSundayTasks = $sundayStr !== null && $weekTasks->contains(
-            fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $sundayStr && $t->task_type !== 'LUNCH_BREAK'
+            fn (FacultyDprTask $t): bool => $t->schedule_date->toDateString() === $sundayStr && ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
         );
         $gridDays = $hasSundayTasks ? $weeklyDays : array_slice($weeklyDays, 0, 6);
 
-        $dutyWeekTasks = $weekTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->values();
+        $dutyWeekTasks = $weekTasks->filter(
+            fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
+        )->values();
         $weekLunch = $this->breakService->resolveLunchWindow($weekTasks, $policy, $faculty->homeCampus);
         $fmt = static fn (int $m): string => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
         $lunchStartStr = $fmt((int) $weekLunch['start']);
@@ -382,11 +585,14 @@ final class TeacherReportPdfService
             ->all();
 
         $cellsByTime = [];
+        $facultySubjectNorm = strtolower(trim((string) ($faculty->subject ?? '')));
         foreach ($dutyWeekTasks as $t) {
             $tk = substr((string) $t->start_time, 0, 5).'-'.substr((string) $t->end_time, 0, 5);
             $dStr = $t->schedule_date->toDateString();
             $floorLabel = $t->room?->floor_label
                 ?? ($t->room ? RoomFloorResolver::resolve($t->building?->code, $t->room->room_no)['floor_label'] : null);
+            $taskSubject = trim((string) ($t->subject ?? ''));
+            $isRepeatedSubject = $taskSubject !== '' && $facultySubjectNorm !== '' && strtolower($taskSubject) === $facultySubjectNorm;
 
             $cellsByTime[$tk][$dStr][] = [
                 'id' => $t->id,
@@ -396,7 +602,13 @@ final class TeacherReportPdfService
                 'floor_label' => $floorLabel,
                 'batch_display' => $t->batch_display,
                 'short_class_label' => $t->short_class_label,
-                'subject' => $t->subject,
+                'subject' => $taskSubject !== '' ? $taskSubject : null,
+                'show_subject' => $taskSubject !== '' && ! $isRepeatedSubject,
+                'topic_name' => $t->topic_name,
+                'is_self_study' => (bool) $t->is_self_study,
+                'changed_at_ist' => $t->last_published_changed_at
+                    ? $t->last_published_changed_at->copy()->setTimezone('Asia/Kolkata')->format('h:i A').' IST'
+                    : null,
                 'task_type' => $t->task_type,
                 'task_label' => TaskTypeOption::labelFor($t->task_type),
                 'task_color' => TaskTypeOption::colorFor($t->task_type),
@@ -405,14 +617,14 @@ final class TeacherReportPdfService
 
         $rows = [];
         $lunchInserted = false;
+        $lunchLabel = "LUNCH BREAK · {$lunchWindowStr}";
         foreach ($timeSlots as $tk) {
             [$tStart] = explode('-', $tk);
             if (! $lunchInserted && $tStart >= $lunchStartStr) {
-                $wingsLabel = $dutyWeekTasks->pluck('campus.code')->filter()->unique()->implode(' / ') ?: ($faculty->homeCampus?->code ?: 'Wing');
                 $rows[] = [
                     'row_type' => 'LUNCH_BREAK',
                     'time_key' => "{$lunchStartStr}-{$lunchEndStr}",
-                    'label' => "LUNCH BREAK · {$lunchWindowStr} ({$wingsLabel})",
+                    'label' => $lunchLabel,
                 ];
                 $lunchInserted = true;
             }
@@ -423,11 +635,10 @@ final class TeacherReportPdfService
             ];
         }
         if ($rows !== [] && ! $lunchInserted) {
-            $wingsLabel = $dutyWeekTasks->pluck('campus.code')->filter()->unique()->implode(' / ') ?: ($faculty->homeCampus?->code ?: 'Wing');
             $rows[] = [
                 'row_type' => 'LUNCH_BREAK',
                 'time_key' => "{$lunchStartStr}-{$lunchEndStr}",
-                'label' => "LUNCH BREAK · {$lunchWindowStr} ({$wingsLabel})",
+                'label' => $lunchLabel,
             ];
         }
 
@@ -437,7 +648,7 @@ final class TeacherReportPdfService
             'lunch_window' => $lunchWindowStr,
             'wings' => $dutyWeekTasks->pluck('campus.code')->filter()->unique()->values()->all(),
             'total_tasks' => $dutyWeekTasks->count(),
-            'total_scheduled_hours' => round(((int) $dutyWeekTasks->sum('duration_minutes')) / 60, 2),
+            'total_scheduled_hours' => round(CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dutyWeekTasks) / 60, 2),
         ];
     }
 

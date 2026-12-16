@@ -12,9 +12,13 @@ final class EodTeachingLog extends Model
     protected $fillable = [
         'dpr_task_id',
         'faculty_id',
+        'dsp_plan_id',
         'eod_status',
         'topic_name',
         'lecture_no',
+        'dsp_target_lecture_no',
+        'dsp_completed_lecture_no',
+        'dsp_progress_status',
         'test_name',
         'students_count',
         'remarks',
@@ -26,9 +30,16 @@ final class EodTeachingLog extends Model
     {
         return [
             'students_count' => 'integer',
+            'dsp_target_lecture_no' => 'integer',
+            'dsp_completed_lecture_no' => 'integer',
             'is_auto_accepted' => 'boolean',
             'submitted_at' => 'datetime',
         ];
+    }
+
+    public function dspPlan(): BelongsTo
+    {
+        return $this->belongsTo(DspPlan::class, 'dsp_plan_id');
     }
 
     public function dprTask(): BelongsTo

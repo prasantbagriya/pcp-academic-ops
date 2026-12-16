@@ -45,7 +45,9 @@ import type {
   EodStatus,
   EodWindowMeta,
   FullProfile,
+  LunchBreakTracking,
   NotificationLogItem,
+  PenaltySummary,
   ResolutionWindowMeta,
   TeacherDailyEodReport,
   TeacherHistoryDay,
@@ -68,6 +70,8 @@ interface TeacherScheduleResponse {
     class_slots_count: number;
     pure_class_minutes: number;
     lunch_window: string;
+    lunch_break_enabled?: boolean;
+    lunch_break_tracking?: LunchBreakTracking | null;
     morning_breaks: Array<{ window: string; label: string }>;
     campuses: string[];
     blocks: Array<{
@@ -94,6 +98,7 @@ interface TeacherScheduleResponse {
     norm_minutes: number;
     has_clash: boolean;
   } | null;
+  penalty_summary?: PenaltySummary | null;
   notices_count: number;
   tasks: DprTaskItem[];
   alerts: NotificationLogItem[];
@@ -967,6 +972,150 @@ export default function TeacherPortalPage() {
                         );
                       })}
                     </div>
+
+                    {schedule.daily_pattern.lunch_break_tracking && (
+                      <div
+                        className={`p-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                          !schedule.daily_pattern.lunch_break_tracking.enabled
+                            ? "bg-slate-50 border-slate-200 text-slate-600"
+                            : schedule.daily_pattern.lunch_break_tracking.status === "SHORT_LUNCH" ||
+                              schedule.daily_pattern.lunch_break_tracking.status === "MISSED"
+                            ? "bg-rose-50 border-rose-200 text-rose-900"
+                            : schedule.daily_pattern.lunch_break_tracking.status === "OVERRUN"
+                            ? "bg-amber-50 border-amber-300 text-amber-950"
+                            : "bg-[#99A637]/12 border-[#99A637]/50 text-[#010440]"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span className="font-bold">Lunch Break Received:</span>
+                          {!schedule.daily_pattern.lunch_break_tracking.enabled ? (
+                            <span>Automatic wing lunch banner OFF (no LUNCH_BREAK slot assigned).</span>
+                          ) : (
+                            <>
+                              <span className="px-1.5 py-0.5 rounded bg-white/80 border border-slate-200 font-mono text-[10px] font-bold">
+                                {schedule.daily_pattern.lunch_break_tracking.mode === "SLOT"
+                                  ? "Explicit Slot"
+                                  : "Wing Policy"}
+                              </span>
+                              <span className="tabular-nums">
+                                Scheduled:{" "}
+                                <strong>
+                                  {schedule.daily_pattern.lunch_break_tracking.scheduled_window} (
+                                  {schedule.daily_pattern.lunch_break_tracking.scheduled_minutes}m)
+                                </strong>
+                              </span>
+                              {schedule.daily_pattern.lunch_break_tracking.actual_received_minutes !== null && (
+                                <span className="tabular-nums">
+                                  · Received:{" "}
+                                  <strong>
+                                    {schedule.daily_pattern.lunch_break_tracking.actual_start}–
+                                    {schedule.daily_pattern.lunch_break_tracking.actual_end} (
+                                    {schedule.daily_pattern.lunch_break_tracking.actual_received_minutes}m)
+                                  </strong>
+                                  {schedule.daily_pattern.lunch_break_tracking.is_estimated
+                                    ? " (est.)"
+                                    : ""}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                        {schedule.daily_pattern.lunch_break_tracking.enabled && (
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold shrink-0">
+                            {schedule.daily_pattern.lunch_break_tracking.shortfall_minutes > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-rose-100 border border-rose-300 text-rose-800">
+                                -{schedule.daily_pattern.lunch_break_tracking.shortfall_minutes}m short
+                              </span>
+                            )}
+                            {schedule.daily_pattern.lunch_break_tracking.overrun_minutes > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900">
+                                +{schedule.daily_pattern.lunch_break_tracking.overrun_minutes}m extra
+                              </span>
+                            )}
+                            <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[#010440]">
+                              {schedule.daily_pattern.lunch_break_tracking.status.replaceAll("_", " ")}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {schedule.penalty_summary && (
+                  <div className="card-clean rounded-xl p-3.5 bg-white space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#010440]">
+                        Fault Point Ledger ({schedule.penalty_summary.billing_month})
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {schedule.penalty_summary.points_per_half_cl} pts = 0.5 CL · Cycle Day{" "}
+                        {schedule.penalty_summary.cycle_day} · Negative-Only
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-nums">
+                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Opening Carry</div>
+                        <div className="font-mono font-bold text-sm text-[#010440]">
+                          {schedule.penalty_summary.opening_carry_forward_points} pts
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">This Month</div>
+                        <div className="font-mono font-bold text-sm text-[#010440]">
+                          {schedule.penalty_summary.month_fault_points} pts
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Gross Total</div>
+                        <div className="font-mono font-bold text-sm text-[#010440]">
+                          {schedule.penalty_summary.gross_points} pts
+                        </div>
+                      </div>
+                      <div
+                        className={`p-2 rounded-[4px] border ${
+                          schedule.penalty_summary.projected_cl_deduction > 0
+                            ? "bg-rose-50 border-rose-200"
+                            : "bg-[#99A637]/10 border-[#99A637]/40"
+                        }`}
+                      >
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Projected CL</div>
+                        <div className="font-mono font-bold text-sm text-[#010440]">
+                          {schedule.penalty_summary.projected_cl_deduction} CL
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Carry Forward</div>
+                        <div className="font-mono font-bold text-sm text-[#010440]">
+                          {schedule.penalty_summary.projected_carry_forward_points} pts
+                        </div>
+                      </div>
+                    </div>
+                    {schedule.penalty_summary.entries.length > 0 && (
+                      <div className="divide-y divide-slate-100 border-t border-slate-200/70 pt-1">
+                        {schedule.penalty_summary.entries.slice(0, 5).map((pe) => (
+                          <div
+                            key={pe.id}
+                            className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-mono text-slate-500 mr-1.5">{pe.entry_date}</span>
+                              <span className="font-semibold text-[#010440]">{pe.rule_name}</span>
+                              {pe.reason && <span className="text-slate-500 ml-1">— {pe.reason}</span>}
+                            </div>
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-mono font-bold border ${
+                                pe.status === "WAIVED"
+                                  ? "bg-slate-100 border-slate-200 text-slate-500 line-through"
+                                  : "bg-rose-50 border-rose-200 text-rose-800"
+                              }`}
+                            >
+                              {pe.status === "WAIVED" ? "WAIVED" : `+${pe.total_points} pts`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1076,6 +1225,23 @@ export default function TeacherPortalPage() {
                                 : latestObj.status === "CCTV_VERIFIED_APPROVED"
                                 ? "Res Approved"
                                 : "Res Rejected"}
+                            </span>
+                          )}
+                          {!isBreak && t.dsp_progress && (
+                            <span
+                              className={`px-2 py-0.5 rounded-[4px] border font-semibold ${
+                                t.dsp_progress.adherence_status === "BEHIND"
+                                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                                  : t.dsp_progress.adherence_status === "SLIGHT_LAG"
+                                  ? "bg-amber-50 border-amber-200 text-amber-900"
+                                  : "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#010440]"
+                              }`}
+                            >
+                              DSP L{t.dsp_progress.target_lecture_no} · Done L
+                              {t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures}
+                              {t.dsp_progress.leaves_shifted_days > 0
+                                ? ` (+${t.dsp_progress.leaves_shifted_days}d shift)`
+                                : ""}
                             </span>
                           )}
                         </div>
@@ -1197,6 +1363,13 @@ export default function TeacherPortalPage() {
                                   <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
                                     <AlertTriangle className="w-2.5 h-2.5" /> Clash
                                   </span>
+                                )}
+                                {!isBreak && t.dsp_progress && (
+                                  <div className="mt-1 text-[10px] font-semibold text-[#3B4FBF] truncate">
+                                    Target L{t.dsp_progress.target_lecture_no}:{" "}
+                                    {t.dsp_progress.target_topic || "DSP"} (Done{" "}
+                                    {t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures})
+                                  </div>
                                 )}
                               </div>
                             </td>
@@ -1544,6 +1717,17 @@ export default function TeacherPortalPage() {
                                 }`}
                               >
                                 <div className="space-y-1.5">
+                                  {t.dsp_progress && (
+                                    <div className="px-2 py-1 rounded-[4px] bg-[#EEF2FF]/70 border border-[#3B4FBF]/25 text-[10px] font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-1">
+                                      <span>
+                                        DSP Target L{t.dsp_progress.target_lecture_no}:{" "}
+                                        {t.dsp_progress.target_topic || "Planned Lecture"}
+                                      </span>
+                                      <span className="font-mono text-[#3B4FBF]">
+                                        Done L{t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures}
+                                      </span>
+                                    </div>
+                                  )}
                                   <input
                                     type="text"
                                     disabled={!canEditEod}

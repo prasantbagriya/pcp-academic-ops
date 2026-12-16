@@ -135,6 +135,28 @@
             background: #ffffff;
             color: #010440;
         }
+        .free-row td {
+            background: #f8fafc !important;
+            color: #64748b !important;
+            font-style: italic;
+            font-size: 8px;
+            padding: 4px 8px;
+        }
+        .stretch-warn {
+            background: #fff7ed;
+            border-bottom: 1px solid #fdba74;
+            color: #9a3412;
+            padding: 5px 12px;
+            font-size: 8px;
+            font-weight: bold;
+        }
+        .legend-bar {
+            background: #f8fafc;
+            border-top: 0.8px solid #cbd5e1;
+            padding: 4px 12px;
+            font-size: 7.2px;
+            color: #475569;
+        }
         .rect-footer {
             background: #f8fafc;
             border-top: 1px solid #cbd5e1;
@@ -149,22 +171,26 @@
         <div class="rect-header">
             <table class="hdr-table">
                 <tr>
+                    @if(!empty($logo_data_uri))
+                        <td style="width: 44px; padding-right: 10px;">
+                            <img src="{{ $logo_data_uri }}" alt="Prince Eduhub" style="height: 36px; width: auto; background: #ffffff; border-radius: 3px; padding: 2px;" />
+                        </td>
+                    @endif
                     <td>
                         <div class="kicker">
-                            Prince Eduhub · Sikar · {{ $layout === 'timetable_weekly' ? 'Faculty Weekly Rectangular Timetable' : 'Faculty Daily Rectangular Timetable Card' }}
+                            Prince Eduhub · Sikar · {{ $layout === 'timetable_weekly' ? 'Faculty Weekly Timetable' : 'Faculty Daily Timetable' }}
                         </div>
                         <div class="fac-title">{{ $faculty->faculty_code }} — {{ $faculty->name }}</div>
                         <div class="fac-meta">
                             Subject: {{ $faculty->subject ?: 'General' }}
-                            · EMP: {{ $faculty->emp_code ?: '—' }}
+                            @if(!empty($show_emp_in_pdf) && $faculty->emp_code)
+                                · EMP: {{ $faculty->emp_code }}
+                            @endif
                             · Home Wing: {{ $faculty->homeCampus?->code ?: '—' }}
                             · {{ $layout === 'timetable_weekly' ? 'Week: '.$window['week_label'] : 'Date: '.$date.' ('.$window['day_name'].')' }}
                         </div>
                     </td>
                     <td style="text-align: right;">
-                        <span class="meta-pill meta-pill-lunch">
-                            Wing Lunch: {{ $daily_pattern['lunch_window'] ?? '13:00–13:40' }}
-                        </span>
                         <span class="meta-pill">
                             Norm: {{ \App\Support\DurationFormatter::formatMinutes($daily_summary['norm_minutes'] ?? $faculty->min_daily_duty_minutes ?? 480) }}
                         </span>
@@ -178,9 +204,9 @@
             <table class="kpi-bar">
                 <tr>
                     <td><div class="kpi-lbl">Week Window</div><div class="kpi-val">{{ $window['week_label'] }}</div></td>
-                    <td><div class="kpi-lbl">Scheduled Periods</div><div class="kpi-val">{{ $grid['total_tasks'] ?? 0 }} Slots</div></td>
+                    <td><div class="kpi-lbl">OCS Periods</div><div class="kpi-val">{{ $grid['total_tasks'] ?? 0 }} Periods</div></td>
                     <td><div class="kpi-lbl">Weekly Scheduled Hours</div><div class="kpi-val">{{ \App\Support\DurationFormatter::formatHours($grid['total_scheduled_hours'] ?? 0) }}</div></td>
-                    <td><div class="kpi-lbl">Lunch Window</div><div class="kpi-val">{{ $grid['lunch_window'] ?? ($daily_pattern['lunch_window'] ?? '13:00–13:40') }}</div></td>
+                    <td><div class="kpi-lbl">Lunch Break</div><div class="kpi-val">{{ $grid['lunch_window'] ?? ($daily_pattern['lunch_window'] ?? '13:00–13:40') }}</div></td>
                     <td><div class="kpi-lbl">Wings Active</div><div class="kpi-val">{{ !empty($grid['wings']) ? implode(', ', $grid['wings']) : ($faculty->homeCampus?->code ?: 'ALL') }}</div></td>
                 </tr>
             </table>
@@ -192,7 +218,7 @@
                         @foreach (($grid['days'] ?? []) as $day)
                             <th>
                                 {{ $day['short_day'] }}<br />
-                                <span style="font-weight:normal;font-size:7.5px;color:#e2e8f0;">{{ $day['date'] }} · {{ $day['tasks_count'] }} cl</span>
+                                <span style="font-weight:normal;font-size:7.5px;color:#e2e8f0;">{{ $day['date'] }} · {{ $day['tasks_count'] }} prd</span>
                             </th>
                         @endforeach
                     </tr>
@@ -214,11 +240,22 @@
                                         @forelse ($items as $item)
                                             <div class="cell-pill" @if(!empty($item['task_color'])) style="background: {{ $item['task_color'] }};" @endif>
                                                 <div style="font-weight:bold;">
-                                                    {{ $item['subject'] ?: $item['task_label'] }}
                                                     <span class="badge">{{ $item['task_label'] }}</span>
+                                                    @if(!empty($item['show_subject']) && !empty($item['subject']))
+                                                        {{ $item['subject'] }}
+                                                    @endif
+                                                    @if(!empty($item['is_self_study']))
+                                                        <span class="badge">Self-Study</span>
+                                                    @endif
+                                                    @if(!empty($item['changed_at_ist']))
+                                                        <span class="badge" style="background:#fef3c7;border-color:#d97706;color:#92400e;">&#9888; {{ $item['changed_at_ist'] }}</span>
+                                                    @endif
                                                 </div>
                                                 @if(!empty($item['batch_display']))
                                                     <div style="font-size:7.5px;color:#1e293b;">{{ $item['batch_display'] }}</div>
+                                                @endif
+                                                @if(!empty($item['topic_name']))
+                                                    <div style="font-size:7px;color:#334155;">Topic: {{ $item['topic_name'] }}</div>
                                                 @endif
                                                 <div style="font-size:7px;color:#475569;">
                                                     {{ collect([$item['campus_code'], $item['building_code'], $item['room_no'], $item['floor_label']])->filter()->implode(' · ') }}
@@ -243,21 +280,35 @@
         @else
             <table class="kpi-bar">
                 <tr>
-                    <td><div class="kpi-lbl">Daily Date</div><div class="kpi-val">{{ $date }}</div></td>
-                    <td><div class="kpi-lbl">Scheduled Span</div><div class="kpi-val">{{ !empty($daily_pattern['first_start']) ? $daily_pattern['first_start'].'–'.$daily_pattern['last_end'] : '—' }}</div></td>
-                    <td><div class="kpi-lbl">Live Classes / Tasks</div><div class="kpi-val">{{ $daily_pattern['class_slots_count'] ?? 0 }} Periods</div></td>
-                    <td><div class="kpi-lbl">Scheduled Duty</div><div class="kpi-val">{{ \App\Support\DurationFormatter::formatMinutes($daily_pattern['pure_class_minutes'] ?? ($daily_summary['effective_duty_minutes'] ?? 0)) }}</div></td>
-                    <td><div class="kpi-lbl">Wings Covered</div><div class="kpi-val">{{ !empty($daily_pattern['campuses']) ? implode(', ', $daily_pattern['campuses']) : ($faculty->homeCampus?->code ?: '—') }}</div></td>
+                    <td style="width: 25%;"><div class="kpi-lbl">Scheduled Span</div><div class="kpi-val">{{ !empty($daily_pattern['first_start']) ? $daily_pattern['first_start'].'–'.$daily_pattern['last_end'] : '—' }}</div></td>
+                    <td style="width: 25%;">
+                        <div class="kpi-lbl">OCS Periods</div>
+                        <div class="kpi-val">{{ $daily_pattern['class_slots_count'] ?? 0 }} Periods</div>
+                        @if(!empty($daily_pattern['period_breakdown']))
+                            <div style="font-size:7.2px;color:#475569;font-weight:normal;">{{ $daily_pattern['period_breakdown'] }}</div>
+                        @endif
+                    </td>
+                    <td style="width: 25%;"><div class="kpi-lbl">Scheduled Duty</div><div class="kpi-val">{{ \App\Support\DurationFormatter::formatMinutes($daily_pattern['pure_class_minutes'] ?? ($daily_summary['effective_duty_minutes'] ?? 0)) }}</div></td>
+                    <td style="width: 25%;"><div class="kpi-lbl">Wings Covered</div><div class="kpi-val">{{ !empty($daily_pattern['campuses']) ? implode(', ', $daily_pattern['campuses']) : ($faculty->homeCampus?->code ?: '—') }}</div></td>
                 </tr>
             </table>
+
+            @if(!empty($continuous_stretches))
+                <div class="stretch-warn">
+                    &#9888; Long Continuous Stretch Alert:
+                    @foreach($continuous_stretches as $idx => $st)
+                        {{ $idx > 0 ? ' · ' : '' }}{{ $st['start_time'] }}–{{ $st['end_time'] }} ({{ $st['duration_minutes'] }} min without &ge;10m break)
+                    @endforeach
+                </div>
+            @endif
 
             <table class="rect-grid">
                 <thead>
                     <tr>
                         <th style="width: 112px;">Time Window</th>
                         <th style="width: 165px;">Wing · Bldg · Room · Floor</th>
-                        <th style="width: 170px;">Batch &amp; Class</th>
-                        <th style="width: 165px;">Subject &amp; Task Type</th>
+                        <th style="width: 175px;">Batch &amp; Class</th>
+                        <th style="width: 165px;">Task Type &amp; Details</th>
                         <th>Period Status / Credit</th>
                     </tr>
                 </thead>
@@ -266,8 +317,13 @@
                         @if ($item['kind'] === 'LUNCH_BREAK')
                             <tr class="lunch-row">
                                 <td colspan="5">
-                                    LUNCH BREAK · {{ $item['start_time'] }}–{{ $item['end_time'] }} ({{ $item['duration_minutes'] }} min) · {{ $item['label'] }}
+                                    {{ $item['label'] }} · {{ $item['start_time'] }}–{{ $item['end_time'] }} ({{ $item['duration_minutes'] }} min)
                                 </td>
+                            </tr>
+                        @elseif ($item['kind'] === 'FREE')
+                            <tr class="free-row">
+                                <td style="white-space:nowrap;">{{ $item['start_time'] }}–{{ $item['end_time'] }} ({{ $item['duration_minutes'] }} min)</td>
+                                <td colspan="4">Free</td>
                             </tr>
                         @else
                             <tr>
@@ -291,10 +347,24 @@
                                     @if(!empty($item['short_class_label']) && $item['batch_display'] !== $item['short_class_label'])
                                         <br /><span style="font-size:7.5px;color:#475569;">{{ $item['short_class_label'] }}</span>
                                     @endif
+                                    @if(!empty($item['coordinator_name']) || !empty($item['coordinator_phone']))
+                                        <br /><span style="font-size:7.2px;color:#475569;">Coord: {{ collect([$item['coordinator_name'], $item['coordinator_phone']])->filter()->implode(' · ') }}</span>
+                                    @endif
                                 </td>
                                 <td @if(!empty($item['task_color'])) style="background: {{ $item['task_color'] }};" @endif>
-                                    <strong>{{ $item['subject'] ?: 'Academic Duty' }}</strong><br />
                                     <span class="badge">{{ $item['task_label'] }}</span>
+                                    @if(!empty($item['show_subject']) && !empty($item['subject']))
+                                        <strong>{{ $item['subject'] }}</strong>
+                                    @endif
+                                    @if(!empty($item['is_self_study']))
+                                        <span class="badge">Self-Study</span>
+                                    @endif
+                                    @if(!empty($item['topic_name']))
+                                        <div style="font-size:7.5px;color:#1e293b;margin-top:2px;">Topic: {{ $item['topic_name'] }}</div>
+                                    @endif
+                                    @if(!empty($item['substitute_faculty_code']))
+                                        <div style="font-size:7.5px;color:#334155;margin-top:1px;">Sub: {{ $item['substitute_faculty_code'] }}</div>
+                                    @endif
                                     @if(!empty($item['has_clash']))
                                         <span class="badge" style="background:#ffe4e6;border-color:#f43f5e;color:#881337;">CLASH</span>
                                     @endif
@@ -305,6 +375,9 @@
                                         <br /><span style="font-size:7.5px;color:#475569;">In {{ $item['actual_in_time'] ?: '—' }} · Out {{ $item['actual_out_time'] ?: '—' }}</span>
                                     @else
                                         <span class="badge">{{ $item['schedule_status'] }}</span>
+                                    @endif
+                                    @if(!empty($item['is_changed_after_publish']) && !empty($item['changed_at_ist']))
+                                        <br /><span class="badge" style="background:#fef3c7;border-color:#d97706;color:#92400e;margin-top:2px;">&#9888; Edited {{ $item['changed_at_ist'] }}</span>
                                     @endif
                                 </td>
                             </tr>
@@ -320,10 +393,16 @@
             </table>
         @endif
 
+        @if(!empty($abbreviation_legend))
+            <div class="legend-bar">
+                <strong>Legend:</strong> {{ implode(' · ', $abbreviation_legend) }}
+            </div>
+        @endif
+
         <div class="rect-footer">
             <strong>Generated:</strong> {{ $generated_at }} ·
-            <strong>Prince Eduhub Faculty Timetable</strong> ·
-            Wing-synchronized Lunch Windows &amp; Duty Card (Printable 1-Page Rectangular Format)
+            <strong>Official Faculty Timetable</strong> ·
+            Prince Eduhub, Sikar
         </div>
     </div>
 </body>

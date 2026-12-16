@@ -14,6 +14,7 @@ use App\Models\ImportRun;
 use App\Models\NotificationLog;
 use App\Models\SchedulePublication;
 use App\Models\User;
+use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DutyHoursCalculatorService;
 use App\Services\FloorAccountabilityReportService;
 use App\Services\LegacyDprExcelImporter;
@@ -547,7 +548,7 @@ final class AnalyticsController extends Controller
                 $t->task_type,
                 substr((string) $t->start_time, 0, 5),
                 substr((string) $t->end_time, 0, 5),
-                $t->duration_minutes,
+                CrossWingBreakAnalysisService::taskDurationMinutes($t),
                 $sanitizeFormula($t->faculty?->faculty_code),
                 $sanitizeFormula($t->faculty?->name),
                 $sanitizeFormula($t->batch_display),

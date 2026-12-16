@@ -31,10 +31,13 @@ interface WingConfigCampus {
   short_name: string;
   lunch_window_start: string | null;
   lunch_window_end: string | null;
+  lunch_break_enabled?: boolean | null;
   effective_lunch_window_start: string;
   effective_lunch_window_end: string;
+  effective_lunch_break_enabled?: boolean;
   global_lunch_window_start: string;
   global_lunch_window_end: string;
+  global_lunch_break_enabled?: boolean;
   is_wing_override: boolean;
   time_slots: WingTimeSlotItem[];
 }
@@ -63,6 +66,10 @@ export default function SettingsPage() {
   const [weeklyLateMins, setWeeklyLateMins] = useState("8");
   const [weeklyRequireBoth, setWeeklyRequireBoth] = useState(false);
   const [floorWindowMinutes, setFloorWindowMinutes] = useState("30");
+  const [penaltyPointsPerHalfCl, setPenaltyPointsPerHalfCl] = useState("9");
+  const [penaltyCycleDay, setPenaltyCycleDay] = useState("10");
+  const [showEmpInPdf, setShowEmpInPdf] = useState(false);
+  const [requireRoomToPublish, setRequireRoomToPublish] = useState(true);
   const [wingPolicies, setWingPolicies] = useState<WingPolicyOverride[]>([]);
 
   // Per-Wing Time Slots & Wing Lunch Break (moved out of OCS into Settings)
@@ -111,6 +118,10 @@ export default function SettingsPage() {
       setWeeklyLateMins(String(p.weekly_late_total_minutes_threshold));
       setWeeklyRequireBoth(Boolean(p.weekly_flag_require_both));
       setFloorWindowMinutes(String(p.floor_submission_window_minutes ?? 30));
+      setPenaltyPointsPerHalfCl(String(p.penalty_points_per_half_cl ?? 9));
+      setPenaltyCycleDay(String(p.penalty_cycle_day ?? 10));
+      setShowEmpInPdf(Boolean(p.show_emp_in_pdf ?? false));
+      setRequireRoomToPublish(p.require_room_to_publish !== false);
       setWingPolicies(p.wing_policies || []);
 
       const list = wingRes.data.campuses || [];
@@ -160,6 +171,7 @@ export default function SettingsPage() {
         next.is_wing_override = Boolean(
           next.lunch_window_start ||
             next.lunch_window_end ||
+            (next.lunch_break_enabled !== null && next.lunch_break_enabled !== undefined) ||
             next.mid_break_max_minutes !== null ||
             (next.cross_wing_transit_max_minutes !== null &&
               next.cross_wing_transit_max_minutes !== undefined) ||
@@ -174,6 +186,7 @@ export default function SettingsPage() {
     updateWingPolicyField(campusId, {
       lunch_window_start: null,
       lunch_window_end: null,
+      lunch_break_enabled: null,
       mid_break_max_minutes: null,
       cross_wing_transit_max_minutes: null,
       lunch_break_late_alert_minutes: null,
@@ -206,10 +219,18 @@ export default function SettingsPage() {
           weekly_late_total_minutes_threshold: Number(weeklyLateMins),
           weekly_flag_require_both: weeklyRequireBoth,
           floor_submission_window_minutes: Number(floorWindowMinutes),
+          penalty_points_per_half_cl: Number(penaltyPointsPerHalfCl || 9),
+          penalty_cycle_day: Number(penaltyCycleDay || 10),
+          show_emp_in_pdf: showEmpInPdf,
+          require_room_to_publish: requireRoomToPublish,
           wing_policies: wingPolicies.map((w) => ({
             campus_id: w.campus_id,
             lunch_window_start: w.lunch_window_start || null,
             lunch_window_end: w.lunch_window_end || null,
+            lunch_break_enabled:
+              w.lunch_break_enabled === null || w.lunch_break_enabled === undefined
+                ? null
+                : Boolean(w.lunch_break_enabled),
             mid_break_max_minutes:
               w.mid_break_max_minutes !== null && w.mid_break_max_minutes !== undefined
                 ? Number(w.mid_break_max_minutes)
@@ -589,7 +610,7 @@ export default function SettingsPage() {
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-600">
-                        Only appears inside {activeWingCfg.code}&apos;s own OCS grid and reports. Other wings never see this window.
+                        Default lunch window for {activeWingCfg.code} (only applies to teachers who do <strong>not</strong> have an individual <strong>Lunch / Break</strong> slot assigned in the OCS table).
                       </p>
 
                       <div className="grid grid-cols-2 gap-3">
@@ -862,20 +883,20 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Section 3: Floor Manager Submission Window */}
+              {/* Section 3: Floor Manager Submission Window & Monthly Penalty Cycle */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold">
-                    3. Floor / House Manager Entry &amp; Exit Submission Window
+                    3. Floor Window &amp; Negative Penalty Credit Cycle
                   </div>
                   <span className="text-[10px] font-mono text-[#99A637]">
-                    Strict 30-Min Default · Building Incharge Escalation
+                    {penaltyPointsPerHalfCl || 9} pts = 0.5 CL · Cycle Day {penaltyCycleDay || 10}
                   </span>
                 </div>
-                <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs items-center">
+                <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-end">
                   <label className="space-y-1 block">
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                      Entry &amp; Exit Submission Window (Minutes)
+                      Floor Entry &amp; Exit Window (Min)
                     </span>
                     <input
                       type="number"
@@ -887,8 +908,63 @@ export default function SettingsPage() {
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
                     />
                   </label>
-                  <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-                    Missing the {floorWindowMinutes || 30}-min Entry or Exit window logs a Floor Default and unlocks direct Teacher submission.
+                  <label className="space-y-1 block">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Fault Points per 0.5 CL
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={penaltyPointsPerHalfCl}
+                      onChange={(e) => setPenaltyPointsPerHalfCl(e.target.value)}
+                      required
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                    />
+                  </label>
+                  <label className="space-y-1 block">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Monthly Penalty Cycle Day (1–28)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={28}
+                      value={penaltyCycleDay}
+                      onChange={(e) => setPenaltyCycleDay(e.target.value)}
+                      required
+                      className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
+                    />
+                  </label>
+                  <div className="md:col-span-3 pt-3 border-t border-slate-200/70 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="flex items-start gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={requireRoomToPublish}
+                        onChange={(e) => setRequireRoomToPublish(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                      />
+                      <span>
+                        <strong className="text-[#010440]">Require Room to Publish OCS</strong>
+                        <span className="block text-[11px] text-slate-500">
+                          Block manual publish if any classroom/duty slot (excluding Lunch/Transit/Biometric SR) has no room assigned.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-2 text-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showEmpInPdf}
+                        onChange={(e) => setShowEmpInPdf(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                      />
+                      <span>
+                        <strong className="text-[#010440]">Show EMP Code in Faculty PDFs</strong>
+                        <span className="block text-[11px] text-slate-500">
+                          Hidden by default on printable teacher timetable cards and faculty reports.
+                        </span>
+                      </span>
+                    </label>
                   </div>
                 </div>
               </div>

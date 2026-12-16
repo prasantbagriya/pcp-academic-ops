@@ -180,6 +180,8 @@ final class AdminUserController extends Controller
             'designation' => ['nullable', 'string', 'max:64'],
             'is_active' => ['sometimes', 'boolean'],
             'is_super_admin' => ['sometimes', 'boolean'],
+            'must_change_password' => ['sometimes', 'boolean'],
+            'two_factor_otp_enabled' => ['sometimes', 'boolean'],
             'use_role_defaults' => ['sometimes', 'boolean'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', Rule::in($validKeys)],
@@ -299,6 +301,12 @@ final class AdminUserController extends Controller
             $user->designation = $validated['designation'] ?? $role->label();
             $user->is_active = (bool) ($validated['is_active'] ?? true);
             $user->is_super_admin = $isSuperAdmin;
+            if (array_key_exists('must_change_password', $validated)) {
+                $user->must_change_password = (bool) $validated['must_change_password'];
+            }
+            if (array_key_exists('two_factor_otp_enabled', $validated)) {
+                $user->two_factor_otp_enabled = (bool) $validated['two_factor_otp_enabled'];
+            }
             $user->permissions = ($isSuperAdmin || $useDefaults)
                 ? null
                 : array_values(array_unique($validated['permissions'] ?? []));
@@ -410,6 +418,8 @@ final class AdminUserController extends Controller
             'designation' => ['nullable', 'string', 'max:64'],
             'is_active' => ['sometimes', 'boolean'],
             'is_super_admin' => ['sometimes', 'boolean'],
+            'must_change_password' => ['sometimes', 'boolean'],
+            'two_factor_otp_enabled' => ['sometimes', 'boolean'],
             'use_role_defaults' => ['sometimes', 'boolean'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', Rule::in($validKeys)],
@@ -575,6 +585,16 @@ final class AdminUserController extends Controller
             $targetUser->role = $nextRole;
             $targetUser->is_super_admin = $nextSuperAdmin || $nextRole === UserRole::ADMIN_HEAD;
             $targetUser->is_active = $nextActive;
+            if (array_key_exists('must_change_password', $validated)) {
+                $targetUser->must_change_password = (bool) $validated['must_change_password'];
+            }
+            if (array_key_exists('two_factor_otp_enabled', $validated)) {
+                $targetUser->two_factor_otp_enabled = (bool) $validated['two_factor_otp_enabled'];
+            }
+            if (! empty($validated['password'])) {
+                $targetUser->failed_login_attempts = 0;
+                $targetUser->locked_until = null;
+            }
 
             $hasUserVisPayload = array_key_exists('visibility_mode', $validated)
                 || array_key_exists('visible_campus_ids', $validated)
@@ -1118,6 +1138,9 @@ final class AdminUserController extends Controller
             'role_label' => $u->role->label(),
             'is_active' => (bool) $u->is_active,
             'is_super_admin' => $u->isSuperAdmin(),
+            'must_change_password' => (bool) ($u->must_change_password ?? false),
+            'two_factor_otp_enabled' => (bool) ($u->two_factor_otp_enabled ?? false),
+            'locked_until' => $u->locked_until?->toIso8601String(),
             'custom_permissions_active' => is_array($u->permissions),
             'resolved_permissions' => $u->resolvedPermissions(),
             'campus' => $u->campus ? [

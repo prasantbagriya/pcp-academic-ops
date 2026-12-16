@@ -83,7 +83,7 @@ final class TaskTypeOption extends Model
                 'code' => 'OFFLINE_CLASS',
                 'name' => 'Class',
                 'description' => 'Offline classroom lecture in OCS Grid and Faculty DPR.',
-                'scope' => 'ALL',
+                'scope' => 'OCS',
                 'color' => '#E0E7FF',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
@@ -148,7 +148,7 @@ final class TaskTypeOption extends Model
                 'code' => 'DOUBT_CLEARING',
                 'name' => 'Doubt Clearing (DC)',
                 'description' => 'Student doubt counter / clearing duty.',
-                'scope' => 'DPR',
+                'scope' => 'ALL',
                 'color' => '#CCFBF1',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
@@ -161,7 +161,7 @@ final class TaskTypeOption extends Model
                 'code' => 'SMDP',
                 'name' => 'SMDP',
                 'description' => 'Study Material Development Program / test supervision duty.',
-                'scope' => 'DPR',
+                'scope' => 'ALL',
                 'color' => '#E2E8F0',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
@@ -174,7 +174,7 @@ final class TaskTypeOption extends Model
                 'code' => 'OTHER_DUTY',
                 'name' => 'Other Duty (SSM)',
                 'description' => 'Self-study monitoring and general academic support duty.',
-                'scope' => 'DPR',
+                'scope' => 'ALL',
                 'color' => '#E8EEF7',
                 'counts_toward_duty_hours' => true,
                 'occupies_room' => true,
@@ -212,15 +212,28 @@ final class TaskTypeOption extends Model
             [
                 'code' => 'LUNCH_BREAK',
                 'name' => 'Lunch / Break',
-                'description' => 'Scheduled lunch / break slot (excluded from duty hours).',
-                'scope' => 'DPR',
-                'color' => '#F1F5F9',
+                'description' => 'Scheduled lunch / break slot (replaces global lunch for the assigned teacher; excluded from duty hours).',
+                'scope' => 'ALL',
+                'color' => '#FEF3C7',
                 'counts_toward_duty_hours' => false,
                 'occupies_room' => false,
                 'is_batch_conflict_eligible' => false,
                 'priority_rank' => 0,
                 'is_system' => true,
                 'sort_order' => 11,
+            ],
+            [
+                'code' => 'ROOM_BREAK',
+                'name' => 'Room / Class Break',
+                'description' => 'Classroom-specific recess or short break window (excluded from duty hours and room locks).',
+                'scope' => 'OCS',
+                'color' => '#FDE68A',
+                'counts_toward_duty_hours' => false,
+                'occupies_room' => false,
+                'is_batch_conflict_eligible' => false,
+                'priority_rank' => 0,
+                'is_system' => true,
+                'sort_order' => 12,
             ],
         ];
     }
@@ -385,7 +398,7 @@ final class TaskTypeOption extends Model
             return (bool) $entry['counts_toward_duty_hours'];
         }
 
-        return TaskType::tryFrom($code)?->countsTowardDutyHours() ?? ($code !== 'LUNCH_BREAK');
+        return TaskType::tryFrom($code)?->countsTowardDutyHours() ?? ! in_array($code, ['LUNCH_BREAK', 'ROOM_BREAK'], true);
     }
 
     public static function occupiesRoomFor(TaskType|string|null $type): bool
@@ -396,7 +409,7 @@ final class TaskTypeOption extends Model
             return (bool) $entry['occupies_room'];
         }
 
-        return ! in_array($code, ['LUNCH_BREAK', 'SELF_REPORTING', 'TRANSIT'], true);
+        return ! in_array($code, ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING', 'TRANSIT'], true);
     }
 
     public static function isBatchConflictEligibleFor(TaskType|string|null $type): bool
@@ -446,7 +459,7 @@ final class TaskTypeOption extends Model
      */
     public static function nonOccupyingCodes(): array
     {
-        $codes = ['LUNCH_BREAK', 'SELF_REPORTING', 'TRANSIT'];
+        $codes = ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING', 'TRANSIT'];
         foreach (self::catalog() as $code => $entry) {
             if (! $entry['occupies_room'] && ! in_array($code, $codes, true)) {
                 $codes[] = $code;

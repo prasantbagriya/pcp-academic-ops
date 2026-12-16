@@ -18,6 +18,7 @@ final class FacultyDprTask extends Model
         'ocs_slot_id',
         'schedule_date',
         'faculty_id',
+        'substitute_faculty_id',
         'campus_id',
         'credit_campus_id',
         'building_id',
@@ -26,7 +27,9 @@ final class FacultyDprTask extends Model
         'batch_display',
         'short_class_label',
         'subject',
+        'topic_name',
         'task_type',
+        'is_self_study',
         'start_time',
         'end_time',
         'duration_minutes',
@@ -34,6 +37,7 @@ final class FacultyDprTask extends Model
         'status',
         'published_at',
         'publication_stage',
+        'last_published_changed_at',
         'source',
         'raw_task_label',
         'has_fac_clash',
@@ -53,12 +57,19 @@ final class FacultyDprTask extends Model
             'duration_minutes' => 'integer',
             'status' => ScheduleStatus::class,
             'published_at' => 'datetime',
+            'last_published_changed_at' => 'datetime',
+            'is_self_study' => 'boolean',
             'publication_stage' => PublicationStage::class,
             'has_fac_clash' => 'boolean',
             'has_room_clash' => 'boolean',
             'has_batch_clash' => 'boolean',
             'clash_details' => 'array',
         ];
+    }
+
+    public function substituteFaculty(): BelongsTo
+    {
+        return $this->belongsTo(Faculty::class, 'substitute_faculty_id');
     }
 
     public function batch(): BelongsTo

@@ -21,8 +21,10 @@ use App\Models\TeacherDailyEodReport;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Services\CrossWingBreakAnalysisService;
+use App\Services\DspService;
 use App\Services\DualNotificationService;
 use App\Services\DutyHoursCalculatorService;
+use App\Services\PenaltyLedgerService;
 use App\Services\ProfileDirectoryService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherReportPdfService;
@@ -42,6 +44,8 @@ final class TeacherPortalController extends Controller
         private readonly TeacherReportPdfService $pdfService,
         private readonly ProfileDirectoryService $profileService,
         private readonly CrossWingBreakAnalysisService $breakService,
+        private readonly DspService $dspService,
+        private readonly PenaltyLedgerService $penaltyService,
     ) {}
 
     public function schedule(Request $request): JsonResponse
@@ -105,6 +109,7 @@ final class TeacherPortalController extends Controller
                     'faculty' => $faculty,
                     'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                     'summary' => null,
+                    'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                     'notices_count' => $noticesCount,
                     'tasks' => [],
                     'alerts' => $alerts,
@@ -133,8 +138,7 @@ final class TeacherPortalController extends Controller
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
             if ($isTeacherViewer && $isTomorrowPreview) {
-                $publishedOnly = $tasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type));
-                $pureMins = (int) $publishedOnly->sum('duration_minutes');
+                $pureMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($tasks);
             } else {
                 // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
                 $pureMins = (int) ($rawSummary['pure_class_minutes'] ?? $rawSummary['effective_duty_minutes'] ?? 0);
@@ -153,9 +157,11 @@ final class TeacherPortalController extends Controller
         $teacherPattern = [
             'first_start' => $dayAnalysis['daily_pattern']['first_start'] ?? null,
             'last_end' => $dayAnalysis['daily_pattern']['last_end'] ?? null,
-            'class_slots_count' => $tasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK')->count(),
+            'class_slots_count' => $tasks->filter(fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type))->count(),
             'pure_class_minutes' => (int) ($summary['effective_duty_minutes'] ?? $dayAnalysis['active_unique_minutes']),
             'lunch_window' => $dayAnalysis['lunch_window'],
+            'lunch_break_enabled' => (bool) ($dayAnalysis['lunch_break_enabled'] ?? true),
+            'lunch_break_tracking' => $dayAnalysis['lunch_break_tracking'] ?? null,
             'morning_breaks' => $dayAnalysis['morning_breaks'] ?? [],
             'campuses' => $dayAnalysis['wings_covered'] ?? [],
             'blocks' => array_map(fn (array $b): array => [
@@ -192,6 +198,7 @@ final class TeacherPortalController extends Controller
                 'faculty' => $faculty,
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'summary' => $summary,
+                'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                 'notices_count' => $noticesCount,
                 'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window): array {
                     $nowIst = now('Asia/Kolkata');
@@ -204,7 +211,7 @@ final class TeacherPortalController extends Controller
                         fn (PunctualityObjection $o): bool => $o->status === ObjectionStatus::PENDING_AH
                     );
                     $slotCompleted = $nowIst->greaterThanOrEqualTo($taskEndAt);
-                    $isBreakTask = $t->task_type === 'LUNCH_BREAK';
+                    $isBreakTask = CrossWingBreakAnalysisService::isBreakSlot($t->task_type);
                     $canRaiseResolution = $isOwnerTeacher
                         && ! $window['is_finalized']
                         && ! $isBreakTask
@@ -233,7 +240,7 @@ final class TeacherPortalController extends Controller
                         'task_color' => TaskTypeOption::colorFor($t->task_type),
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
-                        'duration_minutes' => $t->duration_minutes,
+                        'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
                         'status' => $t->status->value,
                         'published_at' => $t->published_at?->toIso8601String(),
                         'has_fac_clash' => $t->has_fac_clash,
@@ -253,6 +260,7 @@ final class TeacherPortalController extends Controller
                             'remark' => $t->monitoringLog->remark,
                         ] : null,
                         'eod_teaching_log' => $t->eodTeachingLog,
+                        'dsp_progress' => $isBreakTask ? null : $this->dspService->resolveTargetForTask($t),
                         'objections' => $t->objections->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
                     ];
                 })->values()->all(),
@@ -312,23 +320,17 @@ final class TeacherPortalController extends Controller
 
         foreach ($allDates as $dateStr) {
             $dayTasks = $groupedTasks->get($dateStr, collect());
-            $reportableDayTasks = $dayTasks->filter(fn (FacultyDprTask $t): bool => $t->task_type !== 'LUNCH_BREAK');
+            $reportableDayTasks = $dayTasks->filter(
+                fn (FacultyDprTask $t): bool => ! CrossWingBreakAnalysisService::isBreakSlot($t->task_type)
+            );
             $window = $this->windowService->windowForDate($dateStr);
 
             $heldCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
             $eodDoneCount = $reportableDayTasks->filter(fn (FacultyDprTask $t): bool => $t->eodTeachingLog !== null)->count();
-            $scheduledMinutes = (int) $reportableDayTasks->sum('duration_minutes');
-            $creditMinutes = (int) $reportableDayTasks->sum(function (FacultyDprTask $t) use ($faculty): int {
-                $log = $t->monitoringLog;
-                if ($log === null) {
-                    return 0;
-                }
-                if ($log->credit_faculty_id !== null && (int) $log->credit_faculty_id !== $faculty->id) {
-                    return 0;
-                }
-
-                return (int) $log->credit_minutes;
-            });
+            $scheduledMinutes = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($reportableDayTasks);
+            $creditMinutes = (int) $reportableDayTasks->sum(
+                fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::creditMinutesForFacultyTask($t, $faculty->id)
+            );
             $objCount = $objectionsByDate->get($dateStr, collect())->count();
             $noticeCount = $noticesByDate->get($dateStr, collect())->count();
 
@@ -470,7 +472,7 @@ final class TeacherPortalController extends Controller
             ], 423);
         }
 
-        if ($task->task_type === 'LUNCH_BREAK') {
+        if (CrossWingBreakAnalysisService::isBreakSlot($task->task_type)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Conditional lock: Break / lunch slots cannot have attendance or timing resolutions.',
@@ -733,10 +735,10 @@ final class TeacherPortalController extends Controller
             }
         }
 
-        if ($task->status === ScheduleStatus::CANCELLED || $task->task_type === 'LUNCH_BREAK') {
+        if ($task->status === ScheduleStatus::CANCELLED || CrossWingBreakAnalysisService::isBreakSlot($task->task_type)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Cancelled or Lunch Break slots do not accept EOD teaching logs.',
+                'message' => 'Cancelled or Break slots do not accept EOD teaching logs.',
             ], 422);
         }
 
@@ -756,13 +758,20 @@ final class TeacherPortalController extends Controller
         $eodStatus = (string) ($data['eod_status'] ?? 'COMPLETED');
         $now = now();
 
+        $dspTarget = $this->dspService->resolveTargetForTask($task);
+        $dspFields = $this->resolveDspFieldsForEod($data, $dspTarget, $eodStatus);
+
         $eodLog = EodTeachingLog::query()->updateOrCreate(
             ['dpr_task_id' => $task->id],
             [
                 'faculty_id' => $task->faculty_id,
+                'dsp_plan_id' => $dspFields['dsp_plan_id'],
                 'eod_status' => $eodStatus,
                 'topic_name' => $data['topic_name'] ?? null,
                 'lecture_no' => $data['lecture_no'] ?? null,
+                'dsp_target_lecture_no' => $dspFields['dsp_target_lecture_no'],
+                'dsp_completed_lecture_no' => $dspFields['dsp_completed_lecture_no'],
+                'dsp_progress_status' => $dspFields['dsp_progress_status'],
                 'test_name' => $data['test_name'] ?? null,
                 'students_count' => $data['students_count'] ?? null,
                 'remarks' => $data['remarks'] ?? null,
@@ -879,7 +888,7 @@ final class TeacherPortalController extends Controller
                     'message' => 'Forbidden: one or more DPR tasks do not belong to your faculty profile.',
                 ], 403);
             }
-            if ($task->status === ScheduleStatus::CANCELLED || $task->task_type === 'LUNCH_BREAK') {
+            if ($task->status === ScheduleStatus::CANCELLED || CrossWingBreakAnalysisService::isBreakSlot($task->task_type)) {
                 return response()->json([
                     'success' => false,
                     'message' => "Task #{$taskId} is cancelled or a break slot and cannot be logged in EOD.",
@@ -900,6 +909,7 @@ final class TeacherPortalController extends Controller
             $date,
             $data,
             $entries,
+            $matchingTasks,
             $user,
             $now,
         ): array {
@@ -911,13 +921,20 @@ final class TeacherPortalController extends Controller
 
             $logs = [];
             foreach ($entries as $entry) {
+                $entryTask = $matchingTasks->get((int) $entry['dpr_task_id']);
+                $entryDspTarget = $entryTask !== null ? $this->dspService->resolveTargetForTask($entryTask) : null;
+                $entryDspFields = $this->resolveDspFieldsForEod($entry, $entryDspTarget, (string) $entry['eod_status']);
                 $logs[] = EodTeachingLog::query()->updateOrCreate(
                     ['dpr_task_id' => (int) $entry['dpr_task_id']],
                     [
                         'faculty_id' => $faculty->id,
+                        'dsp_plan_id' => $entryDspFields['dsp_plan_id'],
                         'eod_status' => (string) $entry['eod_status'],
                         'topic_name' => $entry['topic_name'] ?? null,
                         'lecture_no' => $entry['lecture_no'] ?? null,
+                        'dsp_target_lecture_no' => $entryDspFields['dsp_target_lecture_no'],
+                        'dsp_completed_lecture_no' => $entryDspFields['dsp_completed_lecture_no'],
+                        'dsp_progress_status' => $entryDspFields['dsp_progress_status'],
                         'test_name' => $entry['test_name'] ?? null,
                         'students_count' => $entry['students_count'] ?? null,
                         'remarks' => $entry['remarks'] ?? null,
@@ -1028,6 +1045,51 @@ final class TeacherPortalController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Resolve DSP target/completion columns for an EOD log submission without breaking non-DSP slots.
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>|null  $dspTarget
+     * @return array{dsp_plan_id: ?int, dsp_target_lecture_no: ?int, dsp_completed_lecture_no: ?int, dsp_progress_status: ?string}
+     */
+    private function resolveDspFieldsForEod(array $payload, ?array $dspTarget, string $eodStatus): array
+    {
+        $planId = isset($payload['dsp_plan_id']) ? (int) $payload['dsp_plan_id'] : ($dspTarget['dsp_plan_id'] ?? null);
+        $targetNo = isset($dspTarget['target_lecture_no']) ? (int) $dspTarget['target_lecture_no'] : null;
+
+        $completedNo = null;
+        if (array_key_exists('dsp_completed_lecture_no', $payload) && $payload['dsp_completed_lecture_no'] !== null && $payload['dsp_completed_lecture_no'] !== '') {
+            $completedNo = (int) $payload['dsp_completed_lecture_no'];
+        } elseif ($planId !== null && ! empty($payload['lecture_no'])) {
+            $digits = preg_replace('/\D+/', '', (string) $payload['lecture_no']);
+            if ($digits !== '' && $digits !== null) {
+                $completedNo = (int) $digits;
+            }
+        } elseif ($planId !== null && $eodStatus === 'COMPLETED' && $targetNo !== null) {
+            $completedNo = $targetNo;
+        }
+
+        $status = $payload['dsp_progress_status'] ?? null;
+        if ($status === null && $planId !== null && $targetNo !== null && $completedNo !== null) {
+            $lag = $targetNo - $completedNo;
+            $totalLectures = (int) ($dspTarget['total_lectures'] ?? 0);
+            $status = match (true) {
+                $totalLectures > 0 && $completedNo >= $totalLectures => 'COMPLETED',
+                $lag < 0 => 'AHEAD',
+                $lag === 0 => 'ON_TRACK',
+                $lag === 1 => 'SLIGHT_LAG',
+                default => 'BEHIND',
+            };
+        }
+
+        return [
+            'dsp_plan_id' => $planId,
+            'dsp_target_lecture_no' => $targetNo,
+            'dsp_completed_lecture_no' => $completedNo,
+            'dsp_progress_status' => $status,
+        ];
     }
 
     /**

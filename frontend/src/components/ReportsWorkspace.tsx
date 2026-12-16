@@ -6,6 +6,8 @@ import {
   Building2,
   CalendarRange,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   FileText,
@@ -395,6 +397,7 @@ export function ReportsWorkspace({
   const [oversightFloorUserId, setOversightFloorUserId] = useState<number>(0);
   const [oversightBiUserId, setOversightBiUserId] = useState<number>(0);
   const [tableSearch, setTableSearch] = useState<string>("");
+  const [expandedRoomKey, setExpandedRoomKey] = useState<string | null>(null);
   const [debouncedTableSearch, setDebouncedTableSearch] = useState<string>("");
   const [facultyComplianceFilter, setFacultyComplianceFilter] = useState<
     "ALL" | "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT"
@@ -875,7 +878,15 @@ export function ReportsWorkspace({
                 {canMasterPdf && (
                   <button
                     type="button"
-                    onClick={() => void runDownload(() => downloadMasterReportPdf(exportParams))}
+                    onClick={() =>
+                      void runDownload(() =>
+                        downloadMasterReportPdf({
+                          ...exportParams,
+                          scope: "ALL",
+                          facultyId: undefined,
+                        })
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
@@ -1747,50 +1758,200 @@ export function ReportsWorkspace({
                     )}
 
                     {currentTab === "room_utilization" && (
-                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
-                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
-                            <tr>
-                              <th className="px-3 py-2 whitespace-nowrap">Room</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Building · Floor</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Not Held / Proxy</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Credited</th>
-                              <th className="px-3 py-2 whitespace-nowrap">Utilization</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#CCD3D9]/60">
-                            {filteredRoomRows.map((rm) => (
-                              <tr
-                                key={`${rm.campus_code}-${rm.building_code}-${rm.room_no}`}
-                                className="hover:bg-[#F6F8FA]"
-                              >
-                                <td className="px-3 py-2 font-bold text-[#010440] whitespace-nowrap">
-                                  {rm.campus_code} · {rm.room_no}
-                                </td>
-                                <td className="px-3 py-2">
-                                  <div className="cell-2line max-w-[200px]">
-                                    {rm.building_code} · {rm.floor_label}
-                                  </div>
-                                </td>
-                                <td className="px-3 py-2 whitespace-nowrap">
-                                  {rm.held_count} / {rm.tasks_count}
-                                </td>
-                                <td className="px-3 py-2 whitespace-nowrap">
-                                  {rm.not_held_count} NH · {rm.substitute_count} Sub
-                                </td>
-                                <td className="px-3 py-2 font-mono whitespace-nowrap">
-                                  {formatDurationMinutes(rm.scheduled_minutes)}
-                                </td>
-                                <td className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
-                                  {formatDurationMinutes(rm.credited_minutes)}
-                                </td>
-                                <td className="px-3 py-2 font-mono font-bold whitespace-nowrap">{rm.utilization_pct}%</td>
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 text-slate-600">
+                            <span>
+                              <strong className="text-[#010440]">
+                                {data?.tables.room_breaks_report?.summary.rooms_with_breaks ?? 0}
+                              </strong>{" "}
+                              / {data?.tables.room_breaks_report?.summary.rooms_total ?? filteredRoomRows.length} rooms with break slots
+                            </span>
+                            {(data?.tables.room_breaks_report?.summary.total_break_overlaps ?? 0) > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 font-semibold text-[11px]">
+                                {data?.tables.room_breaks_report?.summary.total_break_overlaps} Break Overlap(s)
+                              </span>
+                            )}
+                            <span className="text-[11px] text-slate-500">
+                              Click any room row for deep-down break &amp; session drilldown.
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void runDownload(() =>
+                                downloadReportCsv("room_breaks", exportParams)
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                          >
+                            <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                            Room Breaks CSV
+                          </button>
+                        </div>
+
+                        <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                          <table className="w-full min-w-[760px] lg:min-w-0 text-xs text-left tabular-nums">
+                            <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                              <tr>
+                                <th className="px-3 py-2 whitespace-nowrap">Room</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Building · Floor</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Configured Breaks</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Overlaps</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Held / Tasks</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Not Held / Proxy</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Scheduled</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Credited</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Utilization</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody className="divide-y divide-[#CCD3D9]/60">
+                              {filteredRoomRows.map((rm) => {
+                                const rowKey = `${rm.campus_code}-${rm.building_code}-${rm.room_no}`;
+                                const isExpanded = expandedRoomKey === rowKey;
+                                const deepRoom = data?.tables.room_breaks_report?.rooms.find(
+                                  (r) =>
+                                    (rm.room_id && r.room_id === rm.room_id) ||
+                                    (r.campus_code === rm.campus_code &&
+                                      r.building_code === rm.building_code &&
+                                      r.room_no === rm.room_no)
+                                );
+                                return (
+                                  <tr key={rowKey} className="hover:bg-[#F6F8FA] align-top">
+                                    <td colSpan={9} className="p-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExpandedRoomKey(isExpanded ? null : rowKey)
+                                        }
+                                        className="w-full grid grid-cols-9 text-left items-center hover:bg-[#F6F8FA]"
+                                      >
+                                        <span className="px-3 py-2 font-bold text-[#010440] whitespace-nowrap inline-flex items-center gap-1">
+                                          {isExpanded ? (
+                                            <ChevronDown className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
+                                          ) : (
+                                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                          )}
+                                          {rm.campus_code} · {rm.room_no}
+                                        </span>
+                                        <span className="px-3 py-2 truncate">
+                                          {rm.building_code} · {rm.floor_label}
+                                        </span>
+                                        <span className="px-3 py-2 text-[11px] text-amber-950 truncate">
+                                          {rm.configured_breaks || "—"}
+                                        </span>
+                                        <span className="px-3 py-2 whitespace-nowrap">
+                                          {(rm.break_overlap_count ?? 0) > 0 ? (
+                                            <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[10px]">
+                                              {rm.break_overlap_count}
+                                            </span>
+                                          ) : (
+                                            <span className="text-slate-400">0</span>
+                                          )}
+                                        </span>
+                                        <span className="px-3 py-2 whitespace-nowrap">
+                                          {rm.held_count} / {rm.tasks_count}
+                                        </span>
+                                        <span className="px-3 py-2 whitespace-nowrap">
+                                          {rm.not_held_count} NH · {rm.substitute_count} Sub
+                                        </span>
+                                        <span className="px-3 py-2 font-mono whitespace-nowrap">
+                                          {formatDurationMinutes(rm.scheduled_minutes)}
+                                        </span>
+                                        <span className="px-3 py-2 font-mono font-bold text-[#3B4FBF] whitespace-nowrap">
+                                          {formatDurationMinutes(rm.credited_minutes)}
+                                        </span>
+                                        <span className="px-3 py-2 font-mono font-bold whitespace-nowrap">
+                                          {rm.utilization_pct}%
+                                        </span>
+                                      </button>
+
+                                      {isExpanded && (
+                                        <div className="bg-[#F6F8FA] border-t border-slate-200 px-4 py-3 space-y-2.5">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
+                                              Room Break Windows:
+                                            </span>
+                                            {deepRoom && deepRoom.break_slots.length > 0 ? (
+                                              deepRoom.break_slots.map((bs) => (
+                                                <span
+                                                  key={`${rowKey}-b-${bs.id}-${bs.scope}`}
+                                                  className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-mono"
+                                                >
+                                                  {bs.label} · {bs.window} ({bs.duration_minutes}m · {bs.scope})
+                                                </span>
+                                              ))
+                                            ) : (
+                                              <span className="text-[11px] text-slate-500">
+                                                No room-specific break slots set (uses wing default).
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          {deepRoom && deepRoom.sessions.length > 0 ? (
+                                            <div className="overflow-x-auto border border-slate-200 rounded-[4px] bg-white">
+                                              <table className="w-full text-[11px] text-left">
+                                                <thead className="bg-slate-100 text-[#010440] font-semibold">
+                                                  <tr>
+                                                    <th className="px-2.5 py-1.5">Date</th>
+                                                    <th className="px-2.5 py-1.5">Time</th>
+                                                    <th className="px-2.5 py-1.5">Faculty</th>
+                                                    <th className="px-2.5 py-1.5">Batch / Type</th>
+                                                    <th className="px-2.5 py-1.5">In / Out</th>
+                                                    <th className="px-2.5 py-1.5">Status / Break Check</th>
+                                                  </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                  {deepRoom.sessions.map((s) => (
+                                                    <tr
+                                                      key={s.task_id}
+                                                      className={s.break_overlap ? "bg-amber-50/70" : ""}
+                                                    >
+                                                      <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                                        {s.date}
+                                                      </td>
+                                                      <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                                        {s.time} ({s.duration_minutes}m)
+                                                      </td>
+                                                      <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                                        <strong className="text-[#3B4FBF]">
+                                                          {s.faculty_code || "—"}
+                                                        </strong>{" "}
+                                                        {s.faculty_name}
+                                                      </td>
+                                                      <td className="px-2.5 py-1.5">
+                                                        {s.batch_display} · {s.task_label}
+                                                      </td>
+                                                      <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                                        {s.actual_in || "—"} / {s.actual_out || "—"}
+                                                      </td>
+                                                      <td className="px-2.5 py-1.5 whitespace-nowrap">
+                                                        <span className="font-semibold">{s.status}</span>
+                                                        {s.break_overlap && (
+                                                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 font-bold text-[10px]">
+                                                            Overlaps {s.break_overlap_details}
+                                                          </span>
+                                                        )}
+                                                      </td>
+                                                    </tr>
+                                                  ))}
+                                                </tbody>
+                                              </table>
+                                            </div>
+                                          ) : (
+                                            <div className="text-[11px] text-slate-500">
+                                              No session rows recorded for this room in selected range.
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
 

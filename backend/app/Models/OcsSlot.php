@@ -23,8 +23,11 @@ final class OcsSlot extends Model
         'batch_display',
         'short_class_label',
         'faculty_id',
+        'substitute_faculty_id',
         'subject',
+        'topic_name',
         'task_type',
+        'is_self_study',
         'execution_campus_id',
         'start_time',
         'end_time',
@@ -34,6 +37,7 @@ final class OcsSlot extends Model
         'status',
         'has_unpublished_changes',
         'last_change_note',
+        'last_published_changed_at',
         'published_at',
         'published_by',
         'source',
@@ -52,10 +56,17 @@ final class OcsSlot extends Model
             'slot_order' => 'integer',
             'status' => ScheduleStatus::class,
             'has_unpublished_changes' => 'boolean',
+            'last_published_changed_at' => 'datetime',
+            'is_self_study' => 'boolean',
             'published_at' => 'datetime',
             'is_clash_ignored' => 'boolean',
             'clash_summary' => 'array',
         ];
+    }
+
+    public function substituteFaculty(): BelongsTo
+    {
+        return $this->belongsTo(Faculty::class, 'substitute_faculty_id');
     }
 
     public function ocsDivision(): BelongsTo

@@ -18,8 +18,20 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { ConfirmationResult } from "firebase/auth";
-import { ApiError, apiRequest, getStoredToken, getStoredUser, navigateClientHref, setAuthSession } from "@/lib/api";
-import { clearFirebaseRecaptcha, fetchClientConfig, initFirebaseClient, startFirebasePhoneOtp } from "@/lib/firebaseClient";
+import {
+  ApiError,
+  apiRequest,
+  getStoredToken,
+  getStoredUser,
+  navigateClientHref,
+  setAuthSession,
+} from "@/lib/api";
+import {
+  clearFirebaseRecaptcha,
+  fetchClientConfig,
+  initFirebaseClient,
+  startFirebasePhoneOtp,
+} from "@/lib/firebaseClient";
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
 import type { AuthUser, FirebasePublicConfig } from "@/lib/types";
 
@@ -67,9 +79,40 @@ const QUICK_ACCOUNTS = [
   },
 ];
 
+function PortalCrest({ size = "md" }: { size?: "sm" | "md" }) {
+  const [logoFailed, setLogoFailed] = useState(false);
+  const dim = size === "sm" ? "w-7 h-7" : "w-9 h-9";
+  const iconDim = size === "sm" ? "w-4 h-4" : "w-5 h-5";
+
+  if (!logoFailed) {
+    return (
+      <span
+        className={`${dim} rounded-md bg-white border border-slate-200 inline-flex items-center justify-center overflow-hidden shrink-0`}
+      >
+        {/* Auto-displays official logo once /pcp-logo.png is placed in public/ */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/pcp-logo.png"
+          alt="PCP Staff Portal"
+          className="w-full h-full object-contain p-0.5"
+          onError={() => setLogoFailed(true)}
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`${dim} rounded-md bg-[#010440] text-[#99A637] border border-[#010440]/20 inline-flex items-center justify-center shrink-0`}
+    >
+      <ShieldCheck className={iconDim} strokeWidth={1.7} />
+    </span>
+  );
+}
+
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "forgot">("login");
+  const [mode, setMode] = useState<"login" | "otp_login" | "two_factor" | "forgot">("login");
   const [resetMethod, setResetMethod] = useState<"email" | "phone">("email");
 
   // Sign-in state (never pre-fill default credentials in production builds)
@@ -80,13 +123,23 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
 
-  // Email OTP Reset state (Brevo)
+  // Passwordless Email OTP Login state
+  const [loginOtpStep, setLoginOtpStep] = useState<"request" | "verify">("request");
+  const [loginOtpCode, setLoginOtpCode] = useState("");
+  const [loginOtpInfo, setLoginOtpInfo] = useState<string | null>(null);
+
+  // Super Admin 2FA Challenge state
+  const [twoFactorToken, setTwoFactorToken] = useState("");
+  const [twoFactorOtp, setTwoFactorOtp] = useState("");
+  const [twoFactorInfo, setTwoFactorInfo] = useState<string | null>(null);
+
+  // Email OTP Reset state
   const [emailInput, setEmailInput] = useState("");
   const [emailStep, setEmailStep] = useState<"request" | "verify">("request");
   const [emailOtp, setEmailOtp] = useState("");
   const [emailInfo, setEmailInfo] = useState<string | null>(null);
 
-  // Mobile Phone OTP Reset state (Firebase)
+  // Mobile SMS OTP Reset state
   const [phoneInput, setPhoneInput] = useState("");
   const [phoneStep, setPhoneStep] = useState<"lookup" | "verify">("lookup");
   const [phoneOtp, setPhoneOtp] = useState("");
@@ -134,7 +187,15 @@ export default function LoginPage() {
     try {
       const res = await apiRequest<{
         success: boolean;
-        data: { token: string; user: AuthUser };
+        message?: string;
+        data: {
+          token?: string;
+          user?: AuthUser;
+          requires_2fa?: boolean;
+          challenge_token?: string;
+          masked_email?: string;
+          debug_otp?: string | null;
+        };
       }>("/auth/login", {
         method: "POST",
         body: JSON.stringify({
@@ -143,13 +204,27 @@ export default function LoginPage() {
           device_name: "pcp-web-pwa",
         }),
       });
-      setAuthSession(res.data.token, res.data.user);
-      navigateClientHref(defaultRouteForUser(res.data.user), router);
+
+      if (res.data.requires_2fa && res.data.challenge_token) {
+        const debugNote = res.data.debug_otp ? ` (Dev OTP: ${res.data.debug_otp})` : "";
+        setTwoFactorToken(res.data.challenge_token);
+        setTwoFactorOtp("");
+        setTwoFactorInfo(
+          `${res.message || `Verification OTP sent to ${res.data.masked_email || "your email"}.`}${debugNote}`
+        );
+        setMode("two_factor");
+        return;
+      }
+
+      if (res.data.token && res.data.user) {
+        setAuthSession(res.data.token, res.data.user);
+        navigateClientHref(defaultRouteForUser(res.data.user), router);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
-        setError("Unable to reach Laravel API server.");
+        setError("Unable to reach the portal server right now. Please try again.");
       }
     } finally {
       setSubmitting(false);
@@ -159,6 +234,80 @@ export default function LoginPage() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     void doLogin(identifier, password);
+  }
+
+  async function handleVerifyTwoFactor(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: { token: string; user: AuthUser };
+      }>("/auth/login/verify-otp", {
+        method: "POST",
+        body: JSON.stringify({
+          challenge_token: twoFactorToken,
+          otp: twoFactorOtp.trim(),
+          device_name: "pcp-web-pwa",
+        }),
+      });
+      setAuthSession(res.data.token, res.data.user);
+      navigateClientHref(defaultRouteForUser(res.data.user), router);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Two-factor verification failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleSendLoginOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    setLoginOtpInfo(null);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        message: string;
+        data: { masked_email: string; debug_otp: string | null };
+      }>("/auth/login-otp/send", {
+        method: "POST",
+        body: JSON.stringify({ identifier: identifier.trim() }),
+      });
+      const debugNote = res.data?.debug_otp ? ` (Dev OTP: ${res.data.debug_otp})` : "";
+      setLoginOtpInfo(`${res.message}${debugNote}`);
+      setLoginOtpStep("verify");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send sign-in OTP.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleVerifyLoginOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: { token: string; user: AuthUser };
+      }>("/auth/login-otp/verify", {
+        method: "POST",
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          otp: loginOtpCode.trim(),
+          device_name: "pcp-web-pwa",
+        }),
+      });
+      setAuthSession(res.data.token, res.data.user);
+      navigateClientHref(defaultRouteForUser(res.data.user), router);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "OTP sign-in verification failed.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleSendEmailOtp(e: React.FormEvent) {
@@ -184,7 +333,7 @@ export default function LoginPage() {
       setEmailInfo(`${res.message}${debugNote}`);
       setEmailStep("verify");
     } catch (err) {
-      setResetError(err instanceof Error ? err.message : "Failed to send email OTP.");
+      setResetError(err instanceof Error ? err.message : "Failed to send Email OTP.");
     } finally {
       setResetBusy(false);
     }
@@ -269,16 +418,16 @@ export default function LoginPage() {
         lookup.data.firebase
       );
       setPhoneConfirm(confirm);
-      setPhoneInfo(`Firebase SMS OTP sent to ${lookup.data.masked_phone}.`);
+      setPhoneInfo(`Mobile SMS OTP sent to ${lookup.data.masked_phone}.`);
       setPhoneStep("verify");
     } catch (err) {
-      setResetError(err instanceof Error ? err.message : "Failed to start Firebase phone verification.");
+      setResetError(err instanceof Error ? err.message : "Failed to start mobile verification.");
     } finally {
       setResetBusy(false);
     }
   }
 
-  async function handleVerifyFirebasePhoneReset(e: React.FormEvent) {
+  async function handleVerifyPhoneReset(e: React.FormEvent) {
     e.preventDefault();
     if (!phoneConfirm) {
       setResetError("Please request SMS OTP first.");
@@ -296,7 +445,7 @@ export default function LoginPage() {
     setResetError(null);
     try {
       const cred = await phoneConfirm.confirm(phoneOtp.trim());
-      const firebaseIdToken = await cred.user.getIdToken();
+      const idToken = await cred.user.getIdToken();
 
       const res = await apiRequest<{ success: boolean; message: string }>(
         "/auth/forgot-password/firebase-phone-reset",
@@ -304,7 +453,7 @@ export default function LoginPage() {
           method: "POST",
           body: JSON.stringify({
             phone: phoneE164 || phoneInput.trim(),
-            firebase_id_token: firebaseIdToken,
+            firebase_id_token: idToken,
             password: newPassword,
             password_confirmation: confirmPassword,
           }),
@@ -322,7 +471,7 @@ export default function LoginPage() {
       setPhoneStep("lookup");
       setMode("login");
     } catch (err) {
-      setResetError(err instanceof Error ? err.message : "Firebase OTP verification failed.");
+      setResetError(err instanceof Error ? err.message : "SMS OTP verification failed.");
     } finally {
       setResetBusy(false);
     }
@@ -333,35 +482,37 @@ export default function LoginPage() {
       <div id="firebase-recaptcha-box" />
 
       <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl border border-slate-200 overflow-hidden">
-        {/* Compact Mobile Top Header Strip (keeps form immediately above fold on 375x812) */}
+        {/* Compact Mobile Top Header Strip */}
         <div className="md:hidden bg-[#010440] text-white px-4 py-3.5 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#99A637]">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
-              PCP Academic Ops
+          <div className="flex items-center gap-2.5 min-w-0">
+            <PortalCrest size="sm" />
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-[#CCD3D9] leading-tight">
+                PCP Staff Portal
+              </div>
+              <h1 className="text-sm font-semibold text-white truncate">
+                Prince Eduhub · Sikar
+              </h1>
             </div>
-            <h1 className="text-sm font-semibold text-white truncate mt-0.5">
-              Prince Eduhub Portal
-            </h1>
           </div>
-          <span className="px-2 py-0.5 rounded bg-[#3B4FBF]/40 border border-white/15 text-[11px] font-mono text-[#CCD3D9] shrink-0">
-            Sikar
+          <span className="px-2 py-0.5 rounded bg-[#99A637] text-[#010440] text-[10px] font-bold shrink-0">
+            Academic Desk
           </span>
         </div>
 
         {/* Clean Desktop Left Brand Panel */}
         <div className="hidden md:flex md:col-span-5 bg-[#010440] text-white p-8 flex-col justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-[#3B4FBF]/30 border border-[#4B71BF]/40 text-[#CCD3D9] text-xs font-medium">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-[#3B4FBF]/30 border border-[#4B71BF]/40 text-white text-xs font-medium">
               <ShieldCheck className="w-3.5 h-3.5 text-[#99A637]" strokeWidth={1.6} />
               PCP Academic Ops
             </div>
             <h1 className="text-2xl font-semibold mt-6 leading-snug heading-balance">
               Academic Schedule &amp; Operations Portal
             </h1>
-            <p className="text-xs text-[#CCD3D9]/85 mt-3 leading-relaxed">
-              Manage institutional timetables, room arrival tracking, teacher evening DPR reports,
-              and printable performance records in one workspace.
+            <p className="text-xs text-[#CCD3D9]/90 mt-3 leading-relaxed">
+              Track room arrivals, manage institutional timetables, daily DPR reports, and printable
+              performance records in one workspace.
             </p>
             <div className="mt-8 space-y-3 text-xs text-[#CCD3D9]">
               <div className="flex items-center gap-2.5">
@@ -374,29 +525,39 @@ export default function LoginPage() {
               </div>
               <div className="flex items-center gap-2.5">
                 <ClipboardCheck className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
-                <span>Evening Time Table cum DPR &amp; PDF Reports</span>
+                <span>Daily Time Table cum DPR &amp; PDF Reports</span>
               </div>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-white/10 text-xs text-[#CCD3D9]/75 flex items-center justify-between">
+          <div className="pt-6 border-t border-white/15 text-xs text-[#CCD3D9] flex items-center justify-between gap-2">
             <span>Prince Eduhub · Sikar</span>
-            <span className="font-mono text-[#99A637]">Academic Desk</span>
+            <span className="px-2 py-0.5 rounded bg-[#99A637] text-[#010440] text-[10px] font-bold tracking-wide">
+              Academic Desk
+            </span>
           </div>
         </div>
 
         <div className="md:col-span-7 p-5 sm:p-7 lg:p-9">
-          {mode === "login" ? (
+          {mode === "login" && (
             <>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-[#010440]">Sign in to account</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Use Email, Faculty Code, or Registered Mobile (e.g.{" "}
-                    <code className="font-mono text-[#3B4FBF]">rkr@pcp.edu</code> /{" "}
-                    <code className="font-mono text-[#3B4FBF]">RSZ</code>)
-                  </p>
+              <div className="flex items-center gap-3 pb-4 mb-4 border-b border-slate-100">
+                <PortalCrest />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#010440] leading-tight">
+                    PCP Staff Portal
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Prince Eduhub · Sikar · Faculty &amp; Operations
+                  </div>
                 </div>
+              </div>
+
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-[#010440]">Sign in to account</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Sign in with your email, faculty code, or registered mobile number.
+                </p>
               </div>
 
               {loginSuccessMsg && (
@@ -415,7 +576,7 @@ export default function LoginPage() {
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     required
-                    placeholder="rkr@pcp.edu, RSZ, or 98XXXXXXXX"
+                    placeholder="Enter email, faculty code, or 10-digit mobile"
                     className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                   />
                 </div>
@@ -469,14 +630,27 @@ export default function LoginPage() {
                   <LogIn className="w-4 h-4" strokeWidth={1.6} />
                   {submitting ? "Signing in" : "Sign In"}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setLoginOtpInfo(null);
+                    setLoginOtpStep("request");
+                    setLoginOtpCode("");
+                    setMode("otp_login");
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 px-4 bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 text-xs font-semibold rounded-md btn-tactile"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#3B4FBF]" strokeWidth={1.6} />
+                  Sign in with OTP instead
+                </button>
               </form>
 
               {ENABLE_DEMO_LOGIN && (
                 <div className="mt-5 pt-4 border-t border-slate-200/70">
                   <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-xs font-medium text-slate-500">
-                      Quick demo access
-                    </span>
+                    <span className="text-xs font-medium text-slate-500">Quick demo access</span>
                     <span className="text-[11px] font-mono text-slate-400">Local Dev Only</span>
                   </div>
 
@@ -508,7 +682,162 @@ export default function LoginPage() {
                 </div>
               )}
             </>
-          ) : (
+          )}
+
+          {mode === "otp_login" && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg sm:text-xl font-bold text-[#010440] flex items-center gap-2">
+                  <Mail className="w-5 h-5 text-[#3B4FBF]" />
+                  Sign in with Email OTP
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("login");
+                    setError(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back
+                </button>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Receive a 6-digit one-time code on your registered email address to sign in without a password.
+              </p>
+
+              {error && (
+                <div className="mt-4 p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                  {error}
+                </div>
+              )}
+
+              {loginOtpStep === "request" ? (
+                <form onSubmit={handleSendLoginOtp} className="mt-4 space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#010440] mb-1.5">
+                      Email, Faculty Code, or Registered Mobile
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="Enter email, faculty code, or 10-digit mobile"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
+                  >
+                    {submitting ? "Sending OTP..." : "Send Sign-In OTP"}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleVerifyLoginOtp} className="mt-4 space-y-3.5">
+                  {loginOtpInfo && (
+                    <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
+                      {loginOtpInfo}
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs font-semibold text-[#010440] mb-1">
+                      6-Digit Sign-In OTP
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={loginOtpCode}
+                      onChange={(e) => setLoginOtpCode(e.target.value)}
+                      placeholder="6-digit OTP"
+                      className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginOtpStep("request");
+                        setError(null);
+                      }}
+                      className="px-4 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                    >
+                      Resend / Change
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
+                    >
+                      {submitting ? "Verifying..." : "Verify & Sign In"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
+          )}
+
+          {mode === "two_factor" && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg sm:text-xl font-bold text-[#010440] flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#3B4FBF]" />
+                  Two-Factor Verification
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("login");
+                    setTwoFactorToken("");
+                    setError(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back
+                </button>
+              </div>
+              <form onSubmit={handleVerifyTwoFactor} className="mt-4 space-y-3.5">
+                {twoFactorInfo && (
+                  <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
+                    {twoFactorInfo}
+                  </div>
+                )}
+                {error && (
+                  <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                    {error}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-semibold text-[#010440] mb-1">
+                    6-Digit Verification Code
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={twoFactorOtp}
+                    onChange={(e) => setTwoFactorOtp(e.target.value)}
+                    placeholder="Enter 6-digit code"
+                    className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
+                >
+                  {submitting ? "Verifying..." : "Verify & Continue"}
+                </button>
+              </form>
+            </>
+          )}
+
+          {mode === "forgot" && (
             <>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-xl font-bold text-[#010440] flex items-center gap-2">
@@ -528,7 +857,7 @@ export default function LoginPage() {
                 </button>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Reset your password using either Email OTP (Brevo) or Mobile Number (Firebase Phone Auth).
+                Reset your password using either Email OTP or Mobile SMS OTP.
               </p>
 
               {/* Channel Switcher */}
@@ -548,7 +877,7 @@ export default function LoginPage() {
                   }`}
                 >
                   <Mail className="w-3.5 h-3.5" strokeWidth={1.6} />
-                  Via Email (Brevo OTP)
+                  Email OTP
                 </button>
                 <button
                   type="button"
@@ -565,7 +894,7 @@ export default function LoginPage() {
                   }`}
                 >
                   <Phone className="w-3.5 h-3.5" strokeWidth={1.6} />
-                  Via Mobile (Firebase)
+                  Mobile SMS OTP
                 </button>
               </div>
 
@@ -587,7 +916,7 @@ export default function LoginPage() {
                         required
                         value={emailInput}
                         onChange={(e) => setEmailInput(e.target.value)}
-                        placeholder="rkr@pcp.edu or RSZ"
+                        placeholder="Enter registered email or faculty code"
                         className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                       />
                     </div>
@@ -678,7 +1007,7 @@ export default function LoginPage() {
                       required
                       value={phoneInput}
                       onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="10-digit mobile (e.g. 9829012345)"
+                      placeholder="10-digit mobile number"
                       className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
@@ -687,11 +1016,11 @@ export default function LoginPage() {
                     disabled={resetBusy}
                     className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                   >
-                    {resetBusy ? "Verifying Mobile" : "Send Firebase SMS OTP"}
+                    {resetBusy ? "Verifying Mobile" : "Send Mobile SMS OTP"}
                   </button>
                 </form>
               ) : (
-                <form onSubmit={handleVerifyFirebasePhoneReset} className="mt-4 space-y-3.5">
+                <form onSubmit={handleVerifyPhoneReset} className="mt-4 space-y-3.5">
                   {phoneInfo && (
                     <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
                       {phoneInfo}
@@ -699,7 +1028,7 @@ export default function LoginPage() {
                   )}
                   <div>
                     <label className="block text-xs font-semibold text-[#010440] mb-1">
-                      Firebase SMS OTP Code
+                      Mobile SMS OTP Code
                     </label>
                     <input
                       type="text"
@@ -755,7 +1084,7 @@ export default function LoginPage() {
                       disabled={resetBusy}
                       className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                     >
-                      {resetBusy ? "Verifying" : "Verify Phone & Reset Password"}
+                      {resetBusy ? "Verifying" : "Verify & Reset Password"}
                     </button>
                   </div>
                 </form>
@@ -763,7 +1092,7 @@ export default function LoginPage() {
             </>
           )}
 
-          <div className="pt-3 border-t border-slate-200/70 text-[11px] text-slate-500 text-center space-y-1.5">
+          <div className="mt-5 pt-3 border-t border-slate-200/70 text-[11px] text-slate-500 text-center space-y-1.5">
             <div>Member Access Only — accounts must be added &amp; activated by Super Admin.</div>
             <div className="flex items-center justify-center gap-3 text-[11px] font-medium">
               <Link href="/privacy-policy" className="text-[#3B4FBF] hover:underline">

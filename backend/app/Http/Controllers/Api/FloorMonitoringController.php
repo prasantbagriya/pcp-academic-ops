@@ -14,6 +14,7 @@ use App\Models\AuditTrail;
 use App\Models\Building;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\FloorCoverageOverride;
 use App\Models\FloorInchargeWarning;
 use App\Models\FloorMissedEscalation;
 use App\Models\MonitoringLog;
@@ -21,6 +22,7 @@ use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\User;
 use App\Services\ClashDetectionService;
+use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DualNotificationService;
 use App\Services\FloorAccountabilityReportService;
 use App\Services\PunctualityGovernanceService;
@@ -31,6 +33,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class FloorMonitoringController extends Controller
 {
@@ -90,6 +93,16 @@ final class FloorMonitoringController extends Controller
             ? trim($user->assigned_floor)
             : null;
 
+        $coverageOverrides = ($isFloorViewer && Schema::hasTable('floor_coverage_overrides'))
+            ? DateFilter::eq(
+                FloorCoverageOverride::query()
+                    ->with(['building:id,code,name', 'originalFloorUser:id,name'])
+                    ->where('replacement_floor_user_id', $user->id),
+                'coverage_date',
+                $date,
+            )->get()
+            : collect();
+
         $effectiveBuildingId = $lockedBuildingId ?? $requestedBuildingId;
         $effectiveFloorLabel = $lockedFloorLabel
             ?? ($requestedFloor !== '' && strtoupper($requestedFloor) !== 'ALL' ? $requestedFloor : null);
@@ -106,33 +119,63 @@ final class FloorMonitoringController extends Controller
             ])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
-            ->where('task_type', '!=', 'LUNCH_BREAK')
+            ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
             ->orderBy('start_time');
         DateFilter::eq($baseQuery, 'schedule_date', $date);
 
-        if ($campusId !== null) {
-            $baseQuery->where('campus_id', $campusId);
-        }
+        if ($coverageOverrides->isNotEmpty()) {
+            $baseQuery->where(function ($sq) use ($campusId, $effectiveBuildingId, $coverageOverrides): void {
+                $sq->where(function ($ownQ) use ($campusId, $effectiveBuildingId): void {
+                    if ($campusId !== null) {
+                        $ownQ->where('campus_id', $campusId);
+                    }
+                    if ($effectiveBuildingId !== null && $effectiveBuildingId > 0) {
+                        $ownQ->where('building_id', $effectiveBuildingId);
+                    }
+                });
+                $sq->orWhereIn('building_id', $coverageOverrides->pluck('building_id')->unique()->values()->all());
+            });
+        } else {
+            if ($campusId !== null) {
+                $baseQuery->where('campus_id', $campusId);
+            }
 
-        if ($allowedBuildingIds !== null) {
-            $baseQuery->whereIn('building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
-        }
+            if ($allowedBuildingIds !== null) {
+                $baseQuery->whereIn('building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
+            }
 
-        if ($effectiveBuildingId !== null && $effectiveBuildingId > 0) {
-            $baseQuery->where('building_id', $effectiveBuildingId);
+            if ($effectiveBuildingId !== null && $effectiveBuildingId > 0) {
+                $baseQuery->where('building_id', $effectiveBuildingId);
+            }
         }
 
         $isFutureHiddenForViewer = ($isFloorViewer || $isBuildingViewer) && $date > $todayIst;
         $allScopedTasks = $isFutureHiddenForViewer
             ? collect()
-            : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($effectiveFloorLabel): bool {
-                if ($effectiveFloorLabel === null) {
+            : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($effectiveFloorLabel, $campusId, $effectiveBuildingId, $coverageOverrides): bool {
+                $resolvedFloor = trim((string) ($t->room?->floor_label
+                    ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label']));
+
+                if ($coverageOverrides->isEmpty()) {
+                    return $effectiveFloorLabel === null || strcasecmp($resolvedFloor, $effectiveFloorLabel) === 0;
+                }
+
+                $matchesOwn = ($campusId === null || (int) $t->campus_id === (int) $campusId)
+                    && ($effectiveBuildingId === null || $effectiveBuildingId <= 0 || (int) $t->building_id === (int) $effectiveBuildingId)
+                    && ($effectiveFloorLabel === null || strcasecmp($resolvedFloor, $effectiveFloorLabel) === 0);
+
+                if ($matchesOwn) {
                     return true;
                 }
-                $resolvedFloor = $t->room?->floor_label
-                    ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label'];
 
-                return strcasecmp(trim((string) $resolvedFloor), $effectiveFloorLabel) === 0;
+                return $coverageOverrides->contains(function (FloorCoverageOverride $ov) use ($t, $resolvedFloor): bool {
+                    if ((int) $ov->building_id !== (int) $t->building_id) {
+                        return false;
+                    }
+                    $ovFloor = trim((string) $ov->floor_label);
+
+                    return $ovFloor === '' || strcasecmp($ovFloor, 'ALL') === 0 || strcasecmp($ovFloor, $resolvedFloor) === 0;
+                });
             })->values();
         $nowHis = $nowIst->format('H:i:s');
         $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
@@ -329,6 +372,13 @@ final class FloorMonitoringController extends Controller
                     'is_floor_incharge' => $isFloorViewer,
                     'can_fix_missed_slots' => $user->isAdminHead() || $isBuildingViewer,
                     'assigned_buildings' => $isBuildingViewer ? $buildings->values() : [],
+                    'covered_scopes' => $coverageOverrides->map(fn (FloorCoverageOverride $ov): array => [
+                        'id' => $ov->id,
+                        'building_id' => $ov->building_id,
+                        'building_code' => $ov->building?->code,
+                        'floor_label' => $ov->floor_label,
+                        'covering_for_name' => $ov->originalFloorUser?->name,
+                    ])->values()->all(),
                 ],
                 'buildings' => $buildings,
                 'floor_options' => $floorOptions,
@@ -377,7 +427,7 @@ final class FloorMonitoringController extends Controller
                         'task_type' => $t->task_type,
                         'start_time' => substr((string) $t->start_time, 0, 5),
                         'end_time' => substr((string) $t->end_time, 0, 5),
-                        'duration_minutes' => $t->duration_minutes,
+                        'duration_minutes' => CrossWingBreakAnalysisService::taskDurationMinutes($t),
                         'can_log_now' => $canFloorLog,
                         'can_floor_log' => $canFloorLog,
                         'can_floor_escalate' => $canFloorEscalate,
@@ -498,7 +548,7 @@ final class FloorMonitoringController extends Controller
         }
 
         $task->loadMissing(['building', 'room', 'monitoringLog']);
-        if ($task->status === ScheduleStatus::CANCELLED || $task->task_type === 'LUNCH_BREAK') {
+        if ($task->status === ScheduleStatus::CANCELLED || CrossWingBreakAnalysisService::isBreakSlot($task->task_type)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Cannot mark waiting state on a cancelled or lunch break slot.',
@@ -632,7 +682,7 @@ final class FloorMonitoringController extends Controller
                 ->with(['building', 'room', 'monitoringLog'])
                 ->where('campus_id', $task->campus_id)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                ->where('task_type', '!=', 'LUNCH_BREAK')
+                ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
                 ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
                 ->orderBy('start_time');
             $dayFloorTasks = DateFilter::eq($dayFloorQuery, 'schedule_date', $taskDate)->get();
@@ -836,7 +886,7 @@ final class FloorMonitoringController extends Controller
             }
 
             if ($status === MonitoringStatus::HELD && $outTime === null) {
-                $creditMinutes = $user->isAdminHead() ? $task->duration_minutes : 0;
+                $creditMinutes = $user->isAdminHead() ? CrossWingBreakAnalysisService::taskDurationMinutes($task) : 0;
             } elseif ($effectiveCreditStartHis !== null && $outTime !== null) {
                 if ($outTime <= $effectiveCreditStartHis) {
                     return response()->json([
@@ -846,7 +896,7 @@ final class FloorMonitoringController extends Controller
                 }
                 $creditMinutes = $this->clashService->toMinutes($outTime) - $this->clashService->toMinutes($effectiveCreditStartHis);
             } else {
-                $creditMinutes = $task->duration_minutes;
+                $creditMinutes = CrossWingBreakAnalysisService::taskDurationMinutes($task);
             }
         }
 
@@ -1485,7 +1535,7 @@ final class FloorMonitoringController extends Controller
             ->when($task->building_id !== null, fn ($q) => $q->where('building_id', $task->building_id))
             ->where('id', '!=', $task->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->where('task_type', '!=', 'LUNCH_BREAK')
+            ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
             ->where('start_time', '>=', $task->end_time)
             ->orderBy('start_time');
         $laterTasks = DateFilter::eq($laterQuery, 'schedule_date', $taskDate)
@@ -1525,6 +1575,25 @@ final class FloorMonitoringController extends Controller
                     'success' => false,
                     'message' => 'Forbidden: Building Incharge can monitor only their assigned building(s).',
                 ], 403);
+            }
+        }
+        if ($user->isFloorIncharge() && Schema::hasTable('floor_coverage_overrides')) {
+            $taskFloorLabel = trim((string) ($task->room?->floor_label
+                ?? RoomFloorResolver::resolve($task->building?->code, $task->room?->room_no)['floor_label']));
+            $hasCoverage = DateFilter::eq(
+                FloorCoverageOverride::query()
+                    ->where('replacement_floor_user_id', $user->id)
+                    ->where('building_id', $task->building_id),
+                'coverage_date',
+                $task->schedule_date->toDateString(),
+            )->get()->contains(function (FloorCoverageOverride $ov) use ($taskFloorLabel): bool {
+                $ovFloor = trim((string) $ov->floor_label);
+
+                return $ovFloor === '' || strcasecmp($ovFloor, 'ALL') === 0 || strcasecmp($ovFloor, $taskFloorLabel) === 0;
+            });
+
+            if ($hasCoverage) {
+                return null;
             }
         }
         if ($user->isFloorIncharge() && $user->campus_id !== $task->campus_id) {

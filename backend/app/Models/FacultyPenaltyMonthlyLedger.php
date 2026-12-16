@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+final class FacultyPenaltyMonthlyLedger extends Model
+{
+    protected $fillable = [
+        'faculty_id',
+        'billing_month',
+        'opening_carry_forward_points',
+        'month_fault_points',
+        'gross_points',
+        'points_per_half_cl',
+        'half_cl_units',
+        'cl_deducted',
+        'closing_carry_forward_points',
+        'cc_accounts',
+        'notice_sent_at',
+        'generated_by_user_id',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'opening_carry_forward_points' => 'integer',
+            'month_fault_points' => 'integer',
+            'gross_points' => 'integer',
+            'points_per_half_cl' => 'integer',
+            'half_cl_units' => 'integer',
+            'cl_deducted' => 'float',
+            'closing_carry_forward_points' => 'integer',
+            'cc_accounts' => 'boolean',
+            'notice_sent_at' => 'datetime',
+        ];
+    }
+
+    public function faculty(): BelongsTo
+    {
+        return $this->belongsTo(Faculty::class);
+    }
+
+    public function generatedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'generated_by_user_id');
+    }
+}

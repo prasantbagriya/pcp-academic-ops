@@ -63,13 +63,13 @@ final class ClashDetectionService
         $roomClashes = [];
         $batchClashes = [];
 
-        $skipFacClash = in_array($taskCode, ['LUNCH_BREAK', 'SELF_REPORTING'], true);
+        $skipFacClash = in_array($taskCode, ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING'], true);
 
         if ($facultyId !== null && ! $skipFacClash) {
             $facQuery = FacultyDprTask::query()
                 ->with(['campus', 'building', 'room', 'monitoringLog'])
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-                ->whereNotIn('task_type', ['LUNCH_BREAK', 'SELF_REPORTING'])
+                ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING'])
                 ->where('start_time', '<', $endHis)
                 ->where('end_time', '>', $startHis)
                 ->where(function ($q) use ($facultyId): void {
@@ -300,11 +300,18 @@ final class ClashDetectionService
             }
         }
 
+        $roomBreakWarnings = [];
+        if ($roomId !== null && $roomId > 0 && $this->taskOccupiesRoom($taskCode)) {
+            $roomBreakWarnings = app(RoomBreakSlotService::class)
+                ->overlappingBreaksForRoom($roomId, $scheduleDate, $startHis, $endHis);
+        }
+
         return [
             'has_clash' => $facultyClashes !== [] || $roomClashes !== [] || $batchClashes !== [],
             'faculty_clashes' => $facultyClashes,
             'room_clashes' => $roomClashes,
             'batch_clashes' => $batchClashes,
+            'room_break_warnings' => $roomBreakWarnings,
         ];
     }
 
@@ -669,7 +676,7 @@ final class ClashDetectionService
 
         foreach ($items as $it) {
             $type = TaskTypeOption::normalizeCode($it['task_type'] ?? null);
-            if ($it['faculty_id'] !== null && ! in_array($type, ['LUNCH_BREAK', 'SELF_REPORTING'], true)) {
+            if ($it['faculty_id'] !== null && ! in_array($type, ['LUNCH_BREAK', 'ROOM_BREAK', 'SELF_REPORTING'], true)) {
                 $facGroups[$it['faculty_id']][] = $it;
             }
             $roomOccupyCache[$type] ??= $this->taskOccupiesRoom($type);

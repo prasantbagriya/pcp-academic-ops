@@ -15,6 +15,7 @@ use App\Models\MonitoringLog;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
 use App\Services\ClashDetectionService;
+use App\Services\CrossWingBreakAnalysisService;
 use App\Services\PunctualityGovernanceService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherNoticeDispatchService;
@@ -217,7 +218,9 @@ final class ResolutionAndNoticeController extends Controller
                     } elseif ($finalIn !== null && $finalOut !== null && $finalOut > $finalIn) {
                         $resolvedCreditMins = $this->clashService->toMinutes($finalOut) - $this->clashService->toMinutes($finalIn);
                     } else {
-                        $resolvedCreditMins = $task?->duration_minutes ?? ($log?->credit_minutes ?? 0);
+                        $resolvedCreditMins = $task !== null
+                            ? CrossWingBreakAnalysisService::taskDurationMinutes($task)
+                            : ($log?->credit_minutes ?? 0);
                     }
                 }
 

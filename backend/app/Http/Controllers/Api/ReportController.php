@@ -196,7 +196,27 @@ final class ReportController extends Controller
             'yearly' => $tables['yearly_summary'],
             'subject_summary', 'subjects' => $tables['subject_summary'] ?? [],
             'batch_summary', 'batches' => $tables['batch_summary'] ?? [],
-            'room_utilization', 'rooms' => $tables['room_utilization'] ?? [],
+            'room_utilization', 'rooms' => array_map(
+                static fn (array $r): array => [
+                    'campus_code' => $r['campus_code'],
+                    'building_code' => $r['building_code'],
+                    'floor_label' => $r['floor_label'],
+                    'room_no' => $r['room_no'],
+                    'configured_breaks' => $r['configured_breaks'] ?? '—',
+                    'break_minutes_per_day' => $r['break_minutes_per_day'] ?? 0,
+                    'break_overlap_count' => $r['break_overlap_count'] ?? 0,
+                    'faculty_count' => $r['faculty_count'],
+                    'tasks_count' => $r['tasks_count'],
+                    'held_count' => $r['held_count'],
+                    'not_held_count' => $r['not_held_count'],
+                    'substitute_count' => $r['substitute_count'],
+                    'scheduled_minutes' => $r['scheduled_minutes'],
+                    'credited_minutes' => $r['credited_minutes'],
+                    'utilization_pct' => $r['utilization_pct'],
+                ],
+                $tables['room_utilization'] ?? []
+            ),
+            'room_breaks', 'room_break_report' => $this->flattenRoomBreaksForCsv($tables['room_breaks_report'] ?? []),
             'punctuality_proxy', 'punctuality' => $tables['punctuality_proxy'] ?? [],
             'wing_breaks', 'wing_break_analysis' => array_map(
                 static fn (array $r): array => [
@@ -381,6 +401,41 @@ final class ReportController extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $roomBreaksReport
+     * @return list<array<string, mixed>>
+     */
+    private function flattenRoomBreaksForCsv(array $roomBreaksReport): array
+    {
+        $rows = [];
+        foreach ($roomBreaksReport['rooms'] ?? [] as $room) {
+            $breaksText = implode(' | ', array_map(
+                static fn (array $b): string => "{$b['label']} ({$b['window']}, {$b['duration_minutes']}m, {$b['scope']})",
+                $room['break_slots'] ?? [],
+            ));
+            $rows[] = [
+                'campus_code' => $room['campus_code'] ?? '—',
+                'building_code' => $room['building_code'] ?? '—',
+                'floor_label' => $room['floor_label'] ?? '—',
+                'room_no' => $room['room_no'] ?? '—',
+                'room_type' => $room['room_type'] ?? '—',
+                'break_slots_count' => $room['break_slots_count'] ?? 0,
+                'break_minutes_per_day' => $room['break_minutes_per_day'] ?? 0,
+                'break_windows' => $breaksText !== '' ? $breaksText : 'None',
+                'tasks_count' => $room['tasks_count'] ?? 0,
+                'held_count' => $room['held_count'] ?? 0,
+                'not_held_count' => $room['not_held_count'] ?? 0,
+                'late_count' => $room['late_count'] ?? 0,
+                'break_overlap_count' => $room['break_overlap_count'] ?? 0,
+                'scheduled_minutes' => $room['scheduled_minutes'] ?? 0,
+                'credited_minutes' => $room['credited_minutes'] ?? 0,
+                'utilization_pct' => $room['utilization_pct'] ?? 0,
+            ];
+        }
+
+        return $rows;
     }
 
     private function isPureOversightUser(User $user): bool

@@ -312,6 +312,7 @@ export async function downloadReportCsv(
     | "subject_summary"
     | "batch_summary"
     | "room_utilization"
+    | "room_breaks"
     | "punctuality_proxy"
     | "wing_breaks"
     | "late_flags"
