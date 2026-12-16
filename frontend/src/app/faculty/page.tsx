@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Building2,
+  Cake,
   CalendarOff,
   Clock,
   Download,
@@ -63,7 +64,7 @@ export default function FacultyDprPage() {
   const { user, loading } = useAuthGuard({ permissions: ["faculty_dpr"] });
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [search, setSearch] = useState("");
-  const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL">("ALL");
+  const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL" | "BIRTHDAY">("ALL");
   const [selectedFacultyId, setSelectedFacultyId] = useState<number>(0);
   const [date, setDate] = useState(() => getTodayIstYmd());
   const [dpr, setDpr] = useState<FacultyDprResponse | null>(null);
@@ -112,11 +113,17 @@ export default function FacultyDprPage() {
       });
   }, [user]);
 
+  const birthdayCount = useMemo(
+    () => (meta?.faculty || []).filter((f) => Boolean(f.is_birthday_today)).length,
+    [meta]
+  );
+
   const filteredFaculty = useMemo(() => {
     if (!meta) return [];
     const q = search.trim().toLowerCase();
     return meta.faculty.filter((f) => {
       if (dirFilter === "MULTI" && (f.campuses?.length || 0) <= 1) return false;
+      if (dirFilter === "BIRTHDAY" && !f.is_birthday_today) return false;
       if (
         dirFilter === "SPECIAL" &&
         f.monitoring_enabled &&
@@ -318,18 +325,24 @@ export default function FacultyDprPage() {
             {[
               { id: "ALL", label: `All (${meta?.faculty.length || 0})` },
               { id: "MULTI", label: "Multi-Campus" },
+              { id: "BIRTHDAY", label: `Birthdays (${birthdayCount})` },
               { id: "SPECIAL", label: "HOD / Board / Custom" },
             ].map((chip) => (
               <button
                 key={chip.id}
                 type="button"
                 onClick={() => setDirFilter(chip.id as typeof dirFilter)}
-                className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold border btn-tactile ${
                   dirFilter === chip.id
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                    : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
+                    ? chip.id === "BIRTHDAY"
+                      ? "bg-[#99A637] text-[#010440] border-[#99A637]"
+                      : "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                    : chip.id === "BIRTHDAY" && birthdayCount > 0
+                      ? "bg-[#99A637]/15 text-[#010440] border-[#99A637]/60 hover:border-[#99A637]"
+                      : "bg-white text-slate-600 border-slate-200 hover:border-[#3B4FBF]/45"
                 }`}
               >
+                {chip.id === "BIRTHDAY" && <Cake className="w-3 h-3 shrink-0" />}
                 {chip.label}
               </button>
             ))}
@@ -352,6 +365,19 @@ export default function FacultyDprPage() {
                       {f.faculty_code} {f.emp_code ? `· ${f.emp_code}` : ""}
                     </span>
                     <div className="flex items-center gap-1">
+                      {f.is_birthday_today && (
+                        <span
+                          title="Birthday Today!"
+                          className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                            active
+                              ? "bg-[#99A637] text-[#010440]"
+                              : "bg-[#99A637]/20 text-[#010440] border border-[#99A637]/60"
+                          }`}
+                        >
+                          <Cake className="w-2.5 h-2.5" />
+                          B&apos;day
+                        </span>
+                      )}
                       {f.is_active === false && (
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
@@ -435,6 +461,14 @@ export default function FacultyDprPage() {
                       {!dpr.faculty.monitoring_enabled && (
                         <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#CCD3D9]/40 text-[#010440] font-semibold">
                           Board-Batch / Part-Time
+                        </span>
+                      )}
+                      {(dpr.faculty.is_birthday_today || dpr.faculty.is_birthday_on_date) && (
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#010440] font-bold">
+                          <Cake className="w-3.5 h-3.5" />
+                          {dpr.faculty.is_birthday_today
+                            ? `Birthday Today (${dpr.faculty.birth_day_label || "Today"})`
+                            : `Birthday on ${dpr.faculty.birth_day_label || date}`}
                         </span>
                       )}
                     </div>

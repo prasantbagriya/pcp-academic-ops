@@ -989,19 +989,28 @@ final class LeaveAndCoverageService
                 ->filter(fn (User $bi): bool => in_array((int) $item['building_id'], $bi->assignedBuildingIds(), true));
 
             foreach ($biUsers as $bi) {
-                FloorInchargeWarning::query()->firstOrCreate(
-                    [
-                        'floor_user_id' => $bi->id,
-                        'building_id' => (int) $item['building_id'],
-                        'warning_date' => $date,
-                        'category' => 'UNCOVERED_FLOOR',
-                    ],
-                    [
-                        'issued_by_user_id' => $actor->id,
-                        'week_start_date' => Carbon::parse($date, 'Asia/Kolkata')->startOfWeek(Carbon::MONDAY)->toDateString(),
-                        'reason' => "Floor Incharge {$item['floor_user_name']} is on leave without a mandatory replacement assigned for {$item['building_code']} ({$item['assigned_floor']}).",
-                    ],
-                );
+                $existing = DateFilter::eq(
+                    FloorInchargeWarning::query()
+                        ->where('floor_user_id', $bi->id)
+                        ->where('building_id', (int) $item['building_id'])
+                        ->where('category', 'UNCOVERED_FLOOR'),
+                    'warning_date',
+                    $date,
+                )->first();
+
+                if ($existing !== null) {
+                    continue;
+                }
+
+                FloorInchargeWarning::query()->create([
+                    'floor_user_id' => $bi->id,
+                    'building_id' => (int) $item['building_id'],
+                    'warning_date' => $date,
+                    'category' => 'UNCOVERED_FLOOR',
+                    'issued_by_user_id' => $actor->id,
+                    'week_start_date' => Carbon::parse($date, 'Asia/Kolkata')->startOfWeek(Carbon::MONDAY)->toDateString(),
+                    'reason' => "Floor Incharge {$item['floor_user_name']} is on approved leave without a mandatory replacement assigned for {$item['building_code']} ({$item['assigned_floor']}).",
+                ]);
 
                 $this->notificationService->notifyChange(
                     faculty: null,
@@ -1010,10 +1019,10 @@ final class LeaveAndCoverageService
                     eventType: 'UNCOVERED_FLOOR_ALERT',
                     eventLabel: 'Mandatory Floor Replacement Missing',
                     title: "Action Required: Assign Replacement for {$item['building_code']} ({$item['assigned_floor']})",
-                    reason: "{$item['floor_user_name']} is on approved leave on {$date}. Assign a replacement Floor Incharge immediately.",
+                    reason: "{$item['floor_user_name']} is on approved leave on {$date}. Assign a replacement Floor Incharge immediately (recorded in Building Oversight Report).",
                     changes: [],
                     actor: $actor,
-                    targetUrl: '/governance',
+                    targetUrl: '/floor?tab=coverage&date='.$date,
                 );
                 $flagged++;
             }
@@ -1030,19 +1039,44 @@ final class LeaveAndCoverageService
         if ($leave->status === 'PENDING') {
             $targetName = $leave->faculty?->name ?? $leave->user?->name ?? 'Staff';
             $wingId = $leave->faculty?->home_campus_id ?? $leave->user?->campus_id;
+            $isFloorRequest = $leave->user !== null && $leave->user->role === UserRole::FLOOR_INCHARGE;
+            $floorBuildingId = $isFloorRequest ? $leave->user->assigned_building_id : null;
+
             $reviewers = User::query()
+                ->with('assignedBuildings:id')
                 ->where('is_active', true)
                 ->where('id', '!=', $actor->id)
                 ->where(function ($q) use ($wingId): void {
                     $q->where('role', UserRole::ADMIN_HEAD->value)
                         ->orWhere('is_super_admin', true)
+                        ->orWhere('role', UserRole::BUILDING_INCHARGE->value)
                         ->when($wingId !== null, fn ($sq) => $sq->orWhere(function ($wq) use ($wingId): void {
                             $wq->where('campus_id', $wingId)
-                                ->whereIn('role', [UserRole::SCHEDULER->value, UserRole::BUILDING_INCHARGE->value]);
+                                ->where('role', UserRole::SCHEDULER->value);
                         }));
                 })
-                ->limit(8)
-                ->get();
+                ->get()
+                ->filter(function (User $rev) use ($isFloorRequest, $floorBuildingId, $wingId): bool {
+                    if ($rev->isSuperAdmin() || $rev->role === UserRole::ADMIN_HEAD) {
+                        return true;
+                    }
+                    if ($rev->role === UserRole::BUILDING_INCHARGE) {
+                        if ($isFloorRequest && $floorBuildingId !== null) {
+                            return in_array((int) $floorBuildingId, $rev->assignedBuildingIds(), true);
+                        }
+
+                        return $wingId !== null && (int) $rev->campus_id === (int) $wingId;
+                    }
+
+                    // Schedulers review teacher/wing leaves, not unrelated building floor leaves when BI handles them.
+                    return ! $isFloorRequest;
+                })
+                ->take(10)
+                ->values();
+
+            $targetUrl = $isFloorRequest
+                ? '/floor?tab=coverage&date='.$dateStr
+                : '/governance?tab=leaves&date='.$dateStr;
 
             foreach ($reviewers as $rev) {
                 $this->notificationService->notifyChange(
@@ -1050,12 +1084,16 @@ final class LeaveAndCoverageService
                     targetUser: $rev,
                     scheduleDate: $dateStr,
                     eventType: 'LEAVE_REQUESTED',
-                    eventLabel: 'Leave Approval Pending',
-                    title: "Leave Request: {$targetName} ({$dateStr})",
-                    reason: "{$targetName} requested {$leave->leave_type} leave ({$leave->scopeLabel()}).",
+                    eventLabel: $isFloorRequest ? 'Floor Leave — Assign Cover' : 'Leave Approval Pending',
+                    title: $isFloorRequest
+                        ? "Floor Leave Request: {$targetName} ({$dateStr})"
+                        : "Leave Request: {$targetName} ({$dateStr})",
+                    reason: $isFloorRequest
+                        ? "{$targetName} requested {$leave->leave_type} leave ({$leave->scopeLabel()}). Approve & assign a replacement Floor Incharge on Floor Queue."
+                        : "{$targetName} requested {$leave->leave_type} leave ({$leave->scopeLabel()}).",
                     changes: [['field' => 'Date & Type', 'old' => '—', 'new' => "{$dateStr} · {$leave->leave_type}"]],
                     actor: $actor,
-                    targetUrl: '/governance?tab=leaves&date='.$dateStr,
+                    targetUrl: $targetUrl,
                 );
             }
 
@@ -1064,6 +1102,39 @@ final class LeaveAndCoverageService
 
         if ($leave->status !== 'APPROVED') {
             return;
+        }
+
+        // Notify assigned Building Incharge immediately when a Floor Incharge leave is APPROVED so replacement is assigned on time.
+        if ($leave->user !== null && $leave->user->role === UserRole::FLOOR_INCHARGE) {
+            $buildingId = $leave->user->assigned_building_id;
+            $hasOverride = Schema::hasTable('floor_coverage_overrides')
+                && DateFilter::eq(
+                    FloorCoverageOverride::query()->where('original_floor_user_id', $leave->user->id),
+                    'coverage_date',
+                    $dateStr,
+                )->exists();
+            if (! $hasOverride && $buildingId !== null) {
+                $biUsers = User::query()
+                    ->with('assignedBuildings:id')
+                    ->where('role', UserRole::BUILDING_INCHARGE->value)
+                    ->where('is_active', true)
+                    ->get()
+                    ->filter(fn (User $bi): bool => in_array((int) $buildingId, $bi->assignedBuildingIds(), true));
+                foreach ($biUsers as $bi) {
+                    $this->notificationService->notifyChange(
+                        faculty: null,
+                        targetUser: $bi,
+                        scheduleDate: $dateStr,
+                        eventType: 'FLOOR_REPLACEMENT_NEEDED',
+                        eventLabel: 'Assign Floor Replacement',
+                        title: "Action: {$leave->user->name} On Leave ({$dateStr})",
+                        reason: "Approved {$leave->leave_type} leave. Assign a replacement Floor Incharge immediately to avoid an Uncovered Floor fault in your Building Report.",
+                        changes: [['field' => 'Replacement Status', 'old' => 'PENDING', 'new' => 'REQUIRED']],
+                        actor: $actor,
+                        targetUrl: '/floor?tab=coverage&date='.$dateStr,
+                    );
+                }
+            }
         }
 
         if ($leave->faculty_id !== null) {

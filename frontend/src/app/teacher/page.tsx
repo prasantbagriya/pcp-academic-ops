@@ -950,6 +950,9 @@ export default function TeacherPortalPage() {
           badges={[
             { label: activeCampusCode, accent: "olive" },
             ...(activeFacultyCode ? [{ label: activeFacultyCode, accent: "cobalt" as const }] : []),
+            ...(user.is_birthday_today && (schedule?.is_teacher_owner || !canPreviewFaculty)
+              ? [{ label: "Happy Birthday!", accent: "olive" as const }]
+              : []),
             {
               label: isViewingToday
                 ? "Today"

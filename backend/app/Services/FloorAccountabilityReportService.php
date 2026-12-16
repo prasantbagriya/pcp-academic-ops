@@ -335,6 +335,10 @@ final class FloorAccountabilityReportService
                 ? collect()
                 : $periodTasks->filter(fn (FacultyDprTask $t): bool => in_array((int) $t->building_id, $biBuildingIds, true))->values();
             $biWarningsIssued = $allScopedWarnings->where('issued_by_user_id', $bi->id)->count();
+            $biUncoveredFaults = $allScopedWarnings
+                ->where('floor_user_id', $bi->id)
+                ->where('category', 'UNCOVERED_FLOOR')
+                ->count();
             $biBuildingsWarnings = $biBuildingIds === []
                 ? 0
                 : $allScopedWarnings->whereIn('building_id', $biBuildingIds)->count();
@@ -358,6 +362,7 @@ final class FloorAccountabilityReportService
                 ])->values()->all(),
                 'floor_incharges_count' => $coveredFloorInchargesCount,
                 'warnings_received_count' => $biBuildingsWarnings,
+                'uncovered_floor_faults_count' => $biUncoveredFaults,
                 'kpis' => $res['kpis'],
             ];
         })->values()->all();

@@ -47,6 +47,7 @@ import {
 } from "@/lib/firebaseClient";
 import { dismissRuntimeBug } from "@/support-desk/bugBus";
 import { defaultRouteForUser, userHasPermission } from "@/lib/useAuthGuard";
+import { BirthdayWishOverlay } from "@/components/BirthdayWishOverlay";
 import { NotificationFeedList } from "@/components/NotificationFeedList";
 import { ForcePasswordChangeModal } from "@/components/ForcePasswordChangeModal";
 import type { AuthUser, BootstrapData, NotificationLogItem } from "@/lib/types";
@@ -1276,6 +1277,7 @@ export function AppShell({
         </div>
       )}
       <ForcePasswordChangeModal user={user} />
+      <BirthdayWishOverlay user={user} />
     </div>
   );
 }

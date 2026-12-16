@@ -163,3 +163,56 @@ textarea:focus-visible {
     display: table-header-group;
   }
 }
+
+@keyframes birthdayBubbleRise {
+  0% {
+    transform: translateY(18vh) scale(0.7);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.92;
+  }
+  82% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-92vh) scale(1.12);
+    opacity: 0;
+  }
+}
+
+@keyframes birthdayCardFade {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.birthday-bubble {
+  animation: birthdayBubbleRise 3s ease-out forwards;
+}
+
+.birthday-wish-card {
+  animation: birthdayCardFade 3s ease-in-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .birthday-bubble {
+    display: none;
+  }
+  .birthday-wish-card {
+    animation: none;
+  }
+}

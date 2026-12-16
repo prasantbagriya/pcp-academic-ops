@@ -1631,14 +1631,60 @@ final class GovernanceController extends Controller
             ));
         }
 
+        $allowedBuildingCampusIds = $isBuildingViewer && $allowedBuildingIds !== []
+            ? Building::query()->whereIn('id', $allowedBuildingIds)->pluck('campus_id')->unique()->values()->all()
+            : [];
+
         $floorUsers = User::query()
             ->with(['campus:id,code', 'assignedBuilding:id,code'])
             ->where('role', UserRole::FLOOR_INCHARGE->value)
             ->where('is_active', true)
             ->when($wingCampusId !== null && ! $isBuildingViewer, fn ($q) => $q->where('campus_id', $wingCampusId))
-            ->when($isBuildingViewer, fn ($q) => $q->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]))
+            ->when($isBuildingViewer, function ($q) use ($allowedBuildingIds, $allowedBuildingCampusIds): void {
+                // Allow same-building first and same-wing peers (strictly wing-isolated) so a single-FI building still has backup options.
+                $q->where(function ($sq) use ($allowedBuildingIds, $allowedBuildingCampusIds): void {
+                    $sq->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
+                    if ($allowedBuildingCampusIds !== []) {
+                        $sq->orWhereIn('campus_id', $allowedBuildingCampusIds);
+                    }
+                });
+            })
             ->orderBy('name')
             ->get(['id', 'name', 'campus_id', 'assigned_building_id', 'assigned_floor']);
+
+        $pendingFloorLeaves = Schema::hasTable('faculty_leaves')
+            ? DateFilter::eq(
+                FacultyLeave::query()
+                    ->with(['user.campus:id,code', 'user.assignedBuilding:id,code'])
+                    ->where('status', 'PENDING')
+                    ->whereNotNull('user_id')
+                    ->whereHas('user', function ($q) use ($wingCampusId, $isBuildingViewer, $allowedBuildingIds): void {
+                        $q->where('role', UserRole::FLOOR_INCHARGE->value);
+                        if ($isBuildingViewer) {
+                            $q->whereIn('assigned_building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
+                        } elseif ($wingCampusId !== null) {
+                            $q->where('campus_id', $wingCampusId);
+                        }
+                    }),
+                'leave_date',
+                $date,
+            )->orderBy('id')->get()->map(static fn (FacultyLeave $lv): array => [
+                'id' => $lv->id,
+                'leave_date' => $lv->leave_date->toDateString(),
+                'leave_type' => $lv->leave_type,
+                'leave_scope' => $lv->leave_scope,
+                'scope_label' => $lv->scopeLabel(),
+                'start_time' => $lv->start_time ? substr((string) $lv->start_time, 0, 5) : null,
+                'end_time' => $lv->end_time ? substr((string) $lv->end_time, 0, 5) : null,
+                'reason' => $lv->reason,
+                'user_id' => $lv->user_id,
+                'user_name' => $lv->user?->name ?? 'Floor Incharge',
+                'campus_code' => $lv->user?->campus?->code,
+                'building_id' => $lv->user?->assigned_building_id,
+                'building_code' => $lv->user?->assignedBuilding?->code,
+                'assigned_floor' => $lv->user?->assigned_floor ?: 'ALL',
+            ])->values()->all()
+            : [];
 
         return response()->json([
             'success' => true,
@@ -1658,6 +1704,7 @@ final class GovernanceController extends Controller
                     'assigned_by_name' => $ov->assignedBy?->name,
                     'reason' => $ov->reason,
                 ])->values()->all(),
+                'pending_floor_leaves' => $pendingFloorLeaves,
                 'uncovered_floor_leaves' => $uncovered,
                 'floor_incharges' => $floorUsers->map(static fn (User $u): array => [
                     'id' => $u->id,
@@ -1706,6 +1753,13 @@ final class GovernanceController extends Controller
                 'success' => false,
                 'message' => 'Both original and replacement users must be Floor Incharge accounts.',
             ], 422);
+        }
+
+        if (! $isAdmin && $replUser->campus_id !== null && (int) $replUser->campus_id !== (int) $building->campus_id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: replacement Floor Incharge must belong to the same wing/campus.',
+            ], 403);
         }
 
         $override = $this->leaveService->assignFloorReplacement(

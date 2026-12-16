@@ -159,10 +159,12 @@ function hhmmToMinutes(hhmm: string): number {
 export default function FloorQueuePage() {
   const { user, loading } = useAuthGuard({ permissions: ["floor_manager", "building_incharge"] });
   const todayIst = getTodayIstYmd();
-  const [activeTab, setActiveTab] = useState<"queue" | "weekly_report">(() => {
+  const [activeTab, setActiveTab] = useState<"queue" | "coverage" | "weekly_report">(() => {
     if (typeof window === "undefined") return "queue";
     const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "weekly_report" ? "weekly_report" : "queue";
+    if (tab === "weekly_report") return "weekly_report";
+    if (tab === "coverage") return "coverage";
+    return "queue";
   });
 
   const [meta, setMeta] = useState<BootstrapData | null>(null);
@@ -210,11 +212,77 @@ export default function FloorQueuePage() {
     }>;
   } | null>(null);
   const [floorLeaveOpen, setFloorLeaveOpen] = useState(false);
+  const [floorLeaveFromDate, setFloorLeaveFromDate] = useState(() => getTodayIstYmd());
   const [floorLeaveToDate, setFloorLeaveToDate] = useState(() => getTodayIstYmd());
   const [floorLeaveScope, setFloorLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
+  const [floorLeaveStartTime, setFloorLeaveStartTime] = useState("08:00");
+  const [floorLeaveEndTime, setFloorLeaveEndTime] = useState("13:00");
   const [floorLeaveType, setFloorLeaveType] = useState("CL");
   const [floorLeaveReason, setFloorLeaveReason] = useState("");
   const [floorLeaveBusy, setFloorLeaveBusy] = useState(false);
+
+  // Building Incharge Leave & Floor Replacement desk state
+  const [covDate, setCovDate] = useState<string>(() => {
+    if (typeof window === "undefined") return getTodayIstYmd();
+    const raw = new URLSearchParams(window.location.search).get("date")?.trim() || "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : getTodayIstYmd();
+  });
+  const [covBusy, setCovBusy] = useState(false);
+  const [covPendingLeaves, setCovPendingLeaves] = useState<
+    Array<{
+      id: number;
+      leave_date: string;
+      leave_type: string;
+      leave_scope: string;
+      scope_label?: string;
+      start_time?: string | null;
+      end_time?: string | null;
+      reason?: string | null;
+      user_id: number | null;
+      user_name: string;
+      campus_code?: string | null;
+      building_id?: number | null;
+      building_code?: string | null;
+      assigned_floor?: string | null;
+    }>
+  >([]);
+  const [covUncoveredLeaves, setCovUncoveredLeaves] = useState<
+    Array<{
+      leave_id: number;
+      leave_date: string;
+      leave_type: string;
+      floor_user_id: number;
+      floor_user_name: string;
+      campus_code?: string | null;
+      building_id?: number | null;
+      building_code?: string | null;
+      assigned_floor: string;
+    }>
+  >([]);
+  const [covOverrides, setCovOverrides] = useState<
+    Array<{
+      id: number;
+      coverage_date: string;
+      building_code?: string | null;
+      floor_label: string;
+      original_floor_user_name?: string | null;
+      replacement_floor_user_name?: string | null;
+      assigned_by_name?: string | null;
+      reason?: string | null;
+    }>
+  >([]);
+  const [covCandidates, setCovCandidates] = useState<
+    Array<{
+      id: number;
+      name: string;
+      campus_code?: string | null;
+      building_id?: number | null;
+      building_code?: string | null;
+      assigned_floor: string;
+    }>
+  >([]);
+  const [covPickMap, setCovPickMap] = useState<Record<number, number>>({});
+  const [covActionBusyKey, setCovActionBusyKey] = useState<string | null>(null);
   const [queueSummary, setQueueSummary] = useState<{
     total_day_slots: number;
     completed_count: number;
@@ -376,19 +444,120 @@ export default function FloorQueuePage() {
     }
   }, [reportDate, reportBuildingId, selectedFloorUserId, selectedBiUserId]);
 
+  const loadCoverageDesk = useCallback(async () => {
+    setCovBusy(true);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        data: {
+          pending_floor_leaves?: typeof covPendingLeaves;
+          uncovered_floor_leaves?: typeof covUncoveredLeaves;
+          overrides?: typeof covOverrides;
+          floor_incharges?: typeof covCandidates;
+        };
+      }>(`/governance/floor-coverage?date=${encodeURIComponent(covDate)}`);
+      setCovPendingLeaves(res.data.pending_floor_leaves || []);
+      setCovUncoveredLeaves(res.data.uncovered_floor_leaves || []);
+      setCovOverrides(res.data.overrides || []);
+      setCovCandidates(res.data.floor_incharges || []);
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to load floor leave coverage.");
+    } finally {
+      setCovBusy(false);
+    }
+  }, [covDate]);
+
+  async function handleFloorLeaveDecision(leaveId: number, nextStatus: "APPROVED" | "REJECTED") {
+    let decisionNote: string | null = null;
+    if (nextStatus === "REJECTED") {
+      const note = window.prompt("Optional note for rejecting this floor leave request:", "");
+      if (note === null) return;
+      decisionNote = note.trim() || null;
+    }
+    setCovActionBusyKey(`lv-${leaveId}`);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/leaves/${leaveId}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status: nextStatus, decision_note: decisionNote }),
+      });
+      setBannerMsg(
+        res.message ||
+          (nextStatus === "APPROVED"
+            ? "Leave approved — please assign a replacement Floor Incharge below."
+            : "Leave request rejected.")
+      );
+      await loadCoverageDesk();
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to update leave status.");
+    } finally {
+      setCovActionBusyKey(null);
+    }
+  }
+
+  async function handleAssignFloorReplacementFromDesk(item: (typeof covUncoveredLeaves)[number]) {
+    const replId = covPickMap[item.floor_user_id] || 0;
+    if (!replId || !item.building_id) {
+      setBannerMsg("Select a replacement Floor Incharge first.");
+      return;
+    }
+    setCovActionBusyKey(`ov-${item.leave_id}`);
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/floor-coverage", {
+        method: "POST",
+        body: JSON.stringify({
+          coverage_date: item.leave_date,
+          building_id: item.building_id,
+          floor_label: item.assigned_floor || "ALL",
+          original_floor_user_id: item.floor_user_id,
+          replacement_floor_user_id: replId,
+        }),
+      });
+      setBannerMsg(res.message || "Replacement Floor Incharge assigned.");
+      await loadCoverageDesk();
+      await loadQueue();
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to assign replacement.");
+    } finally {
+      setCovActionBusyKey(null);
+    }
+  }
+
+  async function handleFlagUncoveredNow() {
+    setCovActionBusyKey("flag-now");
+    try {
+      const res = await apiRequest<{ message?: string }>("/governance/floor-coverage/flag-uncovered", {
+        method: "POST",
+        body: JSON.stringify({ date: covDate }),
+      });
+      setBannerMsg(res.message || "Checked uncovered floor leaves.");
+      await loadCoverageDesk();
+    } catch (err) {
+      setBannerMsg(err instanceof Error ? err.message : "Failed to check uncovered floors.");
+    } finally {
+      setCovActionBusyKey(null);
+    }
+  }
+
   async function handleFloorSelfLeave(e: React.FormEvent) {
     e.preventDefault();
     setFloorLeaveBusy(true);
     try {
+      const safeFrom = floorLeaveFromDate || date;
+      const safeTo = floorLeaveToDate && floorLeaveToDate >= safeFrom ? floorLeaveToDate : safeFrom;
+      const payload: Record<string, unknown> = {
+        from_date: safeFrom,
+        to_date: safeTo,
+        leave_type: floorLeaveType,
+        leave_scope: floorLeaveScope,
+        reason: floorLeaveReason.trim(),
+      };
+      if (floorLeaveScope === "CUSTOM_WINDOW") {
+        payload.start_time = floorLeaveStartTime;
+        payload.end_time = floorLeaveEndTime;
+      }
       const res = await apiRequest<{ message?: string }>("/my-leaves", {
         method: "POST",
-        body: JSON.stringify({
-          from_date: date,
-          to_date: floorLeaveToDate && floorLeaveToDate >= date ? floorLeaveToDate : date,
-          leave_type: floorLeaveType,
-          leave_scope: floorLeaveScope,
-          reason: floorLeaveReason.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
       setFloorLeaveReason("");
       setFloorLeaveOpen(false);
@@ -422,6 +591,23 @@ export default function FloorQueuePage() {
       cancelled = true;
     };
   }, [user, activeTab, loadWeeklyReport]);
+
+  useEffect(() => {
+    if (!user) return;
+    const canManage =
+      user.is_super_admin ||
+      user.role === "ADMIN_HEAD" ||
+      user.role === "BUILDING_INCHARGE" ||
+      Boolean(stationedScope?.is_building_incharge);
+    if (!canManage) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadCoverageDesk();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, stationedScope?.is_building_incharge, activeTab, loadCoverageDesk]);
 
   const stats = useMemo(() => {
     let logged = 0;
@@ -675,9 +861,11 @@ export default function FloorQueuePage() {
   }
 
   const isStrictFloorMode = liveWindowMode === "STRICT_10M_PRESTART_AND_PENDING_EXITS";
-  const activeDateStr = activeTab === "queue" ? date : reportDate;
+  const activeDateStr = activeTab === "queue" ? date : activeTab === "coverage" ? covDate : reportDate;
   const isViewingToday = activeDateStr === todayIst;
   const isBuildingRole = Boolean(stationedScope?.is_building_incharge || user.role === "BUILDING_INCHARGE");
+  const canManageFloorCoverage = isBuildingRole || isSuperHead;
+  const covAlertCount = covPendingLeaves.length + covUncoveredLeaves.length;
 
   function renderTaskActionButton(t: FloorTaskItem, size: "xs" | "sm" = "xs") {
     const isCompleted = Boolean(t.monitoring_log && !t.exit_pending);
@@ -815,6 +1003,7 @@ export default function FloorQueuePage() {
                 <button
                   type="button"
                   onClick={() => {
+                    setFloorLeaveFromDate(date);
                     setFloorLeaveToDate(date);
                     setFloorLeaveOpen(true);
                   }}
@@ -871,6 +1060,16 @@ export default function FloorQueuePage() {
               active: activeTab === "queue",
               onClick: () => setActiveTab("queue"),
             },
+            ...(canManageFloorCoverage
+              ? [
+                  {
+                    label: `Leave & Coverage${covAlertCount > 0 ? ` (${covAlertCount})` : ""}`,
+                    icon: <UserCheck className="w-3.5 h-3.5 shrink-0" />,
+                    active: activeTab === "coverage",
+                    onClick: () => setActiveTab("coverage"),
+                  },
+                ]
+              : []),
             {
               label: "Weekly Report",
               icon: <BarChart3 className="w-3.5 h-3.5 shrink-0" />,
@@ -1577,6 +1776,199 @@ export default function FloorQueuePage() {
             </>
           )}
         </>
+      ) : activeTab === "coverage" && canManageFloorCoverage ? (
+        <div className="space-y-4">
+          <div className="card-clean rounded-md p-3.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 font-semibold text-[#010440]">
+                <span>Date:</span>
+                <input
+                  type="date"
+                  value={covDate}
+                  onChange={(e) => setCovDate(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-xs"
+                />
+              </label>
+              {covPendingLeaves.length > 0 && (
+                <span className="px-2 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold">
+                  {covPendingLeaves.length} Pending Approval
+                </span>
+              )}
+              {covUncoveredLeaves.length > 0 && (
+                <span className="px-2 py-1 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-semibold">
+                  {covUncoveredLeaves.length} Replacement Needed
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={covActionBusyKey === "flag-now"}
+              onClick={() => void handleFlagUncoveredNow()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-semibold btn-tactile disabled:opacity-60"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              {covActionBusyKey === "flag-now" ? "Checking..." : "Check & Flag Uncovered"}
+            </button>
+          </div>
+
+          {covPendingLeaves.length > 0 && (
+            <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                Pending Floor Incharge Leave Requests ({covPendingLeaves.length})
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {covPendingLeaves.map((lv) => (
+                  <div
+                    key={`fi-pend-${lv.id}`}
+                    className="p-3.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#010440]">
+                        {lv.user_name}{" "}
+                        <span className="font-mono text-[#3B4FBF] text-[11px]">
+                          ({lv.building_code || lv.campus_code || "Wing"} · {lv.assigned_floor || "ALL"})
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        {lv.leave_type} · {lv.scope_label || lv.leave_scope}
+                        {lv.start_time && lv.end_time ? ` (${lv.start_time}–${lv.end_time})` : ""} ·{" "}
+                        <span className="font-mono">{lv.leave_date}</span>
+                      </div>
+                      {lv.reason && (
+                        <div className="text-[11px] text-slate-500 mt-0.5">Reason: {lv.reason}</div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={covActionBusyKey === `lv-${lv.id}`}
+                        onClick={() => void handleFloorLeaveDecision(lv.id, "APPROVED")}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] font-semibold btn-tactile disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={covActionBusyKey === `lv-${lv.id}`}
+                        onClick={() => void handleFloorLeaveDecision(lv.id, "REJECTED")}
+                        className="px-3 py-1.5 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold btn-tactile disabled:opacity-60"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <span>Uncovered Floor Incharges — Mandatory Replacement ({covUncoveredLeaves.length})</span>
+              <span className="text-[10px] text-[#CCD3D9]">
+                Auto-checked every 30 min (08:30–20:00 IST) · Unassigned floors log a BI fault
+              </span>
+            </div>
+            {covBusy && covUncoveredLeaves.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">Loading coverage status...</div>
+            ) : covUncoveredLeaves.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                All approved Floor Incharge leaves on {covDate} have replacement coverage assigned.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 text-xs">
+                {covUncoveredLeaves.map((item) => (
+                  <div
+                    key={`fi-uncov-${item.leave_id}`}
+                    className="p-3.5 flex flex-wrap items-center justify-between gap-3 bg-rose-50/40"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#010440]">
+                        {item.floor_user_name}{" "}
+                        <span className="px-1.5 py-0.5 rounded-[3px] bg-rose-100 text-rose-800 text-[10px] font-bold">
+                          ON {item.leave_type}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">
+                        {item.building_code || item.campus_code || "Wing"} · Floor{" "}
+                        <span className="font-mono font-semibold">{item.assigned_floor}</span> ·{" "}
+                        <span className="font-mono">{item.leave_date}</span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={covPickMap[item.floor_user_id] || 0}
+                        onChange={(e) =>
+                          setCovPickMap((prev) => ({
+                            ...prev,
+                            [item.floor_user_id]: Number(e.target.value),
+                          }))
+                        }
+                        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white min-w-[200px]"
+                      >
+                        <option value={0}>Select replacement Floor Incharge...</option>
+                        {covCandidates
+                          .filter((c) => c.id !== item.floor_user_id)
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.building_code || c.campus_code || "Wing"} · {c.assigned_floor})
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={covActionBusyKey === `ov-${item.leave_id}`}
+                        onClick={() => void handleAssignFloorReplacementFromDesk(item)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile disabled:opacity-60"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Assign Replacement
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+              Active Floor Replacements on {covDate} ({covOverrides.length})
+            </div>
+            {covOverrides.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No replacement assignments recorded for {covDate}.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 text-xs">
+                {covOverrides.map((ov) => (
+                  <div
+                    key={`fi-ov-${ov.id}`}
+                    className="p-3 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#010440]">
+                        {ov.replacement_floor_user_name || "Replacement"}
+                      </span>{" "}
+                      <span className="text-slate-500">covering for</span>{" "}
+                      <span className="font-semibold text-[#010440]">
+                        {ov.original_floor_user_name || "Original FI"}
+                      </span>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {ov.building_code || "Building"} · {ov.floor_label}
+                        {ov.assigned_by_name ? ` · Assigned by ${ov.assigned_by_name}` : ""}
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50 text-[10px] font-bold text-[#010440]">
+                      COVERED
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       ) : (
         /* TAB 2: FLOOR INCHARGE WEEKLY ACCOUNTABILITY REPORT */
         <div className="space-y-4">
@@ -1982,87 +2374,121 @@ export default function FloorQueuePage() {
         open={floorLeaveOpen}
         onClose={() => setFloorLeaveOpen(false)}
         title="Request Floor / Building Leave"
-        subtitle="Alerts Building Incharge & Academic Head so a replacement floor monitor can be assigned"
+        subtitle="Alerts your Building Incharge & Academic Head so a replacement floor monitor can be assigned"
         widthClass="max-w-md"
       >
-        <form onSubmit={handleFloorSelfLeave} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-2">
+        <form onSubmit={handleFloorSelfLeave} className="card-clean rounded-md p-4 bg-white space-y-4">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-[#010440] mb-1">From Date</label>
-              <input
-                type="date"
-                readOnly
-                value={date}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#010440] mb-1">To Date</label>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">From Date</label>
               <input
                 type="date"
                 required
-                min={date}
+                value={floorLeaveFromDate}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setFloorLeaveFromDate(next);
+                  if (floorLeaveToDate < next) setFloorLeaveToDate(next);
+                }}
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">To Date</label>
+              <input
+                type="date"
+                required
+                min={floorLeaveFromDate || date}
                 value={floorLeaveToDate}
                 onChange={(e) => setFloorLeaveToDate(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-[#010440] mb-1">Leave Type</label>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">Leave Type</label>
               <select
                 value={floorLeaveType}
                 onChange={(e) => setFloorLeaveType(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
               >
                 <option value="CL">Casual Leave (CL)</option>
                 <option value="HALF_CL">Half CL</option>
                 <option value="SL">Sick Leave (SL)</option>
                 <option value="EL">Earned Leave (EL)</option>
                 <option value="LWP">LWP</option>
+                <option value="OTHER">Other</option>
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-[#010440] mb-1">Day Scope</label>
+              <label className="block text-xs font-semibold text-[#010440] mb-1">Day Scope</label>
               <select
                 value={floorLeaveScope}
                 onChange={(e) => setFloorLeaveScope(e.target.value as LeaveScopeType)}
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
               >
                 <option value="FULL_DAY">Full Day</option>
-                <option value="HALF_FIRST">1st Half</option>
-                <option value="HALF_SECOND">2nd Half</option>
+                <option value="HALF_FIRST">1st Half (till 13:30)</option>
+                <option value="HALF_SECOND">2nd Half (from 13:30)</option>
+                <option value="CUSTOM_WINDOW">Custom Time Window</option>
               </select>
             </div>
           </div>
 
+          {floorLeaveScope === "CUSTOM_WINDOW" && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">From Time</label>
+                <input
+                  type="time"
+                  required
+                  value={floorLeaveStartTime}
+                  onChange={(e) => setFloorLeaveStartTime(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">To Time</label>
+                <input
+                  type="time"
+                  required
+                  value={floorLeaveEndTime}
+                  onChange={(e) => setFloorLeaveEndTime(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                />
+              </div>
+            </div>
+          )}
+
           <div>
-            <label className="block font-semibold text-[#010440] mb-1">Reason &amp; Handover Note</label>
+            <label className="block text-xs font-semibold text-[#010440] mb-1">
+              Reason &amp; Handover Note
+            </label>
             <textarea
               required
               minLength={3}
               rows={3}
               value={floorLeaveReason}
               onChange={(e) => setFloorLeaveReason(e.target.value)}
-              placeholder="e.g. Medical leave; kindly assign Floor replacement for Block A Ground Floor."
-              className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
+              placeholder="e.g. Medical leave; please assign replacement for Block A Ground Floor."
+              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200/60">
             <button
               type="button"
               onClick={() => setFloorLeaveOpen(false)}
-              className="px-3.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold"
+              className="px-3.5 py-2 border border-slate-200 hover:border-[#3B4FBF]/45 rounded-[4px] bg-white text-xs font-semibold text-slate-700 btn-tactile"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={floorLeaveBusy}
-              className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+              className="px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold disabled:opacity-60 btn-tactile"
             >
               {floorLeaveBusy ? "Submitting..." : "Submit Leave Request"}
             </button>

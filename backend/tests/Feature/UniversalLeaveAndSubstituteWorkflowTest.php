@@ -522,4 +522,76 @@ final class UniversalLeaveAndSubstituteWorkflowTest extends TestCase
         $this->assertTrue((bool) $dayRow['on_leave']);
         $this->assertSame('Floor Incharge B', $dayRow['covered_by_name']);
     }
+
+    public function test_floor_leave_auto_flags_bi_and_bi_handles_coverage_from_floor_desk(): void
+    {
+        $targetDate = '2026-12-16';
+
+        // 1. Floor Incharge submits custom-window leave request via /my-leaves
+        Sanctum::actingAs($this->fiUserA);
+        $leaveId = (int) $this->postJson('/api/v1/my-leaves', [
+            'from_date' => $targetDate,
+            'to_date' => $targetDate,
+            'leave_type' => 'CL',
+            'leave_scope' => 'CUSTOM_WINDOW',
+            'start_time' => '09:00',
+            'end_time' => '13:00',
+            'reason' => 'Personal emergency on 1st Floor',
+        ])->assertCreated()
+            ->assertJsonPath('data.leaves.0.status', 'PENDING')
+            ->json('data.leaves.0.id');
+
+        // 2. Building Incharge sees pending Floor Incharge leave directly in /governance/floor-coverage
+        Sanctum::actingAs($this->biUser);
+        $this->getJson("/api/v1/governance/floor-coverage?date={$targetDate}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.pending_floor_leaves')
+            ->assertJsonPath('data.pending_floor_leaves.0.id', $leaveId);
+
+        // 3. Building Incharge approves leave -> now shows up as uncovered requiring replacement
+        $this->putJson("/api/v1/governance/leaves/{$leaveId}/status", [
+            'status' => 'APPROVED',
+        ])->assertOk();
+
+        $this->getJson("/api/v1/governance/floor-coverage?date={$targetDate}")
+            ->assertOk()
+            ->assertJsonCount(0, 'data.pending_floor_leaves')
+            ->assertJsonCount(1, 'data.uncovered_floor_leaves')
+            ->assertJsonPath('data.uncovered_floor_leaves.0.floor_user_id', $this->fiUserA->id);
+
+        // 4. Automatic scheduled command flags BI with UNCOVERED_FLOOR fault (idempotent: no duplicates!)
+        $this->artisan('floor:flag-uncovered-leaves', ['--date' => $targetDate])->assertExitCode(0);
+        $this->artisan('floor:flag-uncovered-leaves', ['--date' => $targetDate])->assertExitCode(0);
+
+        $this->assertSame(
+            1,
+            \App\Models\FloorInchargeWarning::query()
+                ->where('floor_user_id', $this->biUser->id)
+                ->where('category', 'UNCOVERED_FLOOR')
+                ->count(),
+        );
+
+        // 5. Building Incharge Accountability Report surfaces uncovered_floor_faults_count = 1
+        Sanctum::actingAs($this->superAdmin);
+        $rpt = $this->getJson("/api/v1/floor/weekly-report?date={$targetDate}")->assertOk();
+        $biRow = collect($rpt->json('data.building_incharges_comparison'))
+            ->firstWhere('incharge.id', $this->biUser->id);
+        $this->assertNotNull($biRow);
+        $this->assertSame(1, $biRow['uncovered_floor_faults_count']);
+
+        // 6. Building Incharge assigns Floor B replacement -> uncovered_floor_leaves becomes empty
+        Sanctum::actingAs($this->biUser);
+        $this->postJson('/api/v1/governance/floor-coverage', [
+            'coverage_date' => $targetDate,
+            'building_id' => $this->bldA->id,
+            'floor_label' => '1st Floor',
+            'original_floor_user_id' => $this->fiUserA->id,
+            'replacement_floor_user_id' => $this->fiUserB->id,
+        ])->assertCreated();
+
+        $this->getJson("/api/v1/governance/floor-coverage?date={$targetDate}")
+            ->assertOk()
+            ->assertJsonCount(0, 'data.uncovered_floor_leaves')
+            ->assertJsonCount(1, 'data.overrides');
+    }
 }

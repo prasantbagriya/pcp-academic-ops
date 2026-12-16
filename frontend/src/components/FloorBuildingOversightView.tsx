@@ -766,11 +766,16 @@ export function FloorBuildingOversightView({
                     <td className="px-3 py-2 text-center text-amber-700 font-bold">
                       {row.kpis.missing_exit_count}
                     </td>
-                    <td className="px-3 py-2 text-center font-semibold">
+                    <td className="px-3 py-2 text-center font-semibold whitespace-nowrap">
                       <span className={(row.kpis.floor_defaults_count ?? 0) > 0 ? "text-rose-700 font-bold" : "text-slate-600"}>
                         {row.kpis.floor_defaults_count ?? 0}D
                       </span>{" "}
                       <span className="text-[#3B4FBF]">· {row.kpis.warnings_issued_count ?? 0}W</span>
+                      {(row.uncovered_floor_faults_count ?? 0) > 0 && (
+                        <span className="block mt-0.5 px-1.5 py-0.5 rounded-[3px] bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700">
+                          {row.uncovered_floor_faults_count} Uncovered Fault
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-center">
                       <span className="font-bold text-[#010440]">{row.kpis.resolutions_raised_count}</span>{" "}
@@ -1302,7 +1307,11 @@ export function FloorBuildingOversightView({
                   <tr key={w.id} className="hover:bg-[#F6F8FA]">
                     <td className="px-3 py-2 whitespace-nowrap">
                       <div className="font-mono font-semibold text-[#010440]">{w.warning_date}</div>
-                      <div className="text-[10px] font-semibold text-rose-700">{w.category}</div>
+                      <div className="text-[10px] font-semibold text-rose-700">
+                        {w.category === "UNCOVERED_FLOOR"
+                          ? "UNCOVERED_FLOOR (BI Fault)"
+                          : w.category}
+                      </div>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       <div className="font-semibold text-[#010440]">

@@ -5,7 +5,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
-  Cake,
   CalendarOff,
   CheckCircle2,
   ClipboardCheck,
@@ -176,19 +175,7 @@ interface ComplianceLogItem {
   occurred_at: string;
 }
 
-interface BirthdayItem {
-  id: string;
-  kind: string;
-  name: string;
-  code?: string | null;
-  role: string;
-  campus_code?: string | null;
-  birth_day_label: string;
-  days_away: number;
-  is_today: boolean;
-}
-
-type GovTab = "dsp" | "penalties" | "leaves" | "compliance" | "birthdays";
+type GovTab = "dsp" | "penalties" | "leaves" | "compliance";
 
 export default function GovernancePage() {
   const { user, loading } = useAuthGuard({
@@ -221,12 +208,6 @@ export default function GovernancePage() {
   const [dspAdherence, setDspAdherence] = useState<DspAdherenceItem[]>([]);
   const [dspCampusId, setDspCampusId] = useState<number>(0);
   const [dspDrawerOpen, setDspDrawerOpen] = useState(false);
-  const [calendarDays, setCalendarDays] = useState<
-    Array<{ id: number; calendar_date: string; campus_code: string; day_type: string; title: string }>
-  >([]);
-  const [calDate, setCalDate] = useState(todayIst);
-  const [calType, setCalType] = useState<"HOLIDAY" | "EXAM_DAY" | "EVENT" | "WORKING_OVERRIDE">("HOLIDAY");
-  const [calTitle, setCalTitle] = useState("");
   const [dspChangeReqs, setDspChangeReqs] = useState<
     Array<{
       id: number;
@@ -259,23 +240,12 @@ export default function GovernancePage() {
   const [coveredTeacherSlots, setCoveredTeacherSlots] = useState<UncoveredTeacherSlotItem[]>([]);
   const [staffOverrides, setStaffOverrides] = useState<StaffCoverageOverrideItem[]>([]);
   const [staffUsers, setStaffUsers] = useState<StaffUserOption[]>([]);
-  const [leaveKind, setLeaveKind] = useState<"FACULTY" | "FLOOR" | "STAFF">("FACULTY");
-  const [leaveToDate, setLeaveToDate] = useState(todayIst);
-  const [leaveScope, setLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
-  const [leaveStartTime, setLeaveStartTime] = useState("08:00");
-  const [leaveEndTime, setLeaveEndTime] = useState("13:00");
-  const [leaveFacultyId, setLeaveFacultyId] = useState<number>(0);
-  const [leaveFloorUserId, setLeaveFloorUserId] = useState<number>(0);
-  const [leaveStaffUserId, setLeaveStaffUserId] = useState<number>(0);
-  const [leaveType, setLeaveType] = useState("CL");
-  const [leaveReason, setLeaveReason] = useState("");
   const [replMap, setReplMap] = useState<Record<number, number>>({});
   const [staffReplMap, setStaffReplMap] = useState<Record<number, number>>({});
   const [slotSubMap, setSlotSubMap] = useState<Record<number, number>>({});
 
-  // Compliance & Birthdays
+  // Compliance
   const [complianceLogs, setComplianceLogs] = useState<ComplianceLogItem[]>([]);
-  const [birthdays, setBirthdays] = useState<BirthdayItem[]>([]);
 
   useEffect(() => {
     if (!user) return;
@@ -293,15 +263,11 @@ export default function GovernancePage() {
     setBusy(true);
     try {
       if (tab === "dsp") {
-        const [res, calRes, crRes] = await Promise.all([
+        const [res, crRes] = await Promise.all([
           apiRequest<{
             success: boolean;
             data: { plans: DspPlanItem[]; adherence: DspAdherenceItem[] };
           }>("/governance/dsp"),
-          apiRequest<{
-            success: boolean;
-            data: Array<{ id: number; calendar_date: string; campus_code: string; day_type: string; title: string }>;
-          }>("/governance/calendar-days"),
           apiRequest<{
             success: boolean;
             data: Array<{
@@ -322,7 +288,6 @@ export default function GovernancePage() {
         ]);
         setDspPlans(res.data.plans || []);
         setDspAdherence(res.data.adherence || []);
-        setCalendarDays(calRes.data || []);
         setDspChangeReqs(crRes.data || []);
       } else if (tab === "penalties" && canManagePenalties) {
         const res = await apiRequest<{
@@ -371,11 +336,6 @@ export default function GovernancePage() {
           "/governance/scheduler-compliance"
         );
         setComplianceLogs(res.data || []);
-      } else if (tab === "birthdays") {
-        const res = await apiRequest<{ success: boolean; data: { items: BirthdayItem[] } }>(
-          "/governance/birthdays"
-        );
-        setBirthdays(res.data.items || []);
       }
     } catch (err) {
       setBanner({
@@ -506,46 +466,6 @@ export default function GovernancePage() {
       await loadActiveTab();
     } catch (err) {
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Ledger generation failed." });
-    }
-  }
-
-  async function handleStoreLeave(e: React.FormEvent) {
-    e.preventDefault();
-    setBanner(null);
-    const selectedUserId = leaveKind === "FLOOR" ? leaveFloorUserId : leaveStaffUserId;
-    if (leaveKind === "FACULTY" && !leaveFacultyId) {
-      setBanner({ type: "err", text: "Select a teacher/faculty first." });
-      return;
-    }
-    if (leaveKind !== "FACULTY" && !selectedUserId) {
-      setBanner({ type: "err", text: "Select a staff member first." });
-      return;
-    }
-    try {
-      const baseScope: Record<string, unknown> = {
-        from_date: leaveDate,
-        to_date: leaveToDate && leaveToDate >= leaveDate ? leaveToDate : leaveDate,
-        leave_type: leaveType,
-        leave_scope: leaveScope,
-        reason: leaveReason || null,
-      };
-      if (leaveScope === "CUSTOM_WINDOW") {
-        baseScope.start_time = leaveStartTime;
-        baseScope.end_time = leaveEndTime;
-      }
-      const payload =
-        leaveKind === "FACULTY"
-          ? { ...baseScope, faculty_id: leaveFacultyId }
-          : { ...baseScope, user_id: selectedUserId };
-      const res = await apiRequest<{ message?: string }>("/governance/leaves", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      setLeaveReason("");
-      setBanner({ type: "ok", text: res.message || "Leave recorded." });
-      await loadActiveTab();
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to mark leave." });
     }
   }
 
@@ -693,7 +613,6 @@ export default function GovernancePage() {
       icon: <ClipboardCheck className="w-3.5 h-3.5" />,
       show: true,
     },
-    { id: "birthdays", label: "Birthdays", icon: <Cake className="w-3.5 h-3.5" />, show: true },
   ];
 
   return (
@@ -969,7 +888,7 @@ export default function GovernancePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               {/* Teacher Revision / Extension Requests Queue */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
@@ -1036,105 +955,6 @@ export default function GovernancePage() {
                 </div>
               </div>
 
-              {/* Academic Calendar (Holidays & Exam Days) */}
-              <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-                  <span>Academic Calendar — Holidays &amp; Exam Days ({calendarDays.length})</span>
-                  <Link
-                    href="/calendar"
-                    className="text-[11px] font-semibold text-amber-200 hover:text-white underline whitespace-nowrap"
-                  >
-                    Manage Full Calendar &amp; Report →
-                  </Link>
-                </div>
-                <div className="p-3 space-y-2.5 text-xs">
-                  {canCreateDsp && (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        if (!calTitle.trim()) return;
-                        await apiRequest("/governance/calendar-days", {
-                          method: "POST",
-                          body: JSON.stringify({
-                            calendar_date: calDate,
-                            campus_id: dspCampusId || null,
-                            day_type: calType,
-                            title: calTitle.trim(),
-                          }),
-                        });
-                        setCalTitle("");
-                        setBanner({ type: "ok", text: "Calendar day saved & DSP timelines shifted." });
-                        await loadActiveTab();
-                      }}
-                      className="grid grid-cols-1 sm:grid-cols-4 gap-2"
-                    >
-                      <input
-                        type="date"
-                        required
-                        value={calDate}
-                        onChange={(e) => setCalDate(e.target.value)}
-                        className="px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono text-[11px]"
-                      />
-                      <select
-                        value={calType}
-                        onChange={(e) =>
-                          setCalType(e.target.value as "HOLIDAY" | "EXAM_DAY" | "EVENT" | "WORKING_OVERRIDE")
-                        }
-                        className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
-                      >
-                        <option value="HOLIDAY">Holiday</option>
-                        <option value="EXAM_DAY">Exam Day</option>
-                        <option value="EVENT">Event</option>
-                        <option value="WORKING_OVERRIDE">Working Day</option>
-                      </select>
-                      <input
-                        type="text"
-                        required
-                        value={calTitle}
-                        onChange={(e) => setCalTitle(e.target.value)}
-                        placeholder="Title (e.g. Diwali)"
-                        className="px-2 py-1.5 border border-slate-200 rounded-[4px] text-[11px]"
-                      />
-                      <button
-                        type="submit"
-                        className="px-2.5 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] text-white text-[11px] font-semibold"
-                      >
-                        + Add Day
-                      </button>
-                    </form>
-                  )}
-                  <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto ocs-scroll">
-                    {calendarDays.map((cd) => (
-                      <div key={cd.id} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                        <div>
-                          <span className="font-mono font-bold text-[#3B4FBF] mr-1.5">
-                            {cd.calendar_date}
-                          </span>
-                          <span className="font-semibold text-[#010440]">{cd.title}</span>
-                          <span className="text-slate-500 ml-1">
-                            ({cd.day_type} · {cd.campus_code})
-                          </span>
-                        </div>
-                        {canCreateDsp && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await apiRequest(`/governance/calendar-days/${cd.id}/archive`, {
-                                method: "POST",
-                              });
-                              setBanner({ type: "ok", text: "Calendar day archived safely (schedules preserved)." });
-                              await loadActiveTab();
-                            }}
-                            className="text-amber-700 hover:underline text-[10px] font-semibold"
-                          >
-                            Archive
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
             </div>
           </div>
         )}
@@ -1142,42 +962,7 @@ export default function GovernancePage() {
         {/* TAB 2: PENALTY & CL LEDGER */}
         {tab === "penalties" && canManagePenalties && (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="card-clean rounded-md bg-white overflow-hidden flex flex-col justify-between">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                  Fault Point Submission &amp; Global Rules
-                </div>
-                <div className="p-4 space-y-3 text-xs">
-                  <p className="text-slate-600 leading-relaxed">
-                    Fault and discipline points are submitted directly from each teacher&apos;s{" "}
-                    <strong className="text-[#010440]">Faculty DPR</strong> page using the{" "}
-                    <strong className="text-[#010440]">Fault Point</strong> button (auto-approved
-                    for Academic Head / Super Admin; queued below for Scheduler / DPR submissions).
-                  </p>
-                  <p className="text-slate-600 leading-relaxed">
-                    All global penalty policies, CL conversion thresholds, carry-forward settings,
-                    auto-send schedule, and the{" "}
-                    <strong className="text-[#010440]">Fault / Credit Point Rules Catalog</strong>{" "}
-                    are managed together in{" "}
-                    <strong className="text-[#010440]">Policy Settings</strong>.
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    <Link
-                      href="/faculty"
-                      className="w-full text-center px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
-                    >
-                      Open Faculty DPR →
-                    </Link>
-                    <Link
-                      href="/settings"
-                      className="w-full text-center px-3 py-2 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold btn-tactile"
-                    >
-                      Manage Rules in Settings →
-                    </Link>
-                  </div>
-                </div>
-              </div>
-
+            <div className="grid grid-cols-1 gap-4">
               <div className="card-clean rounded-md bg-white overflow-hidden flex flex-col justify-between">
                 <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
                   Monthly Half-CL Deduction &amp; Carry-Forward Run
@@ -1435,11 +1220,7 @@ export default function GovernancePage() {
                   <input
                     type="date"
                     value={leaveDate}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setLeaveDate(next);
-                      setLeaveToDate((prev) => (prev === leaveDate || prev < next ? next : prev));
-                    }}
+                    onChange={(e) => setLeaveDate(e.target.value)}
                     className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
                   />
                 </label>
@@ -1701,166 +1482,6 @@ export default function GovernancePage() {
               </div>
             )}
 
-            <form onSubmit={handleStoreLeave} className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                Mark Approved Leave (Teachers, Floor Persons, Schedulers &amp; Building Incharges)
-              </div>
-              <div className="p-4 grid grid-cols-1 md:grid-cols-6 gap-2.5 text-xs items-end">
-                <label className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Staff Type</span>
-                  <select
-                    value={leaveKind}
-                    onChange={(e) => setLeaveKind(e.target.value as "FACULTY" | "FLOOR" | "STAFF")}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                  >
-                    <option value="FACULTY">Teacher / Faculty</option>
-                    <option value="FLOOR">Floor Incharge</option>
-                    <option value="STAFF">Scheduler / Building Incharge</option>
-                  </select>
-                </label>
-
-                {leaveKind === "FACULTY" ? (
-                  <label className="space-y-1 md:col-span-2">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Faculty</span>
-                    <select
-                      required
-                      value={leaveFacultyId}
-                      onChange={(e) => setLeaveFacultyId(Number(e.target.value))}
-                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                    >
-                      <option value={0}>Select faculty...</option>
-                      {(meta?.faculty || []).map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.faculty_code} — {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : leaveKind === "FLOOR" ? (
-                  <label className="space-y-1 md:col-span-2">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Floor Incharge</span>
-                    <select
-                      required
-                      value={leaveFloorUserId}
-                      onChange={(e) => setLeaveFloorUserId(Number(e.target.value))}
-                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                    >
-                      <option value={0}>Select floor incharge...</option>
-                      {floorIncharges.map((fi) => (
-                        <option key={fi.id} value={fi.id}>
-                          {fi.name} ({fi.building_code || fi.campus_code || ""} · {fi.assigned_floor})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <label className="space-y-1 md:col-span-2">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                      Scheduler / Building Incharge
-                    </span>
-                    <select
-                      required
-                      value={leaveStaffUserId}
-                      onChange={(e) => setLeaveStaffUserId(Number(e.target.value))}
-                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                    >
-                      <option value={0}>Select scheduler / BI...</option>
-                      {staffUsers
-                        .filter((su) => su.role === "SCHEDULER" || su.role === "BUILDING_INCHARGE")
-                        .map((su) => (
-                          <option key={su.id} value={su.id}>
-                            {su.name} ({su.role_label} · {su.building_code || su.campus_code || "Wing"})
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                )}
-
-                <label className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Date</span>
-                  <input
-                    type="date"
-                    min={leaveDate}
-                    value={leaveToDate}
-                    onChange={(e) => setLeaveToDate(e.target.value)}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                  />
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Scope</span>
-                  <select
-                    value={leaveScope}
-                    onChange={(e) => setLeaveScope(e.target.value as LeaveScopeType)}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                  >
-                    <option value="FULL_DAY">Full Day</option>
-                    <option value="HALF_FIRST">1st Half (till 13:30)</option>
-                    <option value="HALF_SECOND">2nd Half (from 13:30)</option>
-                    <option value="CUSTOM_WINDOW">Custom Time Window</option>
-                  </select>
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Type</span>
-                  <select
-                    value={leaveType}
-                    onChange={(e) => setLeaveType(e.target.value)}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                  >
-                    <option value="CL">CL</option>
-                    <option value="HALF_CL">Half CL</option>
-                    <option value="SL">SL</option>
-                    <option value="EL">EL</option>
-                    <option value="LWP">LWP</option>
-                    <option value="OTHER">Other</option>
-                  </select>
-                </label>
-
-                {leaveScope === "CUSTOM_WINDOW" && (
-                  <>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">From Time</span>
-                      <input
-                        type="time"
-                        required
-                        value={leaveStartTime}
-                        onChange={(e) => setLeaveStartTime(e.target.value)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Time</span>
-                      <input
-                        type="time"
-                        required
-                        value={leaveEndTime}
-                        onChange={(e) => setLeaveEndTime(e.target.value)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                      />
-                    </label>
-                  </>
-                )}
-
-                <input
-                  type="text"
-                  value={leaveReason}
-                  onChange={(e) => setLeaveReason(e.target.value)}
-                  placeholder="Optional reason / HRMS reference"
-                  className={`${
-                    leaveScope === "CUSTOM_WINDOW" ? "md:col-span-3" : "md:col-span-5"
-                  } px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white`}
-                />
-
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile"
-                >
-                  Record Leave
-                </button>
-              </div>
-            </form>
-
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="card-clean rounded-md bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
@@ -2061,53 +1682,6 @@ export default function GovernancePage() {
                   )}
                 </tbody>
               </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 5: BIRTHDAYS */}
-        {tab === "birthdays" && (
-          <div className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center gap-1.5">
-              <Cake className="w-3.5 h-3.5 text-[#99A637]" />
-              Today &amp; Upcoming 7 Days Birthdays ({birthdays.length})
-            </div>
-            <div className="divide-y divide-slate-100 text-xs">
-              {birthdays.map((b) => (
-                <div
-                  key={b.id}
-                  className={`p-3.5 flex flex-wrap items-center justify-between gap-2 ${
-                    b.is_today ? "bg-[#99A637]/10" : ""
-                  }`}
-                >
-                  <div>
-                    <div className="font-semibold text-[#010440]">
-                      {b.code ? `${b.code} · ` : ""}
-                      {b.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {b.kind} · {b.role} {b.campus_code ? `· ${b.campus_code}` : ""}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-[#3B4FBF]">{b.birth_day_label}</span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                        b.is_today
-                          ? "bg-[#99A637] text-[#010440] border-[#99A637]"
-                          : "bg-[#F6F8FA] text-slate-600 border-slate-200"
-                      }`}
-                    >
-                      {b.is_today ? "Today!" : `In ${b.days_away}d`}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              {birthdays.length === 0 && (
-                <div className="p-8 text-center text-slate-500">
-                  No birthdays in the next 7 days (add Date of Birth in Profile Bio-Data to populate).
-                </div>
-              )}
             </div>
           </div>
         )}

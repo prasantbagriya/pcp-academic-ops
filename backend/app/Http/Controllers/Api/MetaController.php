@@ -163,13 +163,17 @@ final class MetaController extends Controller
                 ->orderBy('name')
                 ->get()
             : [];
+        $todayMd = now('Asia/Kolkata')->format('m-d');
         $faculty = $canViewDirectoryData
             ? Faculty::query()
-                ->with(['user:id,is_active', 'homeCampus', 'campusAssignments.campus'])
+                ->with(['user:id,is_active,date_of_birth', 'homeCampus', 'campusAssignments.campus'])
                 ->orderBy('faculty_code')
                 ->get()
                 ->filter(fn (Faculty $f): bool => $allowedMetaCampusIds === null || collect($allowedMetaCampusIds)->contains(fn (int $cid): bool => $f->isVisibleInCampus($cid)))
-                ->map(fn (Faculty $f): array => [
+                ->map(function (Faculty $f) use ($todayMd): array {
+                    $dob = $f->date_of_birth ?? $f->user?->date_of_birth;
+
+                    return [
                     'id' => $f->id,
                     'emp_code' => $f->emp_code,
                     'faculty_code' => $f->faculty_code,
@@ -185,13 +189,16 @@ final class MetaController extends Controller
                     'include_in_low_duty_audit' => $f->include_in_low_duty_audit,
                     'is_hod_excluded' => $f->is_hod_excluded,
                     'is_active' => $f->user === null ? true : (bool) $f->user->is_active,
+                    'is_birthday_today' => $dob !== null && $dob->format('m-d') === $todayMd,
+                    'birth_day_label' => $dob?->format('d M'),
                     'campuses' => $f->campusAssignments->map(fn ($a): array => [
                         'campus_id' => $a->campus_id,
                         'campus_code' => $a->campus?->code,
                         'division' => $a->division,
                         'is_primary' => $a->is_primary,
                     ])->values()->all(),
-                ])
+                    ];
+                })
                 ->values()
             : [];
 

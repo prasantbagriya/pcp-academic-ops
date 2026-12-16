@@ -19,3 +19,9 @@ Schedule::command('penalties:dispatch-monthly-ca')
 Schedule::command('broadcasts:dispatch-scheduled')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('floor:flag-uncovered-leaves')
+    ->everyThirtyMinutes()
+    ->between('08:30', '20:00')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping();

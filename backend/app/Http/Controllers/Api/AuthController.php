@@ -969,12 +969,17 @@ final class AuthController extends Controller
             ]];
         }
 
+        $dob = $user->date_of_birth ?? $user->faculty?->date_of_birth;
+        $todayMd = now('Asia/Kolkata')->format('m-d');
+
         return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
             'phone' => $user->phone,
             'avatar_url' => $user->avatar_data ?: null,
+            'is_birthday_today' => $dob !== null && $dob->format('m-d') === $todayMd,
+            'birth_day_label' => $dob?->format('d M'),
             'role' => $user->role->value,
             'role_label' => $user->role->label(),
             'is_super_admin' => $user->isSuperAdmin(),

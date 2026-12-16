@@ -126,6 +126,9 @@ export interface FacultySummary {
   include_in_low_duty_audit: boolean;
   is_hod_excluded: boolean;
   is_active?: boolean;
+  is_birthday_today?: boolean;
+  is_birthday_on_date?: boolean;
+  birth_day_label?: string | null;
   visibility_mode?: "GLOBAL" | "WING_SCOPED" | string;
   visible_campus_ids?: number[];
   campuses?: Array<{
@@ -142,6 +145,8 @@ export interface AuthUser {
   email: string;
   phone: string | null;
   avatar_url?: string | null;
+  is_birthday_today?: boolean;
+  birth_day_label?: string | null;
   role: UserRole;
   role_label: string;
   is_super_admin?: boolean;
@@ -1842,6 +1847,7 @@ export interface FloorBuildingOversightPayload {
     assigned_buildings: AssignedBuildingSummary[];
     floor_incharges_count: number;
     warnings_received_count?: number;
+    uncovered_floor_faults_count?: number;
     kpis: FloorAccountabilityKpis;
   }>;
   building_summary: Array<{
