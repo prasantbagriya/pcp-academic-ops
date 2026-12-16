@@ -680,6 +680,36 @@ final class GovernanceController extends Controller
         return $this->toggleCalendarDayArchive($request, $calendarDay, true);
     }
 
+    public function loadFixedHolidays(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'year' => ['required', 'integer', 'min:2020', 'max:2099'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+        ]);
+
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $targetCampusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null);
+        if ($wingCampusId !== null && (! isset($data['campus_id']) || (int) $data['campus_id'] !== $wingCampusId)) {
+            return response()->json(['success' => false, 'message' => 'Wing Admin can load fixed holidays only for their assigned wing.'], 403);
+        }
+
+        $result = app(AcademicCalendarService::class)->seedFixedHolidays((int) $data['year'], $targetCampusId, $user);
+
+        $engine = app(\App\Services\DspTrackingEngineService::class);
+        DspPlan::query()
+            ->where('status', 'ACTIVE')
+            ->when($targetCampusId !== null, fn ($q) => $q->where('campus_id', $targetCampusId))
+            ->get()
+            ->each(fn (DspPlan $p) => $engine->recomputePlanSchedule($p));
+
+        return response()->json([
+            'success' => true,
+            'message' => "Loaded {$result['created_count']} fixed holiday(s) for {$result['year']} ({$result['skipped_count']} already existed). Existing schedules remain untouched.",
+            'data' => $result,
+        ], 201);
+    }
+
     public function destroyCalendarDay(Request $request, AcademicCalendarDay $calendarDay): JsonResponse
     {
         // Safe soft-archival instead of hard row deletion per Repository Database Protection Policy.
@@ -897,15 +927,27 @@ final class GovernanceController extends Controller
         $facultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
+        $hasApprovalCols = Schema::hasColumn('faculty_penalty_entries', 'approved_by_user_id');
+        $withRels = ['faculty:id,faculty_code,name,home_campus_id', 'faculty.homeCampus:id,code', 'recordedBy:id,name', 'waivedBy:id,name'];
+        if ($hasApprovalCols) {
+            $withRels[] = 'approvedBy:id,name';
+        }
+
         $entries = FacultyPenaltyEntry::query()
-            ->with(['faculty:id,faculty_code,name,home_campus_id', 'faculty.homeCampus:id,code', 'recordedBy:id,name', 'waivedBy:id,name'])
+            ->with($withRels)
             ->where('billing_month', $month)
             ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->orderByRaw("CASE status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'ACTIVE' THEN 1 ELSE 2 END")
             ->orderByDesc('entry_date')
             ->orderByDesc('id')
             ->limit(250)
             ->get();
+
+        $pendingCount = FacultyPenaltyEntry::query()
+            ->where('status', 'PENDING_APPROVAL')
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->count();
 
         $ledgers = FacultyPenaltyMonthlyLedger::query()
             ->with(['faculty:id,faculty_code,name,home_campus_id', 'faculty.homeCampus:id,code'])
@@ -919,6 +961,7 @@ final class GovernanceController extends Controller
             'success' => true,
             'data' => [
                 'billing_month' => $month,
+                'pending_count' => $pendingCount,
                 'rules' => PenaltyRule::query()->orderBy('sort_order')->get(),
                 'entries' => $entries->map(static fn (FacultyPenaltyEntry $e): array => [
                     'id' => $e->id,
@@ -938,6 +981,9 @@ final class GovernanceController extends Controller
                     'reason' => $e->reason,
                     'waived_reason' => $e->waived_reason,
                     'recorded_by_name' => $e->recordedBy?->name,
+                    'approved_by_name' => $hasApprovalCols ? $e->approvedBy?->name : null,
+                    'approved_at' => $hasApprovalCols ? $e->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($e->approved_at ? ' IST' : '') : null,
+                    'approval_note' => $hasApprovalCols ? $e->approval_note : null,
                     'waived_by_name' => $e->waivedBy?->name,
                 ])->values()->all(),
                 'monthly_ledgers' => $ledgers->map(static fn (FacultyPenaltyMonthlyLedger $l): array => [
@@ -961,27 +1007,72 @@ final class GovernanceController extends Controller
         ]);
     }
 
+    public function selectablePenaltyRules(): JsonResponse
+    {
+        PenaltyRule::ensureDefaults();
+
+        return response()->json([
+            'success' => true,
+            'data' => PenaltyRule::query()
+                ->where('is_active', true)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get(['id', 'code', 'name', 'category', 'default_points', 'is_automated']),
+        ]);
+    }
+
     public function storePenalty(Request $request): JsonResponse
     {
         $user = $request->user();
         if (! PenaltyLedgerService::canManagePenalties($user)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: only Academic Head or Super Admin can record manual fault points.',
+                'message' => 'Forbidden: only Academic Head or Super Admin can record direct fault points.',
             ], 403);
         }
 
+        return $this->handlePenaltySubmission($request, $user, 'MANUAL_AH');
+    }
+
+    public function submitPenaltyFromDpr(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $source = PenaltyLedgerService::canManagePenalties($user) ? 'MANUAL_AH' : 'SCHEDULER_DPR';
+
+        return $this->handlePenaltySubmission($request, $user, $source);
+    }
+
+    private function handlePenaltySubmission(Request $request, User $user, string $source): JsonResponse
+    {
         $data = $request->validate([
             'faculty_id' => ['required', 'integer', 'exists:faculty,id'],
-            'penalty_rule_id' => ['required', 'integer', 'exists:penalty_rules,id'],
+            'penalty_rule_id' => ['nullable', 'integer', 'exists:penalty_rules,id'],
+            'custom_rule_name' => ['nullable', 'string', 'max:120'],
             'quantity' => ['nullable', 'integer', 'min:1', 'max:100'],
             'points_override' => ['nullable', 'integer', 'min:1', 'max:50'],
             'entry_date' => ['required', 'date_format:Y-m-d'],
             'reason' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $faculty = Faculty::query()->with('user.pushSubscriptions')->findOrFail((int) $data['faculty_id']);
-        $rule = PenaltyRule::query()->findOrFail((int) $data['penalty_rule_id']);
+        if (empty($data['penalty_rule_id']) && empty(trim((string) ($data['custom_rule_name'] ?? '')))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select a catalog rule or enter a custom discipline fault name.',
+            ], 422);
+        }
+
+        $faculty = Faculty::query()->with(['user.pushSubscriptions', 'campusAssignments'])->findOrFail((int) $data['faculty_id']);
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: you can submit fault points only for faculty visible in your assigned wing.',
+            ], 403);
+        }
+
+        $rule = ! empty($data['penalty_rule_id'])
+            ? PenaltyRule::query()->findOrFail((int) $data['penalty_rule_id'])
+            : null;
 
         $entry = $this->penaltyService->recordManualFault(
             faculty: $faculty,
@@ -991,13 +1082,77 @@ final class GovernanceController extends Controller
             reason: $data['reason'] ?? null,
             actor: $user,
             pointsOverride: isset($data['points_override']) ? (int) $data['points_override'] : null,
+            customRuleName: isset($data['custom_rule_name']) ? (string) $data['custom_rule_name'] : null,
+            sourceOverride: $source,
         );
+
+        $isPending = $entry->status === 'PENDING_APPROVAL';
 
         return response()->json([
             'success' => true,
-            'message' => "Recorded +{$entry->total_points} negative fault point(s) for {$faculty->faculty_code}.",
+            'message' => $isPending
+                ? "Submitted +{$entry->total_points} fault point(s) for {$faculty->faculty_code} to Academic Head for approval."
+                : "Recorded +{$entry->total_points} approved fault point(s) for {$faculty->faculty_code}.",
             'data' => $entry,
         ], 201);
+    }
+
+    public function approvePenalty(Request $request, FacultyPenaltyEntry $entry): JsonResponse
+    {
+        $user = $request->user();
+        if (! PenaltyLedgerService::canManagePenalties($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can approve fault points.',
+            ], 403);
+        }
+        if ($entry->status !== 'PENDING_APPROVAL') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only pending fault points can be approved.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $fresh = $this->penaltyService->approveEntry($entry, $user, $data['note'] ?? null);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Approved +{$fresh->total_points} pt for {$fresh->faculty?->faculty_code} — now linked to Teacher Ledger & CL.",
+            'data' => $fresh,
+        ]);
+    }
+
+    public function rejectPenalty(Request $request, FacultyPenaltyEntry $entry): JsonResponse
+    {
+        $user = $request->user();
+        if (! PenaltyLedgerService::canManagePenalties($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can reject pending fault points.',
+            ], 403);
+        }
+        if ($entry->status !== 'PENDING_APPROVAL') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only pending fault points can be rejected.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        $fresh = $this->penaltyService->rejectEntry($entry, $data['reason'], $user);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pending fault point rejected and kept in audit trail.',
+            'data' => $fresh,
+        ]);
     }
 
     public function waivePenalty(Request $request, FacultyPenaltyEntry $entry): JsonResponse

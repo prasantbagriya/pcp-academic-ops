@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Enums\TaskType;
+use App\Enums\UserRole;
+use App\Models\Campus;
+use App\Models\Faculty;
+use App\Models\FacultyDprTask;
+use App\Models\FacultyPenaltyEntry;
+use App\Models\MonitoringLog;
+use App\Models\PenaltyRule;
+use App\Models\User;
+use App\Services\PenaltyLedgerService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+final class FaultPointApprovalWorkflowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_scheduler_dpr_submission_and_auto_late_require_ah_approval_before_teacher_ledger(): void
+    {
+        PenaltyRule::ensureDefaults();
+
+        $wingA = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PARC', 'sort_order' => 1]);
+        $wingB = Campus::query()->create(['code' => 'JEC', 'name' => 'JEC Wing', 'short_name' => 'JEC', 'sort_order' => 2]);
+
+        $ah = User::query()->create(['name' => 'Academic Head', 'email' => 'ah.fp@example.com', 'password' => Hash::make('Pcp@2026')]);
+        $ah->role = UserRole::ADMIN_HEAD;
+        $ah->is_super_admin = true;
+        $ah->is_active = true;
+        $ah->save();
+
+        $schedA = User::query()->create(['name' => 'Scheduler A', 'email' => 'sa.fp@example.com', 'password' => Hash::make('Pcp@2026')]);
+        $schedA->role = UserRole::SCHEDULER;
+        $schedA->campus_id = $wingA->id;
+        $schedA->permissions = ['ocs_scheduler', 'faculty_dpr'];
+        $schedA->is_active = true;
+        $schedA->save();
+
+        $teacherUserA = User::query()->create(['name' => 'Teacher A', 'email' => 'ta.fp@example.com', 'password' => Hash::make('Pcp@2026')]);
+        $teacherUserA->role = UserRole::TEACHER;
+        $teacherUserA->campus_id = $wingA->id;
+        $teacherUserA->is_active = true;
+        $teacherUserA->save();
+
+        $facA = Faculty::query()->create([
+            'user_id' => $teacherUserA->id,
+            'faculty_code' => 'FA1',
+            'name' => 'Faculty A',
+            'subject' => 'Physics',
+            'home_campus_id' => $wingA->id,
+            'min_daily_duty_minutes' => 480,
+        ]);
+
+        $facB = Faculty::query()->create([
+            'faculty_code' => 'FB1',
+            'name' => 'Faculty B',
+            'subject' => 'Chemistry',
+            'home_campus_id' => $wingB->id,
+            'min_daily_duty_minutes' => 480,
+        ]);
+
+        // 1. Scheduler fetches selectable catalog rules
+        Sanctum::actingAs($schedA);
+        $this->getJson('/api/v1/governance/penalty-rules/selectable')
+            ->assertOk()
+            ->assertJsonCount(7, 'data');
+
+        // 2. Scheduler cannot submit for out-of-wing teacher
+        $this->postJson('/api/v1/governance/penalties/submit-from-dpr', [
+            'faculty_id' => $facB->id,
+            'custom_rule_name' => 'Cross wing test',
+            'points_override' => 3,
+            'entry_date' => '2026-12-16',
+        ])->assertForbidden();
+
+        // 3. Scheduler submits custom discipline point from DPR -> PENDING_APPROVAL
+        $subId = (int) $this->postJson('/api/v1/governance/penalties/submit-from-dpr', [
+            'faculty_id' => $facA->id,
+            'custom_rule_name' => 'Phone Usage During Class',
+            'quantity' => 1,
+            'points_override' => 4,
+            'entry_date' => '2026-12-16',
+            'reason' => 'Observed in Room 101',
+        ])->assertCreated()
+            ->assertJsonPath('data.status', 'PENDING_APPROVAL')
+            ->assertJsonPath('data.source', 'SCHEDULER_DPR')
+            ->assertJsonPath('data.total_points', 4)
+            ->json('data.id');
+
+        // 4. Scheduler cannot self-approve
+        $this->postJson("/api/v1/governance/penalties/{$subId}/approve")->assertForbidden();
+
+        // 5. Auto-late entry created by system -> PENDING_APPROVAL (not ACTIVE yet!)
+        $task = FacultyDprTask::query()->create([
+            'schedule_date' => '2026-12-16',
+            'faculty_id' => $facA->id,
+            'campus_id' => $wingA->id,
+            'credit_campus_id' => $wingA->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $log = MonitoringLog::query()->create([
+            'dpr_task_id' => $task->id,
+            'logged_by_user_id' => $ah->id,
+            'status' => 'HELD',
+        ]);
+        $autoEntry = app(PenaltyLedgerService::class)->syncAutoLatePenalty($task, $log, 12, $ah);
+        $this->assertNotNull($autoEntry);
+        $this->assertSame('PENDING_APPROVAL', $autoEntry->status);
+
+        // 6. Teacher CANNOT see pending points & total is 0 before AH approval
+        Sanctum::actingAs($teacherUserA);
+        $this->getJson('/api/v1/teacher/penalties?month=2026-12')
+            ->assertOk()
+            ->assertJsonPath('data.month_fault_points', 0)
+            ->assertJsonCount(0, 'data.entries');
+
+        // 7. Submit a second DPR point to test rejection
+        Sanctum::actingAs($schedA);
+        $rejId = (int) $this->postJson('/api/v1/governance/penalties/submit-from-dpr', [
+            'faculty_id' => $facA->id,
+            'custom_rule_name' => 'Wrong Report',
+            'points_override' => 2,
+            'entry_date' => '2026-12-16',
+        ])->assertCreated()->json('data.id');
+
+        // 8. Academic Head sees 3 pending items, approves 2 (4 + 3 = 7 pts), rejects 1
+        Sanctum::actingAs($ah);
+        $this->getJson('/api/v1/governance/penalties?billing_month=2026-12')
+            ->assertOk()
+            ->assertJsonPath('data.pending_count', 3);
+
+        $this->postJson("/api/v1/governance/penalties/{$subId}/approve")->assertOk()->assertJsonPath('data.status', 'ACTIVE');
+        $this->postJson("/api/v1/governance/penalties/{$autoEntry->id}/approve")->assertOk()->assertJsonPath('data.status', 'ACTIVE');
+        $this->postJson("/api/v1/governance/penalties/{$rejId}/reject", ['reason' => 'Not verified'])->assertOk()->assertJsonPath('data.status', 'REJECTED');
+
+        // 9. Teacher now sees ONLY the 2 approved entries totaling 7 pts (rejected entry stays hidden!)
+        Sanctum::actingAs($teacherUserA);
+        $this->getJson('/api/v1/teacher/penalties?month=2026-12')
+            ->assertOk()
+            ->assertJsonPath('data.month_fault_points', 7)
+            ->assertJsonCount(2, 'data.entries');
+
+        // 10. Zero hard deletes — all 3 entries remain in DB
+        $this->assertSame(3, FacultyPenaltyEntry::query()->count());
+    }
+}

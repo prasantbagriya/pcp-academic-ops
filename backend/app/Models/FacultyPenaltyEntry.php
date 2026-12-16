@@ -27,6 +27,9 @@ final class FacultyPenaltyEntry extends Model
         'reason',
         'waived_reason',
         'recorded_by_user_id',
+        'approved_by_user_id',
+        'approved_at',
+        'approval_note',
         'waived_by_user_id',
         'waived_at',
     ];
@@ -38,6 +41,7 @@ final class FacultyPenaltyEntry extends Model
             'points' => 'integer',
             'quantity' => 'integer',
             'total_points' => 'integer',
+            'approved_at' => 'datetime',
             'waived_at' => 'datetime',
         ];
     }
@@ -60,6 +64,11 @@ final class FacultyPenaltyEntry extends Model
     public function recordedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by_user_id');
+    }
+
+    public function approvedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by_user_id');
     }
 
     public function waivedBy(): BelongsTo

@@ -44,7 +44,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 function formatChangesBody(data, fallbackBody) {
-  const reason = data?.reason || fallbackBody || "Aapka schedule update hua hai.";
+  const reason = data?.reason || fallbackBody || "Your schedule has been updated.";
   const actor = data?.actor_name ? ` (By: ${data.actor_name})` : "";
   let changes = [];
   if (Array.isArray(data?.changes)) {
@@ -70,7 +70,7 @@ function formatChangesBody(data, fallbackBody) {
 self.addEventListener("push", (event) => {
   let payload = {
     title: "PCP Academic Ops Update",
-    body: "Aapka schedule update ho gaya hai.",
+    body: "Your schedule has been updated.",
     data: { url: "/teacher" },
   };
 
@@ -82,19 +82,27 @@ self.addEventListener("push", (event) => {
       payload = {
         title: notif.title || raw.title || data.title || payload.title,
         body: formatChangesBody(data, notif.body || raw.body),
-        data: { url: data.url || raw.url || "/teacher" },
+        data: {
+          url: data.url || raw.url || "/",
+          event_type: data.event_type || raw.event_type || "pcp-ops-alert",
+          broadcast_id: data.broadcast_id || raw.broadcast_id || null,
+        },
       };
     } catch {
       payload.body = event.data.text();
     }
   }
 
+  const notifTag = payload.data?.broadcast_id
+    ? `pcp-broadcast-${payload.data.broadcast_id}`
+    : payload.data?.event_type || "pcp-ops-alert";
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      tag: payload.data?.event_type || "pcp-ops-alert",
+      tag: notifTag,
       renotify: true,
       vibrate: [180, 90, 180],
       data: payload.data,

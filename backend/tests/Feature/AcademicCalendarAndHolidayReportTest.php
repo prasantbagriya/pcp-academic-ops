@@ -255,8 +255,31 @@ final class AcademicCalendarAndHolidayReportTest extends TestCase
             ->assertOk();
         $this->get('/api/v1/reports/export-csv?report_type=holiday_leave_summary&date_from=2026-12-20&date_to=2026-12-25&campus_id='.$wingA->id)
             ->assertOk();
+        $this->get('/api/v1/reports/export-csv?report_type=sunday_duty_log&date_from=2026-12-20&date_to=2026-12-25&campus_id='.$wingA->id)
+            ->assertOk();
 
-        // Confirm zero hard deletes occurred on AcademicCalendarDay
-        $this->assertSame(5, AcademicCalendarDay::query()->count());
+        // 2026-12-20 is a Sunday: existing task MUST appear in Sunday Duty Log automatically
+        $this->assertSame(1, $sumRes->json('data.summary.sunday_off_days'));
+        $this->assertSame(1, $sumRes->json('data.summary.sunday_duty_count'));
+        $this->assertSame(1, $alphaRow['sunday_duty_days']);
+        $this->assertSame(80, $alphaRow['sunday_duty_minutes']);
+        $this->assertSame('2026-12-20', $sumRes->json('data.sunday_duty_records.0.schedule_date'));
+
+        // Fixed annual holidays loader is idempotent (no duplicates, zero deletes)
+        $seed1 = $this->postJson('/api/v1/governance/calendar-days/load-fixed-holidays', [
+            'year' => 2026,
+            'campus_id' => $wingA->id,
+        ])->assertCreated();
+        $this->assertSame(7, $seed1->json('data.created_count'));
+
+        $seed2 = $this->postJson('/api/v1/governance/calendar-days/load-fixed-holidays', [
+            'year' => 2026,
+            'campus_id' => $wingA->id,
+        ])->assertCreated();
+        $this->assertSame(0, $seed2->json('data.created_count'));
+        $this->assertSame(7, $seed2->json('data.skipped_count'));
+
+        // Confirm zero hard deletes occurred on AcademicCalendarDay (5 initial + 7 fixed = 12)
+        $this->assertSame(12, AcademicCalendarDay::query()->count());
     }
 }

@@ -211,6 +211,7 @@ final class ReportController extends Controller
             'dsp_teacher_pace' => $this->flattenDspTeacherPaceForCsv($tables['dsp_tracking']['teacher_summary'] ?? []),
             'holiday_register' => $this->flattenHolidayRegisterForCsv($tables['holiday_leave_report']['calendar_days'] ?? []),
             'holiday_leave_summary', 'holidays_leaves' => $this->flattenHolidayLeaveSummaryForCsv($tables['holiday_leave_report']['staff_summary'] ?? []),
+            'sunday_duty_log' => $this->flattenSundayDutyForCsv($tables['holiday_leave_report']['sunday_duty_records'] ?? []),
             'scheduler_submissions' => $this->flattenSchedulerSubmissionsForCsv($tables['scheduler_submissions']['daily_rows'] ?? []),
             'scheduler_wing_summary' => $this->flattenSchedulerWingSummaryForCsv($tables['scheduler_submissions']['wing_summary'] ?? []),
             'room_utilization', 'rooms' => array_map(
@@ -743,8 +744,30 @@ final class ReportController extends Controller
             'net_working_days' => $r['net_working_days'] ?? 0,
             'covered_leaves' => $r['covered_count'] ?? 0,
             'uncovered_leaves' => $r['uncovered_count'] ?? 0,
+            'sunday_off_days' => $r['sunday_off_days'] ?? 0,
+            'sunday_duty_days' => $r['sunday_duty_days'] ?? 0,
+            'sunday_duty_minutes' => $r['sunday_duty_minutes'] ?? 0,
             'leave_dates' => is_array($r['leave_dates'] ?? null) ? implode(', ', $r['leave_dates']) : '',
         ], $staffRows);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenSundayDutyForCsv(array $rows): array
+    {
+        return array_map(static fn (array $r): array => [
+            'sunday_date' => $r['schedule_date'] ?? '',
+            'faculty_code' => $r['faculty_code'] ?? '',
+            'faculty_name' => $r['faculty_name'] ?? '',
+            'wing' => $r['campus_code'] ?? '',
+            'slots_count' => $r['slots_count'] ?? 0,
+            'duty_minutes' => $r['duty_minutes'] ?? 0,
+            'duty_hours' => $r['duty_hours'] ?? 0,
+            'task_types' => $r['task_types'] ?? '',
+            'note' => $r['override_note'] ?? '',
+        ], $rows);
     }
 
     /**

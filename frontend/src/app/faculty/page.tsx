@@ -9,10 +9,12 @@ import {
   Download,
   Plus,
   Search,
+  ShieldAlert,
   Trash2,
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { FaultPointDrawer } from "@/components/FaultPointDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SlotFormDrawer } from "@/components/SlotFormDrawer";
@@ -68,6 +70,7 @@ export default function FacultyDprPage() {
   const [busy, setBusy] = useState(false);
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
+  const [faultDrawerOpen, setFaultDrawerOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
@@ -468,7 +471,7 @@ export default function FacultyDprPage() {
                       </span>
                       <InfoHint
                         label="Explain Wing-Scoped vs Global"
-                        text="Global (All Wings): Teacher sabhi campuses/wings me schedule aur reports ke liye dikhte hain. Wing-Scoped: Teacher sirf listed wing(s) me hi visible aur schedulable honge — Primary Branch apne teacher ko dusre wing ke saath share/assign kar sakta hai."
+                        text="Global (All Wings): Visible and schedulable across every campus/wing. Wing-Scoped: Visible and schedulable only inside the listed wing(s) — the Primary Branch can share a teacher with another wing."
                       />
                       {(() => {
                         const matched = meta?.faculty.find((f) => f.id === dpr.faculty.id);
@@ -486,13 +489,6 @@ export default function FacultyDprPage() {
                         }
                         return null;
                       })()}
-                      {dpr.faculty.legacy_name_variants &&
-                        dpr.faculty.legacy_name_variants.length > 1 && (
-                          <InfoHint
-                            label="Merged Excel sheet spellings"
-                            text={`Alag-alag Excel sheets me is teacher ki slight spelling differences aayi thi (${dpr.faculty.legacy_name_variants.join(" / ")}). System ne sabko ek hi teacher (${dpr.faculty.faculty_code}) me merge rakha hai.`}
-                          />
-                        )}
                     </div>
                     {visEditing && (
                       <div className="mt-2.5 p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 text-xs">
@@ -675,6 +671,15 @@ export default function FacultyDprPage() {
                       >
                         <CalendarOff className="w-3.5 h-3.5" />
                         {leaveModalOpen ? "Close Leave Form" : "Mark On Leave"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFaultDrawerOpen(true)}
+                        title="Submit a discipline or fault point directly from Faculty DPR"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900 text-xs font-bold whitespace-nowrap btn-tactile"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        Fault Point
                       </button>
                     </div>
 
@@ -1143,6 +1148,17 @@ export default function FacultyDprPage() {
                   setFormMsg(msg);
                   await loadDpr();
                 }}
+              />
+
+              <FaultPointDrawer
+                open={faultDrawerOpen}
+                onClose={() => setFaultDrawerOpen(false)}
+                facultyId={dpr.faculty.id}
+                facultyCode={dpr.faculty.faculty_code}
+                facultyName={dpr.faculty.name}
+                defaultDate={date}
+                isAcademicHead={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
+                onSaved={(msg) => setFormMsg(msg)}
               />
             </>
           )}

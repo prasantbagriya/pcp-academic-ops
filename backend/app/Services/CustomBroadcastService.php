@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\NotificationChannel;
+use App\Enums\UserRole;
 use App\Models\CustomPushBroadcast;
 use App\Models\NotificationLog;
 use App\Models\PushSubscription;
@@ -15,9 +16,76 @@ use Throwable;
 
 final class CustomBroadcastService
 {
+    /**
+     * Strictly whitelisted real app routes that push notifications can open on tap.
+     * `AUTO` resolves per recipient to their own authorized home portal.
+     */
+    public const ALLOWED_TARGET_URLS = [
+        'AUTO',
+        '/',
+        '/teacher',
+        '/ocs',
+        '/floor',
+        '/notices',
+        '/calendar',
+        '/reports',
+        '/governance',
+        '/resolutions',
+        '/profile',
+        '/ca',
+    ];
+
+    /**
+     * Required permission modules for each non-AUTO tap route.
+     *
+     * @var array<string, list<string>>
+     */
+    private const ROUTE_PERMISSIONS = [
+        '/teacher' => ['teacher_portal'],
+        '/ocs' => ['ocs_scheduler'],
+        '/floor' => ['floor_manager', 'building_incharge'],
+        '/notices' => ['notices_self', 'notices_dispatch'],
+        '/calendar' => ['ocs_scheduler', 'faculty_dpr', 'reports_all_faculty', 'user_access_management', 'teacher_portal', 'floor_manager', 'building_incharge', 'ca_accounts'],
+        '/reports' => ['reports_self', 'reports_all_faculty', 'floor_manager', 'building_incharge'],
+        '/governance' => ['ocs_scheduler', 'faculty_dpr', 'reports_all_faculty', 'resolutions_approval', 'user_access_management'],
+        '/resolutions' => ['resolutions_self', 'resolutions_approval'],
+        '/ca' => ['ca_accounts', 'user_access_management'],
+    ];
+
     public function __construct(
         private readonly FcmNotificationService $fcmService,
     ) {}
+
+    public function resolveTargetUrlForUser(string $requestedUrl, User $recipient): string
+    {
+        $url = strtoupper(trim($requestedUrl)) === 'AUTO' ? 'AUTO' : trim($requestedUrl);
+        if (! in_array($url, self::ALLOWED_TARGET_URLS, true)) {
+            $url = 'AUTO';
+        }
+
+        if ($url !== 'AUTO' && $url !== '/' && $url !== '/profile') {
+            $perms = self::ROUTE_PERMISSIONS[$url] ?? [];
+            if ($perms === [] || $recipient->isSuperAdmin() || $recipient->hasPermission(...$perms)) {
+                return $url;
+            }
+            // Fall through to recipient's own authorized home portal so tap never lands on a blocked page
+        } elseif ($url === '/' || $url === '/profile') {
+            return $url;
+        }
+
+        $role = $recipient->role instanceof UserRole
+            ? $recipient->role->value
+            : strtoupper((string) $recipient->role);
+
+        return match ($role) {
+            UserRole::TEACHER->value => '/teacher',
+            UserRole::FLOOR_INCHARGE->value, UserRole::BUILDING_INCHARGE->value => '/floor',
+            UserRole::SCHEDULER->value => '/ocs',
+            UserRole::CA_ACCOUNTS->value => '/ca',
+            UserRole::ADMIN_HEAD->value => '/governance',
+            default => '/',
+        };
+    }
 
     /**
      * Resolve active target recipients respecting strict wing isolation (`campus_id`).
@@ -101,9 +169,9 @@ final class CustomBroadcastService
         $scheduleDate = $nowIst->toDateString();
         $fcmConfigured = $this->fcmService->isFcmConfigured();
         $eventType = 'CUSTOM_BROADCAST_'.strtoupper((string) ($broadcast->category ?: 'ANNOUNCEMENT'));
-        $targetUrl = trim((string) ($broadcast->target_url ?: '/teacher'));
-        if (! str_starts_with($targetUrl, '/') || str_starts_with($targetUrl, '//')) {
-            $targetUrl = '/teacher';
+        $requestedTargetUrl = trim((string) ($broadcast->target_url ?: 'AUTO'));
+        if (! in_array($requestedTargetUrl, self::ALLOWED_TARGET_URLS, true)) {
+            $requestedTargetUrl = 'AUTO';
         }
 
         $attempted = 0;
@@ -112,6 +180,7 @@ final class CustomBroadcastService
         $errors = [];
 
         foreach ($recipients as $recipient) {
+            $recipientTargetUrl = $this->resolveTargetUrlForUser($requestedTargetUrl, $recipient);
             try {
                 $pushRes = $this->fcmService->sendToUser(
                     user: $recipient,
@@ -121,7 +190,7 @@ final class CustomBroadcastService
                     payload: [
                         'broadcast_id' => $broadcast->id,
                         'category' => $broadcast->category,
-                        'url' => $targetUrl,
+                        'url' => $recipientTargetUrl,
                         'actor_name' => $actor?->name ?? 'Academy Head',
                         'reason' => $broadcast->body,
                     ],
@@ -145,7 +214,7 @@ final class CustomBroadcastService
                     'payload' => [
                         'broadcast_id' => $broadcast->id,
                         'category' => $broadcast->category,
-                        'url' => $targetUrl,
+                        'url' => $recipientTargetUrl,
                         'actor_name' => $actor?->name ?? 'Academy Head',
                         'sent_at_ist' => $nowIst->format('d M Y, h:i A').' IST',
                     ],

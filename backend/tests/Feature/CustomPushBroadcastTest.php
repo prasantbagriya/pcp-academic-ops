@@ -130,6 +130,35 @@ final class CustomPushBroadcastTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'CANCELLED');
 
+        // Reject invalid arbitrary target_url
+        $this->postJson('/api/v1/broadcasts', [
+            'campus_id' => $wingA->id,
+            'title' => 'Bad URL',
+            'body' => 'Should fail',
+            'category' => 'ANNOUNCEMENT',
+            'target_mode' => 'ROLES',
+            'target_roles' => ['TEACHER'],
+            'target_url' => '/random-fake-page',
+            'dispatch_mode' => 'NOW',
+        ])->assertStatus(422);
+
+        // Role-safe fallback: sending /ca to TEACHER safely routes tap to /teacher
+        $this->postJson('/api/v1/broadcasts', [
+            'campus_id' => $wingA->id,
+            'title' => 'Safe Tap Routing',
+            'body' => 'Check fallback.',
+            'category' => 'ANNOUNCEMENT',
+            'target_mode' => 'ROLES',
+            'target_roles' => ['TEACHER'],
+            'target_url' => '/ca',
+            'dispatch_mode' => 'NOW',
+        ])->assertCreated();
+        $safeLog = \App\Models\NotificationLog::query()
+            ->where('user_id', $teacherA->id)
+            ->where('title', 'Safe Tap Routing')
+            ->first();
+        $this->assertSame('/teacher', $safeLog?->payload['url'] ?? null);
+
         $this->assertNotEmpty($resNow->json('data.id'));
     }
 }

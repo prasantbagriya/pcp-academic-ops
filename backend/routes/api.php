@@ -285,10 +285,16 @@ Route::prefix('v1')->group(function (): void {
                 Route::post('/dsp/{plan}/recompute', [GovernanceController::class, 'recomputeDsp']);
                 Route::post('/dsp-change-requests/{changeRequest}/review', [GovernanceController::class, 'reviewDspChangeRequest']);
                 Route::post('/calendar-days', [GovernanceController::class, 'storeCalendarDay']);
+                Route::post('/calendar-days/load-fixed-holidays', [GovernanceController::class, 'loadFixedHolidays']);
                 Route::put('/calendar-days/{calendarDay}', [GovernanceController::class, 'updateCalendarDay']);
                 Route::post('/calendar-days/{calendarDay}/archive', [GovernanceController::class, 'archiveCalendarDay']);
                 Route::post('/calendar-days/{calendarDay}/restore', [GovernanceController::class, 'restoreCalendarDay']);
                 Route::delete('/calendar-days/{calendarDay}', [GovernanceController::class, 'destroyCalendarDay']);
+            });
+
+            Route::middleware('perm:faculty_dpr,ocs_scheduler,resolutions_approval,user_access_management')->group(function (): void {
+                Route::get('/penalty-rules/selectable', [GovernanceController::class, 'selectablePenaltyRules']);
+                Route::post('/penalties/submit-from-dpr', [GovernanceController::class, 'submitPenaltyFromDpr']);
             });
 
             Route::middleware('perm:resolutions_approval,user_access_management')->group(function (): void {
@@ -297,6 +303,8 @@ Route::prefix('v1')->group(function (): void {
                 Route::put('/penalty-rules/{penaltyRule}', [GovernanceController::class, 'updatePenaltyRule']);
                 Route::get('/penalties', [GovernanceController::class, 'indexPenalties']);
                 Route::post('/penalties', [GovernanceController::class, 'storePenalty']);
+                Route::post('/penalties/{entry}/approve', [GovernanceController::class, 'approvePenalty']);
+                Route::post('/penalties/{entry}/reject', [GovernanceController::class, 'rejectPenalty']);
                 Route::post('/penalties/{entry}/waive', [GovernanceController::class, 'waivePenalty']);
                 Route::post('/penalties/monthly-generate', [GovernanceController::class, 'generateMonthlyPenalties']);
                 Route::post('/penalties/send-to-ca', [GovernanceController::class, 'sendMonthlyToCa']);

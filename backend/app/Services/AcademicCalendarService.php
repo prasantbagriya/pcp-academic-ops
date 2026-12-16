@@ -29,6 +29,117 @@ final class AcademicCalendarService
     }
 
     /**
+     * Standard fixed-date annual holidays (India / Rajasthan institute baseline).
+     * Variable festival dates (Diwali, Holi, Eid, etc.) can be added/edited via Add Holiday Range.
+     *
+     * @return list<array{calendar_date: string, day_type: string, title: string, description: string}>
+     */
+    public function fixedHolidayPresets(int $year): array
+    {
+        $y = max(2020, min(2099, $year));
+
+        return [
+            [
+                'calendar_date' => "{$y}-01-01",
+                'day_type' => 'EVENT',
+                'title' => 'New Year Day',
+                'description' => 'Fixed annual calendar day (schedule lock off by default).',
+            ],
+            [
+                'calendar_date' => "{$y}-01-14",
+                'day_type' => 'HOLIDAY',
+                'title' => 'Makar Sankranti',
+                'description' => 'Fixed annual festival holiday.',
+            ],
+            [
+                'calendar_date' => "{$y}-01-26",
+                'day_type' => 'HOLIDAY',
+                'title' => 'Republic Day',
+                'description' => 'Fixed national holiday.',
+            ],
+            [
+                'calendar_date' => "{$y}-04-14",
+                'day_type' => 'HOLIDAY',
+                'title' => 'Dr. B. R. Ambedkar Jayanti',
+                'description' => 'Fixed public holiday.',
+            ],
+            [
+                'calendar_date' => "{$y}-08-15",
+                'day_type' => 'HOLIDAY',
+                'title' => 'Independence Day',
+                'description' => 'Fixed national holiday.',
+            ],
+            [
+                'calendar_date' => "{$y}-10-02",
+                'day_type' => 'HOLIDAY',
+                'title' => 'Gandhi Jayanti',
+                'description' => 'Fixed national holiday.',
+            ],
+            [
+                'calendar_date' => "{$y}-12-25",
+                'day_type' => 'HOLIDAY',
+                'title' => 'Christmas Day',
+                'description' => 'Fixed annual public holiday.',
+            ],
+        ];
+    }
+
+    /**
+     * Idempotently load fixed annual holidays for a year & wing (never deletes existing entries or schedules).
+     *
+     * @return array{created_count: int, skipped_count: int, year: int, items: list<array<string, mixed>>}
+     */
+    public function seedFixedHolidays(int $year, ?int $campusId, User $actor): array
+    {
+        $presets = $this->fixedHolidayPresets($year);
+        $hasExt = $this->hasExtendedColumns();
+        $created = [];
+        $skipped = 0;
+
+        foreach ($presets as $p) {
+            $existsQ = AcademicCalendarDay::query()
+                ->where('title', $p['title'])
+                ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId), fn ($q) => $q->whereNull('campus_id'));
+            if ($hasExt) {
+                $existsQ->where('is_active', true);
+            }
+            DateFilter::eq($existsQ, 'calendar_date', $p['calendar_date']);
+            if ($existsQ->exists()) {
+                $skipped++;
+
+                continue;
+            }
+
+            $isHol = AcademicCalendarDay::isHolidayType($p['day_type']);
+            $attrs = [
+                'calendar_date' => $p['calendar_date'],
+                'campus_id' => $campusId,
+                'day_type' => $p['day_type'],
+                'title' => $p['title'],
+                'created_by_user_id' => $actor->id,
+            ];
+            if ($hasExt) {
+                $attrs['end_date'] = $p['calendar_date'];
+                $attrs['description'] = $p['description'];
+                $attrs['applies_to'] = 'ALL';
+                $attrs['is_half_day'] = false;
+                $attrs['day_weight'] = $isHol ? 1.0 : 0.0;
+                $attrs['lock_schedule'] = $isHol;
+                $attrs['is_active'] = true;
+            }
+            $row = AcademicCalendarDay::query()->create($attrs)->load(['campus:id,code,name', 'createdBy:id,name']);
+            $created[] = $this->serializeDay($row);
+        }
+
+        return [
+            'year' => $year,
+            'created_count' => count($created),
+            'skipped_count' => $skipped,
+            'items' => $created,
+        ];
+    }
+
+    /**
      * Resolve effective calendar entry on a single date for a wing (`campusId`).
      * Wing-specific entries override Global (`campus_id = null`) entries.
      * `WORKING_OVERRIDE` cleanly supersedes a Global holiday for that wing without deleting anything.
@@ -323,12 +434,93 @@ final class AcademicCalendarService
             ->values()
             ->all();
 
+        $overrideDatesSet = $calendarDays
+            ->where('day_type', 'WORKING_OVERRIDE')
+            ->mapWithKeys(static fn (AcademicCalendarDay $d): array => [$d->calendar_date->toDateString() => $d->title])
+            ->all();
+
+        $sundayDates = [];
+        $sundaysOffCount = 0;
+        $sundayCursor = $start->copy();
+        while ($sundayCursor->lessThanOrEqualTo($end)) {
+            if ($sundayCursor->isSunday()) {
+                $sd = $sundayCursor->toDateString();
+                $sundayDates[$sd] = true;
+                if (! isset($overrideDatesSet[$sd])) {
+                    $sundaysOffCount++;
+                }
+            }
+            $sundayCursor->addDay();
+        }
+
+        // Detect teachers / faculty called in on Sunday (weekly off override duty)
+        $sundayDutyRecords = [];
+        $sundayDutyByFac = [];
+        if ($sundayDates !== [] && Schema::hasTable('faculty_dpr_tasks')) {
+            $sunList = array_keys($sundayDates);
+            $dq = FacultyDprTask::query()
+                ->with(['faculty:id,faculty_code,name,home_campus_id', 'campus:id,code'])
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->whereNotNull('faculty_id')
+                ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+                ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId));
+            DateFilter::range($dq, 'schedule_date', $dateFrom, $dateTo);
+            $groupedSun = [];
+            foreach ($dq->get() as $task) {
+                $dStr = $task->schedule_date->toDateString();
+                if (! isset($sundayDates[$dStr])) {
+                    continue;
+                }
+                $fid = (int) $task->faculty_id;
+                $gk = "{$dStr}|{$fid}";
+                if (! isset($groupedSun[$gk])) {
+                    $groupedSun[$gk] = [
+                        'schedule_date' => $dStr,
+                        'faculty_id' => $fid,
+                        'faculty_code' => $task->faculty?->faculty_code ?? '—',
+                        'faculty_name' => $task->faculty?->name ?? 'Faculty',
+                        'campus_code' => $task->campus?->code ?? '—',
+                        'slots_count' => 0,
+                        'duty_minutes' => 0,
+                        'task_types' => [],
+                        'override_note' => $overrideDatesSet[$dStr] ?? 'Called on Sunday Weekly Off',
+                    ];
+                }
+                $groupedSun[$gk]['slots_count']++;
+                $groupedSun[$gk]['duty_minutes'] += (int) ($task->duration_minutes ?: 0);
+                $groupedSun[$gk]['task_types'][$task->task_type] = true;
+            }
+
+            foreach ($groupedSun as $item) {
+                $item['duty_hours'] = round($item['duty_minutes'] / 60, 2);
+                $item['task_types'] = implode(', ', array_keys($item['task_types']));
+                $sundayDutyRecords[] = $item;
+
+                $fk = "FAC_{$item['faculty_id']}";
+                if (! isset($sundayDutyByFac[$fk])) {
+                    $sundayDutyByFac[$fk] = ['days' => 0, 'minutes' => 0, 'dates' => []];
+                }
+                $sundayDutyByFac[$fk]['days']++;
+                $sundayDutyByFac[$fk]['minutes'] += $item['duty_minutes'];
+                $sundayDutyByFac[$fk]['dates'][] = $item['schedule_date'];
+            }
+            usort($sundayDutyRecords, static fn (array $a, array $b): int => strcmp($b['schedule_date'], $a['schedule_date']) ?: strcmp($a['faculty_name'], $b['faculty_name']));
+        }
+        $totalSundayDutyMinutes = array_sum(array_column($sundayDutyRecords, 'duty_minutes'));
+        $sundayDutyPeopleCount = count($sundayDutyByFac);
+
         $holidayWeights = $this->holidayWeightsMap($dateFrom, $dateTo, $effectiveCampusId, false);
         $totalHolidayDays = round(array_sum($holidayWeights), 2);
         $examDaysCount = $calendarDays->where('day_type', 'EXAM_DAY')->pluck('calendar_date')->map(fn ($d) => $d->toDateString())->unique()->count();
         $eventDaysCount = $calendarDays->where('day_type', 'EVENT')->pluck('calendar_date')->map(fn ($d) => $d->toDateString())->unique()->count();
         $overrideDaysCount = $calendarDays->where('day_type', 'WORKING_OVERRIDE')->pluck('calendar_date')->map(fn ($d) => $d->toDateString())->unique()->count();
-        $netWorkingDays = max(0.0, round($totalCalendarDays - $totalHolidayDays, 2));
+        $nonSundayHolidayDays = 0.0;
+        foreach ($holidayWeights as $hd => $wt) {
+            if (! isset($sundayDates[$hd])) {
+                $nonSundayHolidayDays += $wt;
+            }
+        }
+        $netWorkingDays = max(0.0, round($totalCalendarDays - $nonSundayHolidayDays - $sundaysOffCount, 2));
         $preservedOcsTotal = array_sum(array_column($serializedDays, 'preserved_ocs_slots'));
         $preservedDprTotal = array_sum(array_column($serializedDays, 'preserved_dpr_tasks'));
 
@@ -601,6 +793,11 @@ final class AcademicCalendarService
             if ($row['approved_leave_days'] > 0) {
                 $peopleWithLeaves++;
             }
+            $sunDuty = $sundayDutyByFac[$row['person_key']] ?? ['days' => 0, 'minutes' => 0, 'dates' => []];
+            $row['sunday_off_days'] = $sundaysOffCount;
+            $row['sunday_duty_days'] = $sunDuty['days'];
+            $row['sunday_duty_minutes'] = $sunDuty['minutes'];
+            $row['sunday_duty_dates'] = $sunDuty['dates'];
             $nonHolidayPersonalLeave = max(0.0, round($row['approved_leave_days'] - $row['leave_on_holiday_days'], 2));
             $row['total_days_off'] = round($row['wing_holiday_days'] + $nonHolidayPersonalLeave, 2);
             $row['net_working_days'] = max(0.0, round($totalCalendarDays - $row['total_days_off'], 2));
@@ -645,6 +842,10 @@ final class AcademicCalendarService
             'summary' => [
                 'total_calendar_days' => $totalCalendarDays,
                 'total_holiday_days' => $totalHolidayDays,
+                'sunday_off_days' => $sundaysOffCount,
+                'sunday_duty_count' => count($sundayDutyRecords),
+                'sunday_duty_people_count' => $sundayDutyPeopleCount,
+                'sunday_duty_hours' => round($totalSundayDutyMinutes / 60, 2),
                 'exam_days_count' => $examDaysCount,
                 'event_days_count' => $eventDaysCount,
                 'working_override_days_count' => $overrideDaysCount,
@@ -659,6 +860,7 @@ final class AcademicCalendarService
             ],
             'wing_breakdown' => $wingBreakdown,
             'calendar_days' => $serializedDays,
+            'sunday_duty_records' => $sundayDutyRecords,
             'staff_summary' => $staffSummary,
             'leave_entries' => $leaveEntries,
             'monthly_summary' => array_values($monthlyMap),

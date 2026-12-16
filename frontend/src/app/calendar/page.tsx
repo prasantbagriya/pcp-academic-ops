@@ -413,7 +413,7 @@ export default function AcademicCalendarPage() {
     return true;
   };
 
-  const handleExportCsv = async (reportType: "holiday_register" | "holiday_leave_summary") => {
+  const handleExportCsv = async (reportType: "holiday_register" | "holiday_leave_summary" | "sunday_duty_log") => {
     const bounds = monthBounds(activeMonth);
     try {
       await downloadReportCsv(reportType, {
@@ -444,6 +444,44 @@ export default function AcademicCalendarPage() {
       subtitle="Manage holidays, vacations, exam days, and working overrides without deleting existing schedules — plus full leave counts report"
       headerActions={
         <div className="flex flex-wrap items-center gap-1.5">
+          {canManage && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                const yr = Number(activeMonth.slice(0, 4)) || new Date().getFullYear();
+                const targetCampus = wingRestrictedCampusId
+                  ? wingRestrictedCampusId
+                  : effectiveCampusFilter
+                  ? Number(effectiveCampusFilter)
+                  : null;
+                setBanner(null);
+                try {
+                  const res = await apiRequest<{ success: boolean; message?: string }>(
+                    "/governance/calendar-days/load-fixed-holidays",
+                    {
+                      method: "POST",
+                      body: JSON.stringify({ year: yr, campus_id: targetCampus }),
+                    }
+                  );
+                  setBanner({
+                    type: "ok",
+                    text: res.message || `Fixed annual holidays loaded for ${yr}.`,
+                  });
+                  await loadData(true);
+                } catch (err) {
+                  setBanner({
+                    type: "err",
+                    text: err instanceof ApiError ? err.message : "Failed to load fixed holidays.",
+                  });
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-xs font-semibold hover:bg-[#E1E7F7] disabled:opacity-60"
+            >
+              <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF]" />
+              Load Fixed Holidays ({activeMonth.slice(0, 4)})
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void loadData()}
@@ -489,9 +527,9 @@ export default function AcademicCalendarPage() {
         <div className="px-3.5 py-2 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF1FA] text-[#010440] text-[11px] flex flex-wrap items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#3B4FBF] shrink-0" />
           <span>
-            <strong>Zero-Delete Holiday Protection:</strong> Holiday declare karne par koi bhi existing OCS slot ya DPR
-            record delete nahi hota. Locked holidays par galti se schedule edit/add block rehta hai, aur DPR missing
-            penalties automatically skip ho jaati hain.
+            <strong>Zero-Delete Holiday Protection:</strong> Declaring a holiday never deletes any existing OCS slot or
+            DPR record. Locked holidays block accidental schedule edits, skip DPR missing penalties, and automatically
+            track Sunday Weekly Off plus any faculty called in for Sunday duty.
           </span>
         </div>
 
@@ -510,12 +548,12 @@ export default function AcademicCalendarPage() {
           </div>
           <div className="card-clean rounded-[4px] bg-white p-3.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B71BF]">
-              Declared Holidays &amp; Vacations
+              Declared Holidays &amp; Sundays
             </p>
             <p className="text-xl font-bold text-amber-800 tabular-nums mt-1">
               {sum?.total_holiday_days ?? 0}d
               <span className="text-[11px] font-normal text-slate-500 ml-1.5">
-                ({sum?.working_override_days_count ?? 0} override)
+                + {sum?.sunday_off_days ?? 0} Sun off ({sum?.sunday_duty_count ?? 0} duty)
               </span>
             </p>
           </div>
@@ -566,7 +604,7 @@ export default function AcademicCalendarPage() {
                   : "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:bg-slate-100"
               }`}
             >
-              Holiday &amp; Leave Summary (Kis Ki Kitni Chhuti)
+              Holiday, Sunday Off &amp; Leave Summary
             </button>
           </div>
 
@@ -711,10 +749,24 @@ export default function AcademicCalendarPage() {
                                   {cell.dayNum}
                                 </span>
                                 {cell.isSunday && cell.items.length === 0 && (
-                                  <span className="text-[9px] text-slate-400">Sun</span>
+                                  <span className="text-[9px] font-semibold text-rose-600">Sun Off</span>
                                 )}
                               </div>
                               <div className="space-y-1">
+                                {cell.isSunday &&
+                                  (report?.sunday_duty_records || []).some(
+                                    (sd) => sd.schedule_date === cell.date
+                                  ) && (
+                                    <div className="px-1.5 py-0.5 rounded-[3px] border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-[9px] font-bold truncate">
+                                      Sunday Duty (
+                                      {
+                                        (report?.sunday_duty_records || []).filter(
+                                          (sd) => sd.schedule_date === cell.date
+                                        ).length
+                                      }{" "}
+                                      staff)
+                                    </div>
+                                  )}
                                 {cell.items.slice(0, 3).map((it) => {
                                   const st = getTypeStyle(it.day_type);
                                   return (
@@ -766,7 +818,7 @@ export default function AcademicCalendarPage() {
               </div>
               {days.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-500">
-                  Is month me koi holiday ya exam day declare nahi hai.
+                  No holidays or exam days declared for this month. Use &ldquo;Load Fixed Holidays&rdquo; or &ldquo;Add Holiday / Exam Day&rdquo;.
                 </div>
               ) : (
                 <>
@@ -956,11 +1008,11 @@ export default function AcademicCalendarPage() {
               </div>
             )}
 
-            {/* Per-Person Holiday & Leave Summary ("Kis Ki Kitni Chhuti Hui") */}
+            {/* Per-Person Holiday & Leave Summary */}
             <div className="card-clean rounded-[4px] bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  Staff &amp; Teacher Holiday / Leave Summary ({filteredPeople.length}) — Kis Ki Kitni Chhuti Hui
+                  Staff &amp; Teacher Holiday, Sunday Off &amp; Leave Summary ({filteredPeople.length})
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -972,17 +1024,25 @@ export default function AcademicCalendarPage() {
                   />
                   <button
                     type="button"
+                    onClick={() => void handleExportCsv("sunday_duty_log")}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold"
+                  >
+                    <Download className="w-3 h-3" />
+                    Sunday Duty CSV
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleExportCsv("holiday_leave_summary")}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold"
                   >
                     <Download className="w-3 h-3" />
-                    Chhuti Summary CSV
+                    Leave Summary CSV
                   </button>
                 </div>
               </div>
               {filteredPeople.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-500">
-                  Selected period ke liye koi staff/leave record nahi mila.
+                  No staff or leave records found for the selected period.
                 </div>
               ) : (
                 <div className="overflow-x-auto ocs-scroll">
@@ -997,6 +1057,8 @@ export default function AcademicCalendarPage() {
                         <th className="px-3 py-2 text-right">Half Days</th>
                         <th className="px-3 py-2 text-right">Pending</th>
                         <th className="px-3 py-2 text-right">Total Off</th>
+                        <th className="px-3 py-2 text-right">Sun Off</th>
+                        <th className="px-3 py-2 text-right">Sun Duty</th>
                         <th className="px-3 py-2 text-right">Net Working</th>
                         <th className="px-3 py-2">Leave Dates</th>
                       </tr>
@@ -1019,10 +1081,70 @@ export default function AcademicCalendarPage() {
                           <td className="px-3 py-2 text-right text-slate-600">{p.half_days_count}</td>
                           <td className="px-3 py-2 text-right text-amber-700">{p.pending_leave_days}d</td>
                           <td className="px-3 py-2 text-right font-bold text-rose-700">{p.total_days_off}d</td>
+                          <td className="px-3 py-2 text-right text-slate-600">{p.sunday_off_days ?? 0}</td>
+                          <td className="px-3 py-2 text-right font-bold text-[#3B4FBF]">
+                            {(p.sunday_duty_days ?? 0) > 0
+                              ? `${p.sunday_duty_days}d (${Math.round(((p.sunday_duty_minutes ?? 0) / 60) * 10) / 10}h)`
+                              : "—"}
+                          </td>
                           <td className="px-3 py-2 text-right font-bold text-[#4E5A14]">{p.net_working_days}d</td>
                           <td className="px-3 py-2 text-[10px] text-slate-600 max-w-[240px]">
                             {p.leave_dates.length > 0 ? p.leave_dates.join(", ") : "—"}
                           </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Sunday Duty Log (Faculty Called on Weekly Off) */}
+            <div className="card-clean rounded-[4px] bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Sunday Duty Log — Faculty Called on Weekly Off ({report?.sunday_duty_records?.length ?? 0})
+                </span>
+                <span className="text-[11px] font-normal text-slate-200 tabular-nums">
+                  {sum?.sunday_off_days ?? 0} Sunday off(s) · {sum?.sunday_duty_hours ?? 0}h duty logged
+                </span>
+              </div>
+              {(report?.sunday_duty_records?.length ?? 0) === 0 ? (
+                <div className="p-5 text-center text-xs text-slate-500">
+                  No faculty were called for Sunday duty in this date range.
+                </div>
+              ) : (
+                <div className="overflow-x-auto ocs-scroll">
+                  <table className="w-full text-xs">
+                    <thead className="bg-[#F6F8FA] text-[#4B71BF] border-b border-slate-200">
+                      <tr className="text-left text-[10px] uppercase tracking-wider">
+                        <th className="px-3 py-2">Sunday Date</th>
+                        <th className="px-3 py-2">Faculty</th>
+                        <th className="px-3 py-2">Wing</th>
+                        <th className="px-3 py-2 text-right">Slots</th>
+                        <th className="px-3 py-2 text-right">Duty Hours</th>
+                        <th className="px-3 py-2">Task Types</th>
+                        <th className="px-3 py-2">Override / Note</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                      {(report?.sunday_duty_records || []).map((sd, idx) => (
+                        <tr key={`${sd.schedule_date}-${sd.faculty_id}-${idx}`} className="hover:bg-[#F6F8FA]/60">
+                          <td className="px-3 py-2 font-mono font-semibold text-[#010440] whitespace-nowrap">
+                            {sd.schedule_date}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#010440]">
+                            {sd.faculty_code} · {sd.faculty_name}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#4B71BF]">
+                            {sd.campus_code}
+                          </td>
+                          <td className="px-3 py-2 text-right">{sd.slots_count}</td>
+                          <td className="px-3 py-2 text-right font-bold text-[#3B4FBF]">
+                            {sd.duty_hours}h ({sd.duty_minutes}m)
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap text-[11px]">{sd.task_types}</td>
+                          <td className="px-3 py-2 text-[11px] text-slate-600">{sd.override_note}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1227,7 +1349,7 @@ export default function AcademicCalendarPage() {
               <span>
                 <strong className="text-[#010440]">Half Day (0.5 day weight)</strong>
                 <span className="block text-[10px] text-slate-500">
-                  Leave count me 0.5 din count hoga aur partial classes allow rahengi.
+                  Counts as 0.5 day in holiday/leave totals and allows partial scheduling.
                 </span>
               </span>
             </label>
@@ -1241,7 +1363,7 @@ export default function AcademicCalendarPage() {
               <span>
                 <strong className="text-[#010440]">Lock Schedule on this Holiday</strong>
                 <span className="block text-[10px] text-slate-500">
-                  Existing OCS slots delete nahi honge — sirf naye changes/add/delete block honge jab tak override na ho.
+                  Existing OCS slots are never deleted — only new adds, edits, and removals are blocked until unlocked or overridden.
                 </span>
               </span>
             </label>

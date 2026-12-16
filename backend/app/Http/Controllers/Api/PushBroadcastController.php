@@ -133,7 +133,7 @@ final class PushBroadcastController extends Controller
             'target_roles.*' => ['string', Rule::in(['TEACHER', 'FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'ADMIN_HEAD', 'CA_ACCOUNTS'])],
             'target_user_ids' => ['nullable', 'array'],
             'target_user_ids.*' => ['integer', 'exists:users,id'],
-            'target_url' => ['nullable', 'string', 'max:180'],
+            'target_url' => ['nullable', 'string', Rule::in(CustomBroadcastService::ALLOWED_TARGET_URLS)],
             'dispatch_mode' => ['required', 'string', Rule::in(['NOW', 'SCHEDULED'])],
             'scheduled_date' => ['nullable', 'required_if:dispatch_mode,SCHEDULED', 'date_format:Y-m-d'],
             'scheduled_time' => ['nullable', 'required_if:dispatch_mode,SCHEDULED', 'date_format:H:i'],
@@ -176,9 +176,9 @@ final class PushBroadcastController extends Controller
             )->setTimezone((string) config('app.timezone', 'UTC'));
         }
 
-        $targetUrl = trim((string) ($data['target_url'] ?? '/teacher'));
-        if (! str_starts_with($targetUrl, '/') || str_starts_with($targetUrl, '//')) {
-            $targetUrl = '/teacher';
+        $targetUrl = trim((string) ($data['target_url'] ?? 'AUTO'));
+        if (! in_array($targetUrl, CustomBroadcastService::ALLOWED_TARGET_URLS, true)) {
+            $targetUrl = 'AUTO';
         }
 
         $broadcast = CustomPushBroadcast::query()->create([

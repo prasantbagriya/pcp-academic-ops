@@ -44,7 +44,7 @@ final class PenaltyLedgerService
         $activeExisting = FacultyPenaltyEntry::query()
             ->where('dpr_task_id', $task->id)
             ->where('source', 'AUTO_LATE')
-            ->where('status', 'ACTIVE')
+            ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
             ->first();
 
         if ($lateMins < 5) {
@@ -102,73 +102,186 @@ final class PenaltyLedgerService
             'quantity' => 1,
             'total_points' => $rule->default_points,
             'source' => 'AUTO_LATE',
-            'status' => 'ACTIVE',
+            'status' => 'PENDING_APPROVAL',
             'reason' => $reason,
             'recorded_by_user_id' => $actor->id,
         ]);
     }
 
     /**
-     * Record a manual negative fault entry (strictly Academic Head / Super Admin only).
+     * Record a manual negative fault entry (Academic Head / Super Admin auto-approves as ACTIVE;
+     * Scheduler / DPR Manager submissions enter PENDING_APPROVAL for Academic Head review).
      */
     public function recordManualFault(
         Faculty $faculty,
-        PenaltyRule $rule,
+        ?PenaltyRule $rule,
         int $quantity,
         string $entryDate,
         ?string $reason,
         User $actor,
         ?int $pointsOverride = null,
+        ?string $customRuleName = null,
+        ?string $sourceOverride = null,
     ): FacultyPenaltyEntry {
         $qty = max(1, min(100, $quantity));
-        $unitPts = $pointsOverride !== null ? max(1, min(50, $pointsOverride)) : (int) $rule->default_points;
+        $unitPts = $pointsOverride !== null
+            ? max(1, min(50, $pointsOverride))
+            : (int) ($rule?->default_points ?? 2);
         $total = $unitPts * $qty;
         $billingMonth = substr($entryDate, 0, 7);
+        $isDirectAh = self::canManagePenalties($actor);
+        $status = $isDirectAh ? 'ACTIVE' : 'PENDING_APPROVAL';
+        $source = $sourceOverride ?: ($isDirectAh ? 'MANUAL_AH' : 'SCHEDULER_DPR');
+        $ruleCode = $rule?->code ?: 'CUSTOM';
+        $ruleName = $rule?->name ?: (trim((string) $customRuleName) !== '' ? trim((string) $customRuleName) : 'Custom Discipline Fault');
+        $hasApprovalCols = Schema::hasColumn('faculty_penalty_entries', 'approved_by_user_id');
 
-        $entry = FacultyPenaltyEntry::query()->create([
+        $attrs = [
             'faculty_id' => $faculty->id,
             'campus_id' => $faculty->home_campus_id,
-            'penalty_rule_id' => $rule->id,
+            'penalty_rule_id' => $rule?->id,
             'entry_date' => $entryDate,
             'billing_month' => $billingMonth,
-            'rule_code' => $rule->code,
-            'rule_name' => $rule->name,
+            'rule_code' => $ruleCode,
+            'rule_name' => $ruleName,
             'points' => $unitPts,
             'quantity' => $qty,
             'total_points' => $total,
-            'source' => 'MANUAL_AH',
-            'status' => 'ACTIVE',
-            'reason' => $reason ? trim($reason) : $rule->name,
+            'source' => $source,
+            'status' => $status,
+            'reason' => $reason ? trim($reason) : $ruleName,
             'recorded_by_user_id' => $actor->id,
+        ];
+        if ($hasApprovalCols && $isDirectAh) {
+            $attrs['approved_by_user_id'] = $actor->id;
+            $attrs['approved_at'] = now();
+        }
+        $entry = FacultyPenaltyEntry::query()->create($attrs);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $actor->id,
+            'entity_type' => 'FacultyPenaltyEntry',
+            'entity_id' => $entry->id,
+            'action' => $isDirectAh ? 'RECORD_PENALTY_FAULT' : 'SUBMIT_PENALTY_FOR_APPROVAL',
+            'new_values' => $entry->toArray(),
+            'reason' => $entry->reason,
+            'created_at' => now(),
+        ]);
+
+        if ($isDirectAh) {
+            $this->notificationService->notifyChange(
+                faculty: $faculty,
+                targetUser: $faculty->user,
+                scheduleDate: $entryDate,
+                eventType: 'PENALTY_POINT_ADDED',
+                eventLabel: 'Fault Credit Point',
+                title: "Penalty Ledger: +{$total} fault pt(s) — {$ruleName}",
+                reason: $entry->reason ?? $ruleName,
+                changes: [
+                    ['field' => 'Rule', 'old' => '—', 'new' => $ruleName],
+                    ['field' => 'Points', 'old' => '0', 'new' => "+{$total} ({$qty} × {$unitPts})"],
+                ],
+                actor: $actor,
+                targetUrl: '/teacher',
+            );
+        } else {
+            // Notify Academic Heads / Super Admins for approval; teacher is NOT alerted until approved.
+            $ahUsers = User::query()
+                ->where('is_active', true)
+                ->where(function ($q): void {
+                    $q->where('role', UserRole::ADMIN_HEAD->value)->orWhere('is_super_admin', true);
+                })
+                ->get();
+            foreach ($ahUsers as $ah) {
+                $this->notificationService->notifyChange(
+                    faculty: $faculty,
+                    targetUser: $ah,
+                    scheduleDate: $entryDate,
+                    eventType: 'PENALTY_PENDING_APPROVAL',
+                    eventLabel: 'Fault Point Pending Approval',
+                    title: "Approval Needed: +{$total} pt for {$faculty->faculty_code} — {$ruleName}",
+                    reason: "Submitted by {$actor->name}: ".($entry->reason ?? $ruleName),
+                    changes: [
+                        ['field' => 'Faculty', 'old' => '—', 'new' => "{$faculty->faculty_code} · {$faculty->name}"],
+                        ['field' => 'Points', 'old' => 'PENDING', 'new' => "+{$total} ({$qty} × {$unitPts})"],
+                    ],
+                    actor: $actor,
+                    targetUrl: '/governance',
+                );
+            }
+        }
+
+        return $entry;
+    }
+
+    public function approveEntry(FacultyPenaltyEntry $entry, User $actor, ?string $note = null): FacultyPenaltyEntry
+    {
+        $entry->loadMissing(['faculty.user.pushSubscriptions', 'recordedBy']);
+        $old = $entry->toArray();
+        $hasApprovalCols = Schema::hasColumn('faculty_penalty_entries', 'approved_by_user_id');
+
+        $update = ['status' => 'ACTIVE'];
+        if ($hasApprovalCols) {
+            $update['approved_by_user_id'] = $actor->id;
+            $update['approved_at'] = now();
+            $update['approval_note'] = $note !== null && trim($note) !== '' ? trim($note) : null;
+        }
+        $entry->update($update);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $actor->id,
+            'entity_type' => 'FacultyPenaltyEntry',
+            'entity_id' => $entry->id,
+            'action' => 'APPROVE_PENALTY_FAULT',
+            'old_values' => $old,
+            'new_values' => $entry->fresh()->toArray(),
+            'reason' => $note ?: 'Approved by Academic Head',
+            'created_at' => now(),
+        ]);
+
+        if ($entry->faculty !== null) {
+            $this->notificationService->notifyChange(
+                faculty: $entry->faculty,
+                targetUser: $entry->faculty->user,
+                scheduleDate: $entry->entry_date->toDateString(),
+                eventType: 'PENALTY_POINT_ADDED',
+                eventLabel: 'Approved Fault Point',
+                title: "Penalty Ledger: +{$entry->total_points} fault pt(s) — {$entry->rule_name}",
+                reason: $entry->reason ?? $entry->rule_name,
+                changes: [
+                    ['field' => 'Status', 'old' => 'PENDING_APPROVAL', 'new' => 'APPROVED / ACTIVE'],
+                    ['field' => 'Points', 'old' => '0', 'new' => "+{$entry->total_points} ({$entry->quantity} × {$entry->points})"],
+                ],
+                actor: $actor,
+                targetUrl: '/teacher',
+            );
+        }
+
+        return $entry->fresh();
+    }
+
+    public function rejectEntry(FacultyPenaltyEntry $entry, string $reason, User $actor): FacultyPenaltyEntry
+    {
+        $old = $entry->toArray();
+        $entry->update([
+            'status' => 'REJECTED',
+            'waived_reason' => trim($reason),
+            'waived_by_user_id' => $actor->id,
+            'waived_at' => now(),
         ]);
 
         AuditTrail::query()->create([
             'actor_user_id' => $actor->id,
             'entity_type' => 'FacultyPenaltyEntry',
             'entity_id' => $entry->id,
-            'action' => 'RECORD_PENALTY_FAULT',
-            'new_values' => $entry->toArray(),
-            'reason' => $entry->reason,
+            'action' => 'REJECT_PENALTY_FAULT',
+            'old_values' => $old,
+            'new_values' => $entry->fresh()->toArray(),
+            'reason' => trim($reason),
             'created_at' => now(),
         ]);
 
-        $this->notificationService->notifyChange(
-            faculty: $faculty,
-            targetUser: $faculty->user,
-            scheduleDate: $entryDate,
-            eventType: 'PENALTY_POINT_ADDED',
-            eventLabel: 'Fault Credit Point',
-            title: "Penalty Ledger: +{$total} fault pt(s) — {$rule->name}",
-            reason: $entry->reason ?? $rule->name,
-            changes: [
-                ['field' => 'Rule', 'old' => '—', 'new' => $rule->name],
-                ['field' => 'Points', 'old' => '0', 'new' => "+{$total} ({$qty} × {$unitPts})"],
-            ],
-            actor: $actor,
-            targetUrl: '/teacher',
-        );
-
-        return $entry;
+        return $entry->fresh();
     }
 
     public function waiveEntry(FacultyPenaltyEntry $entry, string $reason, User $actor): FacultyPenaltyEntry
@@ -711,7 +824,7 @@ final class PenaltyLedgerService
             'ca_reviewed_at' => $ledger?->ca_reviewed_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($ledger?->ca_reviewed_at ? ' IST' : ''),
             'ca_remarks' => $ledger?->ca_remarks,
             'custom_ah_note' => $ledger?->custom_ah_note,
-            'entries' => $entries->values()->all(),
+            'entries' => $entries->whereIn('status', ['ACTIVE', 'WAIVED'])->values()->all(),
             'show_emp' => (bool) ($policy->show_emp_in_pdf ?? false),
             'generated_at' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
         ];
@@ -783,7 +896,7 @@ final class PenaltyLedgerService
                 'ca_remarks' => $hasCaCols ? $savedLedger->ca_remarks : null,
                 'notice_sent_at' => $savedLedger->notice_sent_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($savedLedger->notice_sent_at ? ' IST' : ''),
             ] : null,
-            'entries' => $entries->values()->all(),
+            'entries' => $entries->whereIn('status', ['ACTIVE', 'WAIVED'])->values()->all(),
         ];
     }
 

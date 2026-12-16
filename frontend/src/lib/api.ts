@@ -319,6 +319,7 @@ export async function downloadReportCsv(
     | "dsp_teacher_pace"
     | "holiday_register"
     | "holiday_leave_summary"
+    | "sunday_duty_log"
     | "scheduler_submissions"
     | "scheduler_wing_summary"
     | "room_utilization"

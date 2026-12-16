@@ -517,6 +517,36 @@ export default function GovernancePage() {
     }
   }
 
+  async function handleApprovePenalty(entryId: number) {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/approve`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setBanner({ type: "ok", text: res.message || "Fault point approved & linked to Teacher Ledger." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Approval failed." });
+    }
+  }
+
+  async function handleRejectPenalty(entryId: number) {
+    const reason = window.prompt("Enter reason for rejecting this pending fault point (kept in audit trail):");
+    if (!reason || reason.trim().length < 3) return;
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      setBanner({ type: "ok", text: res.message || "Pending fault point rejected." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Rejection failed." });
+    }
+  }
+
   async function handleGenerateMonthly() {
     setBanner(null);
     try {
@@ -1598,17 +1628,81 @@ export default function GovernancePage() {
               </div>
             )}
 
+            {(() => {
+              const pendingEntries = penaltyEntries.filter((pe) => pe.status === "PENDING_APPROVAL");
+              if (pendingEntries.length === 0) return null;
+              return (
+                <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
+                  <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Pending Academic Head Approval Queue ({pendingEntries.length}) — Auto-Late &amp; Scheduler Submissions
+                    </span>
+                    <span className="text-[10px] font-normal">
+                      Hidden from teacher ledger &amp; CL until approved
+                    </span>
+                  </div>
+                  <div className="divide-y divide-amber-100">
+                    {pendingEntries.map((pe) => (
+                      <div
+                        key={`pend-${pe.id}`}
+                        className="p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-bold text-[#3B4FBF]">{pe.entry_date}</span>
+                            <span className="font-bold text-[#010440]">
+                              {pe.faculty_code} · {pe.faculty_name}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-[3px] bg-amber-100 text-amber-950 text-[10px] font-bold">
+                              {pe.source}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-[3px] bg-rose-50 border border-rose-200 text-rose-800 font-mono text-[10px] font-bold">
+                              +{pe.total_points} pt
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#010440] font-medium">
+                            {pe.rule_name}
+                            {pe.reason ? ` — ${pe.reason}` : ""}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            Submitted by: <strong>{pe.recorded_by_name || "System Auto"}</strong>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleApprovePenalty(pe.id)}
+                            className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
+                          >
+                            Approve &amp; Link
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRejectPenalty(pe.id)}
+                            className="px-2.5 py-1.5 rounded-[4px] border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="card-clean rounded-md bg-white overflow-hidden">
               <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
                 Fault Entries ({penaltyEntries.length})
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto ocs-scroll">
                 <table className="w-full text-xs text-left tabular-nums">
                   <thead className="bg-[#F6F8FA] border-b border-slate-200">
                     <tr>
                       <th className="px-3 py-2">Date</th>
                       <th className="px-3 py-2">Faculty</th>
                       <th className="px-3 py-2">Rule / Source</th>
+                      <th className="px-3 py-2">Submitted / Approved</th>
                       <th className="px-3 py-2">Pts</th>
                       <th className="px-3 py-2">Status</th>
                       <th className="px-3 py-2 text-right">Action</th>
@@ -1617,15 +1711,51 @@ export default function GovernancePage() {
                   <tbody className="divide-y divide-slate-100">
                     {penaltyEntries.map((pe) => (
                       <tr key={pe.id}>
-                        <td className="px-3 py-2 font-mono">{pe.entry_date}</td>
-                        <td className="px-3 py-2 font-semibold">{pe.faculty_code} · {pe.faculty_name}</td>
+                        <td className="px-3 py-2 font-mono whitespace-nowrap">{pe.entry_date}</td>
+                        <td className="px-3 py-2 font-semibold whitespace-nowrap">{pe.faculty_code} · {pe.faculty_name}</td>
                         <td className="px-3 py-2">
                           <div className="font-medium">{pe.rule_name} ({pe.source})</div>
                           {pe.reason && <div className="text-[11px] text-slate-500">{pe.reason}</div>}
                         </td>
+                        <td className="px-3 py-2 text-[10px] text-slate-600 whitespace-nowrap">
+                          <div>By: <strong>{pe.recorded_by_name || "System"}</strong></div>
+                          {pe.approved_by_name && (
+                            <div className="text-[#4E5A14]">Approved: {pe.approved_by_name}</div>
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-mono font-bold">+{pe.total_points}</td>
-                        <td className="px-3 py-2">{pe.status}</td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <span
+                            className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${
+                              pe.status === "ACTIVE"
+                                ? "bg-[#F3F5E4] text-[#4E5A14]"
+                                : pe.status === "PENDING_APPROVAL"
+                                ? "bg-amber-100 text-amber-950"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            {pe.status}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
+                          {pe.status === "PENDING_APPROVAL" && (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleApprovePenalty(pe.id)}
+                                className="px-2 py-1 rounded bg-[#99A637] text-white text-[10px] font-semibold"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleRejectPenalty(pe.id)}
+                                className="px-2 py-1 rounded border border-rose-300 text-rose-800 text-[10px] font-semibold"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
                           {pe.status === "ACTIVE" && (
                             <button
                               type="button"
@@ -1640,7 +1770,7 @@ export default function GovernancePage() {
                     ))}
                     {penaltyEntries.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-3 py-6 text-center text-slate-500">
+                        <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
                           No fault entries recorded for {billingMonth}.
                         </td>
                       </tr>

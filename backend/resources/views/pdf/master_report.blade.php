@@ -536,6 +536,8 @@
             Period: {{ $hlr['date_from'] }} to {{ $hlr['date_to'] }} |
             Calendar Days: {{ $hlr['summary']['total_calendar_days'] ?? 0 }} |
             Holidays/Vacations: {{ $hlr['summary']['total_holiday_days'] ?? 0 }}d |
+            Sundays Off: {{ $hlr['summary']['sunday_off_days'] ?? 0 }} |
+            Sunday Duty Calls: {{ $hlr['summary']['sunday_duty_count'] ?? 0 }} ({{ $hlr['summary']['sunday_duty_hours'] ?? 0 }}h) |
             Exams: {{ $hlr['summary']['exam_days_count'] ?? 0 }} |
             Net Working Days: {{ $hlr['summary']['net_working_days'] ?? 0 }}d |
             Approved Staff Leave Days: {{ $hlr['summary']['total_personal_leave_days'] ?? 0 }}d |
@@ -596,6 +598,34 @@
                             <td>{{ $ps['pending_leave_days'] }}d</td>
                             <td><strong>{{ $ps['total_days_off'] }}d</strong></td>
                             <td>{{ $ps['net_working_days'] }}d</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+        @if(!empty($hlr['sunday_duty_records']))
+            <table class="data" style="margin-top:8px;">
+                <thead>
+                    <tr>
+                        <th>Sunday Date</th>
+                        <th>Faculty</th>
+                        <th>Wing</th>
+                        <th>Slots</th>
+                        <th>Duty Hours</th>
+                        <th>Task Types</th>
+                        <th>Note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($hlr['sunday_duty_records'] as $sd)
+                        <tr>
+                            <td>{{ $sd['schedule_date'] }}</td>
+                            <td><strong>{{ $sd['faculty_code'] }}</strong> · {{ $sd['faculty_name'] }}</td>
+                            <td>{{ $sd['campus_code'] }}</td>
+                            <td>{{ $sd['slots_count'] }}</td>
+                            <td>{{ $sd['duty_hours'] }}h ({{ $sd['duty_minutes'] }}m)</td>
+                            <td>{{ $sd['task_types'] }}</td>
+                            <td>{{ $sd['override_note'] }}</td>
                         </tr>
                     @endforeach
                 </tbody>

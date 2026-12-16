@@ -506,11 +506,14 @@ export interface PenaltyEntryItem {
   points: number;
   quantity: number;
   total_points: number;
-  source: "AUTO_LATE" | "MANUAL_AH" | string;
-  status: "ACTIVE" | "WAIVED" | string;
+  source: "AUTO_LATE" | "MANUAL_AH" | "SCHEDULER_DPR" | string;
+  status: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED" | "WAIVED" | string;
   reason?: string | null;
   waived_reason?: string | null;
   recorded_by_name?: string | null;
+  approved_by_name?: string | null;
+  approved_at?: string | null;
+  approval_note?: string | null;
   waived_by_name?: string | null;
 }
 
@@ -2102,7 +2105,24 @@ export interface HolidayLeaveStaffSummaryRow {
   net_working_days: number;
   covered_count: number;
   uncovered_count: number;
+  sunday_off_days?: number;
+  sunday_duty_days?: number;
+  sunday_duty_minutes?: number;
+  sunday_duty_dates?: string[];
   leave_dates: string[];
+}
+
+export interface SundayDutyRecord {
+  schedule_date: string;
+  faculty_id: number;
+  faculty_code: string;
+  faculty_name: string;
+  campus_code: string;
+  slots_count: number;
+  duty_minutes: number;
+  duty_hours: number;
+  task_types: string;
+  override_note: string;
 }
 
 export interface HolidayLeaveEntryRow {
@@ -2128,6 +2148,10 @@ export interface HolidayLeaveReport {
   summary: {
     total_calendar_days: number;
     total_holiday_days: number;
+    sunday_off_days?: number;
+    sunday_duty_count?: number;
+    sunday_duty_people_count?: number;
+    sunday_duty_hours?: number;
     exam_days_count: number;
     event_days_count: number;
     working_override_days_count: number;
@@ -2151,6 +2175,7 @@ export interface HolidayLeaveReport {
     net_working_days: number;
   }>;
   calendar_days: AcademicCalendarDayItem[];
+  sunday_duty_records?: SundayDutyRecord[];
   staff_summary: HolidayLeaveStaffSummaryRow[];
   leave_entries: HolidayLeaveEntryRow[];
   monthly_summary: Array<{

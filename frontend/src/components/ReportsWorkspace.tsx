@@ -889,7 +889,7 @@ export function ReportsWorkspace({
       { id: "daily_dpr_compliance", label: `DPR Compliance (${filteredComplianceRows.length})` },
       { id: "penalty_cl_ledger", label: `CL & Carry-Forward (${filteredClLedgerRows.length})` },
       { id: "staff_leaves", label: `Leaves & Cover (${filteredStaffLeaveRows.length})` },
-      { id: "holidays", label: `Holidays & Chhuti (${holidayLeaveReport?.summary.total_holiday_days ?? 0}d)` },
+      { id: "holidays", label: `Holidays & Leaves (${holidayLeaveReport?.summary.total_holiday_days ?? 0}d)` },
       { id: "scheduler_submissions", label: `Scheduler Cutoff (${schedulerReport?.summary.late_count ?? 0} late)` },
       { id: "governance", label: `Governance (${filteredGovernanceRows.length})` },
     ];
@@ -3936,7 +3936,7 @@ export function ReportsWorkspace({
 
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h4 className="text-xs font-bold text-[#010440]">
-                            Per-Person Holiday &amp; Leave Summary — Kis Ki Kitni Chhuti Hui ({filteredHolidayPeople.length})
+                            Per-Person Holiday, Sunday Off &amp; Leave Summary ({filteredHolidayPeople.length})
                           </h4>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
@@ -3957,7 +3957,17 @@ export function ReportsWorkspace({
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] text-white text-[11px] font-semibold hover:bg-[#2E3FA0]"
                             >
                               <Download className="w-3 h-3" />
-                              Chhuti Summary CSV
+                              Leave Summary CSV
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void runDownload(() => downloadReportCsv("sunday_duty_log", exportParams))
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-[11px] font-semibold hover:bg-[#E1E7F7]"
+                            >
+                              <Download className="w-3 h-3" />
+                              Sunday Duty CSV
                             </button>
                           </div>
                         </div>
@@ -3973,6 +3983,8 @@ export function ReportsWorkspace({
                                 <th className="px-3 py-2 text-right whitespace-nowrap">CL/SL/EL/OD</th>
                                 <th className="px-3 py-2 text-right whitespace-nowrap">Pending</th>
                                 <th className="px-3 py-2 text-right whitespace-nowrap">Total Off</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Sun Off</th>
+                                <th className="px-3 py-2 text-right whitespace-nowrap">Sun Duty</th>
                                 <th className="px-3 py-2 text-right whitespace-nowrap">Net Working</th>
                                 <th className="px-3 py-2 whitespace-nowrap">Leave Dates</th>
                               </tr>
@@ -3998,6 +4010,10 @@ export function ReportsWorkspace({
                                   </td>
                                   <td className="px-3 py-2 text-right text-amber-700">{p.pending_leave_days}d</td>
                                   <td className="px-3 py-2 text-right font-bold text-rose-700">{p.total_days_off}d</td>
+                                  <td className="px-3 py-2 text-right text-slate-600">{p.sunday_off_days ?? 0}</td>
+                                  <td className="px-3 py-2 text-right font-bold text-[#3B4FBF]">
+                                    {(p.sunday_duty_days ?? 0) > 0 ? `${p.sunday_duty_days}d (${Math.round(((p.sunday_duty_minutes ?? 0) / 60) * 10) / 10}h)` : "—"}
+                                  </td>
                                   <td className="px-3 py-2 text-right font-bold text-[#4E5A14]">
                                     {p.net_working_days}d
                                   </td>
@@ -4008,13 +4024,56 @@ export function ReportsWorkspace({
                               ))}
                               {filteredHolidayPeople.length === 0 && (
                                 <tr>
-                                  <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                                  <td colSpan={11} className="px-3 py-6 text-center text-slate-500">
                                     No staff holiday/leave records found in this date range.
                                   </td>
                                 </tr>
                               )}
                             </tbody>
                           </table>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <h4 className="text-xs font-bold text-[#010440]">
+                            Sunday Duty Log — Faculty Called on Weekly Off ({holidayLeaveReport?.sunday_duty_records?.length ?? 0})
+                          </h4>
+                          <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                            <table className="w-full min-w-[680px] lg:min-w-0 text-xs text-left tabular-nums">
+                              <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                                <tr>
+                                  <th className="px-3 py-2 whitespace-nowrap">Sunday Date</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Wing</th>
+                                  <th className="px-3 py-2 text-right whitespace-nowrap">Slots</th>
+                                  <th className="px-3 py-2 text-right whitespace-nowrap">Duty Hours</th>
+                                  <th className="px-3 py-2 whitespace-nowrap">Task Types</th>
+                                  <th className="px-3 py-2">Note</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {(holidayLeaveReport?.sunday_duty_records || []).map((sd, idx) => (
+                                  <tr key={`${sd.schedule_date}-${sd.faculty_id}-${idx}`} className="hover:bg-[#F6F8FA]">
+                                    <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">{sd.schedule_date}</td>
+                                    <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#010440]">
+                                      {sd.faculty_code} · {sd.faculty_name}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap font-semibold text-[#4B71BF]">{sd.campus_code}</td>
+                                    <td className="px-3 py-2 text-right">{sd.slots_count}</td>
+                                    <td className="px-3 py-2 text-right font-bold text-[#3B4FBF]">{sd.duty_hours}h ({sd.duty_minutes}m)</td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-[11px]">{sd.task_types}</td>
+                                    <td className="px-3 py-2 text-[11px] text-slate-600">{sd.override_note}</td>
+                                  </tr>
+                                ))}
+                                {(holidayLeaveReport?.sunday_duty_records?.length ?? 0) === 0 && (
+                                  <tr>
+                                    <td colSpan={7} className="px-3 py-5 text-center text-slate-500">
+                                      No faculty called for Sunday duty in this date range.
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
                         </div>
 
                         <div className="space-y-1.5">

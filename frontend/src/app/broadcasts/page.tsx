@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { FlatSelect } from "@/components/FlatSelect";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
@@ -83,14 +84,23 @@ const CATEGORIES = [
   "POLICY",
 ] as const;
 
-const TARGET_LINKS = [
-  { path: "/teacher", label: "Teacher Portal (/teacher)" },
-  { path: "/ocs", label: "OCS Schedule (/ocs)" },
-  { path: "/floor", label: "Floor Monitoring (/floor)" },
-  { path: "/reports", label: "Reports (/reports)" },
-  { path: "/governance", label: "Governance & DSP (/governance)" },
-  { path: "/notices", label: "Notices & PDF (/notices)" },
-  { path: "/ca", label: "CA / Accounts (/ca)" },
+const TARGET_LINKS: Array<{ path: string; label: string; sublabel: string; roles: string[] }> = [
+  {
+    path: "AUTO",
+    label: "Auto — User's Own App Home",
+    sublabel: "Recommended: opens Teacher / Floor / OCS / CA home per user",
+    roles: ["ALL"],
+  },
+  { path: "/teacher", label: "Teacher Portal", sublabel: "/teacher", roles: ["TEACHER", "ADMIN_HEAD"] },
+  { path: "/ocs", label: "OCS Schedule", sublabel: "/ocs", roles: ["SCHEDULER", "ADMIN_HEAD"] },
+  { path: "/floor", label: "Floor Monitoring", sublabel: "/floor", roles: ["FLOOR_INCHARGE", "BUILDING_INCHARGE", "ADMIN_HEAD"] },
+  { path: "/calendar", label: "Academic Calendar", sublabel: "/calendar", roles: ["ALL"] },
+  { path: "/notices", label: "Notices & PDF", sublabel: "/notices", roles: ["ALL"] },
+  { path: "/resolutions", label: "Resolutions", sublabel: "/resolutions", roles: ["TEACHER", "FLOOR_INCHARGE", "BUILDING_INCHARGE", "ADMIN_HEAD"] },
+  { path: "/reports", label: "Reports", sublabel: "/reports", roles: ["TEACHER", "FLOOR_INCHARGE", "BUILDING_INCHARGE", "SCHEDULER", "ADMIN_HEAD"] },
+  { path: "/governance", label: "Governance & DSP", sublabel: "/governance", roles: ["SCHEDULER", "ADMIN_HEAD"] },
+  { path: "/ca", label: "CA / Accounts", sublabel: "/ca", roles: ["CA_ACCOUNTS", "ADMIN_HEAD"] },
+  { path: "/profile", label: "My Profile", sublabel: "/profile", roles: ["ALL"] },
 ];
 
 export default function PushBroadcastsPage() {
@@ -123,7 +133,7 @@ export default function PushBroadcastsPage() {
   const [targetRoles, setTargetRoles] = useState<string[]>(["TEACHER"]);
   const [targetUserIds, setTargetUserIds] = useState<number[]>([]);
   const [audSearch, setAudSearch] = useState("");
-  const [targetUrl, setTargetUrl] = useState("/teacher");
+  const [targetUrl, setTargetUrl] = useState("AUTO");
   const [dispatchMode, setDispatchMode] = useState<"NOW" | "SCHEDULED">("NOW");
   const [schedDate, setSchedDate] = useState(() => getTodayIstYmd());
   const [schedTime, setSchedTime] = useState("09:00");
@@ -702,22 +712,53 @@ export default function PushBroadcastsPage() {
               />
             </label>
 
-            <label className="space-y-1 block">
+            <div className="space-y-1">
               <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                Tap Action Page
+                Tap Action Page (Role-Safe)
               </span>
-              <select
-                value={targetUrl}
-                onChange={(e) => setTargetUrl(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white"
-              >
-                {TARGET_LINKS.map((lk) => (
-                  <option key={lk.path} value={lk.path}>
-                    {lk.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              {(() => {
+                const activeRoles =
+                  targetMode === "ROLES"
+                    ? targetRoles
+                    : targetMode === "SELECTED_USERS"
+                      ? Array.from(
+                          new Set(
+                            audience
+                              .filter((u) => targetUserIds.includes(u.id))
+                              .map((u) => u.role)
+                          )
+                        )
+                      : ["ALL"];
+                const isMixedAll = activeRoles.length === 0 || activeRoles.includes("ALL");
+                const visibleLinks = TARGET_LINKS.filter(
+                  (lk) =>
+                    lk.roles.includes("ALL") ||
+                    isMixedAll ||
+                    activeRoles.some((r) => lk.roles.includes(r))
+                );
+                const safeVal = visibleLinks.some((lk) => lk.path === targetUrl) ? targetUrl : "AUTO";
+                return (
+                  <>
+                    <FlatSelect
+                      value={safeVal}
+                      options={visibleLinks.map((lk) => ({
+                        value: lk.path,
+                        code: lk.path === "AUTO" ? "AUTO" : undefined,
+                        label: lk.label,
+                        sublabel: lk.sublabel,
+                      }))}
+                      placeholder="Auto — User's Own App Home"
+                      searchable={visibleLinks.length > 6}
+                      onChange={(val) => setTargetUrl(val || "AUTO")}
+                    />
+                    <span className="block text-[10px] text-slate-500">
+                      Only pages allowed for the selected audience are shown. With{" "}
+                      <strong>AUTO</strong>, each recipient opens their own authorized home page on tap.
+                    </span>
+                  </>
+                );
+              })()}
+            </div>
 
             {/* Audience Selector */}
             <div className="space-y-2 pt-2 border-t border-slate-100">
