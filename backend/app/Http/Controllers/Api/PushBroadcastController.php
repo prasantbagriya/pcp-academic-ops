@@ -1,0 +1,282 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\CustomPushBroadcast;
+use App\Models\User;
+use App\Services\CustomBroadcastService;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
+
+final class PushBroadcastController extends Controller
+{
+    public function __construct(
+        private readonly CustomBroadcastService $service,
+    ) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+
+        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        if (! Schema::hasTable('custom_push_broadcasts')) {
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'items' => [],
+                    'summary' => ['sent_count' => 0, 'scheduled_count' => 0, 'total_recipients' => 0, 'total_delivered' => 0],
+                    'firebase_health' => $this->service->firebaseHealth($effectiveCampusId),
+                ],
+            ]);
+        }
+
+        $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
+        $items = CustomPushBroadcast::query()
+            ->with(['campus:id,code,name', 'createdBy:id,name'])
+            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, function ($q) use ($effectiveCampusId, $wingCampusId): void {
+                if ($wingCampusId !== null) {
+                    $q->where('campus_id', $effectiveCampusId);
+                } else {
+                    $q->where(function ($sub) use ($effectiveCampusId): void {
+                        $sub->where('campus_id', $effectiveCampusId)->orWhereNull('campus_id');
+                    });
+                }
+            })
+            ->when(in_array($statusFilter, ['SENT', 'SCHEDULED', 'CANCELLED', 'FAILED'], true), fn ($q) => $q->where('status', $statusFilter))
+            ->orderByRaw("CASE status WHEN 'SCHEDULED' THEN 0 WHEN 'SENT' THEN 1 ELSE 2 END")
+            ->orderByDesc('id')
+            ->limit(150)
+            ->get();
+
+        $allStats = CustomPushBroadcast::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->get(['status', 'recipients_count', 'push_delivered_count']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'items' => $items->map(fn (CustomPushBroadcast $b): array => $this->serializeBroadcast($b))->values()->all(),
+                'summary' => [
+                    'sent_count' => $allStats->where('status', 'SENT')->count(),
+                    'scheduled_count' => $allStats->where('status', 'SCHEDULED')->count(),
+                    'total_recipients' => (int) $allStats->sum('recipients_count'),
+                    'total_delivered' => (int) $allStats->sum('push_delivered_count'),
+                ],
+                'firebase_health' => $this->service->firebaseHealth($effectiveCampusId),
+            ],
+        ]);
+    }
+
+    public function audience(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+
+        $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $users = User::query()
+            ->with(['campus:id,code', 'faculty:id,user_id,faculty_code,home_campus_id', 'pushSubscriptions'])
+            ->where('is_active', true)
+            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, function ($q) use ($effectiveCampusId): void {
+                $q->where(function ($wq) use ($effectiveCampusId): void {
+                    $wq->where('campus_id', $effectiveCampusId)
+                        ->orWhereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $effectiveCampusId));
+                });
+            })
+            ->orderBy('name')
+            ->limit(400)
+            ->get()
+            ->map(static fn (User $u): array => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'role' => $u->role instanceof \BackedEnum ? $u->role->value : (string) $u->role,
+                'campus_id' => $u->campus_id ?? $u->faculty?->home_campus_id,
+                'campus_code' => $u->campus?->code,
+                'faculty_code' => $u->faculty?->faculty_code,
+                'devices_count' => $u->pushSubscriptions->count(),
+                'has_fcm' => $u->pushSubscriptions->where('content_encoding', 'fcm')->isNotEmpty(),
+            ])
+            ->values()
+            ->all();
+
+        return response()->json(['success' => true, 'data' => $users]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+
+        $data = $request->validate([
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'title' => ['required', 'string', 'max:120'],
+            'body' => ['required', 'string', 'max:1000'],
+            'category' => ['required', 'string', Rule::in(['ANNOUNCEMENT', 'URGENT', 'SCHEDULE', 'REMINDER', 'MEETING', 'POLICY'])],
+            'target_mode' => ['required', 'string', Rule::in(['ALL_WING', 'ROLES', 'SELECTED_USERS'])],
+            'target_roles' => ['nullable', 'array'],
+            'target_roles.*' => ['string', Rule::in(['TEACHER', 'FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'ADMIN_HEAD', 'CA_ACCOUNTS'])],
+            'target_user_ids' => ['nullable', 'array'],
+            'target_user_ids.*' => ['integer', 'exists:users,id'],
+            'target_url' => ['nullable', 'string', 'max:180'],
+            'dispatch_mode' => ['required', 'string', Rule::in(['NOW', 'SCHEDULED'])],
+            'scheduled_date' => ['nullable', 'required_if:dispatch_mode,SCHEDULED', 'date_format:Y-m-d'],
+            'scheduled_time' => ['nullable', 'required_if:dispatch_mode,SCHEDULED', 'date_format:H:i'],
+        ]);
+
+        $targetCampusId = $wingCampusId ?? (isset($data['campus_id']) ? (int) $data['campus_id'] : null);
+        if ($wingCampusId !== null && isset($data['campus_id']) && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can broadcast only to their assigned wing.'], 403);
+        }
+
+        if ($data['target_mode'] === 'ROLES' && empty($data['target_roles'])) {
+            return response()->json(['success' => false, 'message' => 'Select at least one role.'], 422);
+        }
+
+        if ($data['target_mode'] === 'SELECTED_USERS') {
+            if (empty($data['target_user_ids'])) {
+                return response()->json(['success' => false, 'message' => 'Select at least one recipient user.'], 422);
+            }
+            if ($wingCampusId !== null) {
+                $outOfWing = User::query()
+                    ->whereIn('id', $data['target_user_ids'])
+                    ->where(function ($q) use ($wingCampusId): void {
+                        $q->where(function ($sub) use ($wingCampusId): void {
+                            $sub->whereNull('campus_id')->orWhere('campus_id', '!=', $wingCampusId);
+                        })->whereDoesntHave('faculty', fn ($fq) => $fq->where('home_campus_id', $wingCampusId));
+                    })
+                    ->exists();
+                if ($outOfWing) {
+                    return response()->json(['success' => false, 'message' => 'Forbidden: Selected users include members outside your assigned wing.'], 403);
+                }
+            }
+        }
+
+        $scheduledFor = null;
+        if ($data['dispatch_mode'] === 'SCHEDULED') {
+            $scheduledFor = Carbon::createFromFormat(
+                'Y-m-d H:i',
+                "{$data['scheduled_date']} {$data['scheduled_time']}",
+                'Asia/Kolkata'
+            )->utc();
+        }
+
+        $targetUrl = trim((string) ($data['target_url'] ?? '/teacher'));
+        if (! str_starts_with($targetUrl, '/') || str_starts_with($targetUrl, '//')) {
+            $targetUrl = '/teacher';
+        }
+
+        $broadcast = CustomPushBroadcast::query()->create([
+            'created_by_user_id' => $user->id,
+            'campus_id' => $targetCampusId,
+            'title' => trim($data['title']),
+            'body' => trim($data['body']),
+            'category' => $data['category'],
+            'target_mode' => $data['target_mode'],
+            'target_roles' => $data['target_mode'] === 'ROLES' ? array_values($data['target_roles'] ?? []) : null,
+            'target_user_ids' => $data['target_mode'] === 'SELECTED_USERS' ? array_values(array_map('intval', $data['target_user_ids'] ?? [])) : null,
+            'target_url' => $targetUrl,
+            'dispatch_mode' => $data['dispatch_mode'],
+            'scheduled_for' => $scheduledFor,
+            'status' => 'SCHEDULED',
+        ]);
+
+        if ($data['dispatch_mode'] === 'NOW' || ($scheduledFor !== null && $scheduledFor->lessThanOrEqualTo(now()))) {
+            $broadcast = $this->service->dispatchBroadcast($broadcast->load('createdBy:id,name'));
+            $msg = "Sent to {$broadcast->recipients_count} user(s) ({$broadcast->push_delivered_count} push device(s) delivered).";
+        } else {
+            $broadcast->load(['campus:id,code,name', 'createdBy:id,name']);
+            $msg = 'Notification scheduled for '.$broadcast->scheduled_for?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST.';
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $msg,
+            'data' => $this->serializeBroadcast($broadcast),
+        ], 201);
+    }
+
+    public function sendNow(Request $request, CustomPushBroadcast $broadcast): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) ($broadcast->campus_id ?? 0) !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+        if ($broadcast->status === 'SENT') {
+            return response()->json(['success' => false, 'message' => 'This broadcast was already sent.'], 422);
+        }
+
+        $broadcast = $this->service->dispatchBroadcast($broadcast->load('createdBy:id,name'));
+
+        return response()->json([
+            'success' => true,
+            'message' => "Dispatched now to {$broadcast->recipients_count} user(s) ({$broadcast->push_delivered_count} delivered).",
+            'data' => $this->serializeBroadcast($broadcast),
+        ]);
+    }
+
+    public function cancel(Request $request, CustomPushBroadcast $broadcast): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) ($broadcast->campus_id ?? 0) !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+        if ($broadcast->status !== 'SCHEDULED') {
+            return response()->json(['success' => false, 'message' => 'Only scheduled broadcasts can be cancelled.'], 422);
+        }
+
+        $broadcast->update(['status' => 'CANCELLED']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Scheduled notification cancelled.',
+            'data' => $this->serializeBroadcast($broadcast->fresh(['campus:id,code,name', 'createdBy:id,name'])),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeBroadcast(CustomPushBroadcast $b): array
+    {
+        return [
+            'id' => $b->id,
+            'campus_id' => $b->campus_id,
+            'campus_code' => $b->campus?->code ?? 'ALL',
+            'campus_name' => $b->campus?->name ?? 'All Wings',
+            'title' => $b->title,
+            'body' => $b->body,
+            'category' => $b->category,
+            'target_mode' => $b->target_mode,
+            'target_roles' => $b->target_roles ?? [],
+            'target_user_ids' => $b->target_user_ids ?? [],
+            'target_url' => $b->target_url,
+            'dispatch_mode' => $b->dispatch_mode,
+            'status' => $b->status,
+            'scheduled_for_ist' => $b->scheduled_for?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($b->scheduled_for ? ' IST' : ''),
+            'sent_at_ist' => $b->sent_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($b->sent_at ? ' IST' : ''),
+            'created_at_ist' => $b->created_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($b->created_at ? ' IST' : ''),
+            'created_by_name' => $b->createdBy?->name ?? 'Academy Head',
+            'recipients_count' => $b->recipients_count,
+            'push_attempted_count' => $b->push_attempted_count,
+            'push_delivered_count' => $b->push_delivered_count,
+            'fcm_configured' => $b->fcm_configured,
+            'delivery_summary' => $b->delivery_summary,
+        ];
+    }
+}

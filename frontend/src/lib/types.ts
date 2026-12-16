@@ -1242,7 +1242,8 @@ export interface DailyDprComplianceReport {
 
 export interface DspTopicItem {
   topic: string;
-  subtopics: string[];
+  subtopics?: string[];
+  children?: DspTopicItem[];
 }
 
 export interface DspSelectableLecture {

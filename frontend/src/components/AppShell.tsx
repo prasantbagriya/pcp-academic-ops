@@ -164,6 +164,15 @@ const NAV_ITEMS: NavItem[] = [
     permissions: ["notices_self", "notices_dispatch"],
   },
   {
+    href: "/broadcasts",
+    label: "Push Broadcasts",
+    mobileLabel: "Push",
+    showOnMobileBar: false,
+    group: "Governance & Workflows",
+    icon: <Bell className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
+    permissions: ["notices_dispatch"],
+  },
+  {
     href: "/governance",
     label: "Governance & DSP",
     mobileLabel: "Gov",

@@ -15,3 +15,7 @@ Schedule::command('ocs:dispatch-daily-publish')
 Schedule::command('penalties:dispatch-monthly-ca')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+Schedule::command('broadcasts:dispatch-scheduled')
+    ->everyMinute()
+    ->withoutOverlapping();

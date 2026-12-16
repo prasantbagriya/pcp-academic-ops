@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\InfrastructureController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
 use App\Http\Controllers\Api\ProfileController;
+use App\Http\Controllers\Api\PushBroadcastController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\ResolutionAndNoticeController;
 use App\Http\Controllers\Api\RoomBreakSlotController;
@@ -181,6 +182,13 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('perm:notices_dispatch')->group(function (): void {
             Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices']);
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
+
+            // Custom Firebase & Web Push Broadcast Console (Wing-scoped & Scheduled)
+            Route::get('/broadcasts', [PushBroadcastController::class, 'index']);
+            Route::get('/broadcasts/audience', [PushBroadcastController::class, 'audience']);
+            Route::post('/broadcasts', [PushBroadcastController::class, 'store']);
+            Route::post('/broadcasts/{broadcast}/send-now', [PushBroadcastController::class, 'sendNow']);
+            Route::post('/broadcasts/{broadcast}/cancel', [PushBroadcastController::class, 'cancel']);
         });
 
         // Super Admin User, Role, Module Permission & Operational Policy Settings

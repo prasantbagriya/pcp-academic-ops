@@ -495,5 +495,39 @@
             </tbody>
         </table>
     @endif
+
+    @if(!empty($overview['tables']['dsp_tracking']['teacher_summary']))
+        <h2>13. Lecture Plan (DSP) Teacher Pace Analysis</h2>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Teacher</th>
+                    <th>Batch · Subject</th>
+                    <th>Early</th>
+                    <th>On Time</th>
+                    <th>Extra Time</th>
+                    <th>Days Var</th>
+                    <th>Classes Var</th>
+                    <th>Min Var</th>
+                    <th>Topics With Extra Time</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($overview['tables']['dsp_tracking']['teacher_summary'] as $ts)
+                    <tr>
+                        <td><strong>{{ $ts['teacher_code'] }}</strong> · {{ $ts['teacher_name'] }}</td>
+                        <td>{{ $ts['batch_display'] }} · {{ $ts['subject'] }}</td>
+                        <td>{{ $ts['early_count'] }}</td>
+                        <td>{{ $ts['on_time_count'] }}</td>
+                        <td>{{ $ts['extra_time_count'] }}</td>
+                        <td>{{ $ts['days_variance'] > 0 ? '+'.$ts['days_variance'].'d' : $ts['days_variance'].'d' }}</td>
+                        <td>{{ $ts['classes_variance'] > 0 ? '+'.$ts['classes_variance'].'c' : $ts['classes_variance'].'c' }}</td>
+                        <td>{{ $ts['time_variance_minutes'] > 0 ? '+'.$ts['time_variance_minutes'].'m' : $ts['time_variance_minutes'].'m' }}</td>
+                        <td>{{ !empty($ts['extra_topics']) ? implode(', ', array_slice($ts['extra_topics'], 0, 4)) : '—' }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
 </body>
 </html>

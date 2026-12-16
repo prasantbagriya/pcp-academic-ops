@@ -316,6 +316,7 @@ export async function downloadReportCsv(
     | "penalty_cl_ledger"
     | "dsp_weekly_pace"
     | "dsp_topic_drift"
+    | "dsp_teacher_pace"
     | "room_utilization"
     | "room_breaks"
     | "punctuality_proxy"

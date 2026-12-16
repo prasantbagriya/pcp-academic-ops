@@ -206,8 +206,9 @@ final class ReportController extends Controller
                 strtoupper(trim((string) $request->query('bucket', ''))),
             ),
             'penalty_cl_ledger', 'cl_ledger' => $this->flattenPenaltyClLedgerForCsv($tables['penalty_cl_ledger'] ?? []),
-            'dsp_weekly_pace' => $tables['dsp_tracking']['weekly_pace'] ?? [],
-            'dsp_topic_drift' => $tables['dsp_tracking']['topics'] ?? [],
+            'dsp_weekly_pace' => $this->flattenDspWeeklyForCsv($tables['dsp_tracking']['weekly_pace'] ?? []),
+            'dsp_topic_drift' => $this->flattenDspTopicsForCsv($tables['dsp_tracking']['topics'] ?? []),
+            'dsp_teacher_pace' => $this->flattenDspTeacherPaceForCsv($tables['dsp_tracking']['teacher_summary'] ?? []),
             'room_utilization', 'rooms' => array_map(
                 static fn (array $r): array => [
                     'campus_code' => $r['campus_code'],
@@ -400,6 +401,9 @@ final class ReportController extends Controller
                         if (is_bool($v)) {
                             return $v ? 'YES' : 'NO';
                         }
+                        if (is_array($v)) {
+                            $v = json_encode($v, JSON_UNESCAPED_UNICODE) ?: '';
+                        }
                         $str = (string) ($v ?? '');
                         if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
                             return "'".$str;
@@ -562,6 +566,129 @@ final class ReportController extends Controller
         }
 
         return $rows;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $weeklyRows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenDspWeeklyForCsv(array $weeklyRows): array
+    {
+        return array_map(static fn (array $w): array => [
+            'week' => $w['week_label'] ?? '',
+            'campus_code' => $w['campus_code'] ?? 'NA',
+            'batch_display' => $w['batch_display'] ?? '',
+            'subject' => $w['subject'] ?? '',
+            'teacher_code' => $w['owner_faculty_code'] ?? '',
+            'teacher_name' => $w['owner_faculty_name'] ?? '',
+            'lectures_done' => $w['completed_lectures'] ?? 0,
+            'lectures_planned' => $w['planned_lectures'] ?? 0,
+            'classes_taken' => $w['actual_sessions'] ?? 0,
+            'classes_planned' => $w['planned_sessions'] ?? 0,
+            'actual_minutes' => $w['actual_minutes'] ?? 0,
+            'allotted_minutes' => $w['planned_minutes'] ?? 0,
+            'time_variance_min' => $w['time_variance_minutes'] ?? 0,
+            'max_delay_days' => $w['delay_days_max'] ?? 0,
+            'flagged_count' => $w['flagged_count'] ?? 0,
+            'status' => $w['week_status'] ?? 'ON_TRACK',
+        ], $weeklyRows);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $topicRows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenDspTopicsForCsv(array $topicRows): array
+    {
+        return array_map(function (array $t): array {
+            $topicSummary = is_array($t['topics'] ?? null) && $t['topics'] !== []
+                ? implode(' | ', $this->flattenTopicNamesForCsv($t['topics']))
+                : (string) ($t['topic_name'] ?? '');
+
+            return [
+                'week_no' => $t['week_no'] ?? 1,
+                'lecture_no' => $t['lecture_no'] ?? 1,
+                'lecture_name' => $t['lecture_name'] ?? '',
+                'campus_code' => $t['campus_code'] ?? 'NA',
+                'batch_display' => $t['batch_display'] ?? '',
+                'subject' => $t['subject'] ?? '',
+                'teacher_code' => $t['owner_faculty_code'] ?? '',
+                'taught_by' => $t['taught_by'] ?? '',
+                'topics_tree' => $topicSummary,
+                'planned_days' => $t['planned_days'] ?? 1,
+                'actual_days' => $t['actual_days'] ?? 0,
+                'days_variance' => $t['days_variance'] ?? 0,
+                'planned_classes' => $t['planned_sessions'] ?? 1,
+                'ocs_scheduled_classes' => $t['ocs_scheduled_classes'] ?? 0,
+                'actual_classes' => $t['actual_sessions'] ?? 0,
+                'classes_variance' => $t['classes_variance'] ?? 0,
+                'allotted_minutes' => $t['planned_minutes'] ?? 0,
+                'taken_minutes' => $t['actual_minutes'] ?? 0,
+                'time_variance_min' => $t['time_variance_minutes'] ?? 0,
+                'completion_pct' => $t['completion_pct'] ?? 0,
+                'pace_verdict' => $t['pace_verdict'] ?? 'PENDING',
+                'verify_status' => $t['verify_status'] ?? 'PENDING',
+                'flag_reason' => $t['flag_reason'] ?? '',
+                'delay_reason' => $t['delay_reason_label'] ?? '',
+            ];
+        }, $topicRows);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $nodes
+     * @return list<string>
+     */
+    private function flattenTopicNamesForCsv(array $nodes, string $prefix = ''): array
+    {
+        $out = [];
+        foreach ($nodes as $n) {
+            if (! is_array($n)) {
+                continue;
+            }
+            $label = trim((string) ($n['topic'] ?? ''));
+            if ($label === '') {
+                continue;
+            }
+            $full = $prefix !== '' ? "{$prefix} > {$label}" : $label;
+            $kids = [];
+            if (is_array($n['children'] ?? null) && $n['children'] !== []) {
+                $kids = $n['children'];
+            } elseif (is_array($n['subtopics'] ?? null) && $n['subtopics'] !== []) {
+                $kids = array_map(static fn ($s): array => is_array($s) ? $s : ['topic' => (string) $s], $n['subtopics']);
+            }
+            if ($kids === []) {
+                $out[] = $full;
+            } else {
+                array_push($out, ...$this->flattenTopicNamesForCsv($kids, $full));
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $teacherRows
+     * @return list<array<string, mixed>>
+     */
+    private function flattenDspTeacherPaceForCsv(array $teacherRows): array
+    {
+        return array_map(static fn (array $r): array => [
+            'campus_code' => $r['campus_code'] ?? 'NA',
+            'teacher_code' => $r['teacher_code'] ?? '',
+            'teacher_name' => $r['teacher_name'] ?? '',
+            'batch_display' => $r['batch_display'] ?? '',
+            'subject' => $r['subject'] ?? '',
+            'total_lectures' => $r['total_lectures'] ?? 0,
+            'early_count' => $r['early_count'] ?? 0,
+            'on_time_count' => $r['on_time_count'] ?? 0,
+            'extra_time_count' => $r['extra_time_count'] ?? 0,
+            'in_progress_count' => $r['in_progress_count'] ?? 0,
+            'days_variance' => $r['days_variance'] ?? 0,
+            'classes_variance' => $r['classes_variance'] ?? 0,
+            'time_variance_min' => $r['time_variance_minutes'] ?? 0,
+            'mismatch_count' => $r['mismatch_count'] ?? 0,
+            'extra_time_topics' => is_array($r['extra_topics'] ?? null) ? implode('; ', $r['extra_topics']) : '',
+        ], $teacherRows);
     }
 
     private function isPureOversightUser(User $user): bool

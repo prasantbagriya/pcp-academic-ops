@@ -182,6 +182,7 @@ final class GovernanceController extends Controller
             'lectures.*.topics.*.topic' => ['nullable', 'string', 'max:160'],
             'lectures.*.topics.*.subtopics' => ['nullable', 'array', 'max:50'],
             'lectures.*.topics.*.subtopics.*' => ['nullable', 'string', 'max:160'],
+            'lectures.*.topics.*.children' => ['nullable', 'array', 'max:50'],
             'lectures.*.topic_planned_days' => ['nullable', 'integer', 'min:1', 'max:30'],
             'lectures.*.planned_sessions' => ['nullable', 'integer', 'min:1', 'max:30'],
             'lectures.*.planned_minutes' => ['nullable', 'integer', 'min:20', 'max:600'],
@@ -193,6 +194,22 @@ final class GovernanceController extends Controller
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin can create DSP plans only for their assigned wing.',
             ], 403);
+        }
+
+        if ($wingCampusId !== null && ! empty($data['owner_faculty_id'])) {
+            $ownerFaculty = Faculty::query()->with('campusAssignments')->find((int) $data['owner_faculty_id']);
+            if ($ownerFaculty === null) {
+                return response()->json(['success' => false, 'message' => 'Assigned teacher not found.'], 422);
+            }
+            $visibleInWing = (int) $ownerFaculty->home_campus_id === $wingCampusId
+                || ($ownerFaculty->visibility_mode ?? 'WING_SCOPED') === 'GLOBAL'
+                || $ownerFaculty->campusAssignments->contains(static fn ($a): bool => (int) $a->campus_id === $wingCampusId);
+            if (! $visibleInWing) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can assign only teachers belonging to or shared with their assigned wing.',
+                ], 403);
+            }
         }
 
         $lectures = ! empty($data['lectures'])

@@ -158,37 +158,23 @@ final class DspService
                         $cursor->addDay();
                     }
                 }
-                $normalizedTopics = [];
-                if (is_array($lec['topics'] ?? null)) {
-                    foreach ($lec['topics'] as $tItem) {
-                        if (! is_array($tItem)) {
-                            continue;
-                        }
-                        $tName = trim((string) ($tItem['topic'] ?? ''));
-                        $subs = array_values(array_filter(array_map(
-                            static fn ($s): string => trim((string) $s),
-                            is_array($tItem['subtopics'] ?? null) ? $tItem['subtopics'] : [],
-                        ), static fn (string $s): bool => $s !== ''));
-                        if ($tName === '' && $subs === []) {
-                            continue;
-                        }
-                        $normalizedTopics[] = [
-                            'topic' => substr($tName !== '' ? $tName : $subs[0], 0, 160),
-                            'subtopics' => array_slice(array_map(static fn (string $s): string => substr($s, 0, 160), $subs), 0, 50),
-                        ];
-                    }
-                }
+                $nodeBudget = 250;
+                $normalizedTopics = is_array($lec['topics'] ?? null)
+                    ? $this->normalizeTopicNodes($lec['topics'], 0, $nodeBudget)
+                    : [];
                 $lecNameRaw = isset($lec['lecture_name']) ? trim((string) $lec['lecture_name']) : '';
                 $derivedTopicName = $normalizedTopics !== []
                     ? implode(', ', array_map(static fn (array $x): string => $x['topic'], $normalizedTopics))
                     : (trim((string) ($lec['topic_name'] ?? '')) !== '' ? trim((string) $lec['topic_name']) : $lecNameRaw);
-                $derivedSubtopic = $normalizedTopics !== []
-                    ? implode(', ', array_merge(...array_map(static fn (array $x): array => $x['subtopics'], $normalizedTopics)))
+                $flatDescendants = $this->collectDescendantNames($normalizedTopics);
+                $derivedSubtopic = $flatDescendants !== []
+                    ? implode(', ', $flatDescendants)
                     : (isset($lec['subtopic']) ? trim((string) $lec['subtopic']) : '');
                 if ($normalizedTopics === [] && $derivedTopicName !== '') {
                     $normalizedTopics = [[
                         'topic' => substr($derivedTopicName, 0, 160),
                         'subtopics' => $derivedSubtopic !== '' ? array_values(array_filter(array_map('trim', explode(',', $derivedSubtopic)))) : [],
+                        'children' => [],
                     ]];
                 }
                 if ($derivedTopicName === '') {
@@ -445,5 +431,70 @@ final class DspService
                         : ($lag === 0 ? 'ON_TRACK' : 'BEHIND'),
                 ];
             });
+    }
+
+    /**
+     * Recursively sanitize nested topic/subtopic trees (`children` or legacy `subtopics`),
+     * bounded to depth 8 and $budget total nodes for safe JSON storage.
+     *
+     * @param  array<int, mixed>  $nodes
+     * @return list<array{topic: string, subtopics: list<string>, children: list<array<string, mixed>>}>
+     */
+    private function normalizeTopicNodes(array $nodes, int $depth, int &$budget): array
+    {
+        if ($depth > 8 || $budget <= 0) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($nodes as $node) {
+            if ($budget <= 0 || ! is_array($node)) {
+                continue;
+            }
+            $name = substr(trim((string) ($node['topic'] ?? '')), 0, 160);
+            $rawChildren = [];
+            if (is_array($node['children'] ?? null) && $node['children'] !== []) {
+                $rawChildren = $node['children'];
+            } elseif (is_array($node['subtopics'] ?? null) && $node['subtopics'] !== []) {
+                $rawChildren = array_map(
+                    static fn ($s): array => is_array($s) ? $s : ['topic' => (string) $s, 'children' => []],
+                    $node['subtopics'],
+                );
+            }
+
+            $budget--;
+            $children = $this->normalizeTopicNodes($rawChildren, $depth + 1, $budget);
+            if ($name === '' && $children === []) {
+                continue;
+            }
+            $result[] = [
+                'topic' => $name !== '' ? $name : ($children[0]['topic'] ?? 'Subtopic'),
+                'subtopics' => array_values(array_map(static fn (array $c): string => (string) $c['topic'], $children)),
+                'children' => $children,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Flatten all descendant topic names (depth >= 1) for backwards-compatible `subtopic` summary.
+     *
+     * @param  list<array<string, mixed>>  $nodes
+     * @return list<string>
+     */
+    private function collectDescendantNames(array $nodes, bool $isRoot = true): array
+    {
+        $names = [];
+        foreach ($nodes as $node) {
+            if (! $isRoot && ! empty($node['topic'])) {
+                $names[] = (string) $node['topic'];
+            }
+            if (! empty($node['children']) && is_array($node['children'])) {
+                array_push($names, ...$this->collectDescendantNames($node['children'], false));
+            }
+        }
+
+        return $names;
     }
 }

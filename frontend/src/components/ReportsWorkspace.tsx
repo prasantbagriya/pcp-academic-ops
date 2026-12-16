@@ -25,6 +25,7 @@ import {
 import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
+import { flattenTopicTreeIndented } from "@/lib/dspTopics";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import Link from "next/link";
 import {
@@ -2505,12 +2506,144 @@ export function ReportsWorkspace({
                           </div>
                         </div>
 
+                        {/* Visual Pace Overview (Pure CSS Flat Bars matching OCS/DPR palette) */}
+                        {filteredDspTopics.length > 0 && (() => {
+                          const totalT = filteredDspTopics.length;
+                          const cntEarly = filteredDspTopics.filter((t) => t.pace_verdict === "EARLY").length;
+                          const cntOnTime = filteredDspTopics.filter((t) => t.pace_verdict === "ON_TIME").length;
+                          const cntInProg = filteredDspTopics.filter((t) => t.pace_verdict === "IN_PROGRESS").length;
+                          const cntExtra = filteredDspTopics.filter(
+                            (t) => t.pace_verdict === "EXTRA_TIME" || t.pace_verdict === "DPR_MISMATCH"
+                          ).length;
+                          const cntPend = Math.max(0, totalT - cntEarly - cntOnTime - cntInProg - cntExtra);
+                          const pct = (n: number) => (totalT > 0 ? Math.round((n / totalT) * 1000) / 10 : 0);
+                          const tSummary = dspTracking?.teacher_summary || [];
+                          const maxPlanOrAct = Math.max(
+                            1,
+                            ...filteredDspTopics.map((t) => Math.max(t.planned_minutes, t.actual_minutes))
+                          );
+                          return (
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs tabular-nums">
+                              <div className="border border-slate-200 rounded-[4px] bg-white p-3 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-[#010440]">
+                                    Lecture Pace Distribution ({totalT} lectures)
+                                  </span>
+                                  <span className="text-[10px] font-mono text-[#4B71BF]">
+                                    {Math.round(((cntEarly + cntOnTime) / Math.max(1, totalT)) * 100)}% On/Early
+                                  </span>
+                                </div>
+                                <div className="h-4 w-full rounded-[4px] overflow-hidden flex bg-[#F1F4F7] border border-slate-200">
+                                  {cntEarly > 0 && (
+                                    <div
+                                      style={{ width: `${pct(cntEarly)}%` }}
+                                      className="bg-[#99A637]"
+                                      title={`Early: ${cntEarly}`}
+                                    />
+                                  )}
+                                  {cntOnTime > 0 && (
+                                    <div
+                                      style={{ width: `${pct(cntOnTime)}%` }}
+                                      className="bg-[#3B4FBF]"
+                                      title={`On Time: ${cntOnTime}`}
+                                    />
+                                  )}
+                                  {cntInProg > 0 && (
+                                    <div
+                                      style={{ width: `${pct(cntInProg)}%` }}
+                                      className="bg-[#4B71BF]/70"
+                                      title={`In Progress: ${cntInProg}`}
+                                    />
+                                  )}
+                                  {cntExtra > 0 && (
+                                    <div
+                                      style={{ width: `${pct(cntExtra)}%` }}
+                                      className="bg-rose-600"
+                                      title={`Extra Time / Flagged: ${cntExtra}`}
+                                    />
+                                  )}
+                                  {cntPend > 0 && (
+                                    <div
+                                      style={{ width: `${pct(cntPend)}%` }}
+                                      className="bg-[#CCD3D9]"
+                                      title={`Pending: ${cntPend}`}
+                                    />
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-600">
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-[#99A637]" />
+                                    Early: <strong>{cntEarly}</strong>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-[#3B4FBF]" />
+                                    On Time: <strong>{cntOnTime}</strong>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-[#4B71BF]/70" />
+                                    In Progress: <strong>{cntInProg}</strong>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-rose-600" />
+                                    Extra / Flag: <strong>{cntExtra}</strong>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2.5 h-2.5 rounded-xs bg-[#CCD3D9]" />
+                                    Pending: <strong>{cntPend}</strong>
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="border border-slate-200 rounded-[4px] bg-white p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-[#010440]">
+                                    Allotted vs Taken Minutes (Visual)
+                                  </span>
+                                  <span className="text-[10px] font-mono text-slate-500">
+                                    {tSummary.length} teacher track(s)
+                                  </span>
+                                </div>
+                                <div className="space-y-1.5 max-h-28 overflow-y-auto ocs-scroll">
+                                  {filteredDspTopics.slice(0, 8).map((tp) => {
+                                    const planW = Math.min(100, Math.round((tp.planned_minutes / maxPlanOrAct) * 100));
+                                    const actW = Math.min(100, Math.round((tp.actual_minutes / maxPlanOrAct) * 100));
+                                    const over = tp.actual_minutes > tp.planned_minutes;
+                                    return (
+                                      <div key={`viz-${tp.dsp_lecture_id}`} className="space-y-0.5 text-[10px]">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-semibold text-[#010440] truncate">
+                                            W{tp.week_no}·L{tp.lecture_no} {tp.lecture_name || tp.topic_name} ({tp.taught_by})
+                                          </span>
+                                          <span className={`font-mono shrink-0 ${over ? "text-rose-700 font-bold" : "text-slate-600"}`}>
+                                            {tp.actual_minutes}m / {tp.planned_minutes}m
+                                          </span>
+                                        </div>
+                                        <div className="space-y-0.5">
+                                          <div className="h-1.5 w-full bg-[#F1F4F7] rounded-xs overflow-hidden">
+                                            <div style={{ width: `${planW}%` }} className="h-full bg-[#010440]/35" />
+                                          </div>
+                                          <div className="h-1.5 w-full bg-[#F1F4F7] rounded-xs overflow-hidden">
+                                            <div
+                                              style={{ width: `${actW}%` }}
+                                              className={`h-full ${over ? "bg-rose-600" : "bg-[#99A637]"}`}
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         <div className="border border-slate-200 rounded-[4px] overflow-hidden bg-white">
                           <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span className="font-bold text-[#010440]">
                               Weekly Pace &amp; Delay Report ({filteredDspWeekly.length})
                             </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -2518,9 +2651,20 @@ export function ReportsWorkspace({
                                     downloadReportCsv("dsp_weekly_pace", exportParams)
                                   )
                                 }
-                                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold"
                               >
                                 Weekly CSV
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runDownload(() =>
+                                    downloadReportCsv("dsp_teacher_pace", exportParams)
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold"
+                              >
+                                Teacher Pace CSV
                               </button>
                               <button
                                 type="button"
@@ -2529,7 +2673,7 @@ export function ReportsWorkspace({
                                     downloadReportCsv("dsp_topic_drift", exportParams)
                                   )
                                 }
-                                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold"
                               >
                                 Topic Drift CSV
                               </button>
@@ -2721,14 +2865,18 @@ export function ReportsWorkspace({
                                       </div>
                                       {tp.topics && tp.topics.length > 0 ? (
                                         <div className="space-y-0.5 mt-0.5">
-                                          {tp.topics.map((tObj, ti) => (
-                                            <div key={ti} className="text-[10px] text-slate-600">
-                                              <span className="font-semibold text-[#010440]">
-                                                {tObj.topic}
-                                              </span>
-                                              {tObj.subtopics && tObj.subtopics.length > 0
-                                                ? `: ${tObj.subtopics.join(", ")}`
-                                                : ""}
+                                          {flattenTopicTreeIndented(tp.topics).map((nd, ti) => (
+                                            <div
+                                              key={ti}
+                                              style={{ paddingLeft: `${nd.depth * 10}px` }}
+                                              className={`text-[10px] ${
+                                                nd.depth === 0
+                                                  ? "font-semibold text-[#010440]"
+                                                  : "text-slate-600"
+                                              }`}
+                                            >
+                                              {nd.depth > 0 ? "↳ " : ""}
+                                              {nd.label}
                                             </div>
                                           ))}
                                         </div>

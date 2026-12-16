@@ -28,6 +28,11 @@ import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHe
 import { SideDrawer } from "@/components/SideDrawer";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import {
+  flattenTopicTreeIndented,
+  flattenTopicTreePaths,
+  type DspTopicNode,
+} from "@/lib/dspTopics";
+import {
   apiRequest,
   downloadTeacherClNoticePdf,
   downloadTeacherReportPdf,
@@ -288,7 +293,7 @@ export default function TeacherPortalPage() {
         lecture_name?: string | null;
         topic_name: string;
         subtopic?: string | null;
-        topics?: Array<{ topic: string; subtopics: string[] }>;
+        topics?: DspTopicNode[];
         planned_sessions?: number;
         planned_minutes?: number;
         planned_start_date?: string | null;
@@ -1430,7 +1435,7 @@ export default function TeacherPortalPage() {
                   <SideDrawer
                     open={dspDrawerOpen}
                     onClose={() => setDspDrawerOpen(false)}
-                    title="My Lecture Plan (DSP) &amp; Verification Table"
+                    title="My Lecture Plan (DSP) & Verification Table"
                     subtitle="Week-by-week plan allotted by Academy Head. Compare allotted vs taken time and see match/flag status."
                     widthClass="max-w-3xl"
                   >
@@ -1473,7 +1478,76 @@ export default function TeacherPortalPage() {
                                     )}
                                   </div>
                                 </div>
-                                <div className="overflow-x-auto ocs-scroll">
+                                <div className="sm:hidden divide-y divide-slate-100">
+                                  {(p.lectures || []).map((l) => {
+                                    const vStat = l.verify_status || "PENDING";
+                                    const varMin = l.time_variance_minutes ?? 0;
+                                    return (
+                                      <div key={`m-${l.id}`} className="p-3 space-y-1.5 text-[11px]">
+                                        <div className="flex items-start justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <span className="font-mono font-bold text-[#3B4FBF] mr-1.5">
+                                              W{l.week_no ?? 1} · L{l.lecture_no}
+                                            </span>
+                                            <strong className="text-[#010440]">
+                                              {l.lecture_name || l.topic_name}
+                                            </strong>
+                                          </div>
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold shrink-0 ${
+                                              vStat === "FLAGGED"
+                                                ? "bg-rose-50 border-rose-300 text-rose-800"
+                                                : vStat === "MATCHED"
+                                                  ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                                  : "bg-[#F6F8FA] border-slate-200 text-slate-500"
+                                            }`}
+                                          >
+                                            {vStat}
+                                          </span>
+                                        </div>
+                                        {l.topics && l.topics.length > 0 && (
+                                          <div className="space-y-0.5 pl-1">
+                                            {flattenTopicTreeIndented(l.topics).map((nd, ti) => (
+                                              <div
+                                                key={ti}
+                                                style={{ paddingLeft: `${nd.depth * 10}px` }}
+                                                className={`text-[10px] ${
+                                                  nd.depth === 0
+                                                    ? "font-semibold text-[#010440]"
+                                                    : "text-slate-600"
+                                                }`}
+                                              >
+                                                {nd.depth > 0 ? "↳ " : ""}
+                                                {nd.label}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-slate-600 pt-0.5 tabular-nums">
+                                          <span>Allotted: {l.planned_sessions ?? 1}c · {l.planned_minutes ?? 80}m</span>
+                                          <span>Taken: {l.actual_sessions_count ?? 0}c · {l.actual_minutes_spent ?? 0}m</span>
+                                          <span
+                                            className={
+                                              varMin > 0
+                                                ? "text-rose-700 font-bold"
+                                                : varMin < 0
+                                                  ? "text-[#495113] font-bold"
+                                                  : ""
+                                            }
+                                          >
+                                            Var: {l.actual_minutes_spent ? `${varMin > 0 ? "+" : ""}${varMin}m` : "—"}
+                                          </span>
+                                        </div>
+                                        {l.flag_reason && (
+                                          <div className="text-[10px] text-rose-700 font-semibold">
+                                            {l.flag_reason}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                <div className="hidden sm:block overflow-x-auto ocs-scroll">
                                   <table className="w-full min-w-[560px] text-[11px] text-left tabular-nums">
                                     <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                                       <tr>
@@ -1500,14 +1574,18 @@ export default function TeacherPortalPage() {
                                               </div>
                                               {l.topics && l.topics.length > 0 ? (
                                                 <div className="space-y-0.5 mt-0.5">
-                                                  {l.topics.map((tObj, ti) => (
-                                                    <div key={ti} className="text-[10px] text-slate-600">
-                                                      <span className="font-semibold text-[#010440]">
-                                                        {tObj.topic}
-                                                      </span>
-                                                      {tObj.subtopics && tObj.subtopics.length > 0
-                                                        ? `: ${tObj.subtopics.join(", ")}`
-                                                        : ""}
+                                                  {flattenTopicTreeIndented(l.topics).map((nd, ti) => (
+                                                    <div
+                                                      key={ti}
+                                                      style={{ paddingLeft: `${nd.depth * 10}px` }}
+                                                      className={`text-[10px] ${
+                                                        nd.depth === 0
+                                                          ? "font-semibold text-[#010440]"
+                                                          : "text-slate-600"
+                                                      }`}
+                                                    >
+                                                      {nd.depth > 0 ? "↳ " : ""}
+                                                      {nd.label}
                                                     </div>
                                                   ))}
                                                 </div>
@@ -2989,13 +3067,7 @@ export default function TeacherPortalPage() {
                             <strong>L{lec.lecture_no}</strong> · {lec.lecture_name || lec.topic_name}
                             {lec.topics && lec.topics.length > 0 && (
                               <span className="block text-[10px] text-slate-600">
-                                {lec.topics
-                                  .map((tObj) =>
-                                    tObj.subtopics?.length
-                                      ? `${tObj.topic} (${tObj.subtopics.join(", ")})`
-                                      : tObj.topic
-                                  )
-                                  .join(" · ")}
+                                {flattenTopicTreePaths(lec.topics).join(" · ")}
                               </span>
                             )}
                             <span className="block text-[10px] text-slate-500 font-mono">
@@ -3028,7 +3100,7 @@ export default function TeacherPortalPage() {
                     alreadyClasses + 1 <= totalClasses;
                   return (
                     <>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white">
                           <div className="text-[9px] font-bold uppercase text-[#4B71BF]">
                             Plan Allotted
@@ -3363,7 +3435,7 @@ export default function TeacherPortalPage() {
       <SideDrawer
         open={leaveDrawerOpen}
         onClose={() => setLeaveDrawerOpen(false)}
-        title="Request Leave &amp; History"
+        title="Request Leave & History"
         subtitle="Submit full-day, half-day, or partial-window leave for Academic Head / Wing approval"
         widthClass="max-w-md"
       >

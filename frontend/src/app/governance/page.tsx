@@ -781,7 +781,10 @@ export default function GovernancePage() {
                 open={dspDrawerOpen}
                 onClose={() => setDspDrawerOpen(false)}
                 meta={meta}
-                defaultCampusId={dspCampusId}
+                defaultCampusId={
+                  user.wing_restricted_campus_id ?? user.campus?.id ?? dspCampusId
+                }
+                restrictedCampusId={user.wing_restricted_campus_id ?? null}
                 onSaved={async (msg) => {
                   setBanner({ type: "ok", text: msg });
                   await loadActiveTab();

@@ -254,6 +254,24 @@ final class DspTrackingEngineService
         $totalMinutes = (int) $tasks->sum(static fn ($t): int => max(0, (int) ($t->duration_minutes ?: 80)));
         $avgMinutes = $classCount > 0 ? max(20, (int) round($totalMinutes / $classCount)) : 80;
 
+        if ($classCount === 0 && Schema::hasTable('wing_time_slots')) {
+            $wingSlots = \App\Models\WingTimeSlot::query()
+                ->where('campus_id', $campusId)
+                ->where('is_active', true)
+                ->get(['start_time', 'end_time']);
+            $slotDurations = $wingSlots->map(static function ($ws): int {
+                $st = Carbon::parse(substr((string) $ws->start_time, 0, 5), 'Asia/Kolkata');
+                $en = Carbon::parse(substr((string) $ws->end_time, 0, 5), 'Asia/Kolkata');
+                $d = $st->diffInMinutes($en, false);
+
+                return ($d >= 20 && $d <= 240) ? (int) $d : 0;
+            })->filter(static fn (int $d): bool => $d > 0);
+            if ($slotDurations->isNotEmpty()) {
+                $avgMinutes = (int) round($slotDurations->avg());
+                $source = 'WING_SLOT_DEFAULT';
+            }
+        }
+
         // When using recent 28-day window, report weekly normalized estimate as well
         $weeklyClasses = $source === 'OCS_WEEK' ? $classCount : min(12, max(1, (int) round($classCount / max(1, $tasks->pluck('schedule_date')->map(static fn ($d) => $d->toDateString())->unique()->count() >= 7 ? 2 : 1))));
 

@@ -1,26 +1,28 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Maximize2, Minimize2, Plus } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import type { BootstrapData } from "@/lib/types";
 
-interface DspDraftTopic {
+interface DspDraftTopicNode {
+  id: string;
   topic: string;
-  subtopics: string[];
+  children: DspDraftTopicNode[];
+  collapsed?: boolean;
 }
 
 interface DspDraftRow {
   week_no: number;
-  lecture_no: number;
   lecture_name: string;
   planned_days: number;
   planned_classes: number;
   planned_minutes: number;
-  minutes_manual?: boolean;
-  topics: DspDraftTopic[];
+  minutes_manual: boolean;
+  collapsed?: boolean;
+  topics: DspDraftTopicNode[];
 }
 
 interface OcsSchedulePreview {
@@ -30,20 +32,178 @@ interface OcsSchedulePreview {
   classes_in_week: number;
   total_minutes_in_week: number;
   avg_minutes_per_class: number;
-  source: "OCS_WEEK" | "OCS_RECENT" | "OCS_TEACHER_RECENT" | "DEFAULT_FALLBACK" | string;
+  source: "OCS_WEEK" | "OCS_RECENT" | "OCS_TEACHER_RECENT" | "WING_SLOT_DEFAULT" | "DEFAULT_FALLBACK" | string;
 }
 
-function makeEmptyLectureRow(weekNo: number, lectureNo: number, defaultMins: number): DspDraftRow {
+let nodeSeq = 1;
+function makeTopicNode(topic = ""): DspDraftTopicNode {
+  return { id: `tn-${nodeSeq++}`, topic, children: [] };
+}
+
+function makeEmptyLectureRow(weekNo: number, defaultMins: number): DspDraftRow {
   return {
     week_no: weekNo,
-    lecture_no: lectureNo,
     lecture_name: "",
     planned_days: 1,
     planned_classes: 1,
     planned_minutes: defaultMins,
     minutes_manual: false,
-    topics: [{ topic: "", subtopics: [""] }],
+    topics: [makeTopicNode()],
   };
+}
+
+function updateNodeInTree(
+  nodes: DspDraftTopicNode[],
+  targetId: string,
+  fn: (n: DspDraftTopicNode) => DspDraftTopicNode
+): DspDraftTopicNode[] {
+  return nodes.map((n) =>
+    n.id === targetId
+      ? fn(n)
+      : n.children.length > 0
+        ? { ...n, children: updateNodeInTree(n.children, targetId, fn) }
+        : n
+  );
+}
+
+function removeNodeInTree(nodes: DspDraftTopicNode[], targetId: string): DspDraftTopicNode[] {
+  return nodes
+    .filter((n) => n.id !== targetId)
+    .map((n) =>
+      n.children.length > 0 ? { ...n, children: removeNodeInTree(n.children, targetId) } : n
+    );
+}
+
+function countNamedNodes(nodes: DspDraftTopicNode[]): number {
+  return nodes.reduce(
+    (acc, n) => acc + (n.topic.trim() ? 1 : 0) + countNamedNodes(n.children),
+    0
+  );
+}
+
+interface SerializedTopicNode {
+  topic: string;
+  subtopics: string[];
+  children: SerializedTopicNode[];
+}
+
+function serializeTopicTree(nodes: DspDraftTopicNode[]): SerializedTopicNode[] {
+  const out: SerializedTopicNode[] = [];
+  for (const n of nodes) {
+    const children = serializeTopicTree(n.children);
+    const t = n.topic.trim();
+    if (!t && children.length === 0) continue;
+    out.push({
+      topic: t || (children[0]?.topic ?? "Topic"),
+      subtopics: children.map((c) => c.topic),
+      children,
+    });
+  }
+  return out;
+}
+
+function TopicNodeEditor({
+  node,
+  depth,
+  canRemove,
+  onChangeName,
+  onAddChild,
+  onRemove,
+  onToggleCollapse,
+}: {
+  node: DspDraftTopicNode;
+  depth: number;
+  canRemove: boolean;
+  onChangeName: (id: string, val: string) => void;
+  onAddChild: (id: string) => void;
+  onRemove: (id: string) => void;
+  onToggleCollapse: (id: string) => void;
+}) {
+  const placeholder =
+    depth === 0
+      ? "Main Topic (e.g. Kinematics)"
+      : depth === 1
+        ? "Subtopic (e.g. 1D Motion)"
+        : `Sub-topic Level ${depth + 1}`;
+
+  return (
+    <div
+      className={
+        depth === 0
+          ? "p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2"
+          : "space-y-1.5"
+      }
+    >
+      <div className="flex items-center gap-1.5">
+        {node.children.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onToggleCollapse(node.id)}
+            title={node.collapsed ? "Expand sub-topics" : "Collapse sub-topics"}
+            className="p-1 rounded-[4px] border border-slate-200 bg-white text-[#010440] shrink-0"
+          >
+            {node.collapsed ? (
+              <ChevronRight className="w-3 h-3" />
+            ) : (
+              <ChevronDown className="w-3 h-3" />
+            )}
+          </button>
+        )}
+        <input
+          type="text"
+          value={node.topic}
+          onChange={(e) => onChangeName(node.id, e.target.value)}
+          placeholder={placeholder}
+          className={`flex-1 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440] ${
+            depth === 0 ? "font-semibold text-xs" : "text-[11px]"
+          }`}
+        />
+        {node.children.length > 0 && node.collapsed && (
+          <span className="px-1.5 py-0.5 rounded-[4px] bg-white border border-slate-200 font-mono text-[10px] text-slate-500 shrink-0">
+            +{node.children.length}
+          </span>
+        )}
+        {depth < 7 && (
+          <button
+            type="button"
+            onClick={() => onAddChild(node.id)}
+            title="Add nested sub-topic inside this topic"
+            className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[10px] font-semibold text-[#3B4FBF] whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3 h-3" />
+            Sub
+          </button>
+        )}
+        {canRemove && (
+          <button
+            type="button"
+            onClick={() => onRemove(node.id)}
+            className="px-2 py-1 text-slate-400 hover:text-rose-700 font-bold shrink-0"
+            title="Remove topic"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      {node.children.length > 0 && !node.collapsed && (
+        <div className="pl-3 border-l-2 border-[#CCD3D9] space-y-1.5">
+          {node.children.map((child) => (
+            <TopicNodeEditor
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              canRemove={true}
+              onChangeName={onChangeName}
+              onAddChild={onAddChild}
+              onRemove={onRemove}
+              onToggleCollapse={onToggleCollapse}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function DspPlanDrawer({
@@ -51,12 +211,14 @@ export function DspPlanDrawer({
   onClose,
   meta,
   defaultCampusId,
+  restrictedCampusId = null,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   meta: BootstrapData | null;
   defaultCampusId: number;
+  restrictedCampusId?: number | null;
   onSaved: (message: string) => Promise<void> | void;
 }) {
   const todayIst = getTodayIstYmd();
@@ -70,11 +232,17 @@ export function DspPlanDrawer({
   const [defaultMins, setDefaultMins] = useState("80");
   const [ocsPreview, setOcsPreview] = useState<OcsSchedulePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [rows, setRows] = useState<DspDraftRow[]>([makeEmptyLectureRow(1, 1, 80)]);
+  const [rows, setRows] = useState<DspDraftRow[]>([makeEmptyLectureRow(1, 80)]);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [isWide, setIsWide] = useState(false);
 
-  const effectiveCampusId = campusId > 0 ? campusId : defaultCampusId || meta?.campuses?.[0]?.id || 0;
+  const effectiveCampusId = restrictedCampusId
+    ? restrictedCampusId
+    : campusId > 0
+      ? campusId
+      : defaultCampusId || meta?.campuses?.[0]?.id || 0;
+  const autoMin = Math.max(20, Math.min(240, Number(defaultMins) || 80));
 
   useEffect(() => {
     if (!open || effectiveCampusId <= 0) return;
@@ -93,11 +261,11 @@ export function DspPlanDrawer({
         if (cancelled) return;
         setOcsPreview(res.data);
         if (res.data.avg_minutes_per_class > 0) {
-          const autoMin = res.data.avg_minutes_per_class;
-          setDefaultMins(String(autoMin));
+          const nextAuto = res.data.avg_minutes_per_class;
+          setDefaultMins(String(nextAuto));
           setRows((prev) =>
             prev.map((r) =>
-              r.minutes_manual ? r : { ...r, planned_minutes: r.planned_classes * autoMin }
+              r.minutes_manual ? r : { ...r, planned_minutes: r.planned_classes * nextAuto }
             )
           );
         }
@@ -122,8 +290,7 @@ export function DspPlanDrawer({
     setSubject("");
     setTitle("");
     setStartDate(todayIst);
-    const defMin = Math.max(20, Math.min(240, Number(defaultMins) || 80));
-    setRows([makeEmptyLectureRow(1, 1, defMin)]);
+    setRows([makeEmptyLectureRow(1, autoMin)]);
     onClose();
   }
 
@@ -163,37 +330,26 @@ export function DspPlanDrawer({
       return;
     }
     setErr(null);
-    const defMin = Math.max(20, Math.min(240, Number(defaultMins) || 80));
 
     const payloadLectures = rows
-      .map((r) => {
-        const cleanedTopics = r.topics
-          .map((t) => ({
-            topic: t.topic.trim(),
-            subtopics: t.subtopics.map((s) => s.trim()).filter(Boolean),
-          }))
-          .filter((t) => t.topic.length > 0 || t.subtopics.length > 0);
+      .map((r, idx) => {
+        const cleanedTopics = serializeTopicTree(r.topics);
         const lecName = r.lecture_name.trim();
         const topicSummary =
-          cleanedTopics.length > 0
-            ? cleanedTopics.map((t) => t.topic || t.subtopics[0]).join(", ")
-            : lecName;
-        const subSummary = cleanedTopics
-          .flatMap((t) => t.subtopics)
-          .filter(Boolean)
-          .join(", ");
+          cleanedTopics.length > 0 ? cleanedTopics.map((t) => t.topic).join(", ") : lecName;
         const pDays = Math.max(1, Number(r.planned_days) || 1);
         const pClasses = Math.max(1, Number(r.planned_classes) || 1);
         return {
-          lecture_no: Math.max(1, Number(r.lecture_no) || 1),
+          lecture_no: idx + 1,
           week_no: Math.max(1, Number(r.week_no) || 1),
           lecture_name: lecName || null,
           topic_name: topicSummary || null,
-          subtopic: subSummary || null,
           topics: cleanedTopics,
           topic_planned_days: pDays,
           planned_sessions: pClasses,
-          planned_minutes: Math.max(20, Number(r.planned_minutes) || pClasses * defMin),
+          planned_minutes: r.minutes_manual
+            ? Math.max(20, Number(r.planned_minutes) || pClasses * autoMin)
+            : pClasses * autoMin,
         };
       })
       .filter((l) => Boolean(l.lecture_name) || (l.topics && l.topics.length > 0));
@@ -214,7 +370,7 @@ export function DspPlanDrawer({
           subject: subject.trim(),
           title: title.trim(),
           start_date: startDate,
-          default_minutes_per_lecture: defMin,
+          default_minutes_per_lecture: autoMin,
           lectures: payloadLectures,
         }),
       });
@@ -237,7 +393,6 @@ export function DspPlanDrawer({
   );
   const selectedTeacher = (meta?.faculty || []).find((f) => String(f.id) === ownerFacultyId);
   const selectedCampus = (meta?.campuses || []).find((c) => c.id === effectiveCampusId);
-  const autoMin = Math.max(20, Math.min(240, Number(defaultMins) || 80));
 
   return (
     <SideDrawer
@@ -247,9 +402,9 @@ export function DspPlanDrawer({
       subtitle={
         step === 1
           ? "Step 1 of 2 — Select Wing, Teacher & Auto-Connect to OCS Weekly Classes"
-          : "Step 2 of 2 — Set Days, Classes, Lecture Name, Topics & Subtopics"
+          : "Step 2 of 2 — Add Lectures with Nested Topics & Subtopics"
       }
-      widthClass="max-w-3xl"
+      widthClass={isWide ? "max-w-5xl" : "max-w-3xl"}
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         <div className="grid grid-cols-2 gap-2">
@@ -275,7 +430,7 @@ export function DspPlanDrawer({
             }`}
           >
             <span className="text-[10px] font-mono block opacity-80">STEP 2</span>
-            Lectures, Topics &amp; Subtopics ({rows.length})
+            Lectures &amp; Nested Topics ({rows.length})
           </button>
         </div>
 
@@ -294,18 +449,21 @@ export function DspPlanDrawer({
                 </span>
                 <select
                   value={effectiveCampusId}
+                  disabled={Boolean(restrictedCampusId)}
                   onChange={(e) => {
                     setCampusId(Number(e.target.value));
                     setOwnerFacultyId("");
                   }}
                   required
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440] disabled:bg-[#F6F8FA] disabled:text-slate-600"
                 >
-                  {(meta?.campuses || []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.name}
-                    </option>
-                  ))}
+                  {(meta?.campuses || [])
+                    .filter((c) => !restrictedCampusId || c.id === restrictedCampusId)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} — {c.name}
+                      </option>
+                    ))}
                 </select>
               </label>
 
@@ -399,16 +557,13 @@ export function DspPlanDrawer({
               </label>
             </div>
 
-            {/* Live OCS Weekly Schedule Connection Box */}
             <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-1 tabular-nums">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
                   Connected OCS Weekly Classes
                 </span>
                 <span className="font-mono text-[11px] font-bold text-[#010440]">
-                  {previewLoading
-                    ? "Calculating..."
-                    : `Auto: ${autoMin} min / class`}
+                  {previewLoading ? "Calculating..." : `Auto: ${autoMin} min / class`}
                 </span>
               </div>
               {ocsPreview && ocsPreview.classes_found > 0 ? (
@@ -432,8 +587,9 @@ export function DspPlanDrawer({
                 </div>
               ) : (
                 <div className="text-[11px] text-slate-500">
-                  No OCS classes scheduled yet for this batch/subject — using {autoMin} min/class
-                  (auto-updates once OCS classes are published).
+                  {ocsPreview?.source === "WING_SLOT_DEFAULT"
+                    ? `No OCS classes scheduled yet for this batch/subject — using Wing Standard Slot duration (${autoMin} min/class).`
+                    : `No OCS classes scheduled yet for this batch/subject — using ${autoMin} min/class (auto-updates once OCS classes are published).`}
                 </div>
               )}
             </div>
@@ -467,7 +623,7 @@ export function DspPlanDrawer({
                   {selectedTeacher
                     ? `${selectedTeacher.faculty_code} (${selectedTeacher.name})`
                     : "—"}{" "}
-                  · OCS Avg: {autoMin}m/class
+                  · Per Class: {autoMin}m
                   {ocsPreview && ocsPreview.classes_in_week > 0
                     ? ` (${ocsPreview.classes_in_week}/wk)`
                     : ""}
@@ -482,346 +638,342 @@ export function DspPlanDrawer({
               </button>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                Lecture Cards ({rows.length})
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRows((prev) => prev.map((r) => ({ ...r, collapsed: false })))}
+                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                >
+                  Expand All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRows((prev) => prev.map((r) => ({ ...r, collapsed: true })))}
+                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                >
+                  Collapse All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsWide((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#3B4FBF]"
+                  title={isWide ? "Switch to normal width" : "Switch to wide view"}
+                >
+                  {isWide ? (
+                    <>
+                      <Minimize2 className="w-3 h-3" />
+                      Compact
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="w-3 h-3" />
+                      Wide
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
             <div className="space-y-3">
-              {rows.map((row, lIdx) => (
-                <div key={lIdx} className="card-clean rounded-[4px] bg-white overflow-hidden">
-                  <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#010440] font-mono text-[11px]">
-                      Week {row.week_no} · Lecture {row.lecture_no}
-                    </span>
-                    {rows.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setRows((prev) => prev.filter((_, i) => i !== lIdx))}
-                        className="text-[11px] font-semibold text-rose-700 hover:underline"
-                      >
-                        Remove Lecture
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="p-3 space-y-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Week #
+              {rows.map((row, lIdx) => {
+                const autoMinsVal = row.planned_classes * autoMin;
+                const displayMins = row.minutes_manual ? row.planned_minutes : autoMinsVal;
+                const topicCount = countNamedNodes(row.topics);
+                return (
+                  <div key={lIdx} className="card-clean rounded-[4px] bg-white overflow-hidden">
+                    <div
+                      onClick={() =>
+                        setRows((prev) =>
+                          prev.map((r, i) => (i === lIdx ? { ...r, collapsed: !r.collapsed } : r))
+                        )
+                      }
+                      className={`px-3 py-2 bg-[#F6F8FA] flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-100/80 ${
+                        row.collapsed ? "" : "border-b border-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {row.collapsed ? (
+                          <ChevronRight className="w-3.5 h-3.5 text-[#010440] shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-[#010440] shrink-0" />
+                        )}
+                        <span className="px-1.5 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[10px] shrink-0">
+                          L{lIdx + 1}
                         </span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={104}
-                          value={row.week_no}
-                          onChange={(e) => {
-                            const v = Math.max(1, Number(e.target.value) || 1);
-                            setRows((prev) =>
-                              prev.map((r, i) => (i === lIdx ? { ...r, week_no: v } : r))
-                            );
-                          }}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Lec #
+                        <span className="font-bold text-[#010440] text-[11px] truncate">
+                          W{row.week_no} · {row.lecture_name.trim() || `Lecture ${lIdx + 1}`}
                         </span>
-                        <input
-                          type="number"
-                          min={1}
-                          value={row.lecture_no}
-                          onChange={(e) => {
-                            const v = Math.max(1, Number(e.target.value) || 1);
-                            setRows((prev) =>
-                              prev.map((r, i) => (i === lIdx ? { ...r, lecture_no: v } : r))
-                            );
-                          }}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
-                        />
-                      </label>
-                      <label className="space-y-1 col-span-2 sm:col-span-4">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Lecture Name *
-                        </span>
-                        <input
-                          type="text"
-                          value={row.lecture_name}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            setRows((prev) =>
-                              prev.map((r, i) => (i === lIdx ? { ...r, lecture_name: v } : r))
-                            );
-                          }}
-                          placeholder="e.g. Kinematics Foundation"
-                          className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2">
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Days to Complete
-                        </span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={30}
-                          value={row.planned_days}
-                          onChange={(e) => {
-                            const days = Math.max(1, Number(e.target.value) || 1);
-                            setRows((prev) =>
-                              prev.map((r, i) =>
-                                i === lIdx ? { ...r, planned_days: days } : r
-                              )
-                            );
-                          }}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Classes Allotted
-                        </span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={30}
-                          value={row.planned_classes}
-                          onChange={(e) => {
-                            const cls = Math.max(1, Number(e.target.value) || 1);
-                            setRows((prev) =>
-                              prev.map((r, i) =>
-                                i === lIdx
-                                  ? {
-                                      ...r,
-                                      planned_classes: cls,
-                                      planned_minutes: cls * autoMin,
-                                      minutes_manual: false,
-                                    }
-                                  : r
-                              )
-                            );
-                          }}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Allotted Min (Auto)
-                        </span>
-                        <input
-                          type="number"
-                          min={20}
-                          max={600}
-                          step={5}
-                          value={row.planned_minutes}
-                          onChange={(e) => {
-                            const v = Math.max(20, Math.min(600, Number(e.target.value) || autoMin));
-                            setRows((prev) =>
-                              prev.map((r, i) =>
-                                i === lIdx
-                                  ? { ...r, planned_minutes: v, minutes_manual: true }
-                                  : r
-                              )
-                            );
-                          }}
-                          className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="space-y-2 pt-2 border-t border-slate-100">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                          Topics &amp; Subtopics ({row.topics.length})
-                        </span>
+                        {row.collapsed && (
+                          <span className="text-[10px] font-mono text-slate-500 whitespace-nowrap shrink-0">
+                            ({row.planned_days}d · {row.planned_classes}c · {displayMins}m · {topicCount}t)
+                          </span>
+                        )}
+                      </div>
+                      {rows.length > 1 && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setRows((prev) =>
-                              prev.map((r, i) =>
-                                i === lIdx
-                                  ? {
-                                      ...r,
-                                      topics: [...r.topics, { topic: "", subtopics: [""] }],
-                                    }
-                                  : r
-                              )
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#3B4FBF]"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRows((prev) => prev.filter((_, i) => i !== lIdx));
+                          }}
+                          className="text-[11px] font-semibold text-rose-700 hover:underline shrink-0"
                         >
-                          <Plus className="w-3 h-3" />
-                          Add Topic
+                          Remove
                         </button>
+                      )}
+                    </div>
+
+                    {!row.collapsed && (
+                    <div className="p-3 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">
+                        <label className="space-y-1 sm:col-span-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                            Week #
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={104}
+                            value={row.week_no}
+                            onChange={(e) => {
+                              const v = Math.max(1, Number(e.target.value) || 1);
+                              setRows((prev) =>
+                                prev.map((r, i) => (i === lIdx ? { ...r, week_no: v } : r))
+                              );
+                            }}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                          />
+                        </label>
+                        <label className="space-y-1 sm:col-span-5">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                            Lecture Name *
+                          </span>
+                          <input
+                            type="text"
+                            value={row.lecture_name}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setRows((prev) =>
+                                prev.map((r, i) => (i === lIdx ? { ...r, lecture_name: v } : r))
+                              );
+                            }}
+                            placeholder="e.g. Kinematics Foundation"
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                          />
+                        </label>
                       </div>
 
-                      <div className="space-y-2">
-                        {row.topics.map((tp, tIdx) => (
-                          <div
-                            key={tIdx}
-                            className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2"
-                          >
-                            <div className="flex items-center gap-2">
-                              <input
-                                type="text"
-                                value={tp.topic}
-                                onChange={(e) => {
-                                  const v = e.target.value;
-                                  setRows((prev) =>
-                                    prev.map((r, i) =>
-                                      i === lIdx
-                                        ? {
-                                            ...r,
-                                            topics: r.topics.map((x, j) =>
-                                              j === tIdx ? { ...x, topic: v } : x
-                                            ),
-                                          }
-                                        : r
-                                    )
-                                  );
-                                }}
-                                placeholder={`Topic ${tIdx + 1} (e.g. Kinematics)`}
-                                className="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
-                              />
-                              {row.topics.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRows((prev) =>
-                                      prev.map((r, i) =>
-                                        i === lIdx
-                                          ? {
-                                              ...r,
-                                              topics: r.topics.filter((_, j) => j !== tIdx),
-                                            }
-                                          : r
-                                      )
-                                    )
-                                  }
-                                  className="px-2 py-1 text-slate-400 hover:text-rose-700 font-bold"
-                                  title="Remove topic"
-                                >
-                                  ×
-                                </button>
-                              )}
-                            </div>
-
-                            <div className="pl-3 border-l-2 border-[#CCD3D9] space-y-1.5">
-                              {tp.subtopics.map((st, sIdx) => (
-                                <div key={sIdx} className="flex items-center gap-1.5">
-                                  <input
-                                    type="text"
-                                    value={st}
-                                    onChange={(e) => {
-                                      const v = e.target.value;
-                                      setRows((prev) =>
-                                        prev.map((r, i) =>
-                                          i === lIdx
-                                            ? {
-                                                ...r,
-                                                topics: r.topics.map((x, j) =>
-                                                  j === tIdx
-                                                    ? {
-                                                        ...x,
-                                                        subtopics: x.subtopics.map((sv, k) =>
-                                                          k === sIdx ? v : sv
-                                                        ),
-                                                      }
-                                                    : x
-                                                ),
-                                              }
-                                            : r
-                                        )
-                                      );
-                                    }}
-                                    placeholder={`Subtopic ${sIdx + 1} (e.g. 1D Equations)`}
-                                    className="flex-1 px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px]"
-                                  />
-                                  {tp.subtopics.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setRows((prev) =>
-                                          prev.map((r, i) =>
-                                            i === lIdx
-                                              ? {
-                                                  ...r,
-                                                  topics: r.topics.map((x, j) =>
-                                                    j === tIdx
-                                                      ? {
-                                                          ...x,
-                                                          subtopics: x.subtopics.filter(
-                                                            (_, k) => k !== sIdx
-                                                          ),
-                                                        }
-                                                      : x
-                                                  ),
-                                                }
-                                              : r
-                                          )
-                                        )
+                      <div className="grid grid-cols-3 gap-2">
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                            Days to Complete
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={row.planned_days}
+                            onChange={(e) => {
+                              const days = Math.max(1, Number(e.target.value) || 1);
+                              setRows((prev) =>
+                                prev.map((r, i) => (i === lIdx ? { ...r, planned_days: days } : r))
+                              );
+                            }}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                            Classes Allotted
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={row.planned_classes}
+                            onChange={(e) => {
+                              const cls = Math.max(1, Number(e.target.value) || 1);
+                              setRows((prev) =>
+                                prev.map((r, i) =>
+                                  i === lIdx
+                                    ? {
+                                        ...r,
+                                        planned_classes: cls,
+                                        planned_minutes: cls * autoMin,
+                                        minutes_manual: false,
                                       }
-                                      className="px-1.5 py-0.5 text-slate-400 hover:text-rose-700 font-bold"
-                                      title="Remove subtopic"
-                                    >
-                                      ×
-                                    </button>
-                                  )}
-                                </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setRows((prev) =>
-                                    prev.map((r, i) =>
-                                      i === lIdx
-                                        ? {
-                                            ...r,
-                                            topics: r.topics.map((x, j) =>
-                                              j === tIdx
-                                                ? { ...x, subtopics: [...x.subtopics, ""] }
-                                                : x
-                                            ),
-                                          }
-                                        : r
-                                    )
+                                    : r
+                                )
+                              );
+                            }}
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                          />
+                        </label>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                              Min ({row.planned_classes}×{autoMin})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === lIdx
+                                      ? {
+                                          ...r,
+                                          minutes_manual: !r.minutes_manual,
+                                          planned_minutes: r.planned_classes * autoMin,
+                                        }
+                                      : r
                                   )
-                                }
-                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#3B4FBF] hover:underline pt-0.5"
-                              >
-                                <Plus className="w-3 h-3" />
-                                Add Subtopic
-                              </button>
-                            </div>
+                                )
+                              }
+                              className="text-[9px] font-semibold text-[#3B4FBF] hover:underline"
+                            >
+                              {row.minutes_manual ? "Auto" : "Custom"}
+                            </button>
                           </div>
-                        ))}
+                          {row.minutes_manual ? (
+                            <input
+                              type="number"
+                              min={20}
+                              max={600}
+                              step={5}
+                              value={row.planned_minutes}
+                              onChange={(e) => {
+                                const v = Math.max(
+                                  20,
+                                  Math.min(600, Number(e.target.value) || autoMin)
+                                );
+                                setRows((prev) =>
+                                  prev.map((r, i) => (i === lIdx ? { ...r, planned_minutes: v } : r))
+                                );
+                              }}
+                              className="w-full px-2 py-1.5 border border-[#3B4FBF] rounded-[4px] font-mono bg-white"
+                            />
+                          ) : (
+                            <div className="px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono font-bold bg-[#F6F8FA] text-[#010440]">
+                              {displayMins}m
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-slate-100">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                            Topic Tree ({countNamedNodes(row.topics)} topic/sub-topic)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRows((prev) =>
+                                prev.map((r, i) =>
+                                  i === lIdx ? { ...r, topics: [...r.topics, makeTopicNode()] } : r
+                                )
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#3B4FBF]"
+                          >
+                            <Plus className="w-3 h-3" />
+                            Add Topic
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {row.topics.map((tp) => (
+                            <TopicNodeEditor
+                              key={tp.id}
+                              node={tp}
+                              depth={0}
+                              canRemove={row.topics.length > 1}
+                              onChangeName={(id, val) =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === lIdx
+                                      ? {
+                                          ...r,
+                                          topics: updateNodeInTree(r.topics, id, (n) => ({
+                                            ...n,
+                                            topic: val,
+                                          })),
+                                        }
+                                      : r
+                                  )
+                                )
+                              }
+                              onAddChild={(id) =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === lIdx
+                                      ? {
+                                          ...r,
+                                          topics: updateNodeInTree(r.topics, id, (n) => ({
+                                            ...n,
+                                            children: [...n.children, makeTopicNode()],
+                                          })),
+                                        }
+                                      : r
+                                  )
+                                )
+                              }
+                              onRemove={(id) =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === lIdx
+                                      ? { ...r, topics: removeNodeInTree(r.topics, id) }
+                                      : r
+                                  )
+                                )
+                              }
+                              onToggleCollapse={(id) =>
+                                setRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === lIdx
+                                      ? {
+                                          ...r,
+                                          topics: updateNodeInTree(r.topics, id, (n) => ({
+                                            ...n,
+                                            collapsed: !n.collapsed,
+                                          })),
+                                        }
+                                      : r
+                                  )
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
                       </div>
                     </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <button
               type="button"
               onClick={() => {
-                const nextLec =
-                  rows.length > 0
-                    ? Math.max(...rows.map((r) => Number(r.lecture_no) || 0)) + 1
-                    : 1;
                 const lastWk =
                   rows.length > 0 ? Math.max(1, Number(rows[rows.length - 1].week_no) || 1) : 1;
-                setRows((prev) => [...prev, makeEmptyLectureRow(lastWk, nextLec, autoMin)]);
+                setRows((prev) => [...prev, makeEmptyLectureRow(lastWk, autoMin)]);
               }}
               className="w-full py-2 rounded-[4px] border border-dashed border-[#3B4FBF]/50 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#3B4FBF] inline-flex items-center justify-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
-              Add Another Lecture
+              Add Another Lecture (L{rows.length + 1})
             </button>
 
             <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] text-slate-600 tabular-nums">
                 <strong>{rows.length}</strong> lec ·{" "}
+                <strong>{rows.reduce((a, r) => a + countNamedNodes(r.topics), 0)}</strong> topics ·{" "}
                 <strong>
                   {rows.reduce((a, r) => a + (Number(r.planned_days) || 1), 0)}
                 </strong>{" "}
@@ -831,9 +983,12 @@ export function DspPlanDrawer({
                 </strong>{" "}
                 classes ·{" "}
                 <strong>
-                  {rows.reduce((a, r) => a + (Number(r.planned_minutes) || 0), 0)}m
-                </strong>{" "}
-                allotted
+                  {rows.reduce(
+                    (a, r) => a + (r.minutes_manual ? r.planned_minutes : r.planned_classes * autoMin),
+                    0
+                  )}
+                  m
+                </strong>
               </div>
               <div className="flex items-center gap-2">
                 <button
