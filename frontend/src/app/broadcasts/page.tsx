@@ -766,7 +766,7 @@ export default function PushBroadcastsPage() {
                 <Users className="w-3 h-3" />
                 Audience Target
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                 {(
                   [
                     { key: "ALL_WING", label: "Entire Wing" },

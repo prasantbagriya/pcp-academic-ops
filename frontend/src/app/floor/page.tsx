@@ -1896,7 +1896,7 @@ export default function FloorQueuePage() {
                         <span className="font-mono">{item.leave_date}</span>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                       <select
                         value={covPickMap[item.floor_user_id] || 0}
                         onChange={(e) =>
@@ -1905,7 +1905,7 @@ export default function FloorQueuePage() {
                             [item.floor_user_id]: Number(e.target.value),
                           }))
                         }
-                        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white min-w-[200px]"
+                        className="w-full sm:w-auto sm:min-w-[210px] px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
                       >
                         <option value={0}>Select replacement Floor Incharge...</option>
                         {covCandidates
@@ -1920,7 +1920,7 @@ export default function FloorQueuePage() {
                         type="button"
                         disabled={covActionBusyKey === `ov-${item.leave_id}`}
                         onClick={() => void handleAssignFloorReplacementFromDesk(item)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile disabled:opacity-60"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile disabled:opacity-60"
                       >
                         <UserCheck className="w-3.5 h-3.5" />
                         Assign Replacement

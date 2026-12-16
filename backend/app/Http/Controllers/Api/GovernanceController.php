@@ -1745,8 +1745,8 @@ final class GovernanceController extends Controller
             }
         }
 
-        $origUser = User::query()->findOrFail((int) $data['original_floor_user_id']);
-        $replUser = User::query()->with('pushSubscriptions')->findOrFail((int) $data['replacement_floor_user_id']);
+        $origUser = User::query()->with('assignedBuilding')->findOrFail((int) $data['original_floor_user_id']);
+        $replUser = User::query()->with(['assignedBuilding', 'pushSubscriptions'])->findOrFail((int) $data['replacement_floor_user_id']);
 
         if ($origUser->role !== UserRole::FLOOR_INCHARGE || $replUser->role !== UserRole::FLOOR_INCHARGE) {
             return response()->json([
@@ -1755,11 +1755,20 @@ final class GovernanceController extends Controller
             ], 422);
         }
 
-        if (! $isAdmin && $replUser->campus_id !== null && (int) $replUser->campus_id !== (int) $building->campus_id) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Forbidden: replacement Floor Incharge must belong to the same wing/campus.',
-            ], 403);
+        if (! $isAdmin) {
+            $origCampusId = $origUser->campus_id ?? $origUser->assignedBuilding?->campus_id;
+            $replCampusId = $replUser->campus_id ?? $replUser->assignedBuilding?->campus_id;
+            if (
+                $origCampusId === null
+                || (int) $origCampusId !== (int) $building->campus_id
+                || $replCampusId === null
+                || (int) $replCampusId !== (int) $building->campus_id
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: original and replacement Floor Incharges must belong to the same wing/campus.',
+                ], 403);
+            }
         }
 
         $override = $this->leaveService->assignFloorReplacement(
@@ -1781,7 +1790,7 @@ final class GovernanceController extends Controller
 
     public function flagUncoveredFloors(Request $request): JsonResponse
     {
-        $actor = $request->user();
+        $actor = $request->user()->loadMissing('assignedBuildings');
         if (! $actor->isSuperAdmin() && $actor->role !== UserRole::ADMIN_HEAD && ! $actor->isBuildingIncharge()) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
@@ -1791,7 +1800,16 @@ final class GovernanceController extends Controller
             $date = now('Asia/Kolkata')->toDateString();
         }
 
-        $flagged = $this->leaveService->flagUncoveredFloorsForBuildingIncharge($date, $actor);
+        $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
+        $onlyBuildingIds = (! $isAdmin && $actor->isBuildingIncharge()) ? $actor->assignedBuildingIds() : null;
+        $onlyCampusId = ! $isAdmin ? $actor->wingRestrictedCampusId() : null;
+
+        $flagged = $this->leaveService->flagUncoveredFloorsForBuildingIncharge(
+            date: $date,
+            actor: $actor,
+            onlyBuildingIds: $onlyBuildingIds,
+            onlyCampusId: $onlyCampusId,
+        );
 
         return response()->json([
             'success' => true,

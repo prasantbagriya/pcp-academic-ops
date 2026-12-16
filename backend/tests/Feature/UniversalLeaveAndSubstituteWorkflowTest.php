@@ -594,4 +594,93 @@ final class UniversalLeaveAndSubstituteWorkflowTest extends TestCase
             ->assertJsonCount(0, 'data.uncovered_floor_leaves')
             ->assertJsonCount(1, 'data.overrides');
     }
+
+    public function test_floor_coverage_and_manual_flag_enforce_wing_and_building_isolation(): void
+    {
+        $targetDate = '2026-12-23';
+
+        // Floor Incharge assigned to Wing B building with null user.campus_id (tests null-campus fallback)
+        $fiWingBNullCampus = User::query()->create([
+            'name' => 'Floor Incharge Wing B NullCampus',
+            'email' => 'fi_b_null@test.local',
+            'password' => 'secret123',
+        ]);
+        $fiWingBNullCampus->forceFill([
+            'role' => UserRole::FLOOR_INCHARGE,
+            'campus_id' => null,
+            'assigned_building_id' => $this->bldB->id,
+            'assigned_floor' => '2nd Floor',
+            'is_active' => true,
+            'permissions' => ['floor_manager'],
+        ])->save();
+
+        // Building Incharge B in Wing B (Block 2)
+        $biUserB = User::query()->create([
+            'name' => 'Building Incharge B',
+            'email' => 'bi_b@test.local',
+            'password' => 'secret123',
+        ]);
+        $biUserB->forceFill([
+            'role' => UserRole::BUILDING_INCHARGE,
+            'campus_id' => $this->wingB->id,
+            'assigned_building_id' => $this->bldB->id,
+            'is_active' => true,
+            'permissions' => ['building_incharge', 'floor_manager'],
+        ])->save();
+        $biUserB->assignedBuildings()->sync([$this->bldB->id]);
+
+        // Approved leaves for FI A (Block 1 / Wing A) and FI B-Null (Block 2 / Wing B)
+        FacultyLeave::query()->create([
+            'user_id' => $this->fiUserA->id,
+            'leave_date' => $targetDate,
+            'leave_type' => 'CL',
+            'leave_scope' => 'FULL_DAY',
+            'role_snapshot' => UserRole::FLOOR_INCHARGE->value,
+            'status' => 'APPROVED',
+            'reason' => 'Block 1 leave',
+            'requested_by_user_id' => $this->fiUserA->id,
+            'approved_by_user_id' => $this->superAdmin->id,
+        ]);
+        FacultyLeave::query()->create([
+            'user_id' => $fiWingBNullCampus->id,
+            'leave_date' => $targetDate,
+            'leave_type' => 'CL',
+            'leave_scope' => 'FULL_DAY',
+            'role_snapshot' => UserRole::FLOOR_INCHARGE->value,
+            'status' => 'APPROVED',
+            'reason' => 'Block 2 leave',
+            'requested_by_user_id' => $fiWingBNullCampus->id,
+            'approved_by_user_id' => $this->superAdmin->id,
+        ]);
+
+        // BI A cannot assign cross-wing replacement even when user.campus_id is null
+        Sanctum::actingAs($this->biUser);
+        $this->postJson('/api/v1/governance/floor-coverage', [
+            'coverage_date' => $targetDate,
+            'building_id' => $this->bldA->id,
+            'floor_label' => '1st Floor',
+            'original_floor_user_id' => $this->fiUserA->id,
+            'replacement_floor_user_id' => $fiWingBNullCampus->id,
+        ])->assertForbidden();
+
+        // BI A manually triggering uncovered-floor flagging must ONLY flag Block 1 (not BI B in Wing B)
+        $this->postJson('/api/v1/governance/floor-coverage/flag-uncovered', [
+            'date' => $targetDate,
+        ])->assertOk();
+
+        $this->assertSame(
+            1,
+            \App\Models\FloorInchargeWarning::query()
+                ->where('floor_user_id', $this->biUser->id)
+                ->where('category', 'UNCOVERED_FLOOR')
+                ->count(),
+        );
+        $this->assertSame(
+            0,
+            \App\Models\FloorInchargeWarning::query()
+                ->where('floor_user_id', $biUserB->id)
+                ->where('category', 'UNCOVERED_FLOOR')
+                ->count(),
+        );
+    }
 }

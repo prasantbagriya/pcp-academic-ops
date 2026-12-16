@@ -817,7 +817,7 @@ export function DspPlanDrawer({
                         </label>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <label className="space-y-1">
                           <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                             Days to Complete

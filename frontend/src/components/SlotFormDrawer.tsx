@@ -86,7 +86,6 @@ function resolveInitialFormValues(
       batch: editingSlot.batch_display || "",
       shortLabel: editingSlot.short_class_label || "",
       subject: editingSlot.subject || "",
-      topicName: editingSlot.topic_name || "",
       substituteFacultyId: editingSlot.substitute_faculty_id
         ? String(editingSlot.substitute_faculty_id)
         : "",
@@ -152,7 +151,6 @@ function resolveInitialFormValues(
         : matchedBatch?.short_class_label ||
           (matchedDiv?.stream === "JEE" ? "11th JEE" : matchedDiv ? "11th NEET" : ""),
     subject: !nextIsBreak && presetFacObj?.subject ? presetFacObj.subject : "",
-    topicName: "",
     substituteFacultyId: "",
     isSelfStudy: false,
     taskType: nextType,
@@ -236,7 +234,6 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const [formBatch, setFormBatch] = useState<string>(initial.batch);
   const [formShortLabel, setFormShortLabel] = useState<string>(initial.shortLabel);
   const [formSubject, setFormSubject] = useState<string>(initial.subject);
-  const [formTopicName, setFormTopicName] = useState<string>(initial.topicName);
   const [formSubstituteFacultyId, setFormSubstituteFacultyId] = useState<string>(
     initial.substituteFacultyId
   );
@@ -529,7 +526,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               ? Number(formSubstituteFacultyId)
               : null,
           subject: isBreakSlot ? null : formSubject || null,
-          topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+          topic_name: isBreakSlot ? null : editingSlot?.topic_name || null,
           task_type: formTaskType,
           is_self_study: isBreakSlot ? false : formIsSelfStudy,
           execution_campus_id: resolvedExecCampusId,
@@ -564,7 +561,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               : formBatch || null,
             short_class_label: isBreakSlot ? "LUNCH" : formShortLabel || null,
             subject: isBreakSlot ? null : formSubject || null,
-            topic_name: isBreakSlot ? null : formTopicName.trim() || null,
+            topic_name: null,
             substitute_faculty_id: isBreakSlot
               ? null
               : formSubstituteFacultyId
@@ -695,7 +692,6 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   setFormBatch("");
                   setFormShortLabel("");
                   setFormSubject("");
-                  setFormTopicName("");
                   setFormSubstituteFacultyId("");
                   setFormIsSelfStudy(false);
                 }
@@ -1065,19 +1061,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#010440] mb-1">
-                  Topic Name <span className="text-slate-400 font-normal">(optional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={formTopicName}
-                  onChange={(e) => setFormTopicName(e.target.value)}
-                  placeholder="e.g. Rotational Motion L-3"
-                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
-                />
-              </div>
+            <div className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-[#010440] mb-1">
                   Substitute Faculty <span className="text-slate-400 font-normal">(optional)</span>
@@ -1097,7 +1081,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     ))}
                 </select>
               </div>
-              <label className="sm:col-span-2 flex items-center gap-2 px-2.5 py-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-xs font-semibold text-[#010440] cursor-pointer">
+              <label className="flex items-center gap-2 px-2.5 py-2 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-xs font-semibold text-[#010440] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={formIsSelfStudy}

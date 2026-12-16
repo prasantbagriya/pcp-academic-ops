@@ -972,10 +972,23 @@ final class LeaveAndCoverageService
 
     /**
      * Notify Building Incharges when a Floor Incharge leave remains uncovered without replacement.
+     *
+     * @param  list<int>|null  $onlyBuildingIds
      */
-    public function flagUncoveredFloorsForBuildingIncharge(string $date, User $actor): int
-    {
-        $uncovered = $this->uncoveredFloorLeaves($date);
+    public function flagUncoveredFloorsForBuildingIncharge(
+        string $date,
+        User $actor,
+        ?array $onlyBuildingIds = null,
+        ?int $onlyCampusId = null,
+    ): int {
+        $uncovered = $this->uncoveredFloorLeaves($date, $onlyCampusId);
+        if ($onlyBuildingIds !== null) {
+            $allowedMap = array_flip(array_map('intval', $onlyBuildingIds));
+            $uncovered = array_values(array_filter(
+                $uncovered,
+                static fn (array $item): bool => isset($allowedMap[(int) ($item['building_id'] ?? -1)]),
+            ));
+        }
         $flagged = 0;
 
         foreach ($uncovered as $item) {

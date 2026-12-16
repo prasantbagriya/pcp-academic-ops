@@ -101,6 +101,7 @@ final class CustomBroadcastService
 
         $query = User::query()
             ->with(['faculty:id,user_id,faculty_code,home_campus_id', 'pushSubscriptions'])
+            ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->where('is_active', true);
 
         if ($campusId !== null && $campusId > 0) {

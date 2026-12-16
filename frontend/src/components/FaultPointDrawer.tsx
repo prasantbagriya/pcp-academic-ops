@@ -15,16 +15,7 @@ interface SelectableRule {
   is_automated: boolean;
 }
 
-export function FaultPointDrawer({
-  open,
-  onClose,
-  facultyId,
-  facultyCode,
-  facultyName,
-  defaultDate,
-  isAcademicHead,
-  onSaved,
-}: {
+interface FaultPointDrawerProps {
   open: boolean;
   onClose: () => void;
   facultyId: number;
@@ -33,7 +24,34 @@ export function FaultPointDrawer({
   defaultDate: string;
   isAcademicHead: boolean;
   onSaved: (message: string) => void;
-}) {
+}
+
+export function FaultPointDrawer(props: FaultPointDrawerProps) {
+  const { open, onClose, facultyId, facultyCode, facultyName, defaultDate, isAcademicHead } = props;
+  return (
+    <SideDrawer
+      open={open}
+      onClose={onClose}
+      title={`Submit Fault / Discipline Point — ${facultyCode}`}
+      subtitle={
+        isAcademicHead
+          ? `${facultyName} · Directly approved as Academic Head (links immediately to teacher ledger & CL)`
+          : `${facultyName} · Submitted for Academic Head approval (does not affect teacher ledger until approved)`
+      }
+    >
+      {open ? <FaultPointDrawerBody key={`${facultyId}-${defaultDate}`} {...props} /> : null}
+    </SideDrawer>
+  );
+}
+
+function FaultPointDrawerBody({
+  onClose,
+  facultyId,
+  facultyCode,
+  defaultDate,
+  isAcademicHead,
+  onSaved,
+}: FaultPointDrawerProps) {
   const [rules, setRules] = useState<SelectableRule[]>([]);
   const [mode, setMode] = useState<"RULE" | "CUSTOM">("RULE");
   const [ruleId, setRuleId] = useState<string>("");
@@ -46,17 +64,16 @@ export function FaultPointDrawer({
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     let active = true;
     void apiRequest<{ success: boolean; data: SelectableRule[] }>("/governance/penalty-rules/selectable")
       .then((res) => {
         if (!active) return;
         const list = res.data || [];
         setRules(list);
-        if (list.length > 0 && !ruleId) {
+        if (list.length > 0) {
           const firstManual = list.find((r) => !r.is_automated) || list[0];
-          setRuleId(String(firstManual.id));
-          setPointsOverride(String(firstManual.default_points));
+          setRuleId((prev) => prev || String(firstManual.id));
+          setPointsOverride((prev) => prev || String(firstManual.default_points));
         }
       })
       .catch(() => {
@@ -65,7 +82,7 @@ export function FaultPointDrawer({
     return () => {
       active = false;
     };
-  }, [open, ruleId]);
+  }, []);
 
   const selectedRule = rules.find((r) => String(r.id) === ruleId);
   const safeQty = Math.max(1, Math.min(100, Number(qty) || 1));
@@ -121,17 +138,7 @@ export function FaultPointDrawer({
   };
 
   return (
-    <SideDrawer
-      open={open}
-      onClose={onClose}
-      title={`Submit Fault / Discipline Point — ${facultyCode}`}
-      subtitle={
-        isAcademicHead
-          ? `${facultyName} · Directly approved as Academic Head (links immediately to teacher ledger & CL)`
-          : `${facultyName} · Submitted for Academic Head approval (does not affect teacher ledger until approved)`
-      }
-    >
-      <div className="space-y-4">
+    <div className="space-y-4">
         <form onSubmit={handleSubmit} className="card-clean rounded-md p-4 bg-white space-y-4">
           <div
             className={`px-3 py-2 rounded-[4px] border flex items-start gap-2 text-[11px] font-medium ${
@@ -315,6 +322,5 @@ export function FaultPointDrawer({
           </div>
         </form>
       </div>
-    </SideDrawer>
   );
 }

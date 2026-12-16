@@ -829,7 +829,7 @@ export default function FacultyDprPage() {
                 {leaveModalOpen && (
                   <form
                     onSubmit={handleMarkFacultyLeave}
-                    className="p-3 rounded-xl bg-[#F6F8FA] border border-amber-300 grid grid-cols-1 sm:grid-cols-6 gap-2 text-xs items-end"
+                    className="p-3 rounded-xl bg-[#F6F8FA] border border-amber-300 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end"
                   >
                     <label className="space-y-1">
                       <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">To Date</span>
@@ -866,6 +866,7 @@ export default function FacultyDprPage() {
                         <option value="SL">SL</option>
                         <option value="EL">EL</option>
                         <option value="LWP">LWP</option>
+                        <option value="OTHER">Other</option>
                       </select>
                     </label>
                     {leaveScope === "CUSTOM_WINDOW" && (
@@ -898,13 +899,13 @@ export default function FacultyDprPage() {
                       onChange={(e) => setLeaveReason(e.target.value)}
                       placeholder="Leave reason / note"
                       className={`${
-                        leaveScope === "CUSTOM_WINDOW" ? "sm:col-span-5" : "sm:col-span-2"
+                        leaveScope === "CUSTOM_WINDOW" ? "sm:col-span-2 lg:col-span-5" : "sm:col-span-2 lg:col-span-2"
                       } px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white`}
                     />
                     <button
                       type="submit"
                       disabled={leaveSaving}
-                      className="px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+                      className="sm:col-span-2 lg:col-span-1 w-full px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
                     >
                       {leaveSaving ? "Saving..." : "Confirm Leave"}
                     </button>

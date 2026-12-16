@@ -159,6 +159,32 @@ final class CustomPushBroadcastTest extends TestCase
             ->first();
         $this->assertSame('/teacher', $safeLog?->payload['url'] ?? null);
 
+        // PLATFORM_OWNER must be excluded from ALL_WING operational broadcasts
+        $platformOwner = User::query()->create([
+            'name' => 'Platform Owner',
+            'email' => 'owner.push@example.com',
+            'password' => Hash::make('password123'),
+        ]);
+        $platformOwner->role = UserRole::PLATFORM_OWNER;
+        $platformOwner->campus_id = $wingA->id;
+        $platformOwner->is_active = true;
+        $platformOwner->save();
+
+        $this->postJson('/api/v1/broadcasts', [
+            'campus_id' => $wingA->id,
+            'title' => 'Exclude Owner Test',
+            'body' => 'Operational message.',
+            'category' => 'ANNOUNCEMENT',
+            'target_mode' => 'ALL_WING',
+            'dispatch_mode' => 'NOW',
+        ])->assertCreated()
+            ->assertJsonPath('data.recipients_count', 2);
+
+        $this->assertDatabaseMissing('notification_logs', [
+            'user_id' => $platformOwner->id,
+            'title' => 'Exclude Owner Test',
+        ]);
+
         $this->assertNotEmpty($resNow->json('data.id'));
     }
 }
