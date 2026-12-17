@@ -454,11 +454,30 @@ final class ProfileDirectoryService
             ->when($viewerWingCampusId !== null, fn ($q) => $q->visibleInWing($viewerWingCampusId))
             ->count();
 
+        $qpTotal = 0;
+        $qpPending = 0;
+        $qpOverdue = 0;
+        if (\Illuminate\Support\Facades\Schema::hasTable('question_paper_tasks')) {
+            $qpBase = \App\Models\QuestionPaperTask::query()
+                ->where('faculty_id', $faculty->id)
+                ->where('status', '!=', 'CANCELLED')
+                ->when($viewerWingCampusId !== null, fn ($q) => $q->where('campus_id', $viewerWingCampusId));
+            $qpTotal = (clone $qpBase)->count();
+            $qpPending = (clone $qpBase)->where('status', 'ASSIGNED')->count();
+            $qpOverdue = (clone $qpBase)
+                ->where('status', 'ASSIGNED')
+                ->where('due_at', '<', now('UTC'))
+                ->count();
+        }
+
         return [
             'total_scheduled_tasks' => $tasksCount,
             'eod_submitted_count' => $eodCount,
             'open_resolutions_count' => $openResolutions,
             'notices_count' => $noticesCount,
+            'question_papers_total' => $qpTotal,
+            'question_papers_pending' => $qpPending,
+            'question_papers_overdue' => $qpOverdue,
         ];
     }
 

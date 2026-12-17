@@ -33,6 +33,7 @@ import {
   downloadClNoticePdf,
   downloadExcelExport,
   downloadMasterReportPdf,
+  downloadQuestionPaperCsv,
   downloadReportCsv,
   downloadTeacherReportPdf,
 } from "@/lib/api";
@@ -63,6 +64,7 @@ type ReportSubTab =
   | "eod"
   | "daily_dpr_compliance"
   | "penalty_cl_ledger"
+  | "question_papers"
   | "staff_leaves"
   | "holidays"
   | "scheduler_submissions"
@@ -764,6 +766,24 @@ export function ReportsWorkspace({
     );
   }, [data, queryTerm]);
 
+  const questionPapersReport = data?.tables.question_papers;
+  const filteredQuestionPaperFaculty = useMemo(() => {
+    const rows = questionPapersReport?.faculty_summary || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.faculty_code} ${r.faculty_name} ${r.campus_code}`.toLowerCase().includes(queryTerm)
+    );
+  }, [questionPapersReport, queryTerm]);
+  const filteredQuestionPaperTasks = useMemo(() => {
+    const rows = questionPapersReport?.tasks || [];
+    if (!queryTerm) return rows;
+    return rows.filter((r) =>
+      `${r.title} ${r.exam_type} ${r.batch_label || ""} ${r.subject || ""} ${r.faculty_code || ""} ${r.faculty_name || ""} ${r.effective_status_label}`
+        .toLowerCase()
+        .includes(queryTerm)
+    );
+  }, [questionPapersReport, queryTerm]);
+
   const dspTracking = data?.tables.dsp_tracking;
   const holidayLeaveReport = data?.tables.holiday_leave_report;
   const schedulerReport = data?.tables.scheduler_submissions;
@@ -891,6 +911,7 @@ export function ReportsWorkspace({
       { id: "eod", label: `EOD (${filteredEodRows.length})` },
       { id: "daily_dpr_compliance", label: `DPR Compliance (${filteredComplianceRows.length})` },
       { id: "penalty_cl_ledger", label: `CL & Carry-Forward (${filteredClLedgerRows.length})` },
+      { id: "question_papers", label: `Question Papers (${filteredQuestionPaperTasks.length})` },
       { id: "staff_leaves", label: `Leaves & Cover (${filteredStaffLeaveRows.length})` },
       { id: "holidays", label: `Holidays & Leaves (${holidayLeaveReport?.summary.total_holiday_days ?? 0}d)` },
       ...(canViewSchedulerCutoff
@@ -953,6 +974,7 @@ export function ReportsWorkspace({
     filteredEodRows.length,
     filteredComplianceRows.length,
     filteredClLedgerRows.length,
+    filteredQuestionPaperTasks.length,
     filteredStaffLeaveRows.length,
     filteredGovernanceRows.length,
   ]);
@@ -1769,29 +1791,37 @@ export function ReportsWorkspace({
                           type="button"
                           onClick={() =>
                             void runDownload(() =>
-                              downloadReportCsv(
-                                currentTab === "dsp_tracking"
-                                  ? "dsp_weekly_pace"
-                                  : currentTab === "holidays"
-                                  ? "holiday_leave_summary"
-                                  : currentTab,
-                                {
-                                ...exportParams,
-                                ...(currentTab === "batch_planned_vs_taken" &&
-                                effectiveLectureBatch !== "ALL"
-                                  ? { batchDisplay: effectiveLectureBatch }
-                                  : {}),
-                                ...(currentTab === "daily_dpr_compliance"
-                                  ? {
-                                      ...(effectiveComplianceDate !== "ALL"
-                                        ? { complianceDate: effectiveComplianceDate }
+                              currentTab === "question_papers"
+                                ? downloadQuestionPaperCsv({
+                                    dateFrom: exportParams.dateFrom,
+                                    dateTo: exportParams.dateTo,
+                                    campusId: exportParams.campusId,
+                                    facultyId: exportParams.facultyId,
+                                  })
+                                : downloadReportCsv(
+                                    currentTab === "dsp_tracking"
+                                      ? "dsp_weekly_pace"
+                                      : currentTab === "holidays"
+                                      ? "holiday_leave_summary"
+                                      : currentTab,
+                                    {
+                                      ...exportParams,
+                                      ...(currentTab === "batch_planned_vs_taken" &&
+                                      effectiveLectureBatch !== "ALL"
+                                        ? { batchDisplay: effectiveLectureBatch }
                                         : {}),
-                                      ...(complianceBucketFilter !== "ALL"
-                                        ? { bucket: complianceBucketFilter }
+                                      ...(currentTab === "daily_dpr_compliance"
+                                        ? {
+                                            ...(effectiveComplianceDate !== "ALL"
+                                              ? { complianceDate: effectiveComplianceDate }
+                                              : {}),
+                                            ...(complianceBucketFilter !== "ALL"
+                                              ? { bucket: complianceBucketFilter }
+                                              : {}),
+                                          }
                                         : {}),
                                     }
-                                  : {}),
-                              })
+                                  )
                             )
                           }
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
@@ -4446,6 +4476,190 @@ export function ReportsWorkspace({
                         </table>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {currentTab === "question_papers" && questionPapersReport && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs tabular-nums">
+                      <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Total Assigned</div>
+                        <div className="text-lg font-bold text-[#010440] mt-0.5">
+                          {questionPapersReport.summary.total_assigned}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {questionPapersReport.summary.pending_upcoming} upcoming
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/15">
+                        <div className="text-[10px] font-bold uppercase text-[#495113]">On Time</div>
+                        <div className="text-lg font-bold text-[#010440] mt-0.5">
+                          {questionPapersReport.summary.submitted_on_time}
+                        </div>
+                        <div className="text-[10px] text-slate-600">
+                          {questionPapersReport.summary.on_time_rate_pct}% rate
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-[4px] border border-amber-300 bg-amber-50">
+                        <div className="text-[10px] font-bold uppercase text-amber-900">Submitted Late</div>
+                        <div className="text-lg font-bold text-amber-950 mt-0.5">
+                          {questionPapersReport.summary.submitted_late}
+                        </div>
+                        <div className="text-[10px] text-amber-800">PAPER_DELAY queue</div>
+                      </div>
+                      <div className="p-3 rounded-[4px] border border-rose-300 bg-rose-50">
+                        <div className="text-[10px] font-bold uppercase text-rose-800">Overdue / Missing</div>
+                        <div className="text-lg font-bold text-rose-900 mt-0.5">
+                          {questionPapersReport.summary.overdue_not_submitted}
+                        </div>
+                        <div className="text-[10px] text-rose-700">Past deadline</div>
+                      </div>
+                      <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Verified Papers</div>
+                        <div className="text-lg font-bold text-[#010440] mt-0.5">
+                          {questionPapersReport.summary.verified_count}
+                        </div>
+                        <div className="text-[10px] text-slate-500">Test Cell OK</div>
+                      </div>
+                      <div className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA]">
+                        <div className="text-[10px] font-bold uppercase text-[#4B71BF]">Corrections / Notices</div>
+                        <div className="text-lg font-bold text-[#010440] mt-0.5">
+                          {questionPapersReport.summary.total_corrections} / {questionPapersReport.summary.notices_linked}
+                        </div>
+                        <div className="text-[10px] text-slate-500">Errors · Notices</div>
+                      </div>
+                    </div>
+
+                    {filteredQuestionPaperFaculty.length > 0 && (
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                        <table className="w-full min-w-[680px] text-xs text-left tabular-nums">
+                          <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                            <tr>
+                              <th className="px-3 py-2">Faculty</th>
+                              <th className="px-3 py-2">Wing</th>
+                              <th className="px-3 py-2 text-right">Assigned</th>
+                              <th className="px-3 py-2 text-right">On Time</th>
+                              <th className="px-3 py-2 text-right">Late</th>
+                              <th className="px-3 py-2 text-right">Not Submitted</th>
+                              <th className="px-3 py-2 text-right">Verified</th>
+                              <th className="px-3 py-2 text-right">Corrections</th>
+                              <th className="px-3 py-2 text-right">Rules / Notices</th>
+                              <th className="px-3 py-2 text-right">On-Time %</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#CCD3D9]/60">
+                            {filteredQuestionPaperFaculty.slice(0, 200).map((f) => (
+                              <tr key={f.faculty_id} className="hover:bg-[#F6F8FA]">
+                                <td className="px-3 py-2 font-semibold text-[#010440]">
+                                  <span className="font-mono text-[#3B4FBF] font-bold">{f.faculty_code}</span>{" "}
+                                  {f.faculty_name}
+                                </td>
+                                <td className="px-3 py-2 font-mono">{f.campus_code}</td>
+                                <td className="px-3 py-2 text-right font-bold">{f.assigned}</td>
+                                <td className="px-3 py-2 text-right text-[#495113] font-bold">{f.on_time}</td>
+                                <td className="px-3 py-2 text-right text-amber-800 font-bold">{f.late}</td>
+                                <td className="px-3 py-2 text-right text-rose-700 font-bold">{f.overdue_not_submitted}</td>
+                                <td className="px-3 py-2 text-right">{f.verified}</td>
+                                <td className="px-3 py-2 text-right">{f.corrections}</td>
+                                <td className="px-3 py-2 text-right">{f.notices_linked}</td>
+                                <td className="px-3 py-2 text-right font-mono font-bold">{f.on_time_rate_pct}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                      <table className="w-full min-w-[780px] text-xs text-left tabular-nums">
+                        <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px] font-semibold">
+                          <tr>
+                            <th className="px-3 py-2">Paper Title &amp; Batch</th>
+                            <th className="px-3 py-2">Faculty</th>
+                            <th className="px-3 py-2">Exam Type</th>
+                            <th className="px-3 py-2">Deadline (IST)</th>
+                            <th className="px-3 py-2">Submitted (IST)</th>
+                            <th className="px-3 py-2">Delay</th>
+                            <th className="px-3 py-2">Status</th>
+                            <th className="px-3 py-2 text-right">Corrections</th>
+                            <th className="px-3 py-2">Fault Rule &amp; Notice</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#CCD3D9]/60">
+                          {filteredQuestionPaperTasks.length === 0 ? (
+                            <tr>
+                              <td colSpan={9} className="px-3 py-6 text-center text-slate-500">
+                                No question paper tasks match this date range or search filter.
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredQuestionPaperTasks.slice(0, 200).map((t) => (
+                              <tr key={t.id} className="hover:bg-[#F6F8FA]">
+                                <td className="px-3 py-2">
+                                  <div className="font-semibold text-[#010440]">{t.title}</div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {[t.batch_label, t.subject, t.question_count ? `${t.question_count} Qs` : null]
+                                      .filter(Boolean)
+                                      .join(" · ") || "—"}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span className="font-mono font-bold text-[#3B4FBF]">{t.faculty_code}</span>{" "}
+                                  {t.faculty_name}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">{t.exam_type}</td>
+                                <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">{t.due_at_label}</td>
+                                <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap">
+                                  {t.submitted_at_label || "—"}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-[11px] text-rose-700 font-bold whitespace-nowrap">
+                                  {t.late_by_label ? `+${t.late_by_label}` : "On Time"}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                      t.effective_status === "OVERDUE"
+                                        ? "bg-rose-50 border-rose-300 text-rose-800"
+                                        : t.effective_status === "SUBMITTED_LATE"
+                                          ? "bg-amber-50 border-amber-300 text-amber-900"
+                                          : t.effective_status === "SUBMITTED_ON_TIME" ||
+                                              t.effective_status === "VERIFIED"
+                                            ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                            : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                    }`}
+                                  >
+                                    {t.effective_status_label}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono font-bold">
+                                  {t.correction_count || 0}
+                                </td>
+                                <td className="px-3 py-2 text-[11px]">
+                                  <div className="space-y-0.5">
+                                    {t.delay_penalty && (
+                                      <div className="font-mono text-amber-900 font-semibold">
+                                        {t.delay_penalty.rule_code} (+{t.delay_penalty.total_points} pt)
+                                      </div>
+                                    )}
+                                    {t.correction_penalty && (
+                                      <div className="font-mono text-rose-800 font-semibold">
+                                        {t.correction_penalty.rule_code} (+{t.correction_penalty.total_points} pt)
+                                      </div>
+                                    )}
+                                    {t.linked_notice && (
+                                      <div className="text-[#3B4FBF] font-semibold">
+                                        {t.linked_notice.reference_no || `Notice #${t.linked_notice.id}`}
+                                      </div>
+                                    )}
+                                    {!t.delay_penalty && !t.correction_penalty && !t.linked_notice && "—"}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
               </div>

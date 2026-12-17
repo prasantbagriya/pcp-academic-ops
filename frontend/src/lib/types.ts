@@ -806,6 +806,9 @@ export interface ProfileStats {
   eod_submitted_count: number;
   open_resolutions_count: number;
   notices_count: number;
+  question_papers_total?: number;
+  question_papers_pending?: number;
+  question_papers_overdue?: number;
 }
 
 export interface FullProfile {
@@ -1211,6 +1214,7 @@ export interface ReportsOverviewData {
     batch_planned_vs_taken?: BatchPlannedVsTakenReport;
     daily_dpr_compliance?: DailyDprComplianceReport;
     penalty_cl_ledger?: CaMonthlyOverview;
+    question_papers?: QuestionPaperReportData;
     dsp_tracking?: DspTrackingReport;
     holiday_leave_report?: HolidayLeaveReport;
     scheduler_submissions?: SchedulerSubmissionReport;
@@ -1397,6 +1401,103 @@ export interface DspSelectableLecture {
   status: string;
   planned_start_date: string | null;
   planned_end_date: string | null;
+}
+
+export interface QuestionPaperPenaltyRef {
+  id: number;
+  rule_code: string;
+  status: string;
+  total_points: number;
+}
+
+export interface QuestionPaperNoticeRef {
+  id: number;
+  reference_no: string | null;
+  title: string;
+  reply_status: string | null;
+}
+
+export interface QuestionPaperTaskItem {
+  id: number;
+  campus_id: number | null;
+  campus_code: string | null;
+  faculty_id: number;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  assigned_by_name: string | null;
+  title: string;
+  exam_type: string;
+  batch_label: string | null;
+  subject: string | null;
+  question_count: number | null;
+  instructions: string | null;
+  due_at: string;
+  due_at_input: string;
+  due_at_label: string;
+  status: "ASSIGNED" | "SUBMITTED_ON_TIME" | "SUBMITTED_LATE" | "VERIFIED" | "CANCELLED" | string;
+  effective_status: "ASSIGNED" | "OVERDUE" | "SUBMITTED_ON_TIME" | "SUBMITTED_LATE" | "VERIFIED" | "CANCELLED" | string;
+  effective_status_label: string;
+  is_overdue: boolean;
+  is_late: boolean;
+  late_by_minutes: number;
+  late_by_label: string | null;
+  submitted_at: string | null;
+  submitted_at_label: string | null;
+  submission_note: string | null;
+  submission_link: string | null;
+  correction_count: number;
+  correction_note: string | null;
+  correction_logged_at: string | null;
+  verified_at_label: string | null;
+  verified_by_name: string | null;
+  delay_penalty: QuestionPaperPenaltyRef | null;
+  correction_penalty: QuestionPaperPenaltyRef | null;
+  linked_notice: QuestionPaperNoticeRef | null;
+  suggested_notice_template: string | null;
+  created_at: string | null;
+}
+
+export interface QuestionPaperSummary {
+  total: number;
+  pending: number;
+  overdue: number;
+  on_time: number;
+  late: number;
+  corrections: number;
+}
+
+export interface QuestionPaperFacultyStat {
+  faculty_id: number;
+  faculty_code: string;
+  faculty_name: string;
+  campus_code: string;
+  assigned: number;
+  on_time: number;
+  late: number;
+  overdue_not_submitted: number;
+  pending_upcoming: number;
+  verified: number;
+  corrections: number;
+  notices_linked: number;
+  on_time_rate_pct: number;
+}
+
+export interface QuestionPaperReportData {
+  date_from: string;
+  date_to: string;
+  summary: {
+    total_assigned: number;
+    submitted_on_time: number;
+    submitted_late: number;
+    overdue_not_submitted: number;
+    pending_upcoming: number;
+    verified_count: number;
+    total_corrections: number;
+    notices_linked: number;
+    on_time_rate_pct: number;
+  };
+  faculty_summary: QuestionPaperFacultyStat[];
+  tasks: QuestionPaperTaskItem[];
 }
 
 export interface DprTaskDspSession {

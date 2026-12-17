@@ -358,6 +358,28 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/export-csv', [CaAccountsController::class, 'exportCsv'])
                 ->middleware('perm:ca_payroll_approval,reports_all_faculty');
         });
+
+        // Standalone Question Paper Preparation Task System (independent of OCS/timetable schedule)
+        Route::prefix('question-papers')->group(function (): void {
+            Route::get('/', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'index'])
+                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
+            Route::get('/report', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'report'])
+                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
+            Route::get('/export-csv', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'exportCsv'])
+                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler,reports_all_faculty,reports_self');
+            Route::post('/', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'store'])
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+            Route::put('/{task}', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'update'])
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+            Route::post('/{task}/submit', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'submit'])
+                ->middleware('perm:teacher_portal,faculty_dpr,notices_dispatch,ocs_scheduler');
+            Route::post('/{task}/verify', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'verify'])
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+            Route::post('/{task}/corrections', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'recordCorrection'])
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+            Route::post('/{task}/cancel', [\App\Http\Controllers\Api\QuestionPaperTaskController::class, 'cancel'])
+                ->middleware('perm:faculty_dpr,notices_dispatch,ocs_scheduler');
+        });
     });
 
     require app_path('SupportDesk/routes.php');

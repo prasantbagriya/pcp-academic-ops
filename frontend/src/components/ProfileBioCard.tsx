@@ -279,6 +279,21 @@ export function ProfileBioCard({
             : []),
           ...(profile.home_campus ? [{ label: profile.home_campus.code, accent: "olive" as const }] : []),
           ...(profile.is_hod_excluded ? [{ label: "HOD / Leadership", accent: "dark" as const }] : []),
+          ...(profile.stats && (profile.stats.question_papers_pending || 0) > 0
+            ? [
+                {
+                  label: `Q. Papers Pending: ${profile.stats.question_papers_pending}${
+                    (profile.stats.question_papers_overdue || 0) > 0
+                      ? ` (${profile.stats.question_papers_overdue} Overdue)`
+                      : ""
+                  }`,
+                  accent:
+                    (profile.stats.question_papers_overdue || 0) > 0
+                      ? ("dark" as const)
+                      : ("cobalt" as const),
+                },
+              ]
+            : []),
         ]}
         rightSlot={
           <div className="flex flex-wrap items-center gap-1.5">
@@ -348,9 +363,12 @@ export function ProfileBioCard({
                   tone: profile.stats.open_resolutions_count > 0 ? "amber" : "default",
                 },
                 {
-                  label: "Notices",
+                  label: "Notices & Papers",
                   value: String(profile.stats.notices_count),
-                  sub: profile.city || "Sikar",
+                  sub:
+                    (profile.stats.question_papers_total ?? 0) > 0
+                      ? `${profile.stats.question_papers_total} Q. Papers (${profile.stats.question_papers_pending ?? 0} pend)`
+                      : profile.city || "Sikar",
                 },
               ]
             : [

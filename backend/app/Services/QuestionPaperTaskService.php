@@ -1,0 +1,645 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Enums\UserRole;
+use App\Models\AuditTrail;
+use App\Models\Faculty;
+use App\Models\FacultyPenaltyEntry;
+use App\Models\PenaltyRule;
+use App\Models\QuestionPaperTask;
+use App\Models\TeacherNotice;
+use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+final class QuestionPaperTaskService
+{
+    public const TZ = 'Asia/Kolkata';
+
+    public const MAX_REPORT_DAYS = 180;
+
+    public function __construct(
+        private readonly DualNotificationService $notificationService,
+    ) {}
+
+    public static function canAssignOrManage(User $user): bool
+    {
+        return $user->isSuperAdmin()
+            || $user->role === UserRole::ADMIN_HEAD
+            || $user->hasPermission('faculty_dpr', 'notices_dispatch', 'ocs_scheduler');
+    }
+
+    public static function canViewReports(User $user): bool
+    {
+        return self::canAssignOrManage($user)
+            || $user->hasPermission('reports_all_faculty', 'reports_self', 'teacher_portal');
+    }
+
+    /**
+     * Align an IST Carbon instance to Laravel's configured DB/app storage timezone so Eloquent never shifts timestamps.
+     */
+    public static function toStorageTz(Carbon $dt): Carbon
+    {
+        return $dt->copy()->setTimezone((string) config('app.timezone', self::TZ));
+    }
+
+    /**
+     * Format delay minutes cleanly (e.g., "45m" or "1d 3h 15m").
+     */
+    public static function formatDelay(int $minutes): string
+    {
+        if ($minutes <= 0) {
+            return '0m';
+        }
+        $days = intdiv($minutes, 1440);
+        $rem = $minutes % 1440;
+        $hours = intdiv($rem, 60);
+        $mins = $rem % 60;
+        $parts = [];
+        if ($days > 0) {
+            $parts[] = "{$days}d";
+        }
+        if ($hours > 0) {
+            $parts[] = "{$hours}h";
+        }
+        if ($mins > 0 || $parts === []) {
+            $parts[] = "{$mins}m";
+        }
+
+        return implode(' ', $parts);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function serializeTask(QuestionPaperTask $task, ?Carbon $nowIst = null): array
+    {
+        $now = ($nowIst ? $nowIst->copy() : Carbon::now(self::TZ))->setTimezone(self::TZ);
+        $dueIst = $task->due_at->copy()->setTimezone(self::TZ);
+        $submittedIst = $task->submitted_at?->copy()->setTimezone(self::TZ);
+
+        $isPending = $task->status === 'ASSIGNED';
+        $isOverdue = $isPending && $now->greaterThan($dueIst);
+        $liveLateMins = $isOverdue
+            ? max(1, (int) ceil($dueIst->diffInSeconds($now) / 60))
+            : (int) $task->late_by_minutes;
+
+        $effectiveStatus = match (true) {
+            $task->status === 'CANCELLED' => 'CANCELLED',
+            $task->status === 'VERIFIED' => 'VERIFIED',
+            $task->status === 'SUBMITTED_ON_TIME' => 'SUBMITTED_ON_TIME',
+            $task->status === 'SUBMITTED_LATE' => 'SUBMITTED_LATE',
+            $isOverdue => 'OVERDUE',
+            default => 'ASSIGNED',
+        };
+
+        $effectiveStatusLabel = match ($effectiveStatus) {
+            'OVERDUE' => 'Overdue (Not Submitted)',
+            'SUBMITTED_ON_TIME' => 'Submitted On Time',
+            'SUBMITTED_LATE' => 'Submitted Late',
+            'VERIFIED' => 'Verified',
+            'CANCELLED' => 'Cancelled',
+            default => 'Assigned (Pending)',
+        };
+
+        $delayEntry = $task->relationLoaded('delayPenaltyEntry') ? $task->delayPenaltyEntry : null;
+        $corrEntry = $task->relationLoaded('correctionPenaltyEntry') ? $task->correctionPenaltyEntry : null;
+        $linkedNotice = $task->relationLoaded('linkedNotice') ? $task->linkedNotice : null;
+
+        return [
+            'id' => $task->id,
+            'campus_id' => $task->campus_id,
+            'campus_code' => $task->relationLoaded('campus') ? $task->campus?->code : null,
+            'faculty_id' => $task->faculty_id,
+            'faculty_code' => $task->relationLoaded('faculty') ? $task->faculty?->faculty_code : null,
+            'faculty_name' => $task->relationLoaded('faculty') ? $task->faculty?->name : null,
+            'assigned_by_name' => $task->relationLoaded('assignedBy') ? $task->assignedBy?->name : null,
+            'title' => $task->title,
+            'exam_type' => $task->exam_type,
+            'batch_label' => $task->batch_label,
+            'subject' => $task->subject,
+            'question_count' => $task->question_count,
+            'instructions' => $task->instructions,
+            'due_at' => $dueIst->toIso8601String(),
+            'due_at_input' => $dueIst->format('Y-m-d\TH:i'),
+            'due_at_label' => $dueIst->format('d M Y, h:i A').' IST',
+            'status' => $task->status,
+            'effective_status' => $effectiveStatus,
+            'effective_status_label' => $effectiveStatusLabel,
+            'is_overdue' => $isOverdue,
+            'is_late' => $effectiveStatus === 'SUBMITTED_LATE' || $isOverdue || ($task->late_by_minutes > 0),
+            'late_by_minutes' => $liveLateMins,
+            'late_by_label' => $liveLateMins > 0 ? self::formatDelay($liveLateMins) : null,
+            'submitted_at' => $submittedIst?->toIso8601String(),
+            'submitted_at_label' => $submittedIst ? $submittedIst->format('d M Y, h:i A').' IST' : null,
+            'submission_note' => $task->submission_note,
+            'submission_link' => $task->submission_link,
+            'correction_count' => (int) $task->correction_count,
+            'correction_note' => $task->correction_note,
+            'correction_logged_at' => $task->correction_logged_at?->copy()->setTimezone(self::TZ)->format('d M Y, h:i A').($task->correction_logged_at ? ' IST' : ''),
+            'verified_at_label' => $task->verified_at ? $task->verified_at->copy()->setTimezone(self::TZ)->format('d M Y, h:i A').' IST' : null,
+            'verified_by_name' => $task->relationLoaded('verifiedBy') ? $task->verifiedBy?->name : null,
+            'delay_penalty' => $delayEntry ? [
+                'id' => $delayEntry->id,
+                'rule_code' => $delayEntry->rule_code,
+                'status' => $delayEntry->status,
+                'total_points' => (int) $delayEntry->total_points,
+            ] : null,
+            'correction_penalty' => $corrEntry ? [
+                'id' => $corrEntry->id,
+                'rule_code' => $corrEntry->rule_code,
+                'status' => $corrEntry->status,
+                'total_points' => (int) $corrEntry->total_points,
+            ] : null,
+            'linked_notice' => $linkedNotice ? [
+                'id' => $linkedNotice->id,
+                'reference_no' => $linkedNotice->reference_no,
+                'title' => $linkedNotice->title,
+                'reply_status' => $linkedNotice->reply_status,
+            ] : null,
+            'suggested_notice_template' => $task->correction_count > 0
+                ? 'pcp-question-paper-correction'
+                : ($effectiveStatus === 'OVERDUE' || $task->late_by_minutes > 0 ? 'pcp-question-paper-correction' : null),
+            'created_at' => $task->created_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Create or upgrade the single idempotent PENDING_APPROVAL PAPER_DELAY / PAPER_DELAY_OVER_1D entry for this paper.
+     */
+    public function queueDelayPenaltyIfNeeded(
+        QuestionPaperTask $task,
+        int $lateMinutes,
+        User $actor,
+        bool $isOverdueNotSubmitted = false,
+    ): ?FacultyPenaltyEntry {
+        if ($lateMinutes <= 0 || ! Schema::hasTable('penalty_rules') || ! Schema::hasTable('faculty_penalty_entries')) {
+            return null;
+        }
+
+        PenaltyRule::ensureDefaults();
+        $ruleCode = $lateMinutes > 1440 ? 'PAPER_DELAY_OVER_1D' : 'PAPER_DELAY';
+        $rule = PenaltyRule::query()->where('code', $ruleCode)->where('is_active', true)->first()
+            ?? PenaltyRule::query()->where('code', 'PAPER_DELAY')->where('is_active', true)->first();
+
+        if ($rule === null) {
+            return null;
+        }
+
+        $task->loadMissing('faculty');
+        $faculty = $task->faculty;
+        if ($faculty === null) {
+            return null;
+        }
+
+        $delayLabel = self::formatDelay($lateMinutes);
+        $entryDate = $task->due_at->copy()->setTimezone(self::TZ)->toDateString();
+        $reasonPrefix = $isOverdueNotSubmitted
+            ? "Question Paper overdue (not submitted) — \"{$task->title}\" (+{$delayLabel} past deadline)."
+            : "Question Paper submitted LATE — \"{$task->title}\" (+{$delayLabel} past deadline).";
+
+        if ($task->delay_penalty_entry_id !== null) {
+            $existing = FacultyPenaltyEntry::query()->find($task->delay_penalty_entry_id);
+            if ($existing !== null) {
+                if ($existing->status === 'PENDING_APPROVAL' && $existing->rule_code !== $rule->code) {
+                    $pts = max(1, (int) $rule->default_points);
+                    $existing->update([
+                        'penalty_rule_id' => $rule->id,
+                        'rule_code' => $rule->code,
+                        'rule_name' => $rule->name,
+                        'points' => $pts,
+                        'total_points' => $pts,
+                        'reason' => $reasonPrefix,
+                    ]);
+                }
+
+                return $existing;
+            }
+        }
+
+        $pts = max(1, (int) $rule->default_points);
+        $entry = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $faculty->id,
+            'campus_id' => $task->campus_id ?? $faculty->home_campus_id,
+            'penalty_rule_id' => $rule->id,
+            'entry_date' => $entryDate,
+            'billing_month' => substr($entryDate, 0, 7),
+            'rule_code' => $rule->code,
+            'rule_name' => $rule->name,
+            'points' => $pts,
+            'quantity' => 1,
+            'total_points' => $pts,
+            'source' => 'PAPER_TASK_DELAY',
+            'status' => 'PENDING_APPROVAL',
+            'reason' => $reasonPrefix,
+            'recorded_by_user_id' => $actor->id,
+        ]);
+
+        $task->update([
+            'delay_penalty_entry_id' => $entry->id,
+            'overdue_flagged_at' => $task->overdue_flagged_at ?? now(),
+        ]);
+
+        $this->notifyAcademicHeads(
+            campusId: (int) ($task->campus_id ?? $faculty->home_campus_id ?? 0),
+            excludeUserId: (int) $actor->id,
+            scheduleDate: $entryDate,
+            eventType: 'PENALTY_PENDING_APPROVAL',
+            eventLabel: $isOverdueNotSubmitted ? 'Paper Overdue' : 'Paper Submitted Late',
+            title: ($isOverdueNotSubmitted ? 'Overdue Paper: ' : 'Late Paper: ')."{$faculty->faculty_code} — {$task->title} (+{$delayLabel})",
+            reason: $reasonPrefix." Queued {$rule->code} (+{$pts} pt) for AH approval.",
+            changes: [
+                ['field' => 'Paper', 'old' => '—', 'new' => $task->title],
+                ['field' => 'Delay', 'old' => 'Due', 'new' => "+{$delayLabel}"],
+                ['field' => 'Rule', 'old' => '—', 'new' => "{$rule->code} (+{$pts} pt)"],
+            ],
+            actor: $actor,
+            targetUrl: '/governance',
+        );
+
+        return $entry;
+    }
+
+    /**
+     * Log Question Paper correction errors using the official PDF tiered rule (1→2, 2→3, 3→4, 4→5, 5+→10 pts).
+     */
+    public function recordCorrection(
+        QuestionPaperTask $task,
+        int $correctionCount,
+        string $note,
+        User $actor,
+    ): QuestionPaperTask {
+        $count = max(1, min(100, $correctionCount));
+        $rule = PenaltyRule::resolvePaperCorrectionTier($count);
+        $task->loadMissing('faculty');
+        $faculty = $task->faculty;
+        $isDirectAh = PenaltyLedgerService::canManagePenalties($actor);
+        $entryDate = now(self::TZ)->toDateString();
+
+        DB::transaction(function () use ($task, $count, $note, $rule, $faculty, $actor, $isDirectAh, $entryDate): void {
+            $corrEntryId = $task->correction_penalty_entry_id;
+            if ($rule !== null && $faculty !== null && Schema::hasTable('faculty_penalty_entries')) {
+                $pts = max(1, (int) $rule->default_points);
+                $reason = "Question Paper correction(s) ({$count}) on \"{$task->title}\": ".trim($note);
+
+                $existing = $corrEntryId !== null ? FacultyPenaltyEntry::query()->find($corrEntryId) : null;
+                if ($existing !== null && $existing->status === 'PENDING_APPROVAL') {
+                    $existing->update([
+                        'penalty_rule_id' => $rule->id,
+                        'rule_code' => $rule->code,
+                        'rule_name' => $rule->name,
+                        'points' => $pts,
+                        'total_points' => $pts,
+                        'reason' => $reason,
+                        'status' => $isDirectAh ? 'ACTIVE' : 'PENDING_APPROVAL',
+                    ]);
+                } elseif ($existing === null) {
+                    $created = FacultyPenaltyEntry::query()->create([
+                        'faculty_id' => $faculty->id,
+                        'campus_id' => $task->campus_id ?? $faculty->home_campus_id,
+                        'penalty_rule_id' => $rule->id,
+                        'entry_date' => $entryDate,
+                        'billing_month' => substr($entryDate, 0, 7),
+                        'rule_code' => $rule->code,
+                        'rule_name' => $rule->name,
+                        'points' => $pts,
+                        'quantity' => 1,
+                        'total_points' => $pts,
+                        'source' => 'PAPER_CORRECTION',
+                        'status' => $isDirectAh ? 'ACTIVE' : 'PENDING_APPROVAL',
+                        'reason' => $reason,
+                        'recorded_by_user_id' => $actor->id,
+                        'approved_by_user_id' => $isDirectAh ? $actor->id : null,
+                        'approved_at' => $isDirectAh ? now() : null,
+                    ]);
+                    $corrEntryId = $created->id;
+                }
+            }
+
+            $task->update([
+                'correction_count' => $count,
+                'correction_note' => trim($note),
+                'correction_logged_at' => now(),
+                'correction_penalty_entry_id' => $corrEntryId,
+            ]);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'QuestionPaperTask',
+                'entity_id' => $task->id,
+                'action' => 'PAPER_CORRECTION_LOGGED',
+                'old_values' => null,
+                'new_values' => [
+                    'correction_count' => $count,
+                    'rule_code' => $rule?->code,
+                    'correction_note' => trim($note),
+                ],
+                'reason' => "Logged {$count} correction error(s) on question paper \"{$task->title}\".",
+                'created_at' => now(),
+            ]);
+        });
+
+        return $task->fresh(['campus', 'faculty', 'assignedBy', 'verifiedBy', 'delayPenaltyEntry', 'correctionPenaltyEntry', 'linkedNotice']);
+    }
+
+    /**
+     * Find all ASSIGNED tasks past due_at that haven't been flagged yet, queue PAPER_DELAY drafts & alert teacher + AH.
+     */
+    public function flagOverdueTasks(?Carbon $referenceNow = null): int
+    {
+        if (! Schema::hasTable('question_paper_tasks')) {
+            return 0;
+        }
+        $now = ($referenceNow ? $referenceNow->copy() : Carbon::now(self::TZ))->setTimezone(self::TZ);
+
+        /** @var Collection<int, QuestionPaperTask> $overdue */
+        $overdue = QuestionPaperTask::query()
+            ->with(['faculty.user', 'campus', 'assignedBy'])
+            ->where('status', 'ASSIGNED')
+            ->where('due_at', '<', self::toStorageTz($now))
+            ->whereNull('overdue_flagged_at')
+            ->limit(200)
+            ->get();
+
+        if ($overdue->isEmpty()) {
+            return 0;
+        }
+
+        $systemActor = User::query()
+            ->where('is_active', true)
+            ->where(function ($q): void {
+                $q->where('role', UserRole::ADMIN_HEAD->value)
+                    ->orWhere('is_super_admin', true);
+            })
+            ->orderBy('id')
+            ->first()
+            ?? User::query()
+                ->where('is_active', true)
+                ->where('role', UserRole::SCHEDULER->value)
+                ->orderBy('id')
+                ->first();
+
+        $flagged = 0;
+        foreach ($overdue as $task) {
+            $dueIst = $task->due_at->copy()->setTimezone(self::TZ);
+            $lateMins = max(1, (int) ceil($dueIst->diffInSeconds($now) / 60));
+            $delayLabel = self::formatDelay($lateMins);
+            $actor = $systemActor ?? $task->assignedBy;
+
+            if ($actor !== null) {
+                $this->queueDelayPenaltyIfNeeded($task, $lateMins, $actor, true);
+            } else {
+                $task->update(['overdue_flagged_at' => now()]);
+            }
+
+            if ($task->faculty !== null) {
+                $this->notificationService->notifyChange(
+                    faculty: $task->faculty,
+                    targetUser: $task->faculty->user,
+                    scheduleDate: $now->toDateString(),
+                    eventType: 'QUESTION_PAPER_OVERDUE',
+                    eventLabel: 'Question Paper Overdue',
+                    title: "Overdue Paper: {$task->title} (+{$delayLabel})",
+                    reason: "Deadline passed ({$dueIst->format('d M Y, h:i A')} IST). Please submit immediately — marked late.",
+                    changes: [
+                        ['field' => 'Paper', 'old' => '—', 'new' => $task->title],
+                        ['field' => 'Deadline', 'old' => '—', 'new' => $dueIst->format('d M Y, h:i A').' IST'],
+                    ],
+                    actor: $actor,
+                    targetUrl: '/teacher',
+                );
+            }
+
+            $flagged++;
+        }
+
+        return $flagged;
+    }
+
+    /**
+     * Build comprehensive standalone Question Paper analytics report.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    public function buildReport(User $viewer, array $params = []): array
+    {
+        if (! Schema::hasTable('question_paper_tasks')) {
+            return $this->emptyReport();
+        }
+
+        $viewer->loadMissing('faculty');
+        $nowIst = Carbon::now(self::TZ);
+        $rawTo = trim((string) ($params['date_to'] ?? $nowIst->copy()->addDays(14)->toDateString()));
+        $rawFrom = trim((string) ($params['date_from'] ?? $nowIst->copy()->subDays(30)->toDateString()));
+        $dateTo = Carbon::canBeCreatedFromFormat($rawTo, 'Y-m-d') ? $rawTo : $nowIst->copy()->addDays(14)->toDateString();
+        $dateFrom = Carbon::canBeCreatedFromFormat($rawFrom, 'Y-m-d') ? $rawFrom : $nowIst->copy()->subDays(30)->toDateString();
+        if ($dateFrom > $dateTo) {
+            [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+        }
+        $fromC = Carbon::createFromFormat('Y-m-d', $dateFrom, self::TZ);
+        $toC = Carbon::createFromFormat('Y-m-d', $dateTo, self::TZ);
+        if ($fromC && $toC && $fromC->diffInDays($toC) > self::MAX_REPORT_DAYS) {
+            $dateFrom = $toC->copy()->subDays(self::MAX_REPORT_DAYS)->toDateString();
+        }
+
+        $wingCampusId = $viewer->wingRestrictedCampusId();
+        $campusId = $wingCampusId ?? (isset($params['campus_id']) && (int) $params['campus_id'] > 0 ? (int) $params['campus_id'] : null);
+        $facultyId = isset($params['faculty_id']) && (int) $params['faculty_id'] > 0 ? (int) $params['faculty_id'] : null;
+        if ($viewer->isTeacher() && ! self::canAssignOrManage($viewer)) {
+            $facultyId = $viewer->faculty?->id ?? -1;
+        }
+
+        $query = QuestionPaperTask::query()
+            ->with(['campus:id,code,name', 'faculty:id,faculty_code,name,subject,home_campus_id', 'assignedBy:id,name', 'verifiedBy:id,name', 'delayPenaltyEntry:id,rule_code,status,total_points', 'correctionPenaltyEntry:id,rule_code,status,total_points', 'linkedNotice:id,reference_no,title,reply_status'])
+            ->where('status', '!=', 'CANCELLED')
+            ->where('due_at', '>=', self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateFrom} 00:00:00", self::TZ)))
+            ->where('due_at', '<=', self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateTo} 23:59:59", self::TZ)))
+            ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->orderByDesc('due_at')
+            ->orderByDesc('id');
+
+        $tasks = $query->limit(2000)->get();
+        $serialized = $tasks->map(fn (QuestionPaperTask $t): array => $this->serializeTask($t, $nowIst))->values()->all();
+
+        $totalAssigned = count($serialized);
+        $onTime = 0;
+        $late = 0;
+        $overdueNotSubmitted = 0;
+        $pendingUpcoming = 0;
+        $verified = 0;
+        $totalCorrections = 0;
+        $noticesLinked = 0;
+        $byFaculty = [];
+
+        foreach ($serialized as $row) {
+            $eff = $row['effective_status'];
+            $fid = (int) $row['faculty_id'];
+            if (! isset($byFaculty[$fid])) {
+                $byFaculty[$fid] = [
+                    'faculty_id' => $fid,
+                    'faculty_code' => $row['faculty_code'] ?? "F{$fid}",
+                    'faculty_name' => $row['faculty_name'] ?? 'Unknown',
+                    'campus_code' => $row['campus_code'] ?? '—',
+                    'assigned' => 0,
+                    'on_time' => 0,
+                    'late' => 0,
+                    'overdue_not_submitted' => 0,
+                    'pending_upcoming' => 0,
+                    'verified' => 0,
+                    'corrections' => 0,
+                    'notices_linked' => 0,
+                    'on_time_rate_pct' => 0.0,
+                ];
+            }
+            $byFaculty[$fid]['assigned']++;
+
+            if ($eff === 'SUBMITTED_ON_TIME') {
+                $onTime++;
+                $byFaculty[$fid]['on_time']++;
+            } elseif ($eff === 'VERIFIED') {
+                $verified++;
+                $byFaculty[$fid]['verified']++;
+                if (($row['late_by_minutes'] ?? 0) > 0) {
+                    $late++;
+                    $byFaculty[$fid]['late']++;
+                } else {
+                    $onTime++;
+                    $byFaculty[$fid]['on_time']++;
+                }
+            } elseif ($eff === 'SUBMITTED_LATE') {
+                $late++;
+                $byFaculty[$fid]['late']++;
+            } elseif ($eff === 'OVERDUE') {
+                $overdueNotSubmitted++;
+                $byFaculty[$fid]['overdue_not_submitted']++;
+            } else {
+                $pendingUpcoming++;
+                $byFaculty[$fid]['pending_upcoming']++;
+            }
+
+            $corr = (int) ($row['correction_count'] ?? 0);
+            $totalCorrections += $corr;
+            $byFaculty[$fid]['corrections'] += $corr;
+
+            $hasNotice = $row['linked_notice'] !== null || $row['delay_penalty'] !== null || $row['correction_penalty'] !== null;
+            if ($hasNotice) {
+                $noticesLinked++;
+                $byFaculty[$fid]['notices_linked']++;
+            }
+        }
+
+        foreach ($byFaculty as &$fRow) {
+            $evaluated = $fRow['on_time'] + $fRow['late'] + $fRow['overdue_not_submitted'];
+            $fRow['on_time_rate_pct'] = $evaluated > 0 ? round(($fRow['on_time'] / $evaluated) * 100, 1) : 0.0;
+        }
+        unset($fRow);
+
+        usort($byFaculty, static fn (array $a, array $b): int => ($b['overdue_not_submitted'] + $b['late']) <=> ($a['overdue_not_submitted'] + $a['late']) ?: $b['assigned'] <=> $a['assigned']);
+
+        $totalEvaluated = $onTime + $late + $overdueNotSubmitted;
+
+        return [
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'summary' => [
+                'total_assigned' => $totalAssigned,
+                'submitted_on_time' => $onTime,
+                'submitted_late' => $late,
+                'overdue_not_submitted' => $overdueNotSubmitted,
+                'pending_upcoming' => $pendingUpcoming,
+                'verified_count' => $verified,
+                'total_corrections' => $totalCorrections,
+                'notices_linked' => $noticesLinked,
+                'on_time_rate_pct' => $totalEvaluated > 0 ? round(($onTime / $totalEvaluated) * 100, 1) : 0.0,
+            ],
+            'faculty_summary' => array_values($byFaculty),
+            'tasks' => $serialized,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function emptyReport(): array
+    {
+        $nowIst = Carbon::now(self::TZ);
+
+        return [
+            'date_from' => $nowIst->copy()->subDays(30)->toDateString(),
+            'date_to' => $nowIst->copy()->addDays(14)->toDateString(),
+            'summary' => [
+                'total_assigned' => 0,
+                'submitted_on_time' => 0,
+                'submitted_late' => 0,
+                'overdue_not_submitted' => 0,
+                'pending_upcoming' => 0,
+                'verified_count' => 0,
+                'total_corrections' => 0,
+                'notices_linked' => 0,
+                'on_time_rate_pct' => 0.0,
+            ],
+            'faculty_summary' => [],
+            'tasks' => [],
+        ];
+    }
+
+    /**
+     * @param  list<array{field: string, old: string, new: string}>  $changes
+     */
+    public function notifyAcademicHeads(
+        int $campusId,
+        int $excludeUserId,
+        string $scheduleDate,
+        string $eventType,
+        string $eventLabel,
+        string $title,
+        string $reason,
+        array $changes,
+        User $actor,
+        string $targetUrl,
+    ): void {
+        $ahUsers = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', $excludeUserId)
+            ->where(function ($q): void {
+                $q->where('role', UserRole::ADMIN_HEAD->value)
+                    ->orWhere('is_super_admin', true);
+            })
+            ->get()
+            ->filter(function (User $u) use ($campusId): bool {
+                $wingId = $u->wingRestrictedCampusId();
+
+                return $wingId === null || ($campusId > 0 && $wingId === $campusId);
+            });
+
+        foreach ($ahUsers as $ah) {
+            $this->notificationService->notifyChange(
+                faculty: null,
+                targetUser: $ah,
+                scheduleDate: $scheduleDate,
+                eventType: $eventType,
+                eventLabel: $eventLabel,
+                title: $title,
+                reason: $reason,
+                changes: $changes,
+                actor: $actor,
+                targetUrl: $targetUrl,
+            );
+        }
+    }
+
+    /**
+     * Attach an issued TeacherNotice to a QuestionPaperTask (called when AH dispatches a paper notice).
+     */
+    public function linkNotice(QuestionPaperTask $task, TeacherNotice $notice): void
+    {
+        $task->update(['linked_notice_id' => $notice->id]);
+    }
+}

@@ -25,3 +25,8 @@ Schedule::command('floor:flag-uncovered-leaves')
     ->between('08:30', '20:00')
     ->timezone('Asia/Kolkata')
     ->withoutOverlapping();
+
+Schedule::command('papers:flag-overdue')
+    ->everyFifteenMinutes()
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping();

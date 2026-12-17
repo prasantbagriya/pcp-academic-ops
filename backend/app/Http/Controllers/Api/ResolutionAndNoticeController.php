@@ -882,6 +882,8 @@ final class ResolutionAndNoticeController extends Controller
             ], 422);
         }
 
+        $hasPaperTaskContext = isset($data['question_paper_task_id']) && $data['question_paper_task_id'] !== null;
+
         foreach ($orderedFaculties as $faculty) {
             if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
                 return response()->json([
@@ -890,7 +892,7 @@ final class ResolutionAndNoticeController extends Controller
                 ], 403);
             }
 
-            if (in_array($data['category'], ['COMPLAINT', 'COMPLIANCE_WARNING'], true) && $noticeDate === $todayIst) {
+            if (! $hasPaperTaskContext && in_array($data['category'], ['COMPLAINT', 'COMPLIANCE_WARNING'], true) && $noticeDate === $todayIst) {
                 $dayTasksQuery = FacultyDprTask::query()
                     ->with('monitoringLog')
                     ->where('faculty_id', $faculty->id)
@@ -971,6 +973,12 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $count = count($issued);
+        if ($hasPaperTaskContext && $issued !== [] && \Illuminate\Support\Facades\Schema::hasTable('question_paper_tasks')) {
+            $qpTask = \App\Models\QuestionPaperTask::query()->find((int) $data['question_paper_task_id']);
+            if ($qpTask !== null && $qpTask->faculty_id === $issued[0]->faculty_id) {
+                app(\App\Services\QuestionPaperTaskService::class)->linkNotice($qpTask, $issued[0]);
+            }
+        }
         $serialized = array_map(
             static fn (TeacherNotice $n): array => $n->serializeForApi($todayIst),
             $issued,
@@ -1154,6 +1162,7 @@ final class ResolutionAndNoticeController extends Controller
             'send_email' => ['nullable', 'boolean'],
             'send_push' => ['nullable', 'boolean'],
             'include_daily_report_pdf' => ['nullable', 'boolean'],
+            'question_paper_task_id' => ['nullable', 'integer', 'exists:question_paper_tasks,id'],
             'context' => ['nullable', 'array'],
         ]);
     }

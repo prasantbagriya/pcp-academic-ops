@@ -65,6 +65,18 @@ function computeLateMinutes(startTime: string, actualIn: string | null | undefin
   return Math.max(0, ah * 60 + am - (sh * 60 + sm));
 }
 
+export interface QuestionPaperNoticePrefill {
+  taskId: number;
+  templateSlug?: string;
+  title?: string;
+  bodyHtml?: string;
+  actionRequired?: string;
+  batchLabel?: string;
+  penaltyRuleCode?: string;
+  category?: "NOTICE" | "COMPLAINT" | "COMPLIANCE_WARNING" | "CUSTOM";
+  severity?: "INFO" | "WARNING" | "URGENT";
+}
+
 export function NoticeStudioDrawer({
   open,
   onClose,
@@ -73,6 +85,7 @@ export function NoticeStudioDrawer({
   defaultDate,
   presetFacultyId,
   initialTemplateId,
+  paperPrefill,
   dprTasks = [],
   onIssued,
   onTemplatesChanged,
@@ -84,6 +97,7 @@ export function NoticeStudioDrawer({
   defaultDate: string;
   presetFacultyId?: number;
   initialTemplateId?: number | null;
+  paperPrefill?: QuestionPaperNoticePrefill | null;
   dprTasks?: DprTaskItem[];
   onIssued: (message: string) => Promise<void> | void;
   onTemplatesChanged?: () => Promise<void> | void;
@@ -98,13 +112,14 @@ export function NoticeStudioDrawer({
     >
       {open ? (
         <NoticeStudioDrawerBody
-          key={`${presetFacultyId || "any"}-${initialTemplateId || "blank"}-${defaultDate}`}
+          key={`${presetFacultyId || "any"}-${initialTemplateId || "blank"}-${paperPrefill?.taskId || "none"}-${defaultDate}`}
           onClose={onClose}
           meta={meta}
           user={user}
           defaultDate={defaultDate}
           presetFacultyId={presetFacultyId}
           initialTemplateId={initialTemplateId}
+          paperPrefill={paperPrefill}
           dprTasks={dprTasks}
           onIssued={onIssued}
           onTemplatesChanged={onTemplatesChanged}
@@ -121,6 +136,7 @@ function NoticeStudioDrawerBody({
   defaultDate,
   presetFacultyId,
   initialTemplateId,
+  paperPrefill,
   dprTasks = [],
   onIssued,
   onTemplatesChanged,
@@ -131,6 +147,7 @@ function NoticeStudioDrawerBody({
   defaultDate: string;
   presetFacultyId?: number;
   initialTemplateId?: number | null;
+  paperPrefill?: QuestionPaperNoticePrefill | null;
   dprTasks?: DprTaskItem[];
   onIssued: (message: string) => Promise<void> | void;
   onTemplatesChanged?: () => Promise<void> | void;
@@ -350,11 +367,32 @@ function NoticeStudioDrawerBody({
       .then(([res, rulesRes]) => {
         if (cancelled) return;
         const list = res.data || [];
+        const rulesList = rulesRes.data || [];
         setTemplates(list);
-        setPenaltyRules(rulesRes.data || []);
+        setPenaltyRules(rulesList);
         if (initialTemplateId) {
           const match = list.find((t) => t.id === initialTemplateId);
           if (match) applyTemplate(match);
+        } else if (paperPrefill?.templateSlug) {
+          const slugMatch = list.find((t) => t.slug === paperPrefill.templateSlug);
+          if (slugMatch) applyTemplate(slugMatch);
+        }
+        if (paperPrefill) {
+          if (paperPrefill.category) setCategory(paperPrefill.category);
+          if (paperPrefill.severity) setSeverity(paperPrefill.severity);
+          if (paperPrefill.title) setTitle(paperPrefill.title);
+          if (paperPrefill.bodyHtml) setBodyHtml(paperPrefill.bodyHtml);
+          if (paperPrefill.actionRequired) setActionRequired(paperPrefill.actionRequired);
+          if (paperPrefill.batchLabel) setCtxBatchName(paperPrefill.batchLabel);
+          if (paperPrefill.penaltyRuleCode) {
+            const ruleMatch = rulesList.find((r) => r.code === paperPrefill.penaltyRuleCode);
+            if (ruleMatch) {
+              setApplyFaultPoints(true);
+              setPenaltyRuleId(String(ruleMatch.id));
+              setFaultQuantity("1");
+              setFaultPointsOverride(String(ruleMatch.default_points));
+            }
+          }
         }
       })
       .catch(() => {
@@ -366,7 +404,7 @@ function NoticeStudioDrawerBody({
     return () => {
       cancelled = true;
     };
-  }, [initialTemplateId, applyTemplate]);
+  }, [initialTemplateId, paperPrefill, applyTemplate]);
 
   const activeFaculty = useMemo(() => {
     const idNum = effectiveMultiMode ? facultyIds[0] : Number(effectiveFacultyId);
@@ -568,6 +606,7 @@ function NoticeStudioDrawerBody({
       send_email: sendEmail,
       send_push: sendPush,
       include_daily_report_pdf: includeDailyReportPdf,
+      ...(paperPrefill?.taskId ? { question_paper_task_id: paperPrefill.taskId } : {}),
       context: {
         batch_name: ctxBatchName.trim() || undefined,
         slot_window: ctxSlotWindow.trim() || undefined,

@@ -563,3 +563,22 @@ export async function downloadFloorBuildingCsv(
     `PCP_Floor_Oversight_${subType}.csv`
   );
 }
+
+export async function downloadQuestionPaperCsv(params: {
+  dateFrom?: string;
+  dateTo?: string;
+  campusId?: number;
+  facultyId?: number;
+} = {}): Promise<void> {
+  const qs = new URLSearchParams();
+  if (params.dateFrom) qs.set("date_from", params.dateFrom);
+  if (params.dateTo) qs.set("date_to", params.dateTo);
+  if (params.campusId) qs.set("campus_id", String(params.campusId));
+  if (params.facultyId) qs.set("faculty_id", String(params.facultyId));
+  const tag =
+    params.dateFrom && params.dateTo ? `${params.dateFrom}_to_${params.dateTo}` : "register";
+  return downloadAuthorizedFile(
+    `/question-papers/export-csv?${qs.toString()}`,
+    `PCP_Question_Papers_${tag}.csv`
+  );
+}

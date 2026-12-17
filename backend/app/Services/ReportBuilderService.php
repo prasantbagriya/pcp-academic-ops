@@ -258,6 +258,15 @@ final class ReportBuilderService
             caStatus: null,
             facultyId: $facultyId,
         );
+        $questionPapersReport = app(QuestionPaperTaskService::class)->buildReport(
+            viewer: $viewer,
+            params: [
+                'date_from' => $dateFrom,
+                'date_to' => $dateTo,
+                'campus_id' => $campusId,
+                'faculty_id' => $facultyId,
+            ],
+        );
         $dspTracking = app(DspTrackingEngineService::class)->buildTrackingReport(
             campusId: $campusId,
             dateFrom: $dateFrom,
@@ -371,6 +380,7 @@ final class ReportBuilderService
                 'batch_planned_vs_taken' => $batchPlannedVsTaken,
                 'daily_dpr_compliance' => $dailyDprCompliance,
                 'penalty_cl_ledger' => $penaltyClLedger,
+                'question_papers' => $questionPapersReport,
                 'dsp_tracking' => $dspTracking,
                 'room_utilization' => $roomRows,
                 'room_breaks_report' => $roomBreaksReport,

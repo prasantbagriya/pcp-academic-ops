@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   Clock,
   Download,
+  FileText,
   Flag,
   History,
   LayoutGrid,
@@ -61,6 +62,8 @@ import type {
   LunchBreakTracking,
   NotificationLogItem,
   PenaltySummary,
+  QuestionPaperSummary,
+  QuestionPaperTaskItem,
   ResolutionWindowMeta,
   TeacherDailyEodReport,
   TeacherHistoryDay,
@@ -271,7 +274,7 @@ export default function TeacherPortalPage() {
   const { user, loading } = useAuthGuard({
     permissions: ["teacher_portal", "faculty_dpr", "ocs_scheduler"],
   });
-  const [tab, setTab] = useState<"schedule" | "weekly_grid" | "eod" | "history" | "notices">("schedule");
+  const [tab, setTab] = useState<"schedule" | "weekly_grid" | "eod" | "papers" | "history" | "notices">("schedule");
   const todayIst = getTodayIstYmd();
   const tomorrowIst = shiftDateYmd(todayIst, 1);
   const [date, setDate] = useState(() => getTodayIstYmd());
@@ -393,6 +396,22 @@ export default function TeacherPortalPage() {
   const [crExtraSessions, setCrExtraSessions] = useState("1");
   const [crReason, setCrReason] = useState("");
   const [dspSaving, setDspSaving] = useState(false);
+
+  // Standalone Question Paper tasks (independent of timetable)
+  const [paperTasks, setPaperTasks] = useState<QuestionPaperTaskItem[]>([]);
+  const [paperSummary, setPaperSummary] = useState<QuestionPaperSummary>({
+    total: 0,
+    pending: 0,
+    overdue: 0,
+    on_time: 0,
+    late: 0,
+    corrections: 0,
+  });
+  const [paperSubmitId, setPaperSubmitId] = useState<number | null>(null);
+  const [paperSubNote, setPaperSubNote] = useState("");
+  const [paperSubLink, setPaperSubLink] = useState("");
+  const [paperSubCount, setPaperSubCount] = useState("");
+  const [paperSubmitting, setPaperSubmitting] = useState(false);
 
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -523,7 +542,7 @@ export default function TeacherPortalPage() {
       return;
     }
     Promise.resolve().then(() => {
-      if (t === "history" || t === "schedule" || t === "eod" || t === "weekly_grid" || t === "notices") {
+      if (t === "history" || t === "schedule" || t === "eod" || t === "weekly_grid" || t === "notices" || t === "papers") {
         setTab(t);
       }
       if (d) {
@@ -559,7 +578,7 @@ export default function TeacherPortalPage() {
     try {
       const fidParam =
         canPreviewFaculty && previewFacultyId > 0 ? `?faculty_id=${previewFacultyId}` : "";
-      const [schedRes, histRes, gridRes, myLvRes] = await Promise.all([
+      const [schedRes, histRes, gridRes, myLvRes, qpRes] = await Promise.all([
         apiRequest<{ success: boolean; data: TeacherScheduleResponse }>(
           `/teacher/schedule?date=${encodeURIComponent(date)}${facultyQuerySuffix}`
         ),
@@ -582,11 +601,25 @@ export default function TeacherPortalPage() {
           success: boolean;
           data: { leaves: ActiveLeaveBanner[] };
         }>("/my-leaves").catch(() => ({ success: false, data: { leaves: [] as ActiveLeaveBanner[] } })),
+        apiRequest<{
+          success: boolean;
+          data: { tasks: QuestionPaperTaskItem[]; summary: QuestionPaperSummary };
+        }>(`/question-papers${fidParam}`).catch(() => ({
+          success: false,
+          data: {
+            tasks: [] as QuestionPaperTaskItem[],
+            summary: { total: 0, pending: 0, overdue: 0, on_time: 0, late: 0, corrections: 0 },
+          },
+        })),
       ]);
 
       setSchedule(schedRes.data);
       setWeeklyGrid(gridRes.data?.weekly_rect_grid || null);
       setMyLeaves(myLvRes.data?.leaves || []);
+      setPaperTasks(qpRes.data?.tasks || []);
+      setPaperSummary(
+        qpRes.data?.summary || { total: 0, pending: 0, overdue: 0, on_time: 0, late: 0, corrections: 0 }
+      );
       const nextDrafts: Record<number, DraftEodEntry> = {};
       for (const task of schedRes.data.tasks || []) {
         if (task.task_type === "LUNCH_BREAK") continue;
@@ -1066,6 +1099,35 @@ export default function TeacherPortalPage() {
     }
   }
 
+  async function handleSubmitQuestionPaper(e: React.FormEvent, task: QuestionPaperTaskItem) {
+    e.preventDefault();
+    setPaperSubmitting(true);
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/question-papers/${task.id}/submit`, {
+        method: "POST",
+        body: JSON.stringify({
+          submission_note: paperSubNote.trim() || null,
+          submission_link: paperSubLink.trim() || null,
+          question_count: paperSubCount.trim() ? Number(paperSubCount) : null,
+        }),
+      });
+      setPaperSubmitId(null);
+      setPaperSubNote("");
+      setPaperSubLink("");
+      setPaperSubCount("");
+      setBanner({ type: "ok", text: res.message || "Question paper submitted." });
+      await loadAll();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to submit question paper.",
+      });
+    } finally {
+      setPaperSubmitting(false);
+    }
+  }
+
   function openResolutionModal(t: DprTaskItem) {
     setResTask(t);
     setResDrawerErr(null);
@@ -1298,6 +1360,12 @@ export default function TeacherPortalPage() {
               onClick: () => setTab("eod"),
             },
             {
+              label: `Q. Papers${paperSummary.total > 0 ? ` (${paperSummary.pending > 0 ? `${paperSummary.pending} pend` : paperSummary.total})` : ""}`,
+              icon: <FileText className="w-3.5 h-3.5 shrink-0" />,
+              active: tab === "papers",
+              onClick: () => setTab("papers"),
+            },
+            {
               label: `History (${historyDays.length})`,
               icon: <History className="w-3.5 h-3.5 shrink-0" />,
               active: tab === "history",
@@ -1406,6 +1474,44 @@ export default function TeacherPortalPage() {
               className="px-3 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
             >
               Open Notices &amp; Reply
+            </button>
+          </div>
+        )}
+
+        {paperSummary.pending > 0 && tab !== "papers" && (
+          <div
+            className={`px-4 py-2.5 rounded-[4px] border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              paperSummary.overdue > 0
+                ? "border-rose-300 bg-rose-50/75 text-rose-950"
+                : "border-[#3B4FBF]/30 bg-[#EEF2FF]/75 text-[#010440]"
+            }`}
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-bold flex flex-wrap items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                <span>
+                  {paperSummary.pending} Question Paper Task(s) Pending (Separate from Timetable)
+                </span>
+                {paperSummary.overdue > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-600 text-white text-[10px] font-bold">
+                    {paperSummary.overdue} OVERDUE
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] opacity-85 truncate">
+                {paperTasks
+                  .filter((qp) => qp.status === "ASSIGNED")
+                  .slice(0, 2)
+                  .map((qp) => `${qp.title} (Due ${qp.due_at_label})`)
+                  .join(" · ")}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab("papers")}
+              className="px-3 py-1 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] text-white text-[11px] font-bold whitespace-nowrap btn-tactile"
+            >
+              Open &amp; Submit Paper
             </button>
           </div>
         )}
@@ -3314,6 +3420,275 @@ export default function TeacherPortalPage() {
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: STANDALONE QUESTION PAPER PREPARATION TASKS */}
+        {tab === "papers" && (
+          <div className="space-y-4">
+            <div className="card-clean rounded-xl p-4 bg-white space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#010440]">
+                    Question Paper Preparation Tasks (Independent of Timetable)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Papers assigned by Academic Head with exact submission deadlines — late or missed deadlines link automatically with Paper Delay review &amp; notices.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                  <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] font-bold text-[#010440]">
+                    Total: {paperSummary.total}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF] font-bold text-[#3B4FBF]">
+                    Pending: {paperSummary.pending}
+                  </span>
+                  {paperSummary.overdue > 0 && (
+                    <span className="px-2 py-0.5 rounded-[4px] border border-rose-300 bg-rose-50 font-bold text-rose-800">
+                      Overdue: {paperSummary.overdue}
+                    </span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/15 font-bold text-[#010440]">
+                    On Time: {paperSummary.on_time}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-[4px] border border-amber-300 bg-amber-50 font-bold text-amber-900">
+                    Late: {paperSummary.late}
+                  </span>
+                </div>
+              </div>
+
+              {paperTasks.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-[4px]">
+                  No question paper preparation tasks assigned yet.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {paperTasks.map((t) => {
+                    const isOpenSubmit = paperSubmitId === t.id;
+                    const canTeacherSubmit = t.status !== "CANCELLED" && t.status !== "VERIFIED";
+                    return (
+                      <div
+                        key={t.id}
+                        className={`p-3.5 rounded-[4px] border space-y-2 text-xs ${
+                          t.effective_status === "OVERDUE"
+                            ? "bg-rose-50/60 border-rose-300"
+                            : "bg-white border-slate-200"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                  t.effective_status === "OVERDUE"
+                                    ? "bg-rose-50 border-rose-300 text-rose-800"
+                                    : t.effective_status === "SUBMITTED_LATE"
+                                      ? "bg-amber-50 border-amber-300 text-amber-900"
+                                      : t.effective_status === "SUBMITTED_ON_TIME" ||
+                                          t.effective_status === "VERIFIED"
+                                        ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                        : "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                }`}
+                              >
+                                {t.effective_status_label}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold">
+                                {t.exam_type}
+                              </span>
+                              {t.batch_label && (
+                                <span className="text-[10px] font-mono font-bold text-[#3B4FBF]">
+                                  {t.batch_label}
+                                </span>
+                              )}
+                              {t.subject && (
+                                <span className="text-[10px] text-slate-600">· {t.subject}</span>
+                              )}
+                              {t.question_count && (
+                                <span className="text-[10px] font-mono text-slate-500">
+                                  · {t.question_count} Qs
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-bold text-[#010440] text-sm">{t.title}</div>
+                            {t.assigned_by_name && (
+                              <div className="text-[10px] text-slate-500">
+                                Assigned by: {t.assigned_by_name}
+                              </div>
+                            )}
+                          </div>
+                          <div className="text-right font-mono text-[10px] shrink-0">
+                            <div className="font-bold text-[#010440]">Due: {t.due_at_label}</div>
+                            {t.submitted_at_label && (
+                              <div className={t.is_late ? "text-amber-800 font-bold" : "text-[#495113] font-bold"}>
+                                Submitted: {t.submitted_at_label}
+                              </div>
+                            )}
+                            {t.late_by_label && (
+                              <div className="text-rose-700 font-bold">
+                                Delay: +{t.late_by_label}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {t.instructions && (
+                          <div className="text-[11px] text-slate-700 bg-[#F6F8FA] px-2.5 py-1.5 rounded-[4px] border border-slate-200/70">
+                            <strong className="text-[#010440]">Instructions:</strong> {t.instructions}
+                          </div>
+                        )}
+
+                        {(t.submission_note || t.submission_link) && (
+                          <div className="text-[11px] text-[#010440] bg-[#99A637]/10 px-2.5 py-1.5 rounded-[4px] border border-[#99A637]/30 flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              <strong>Your Submission:</strong> {t.submission_note || "Submitted"}
+                            </span>
+                            {t.submission_link && (
+                              <a
+                                href={t.submission_link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#3B4FBF] hover:underline"
+                              >
+                                View Submitted Link
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {(t.delay_penalty || t.correction_count > 0 || t.linked_notice) && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            {t.delay_penalty && (
+                              <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-900 font-bold font-mono">
+                                {t.delay_penalty.rule_code} (+{t.delay_penalty.total_points} pt · {t.delay_penalty.status})
+                              </span>
+                            )}
+                            {t.correction_count > 0 && (
+                              <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-800 font-bold">
+                                Corrections Logged: {t.correction_count}
+                                {t.correction_note ? ` — ${t.correction_note}` : ""}
+                              </span>
+                            )}
+                            {t.linked_notice && (
+                              <button
+                                type="button"
+                                onClick={() => setTab("notices")}
+                                className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] font-semibold hover:bg-[#3B4FBF] hover:text-white"
+                              >
+                                Notice: {t.linked_notice.reference_no || `#${t.linked_notice.id}`}
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {canTeacherSubmit && (
+                          <div className="pt-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isOpenSubmit) {
+                                  setPaperSubmitId(null);
+                                } else {
+                                  setPaperSubmitId(t.id);
+                                  setPaperSubNote(t.submission_note || "");
+                                  setPaperSubLink(t.submission_link || "");
+                                  setPaperSubCount(t.question_count ? String(t.question_count) : "");
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 text-xs font-bold btn-tactile ${
+                                t.status === "ASSIGNED"
+                                  ? t.effective_status === "OVERDUE"
+                                    ? "bg-amber-500 hover:bg-amber-600 text-white"
+                                    : "bg-[#99A637] hover:bg-[#88942e] text-[#010440]"
+                                  : "bg-[#F6F8FA] hover:bg-slate-200 text-[#010440] border border-slate-300"
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {isOpenSubmit
+                                ? "Close"
+                                : t.status === "ASSIGNED"
+                                  ? t.effective_status === "OVERDUE"
+                                    ? "Submit Late Question Paper"
+                                    : "Submit Question Paper"
+                                  : "Update Submission"}
+                            </button>
+                          </div>
+                        )}
+
+                        {isOpenSubmit && (
+                          <form
+                            onSubmit={(e) => void handleSubmitQuestionPaper(e, t)}
+                            className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2"
+                          >
+                            {t.effective_status === "OVERDUE" && (
+                              <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] font-semibold text-amber-950">
+                                Deadline passed by +{t.late_by_label} — submitting now marks this paper as LATE &amp; links it to PAPER_DELAY for Academic Head review.
+                              </div>
+                            )}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <label className="sm:col-span-2 block space-y-0.5">
+                                <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                                  Submission Remark / Syllabus Proof *
+                                </span>
+                                <input
+                                  type="text"
+                                  required
+                                  value={paperSubNote}
+                                  onChange={(e) => setPaperSubNote(e.target.value)}
+                                  placeholder="e.g. Submitted typed bilingual paper & answer key to Test Cell / HOD"
+                                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs"
+                                />
+                              </label>
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                                  Questions Prepared
+                                </span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={1000}
+                                  value={paperSubCount}
+                                  onChange={(e) => setPaperSubCount(e.target.value)}
+                                  placeholder="45"
+                                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-mono"
+                                />
+                              </label>
+                              <label className="sm:col-span-3 block space-y-0.5">
+                                <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                                  Document Link / Reference ID (Optional)
+                                </span>
+                                <input
+                                  type="text"
+                                  value={paperSubLink}
+                                  onChange={(e) => setPaperSubLink(e.target.value)}
+                                  placeholder="Google Drive / Docs link or Test Cell Receipt Ref"
+                                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs"
+                                />
+                              </label>
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPaperSubmitId(null)}
+                                className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs font-semibold text-slate-600"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={paperSubmitting}
+                                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-bold disabled:opacity-60"
+                              >
+                                {paperSubmitting ? "Submitting..." : "Confirm Paper Submission"}
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

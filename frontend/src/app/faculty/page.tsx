@@ -21,7 +21,8 @@ import { AppShell } from "@/components/AppShell";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
-import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
+import { NoticeStudioDrawer, type QuestionPaperNoticePrefill } from "@/components/NoticeStudioDrawer";
+import { QuestionPaperTaskDrawer } from "@/components/QuestionPaperTaskDrawer";
 import { SideDrawer } from "@/components/SideDrawer";
 import { SlotFormDrawer } from "@/components/SlotFormDrawer";
 import {
@@ -39,7 +40,9 @@ import type {
   BootstrapData,
   DprTaskItem,
   FacultySummary,
+  FullProfile,
   LeaveScopeType,
+  QuestionPaperSummary,
   TeacherDailyEodReport,
   TeacherNoticeItem,
 } from "@/lib/types";
@@ -47,6 +50,7 @@ import type {
 interface FacultyDprResponse {
   schedule_date: string;
   faculty: FacultySummary & { legacy_name_variants?: string[] };
+  profile?: FullProfile;
   daily_eod_report?: TeacherDailyEodReport | null;
   active_leave?: ActiveLeaveBanner | null;
   summary: {
@@ -85,6 +89,9 @@ export default function FacultyDprPage() {
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
   const [noticeDrawerOpen, setNoticeDrawerOpen] = useState(false);
+  const [noticePaperPrefill, setNoticePaperPrefill] = useState<QuestionPaperNoticePrefill | null>(null);
+  const [paperDrawerOpen, setPaperDrawerOpen] = useState(false);
+  const [paperSummaryOverride, setPaperSummaryOverride] = useState<QuestionPaperSummary | null>(null);
   const [noticesListOpen, setNoticesListOpen] = useState(false);
   const [noticesListTab, setNoticesListTab] = useState<"active" | "rejected">("active");
   const [facultyNotices, setFacultyNotices] = useState<TeacherNoticeItem[]>([]);
@@ -177,6 +184,7 @@ export default function FacultyDprPage() {
         `/faculty/${selectedFacultyId}/dpr?date=${encodeURIComponent(date)}`
       );
       setDpr(res.data);
+      setPaperSummaryOverride(null);
     } catch (err) {
       setDpr(null);
       setFormMsg(err instanceof Error ? err.message : "Failed to load DPR timeline.");
@@ -977,10 +985,45 @@ export default function FacultyDprPage() {
                         )}
                       </button>
                     )}
+                    {(userHasPermission(user, "faculty_dpr") ||
+                      userHasPermission(user, "ocs_scheduler") ||
+                      userHasPermission(user, "notices_dispatch")) && (
+                      <button
+                        type="button"
+                        onClick={() => setPaperDrawerOpen(true)}
+                        title="Assign & review standalone Question Paper preparation tasks (independent of timetable)"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
+                          (paperSummaryOverride?.overdue ??
+                            dpr.profile?.stats?.question_papers_overdue ??
+                            0) > 0
+                            ? "border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900"
+                            : "border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440]"
+                        }`}
+                      >
+                        <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        Question Papers (
+                        {paperSummaryOverride?.total ??
+                          dpr.profile?.stats?.question_papers_total ??
+                          0}
+                        )
+                        {(paperSummaryOverride?.overdue ??
+                          dpr.profile?.stats?.question_papers_overdue ??
+                          0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] leading-none font-mono">
+                            {paperSummaryOverride?.overdue ??
+                              dpr.profile?.stats?.question_papers_overdue}{" "}
+                            Overdue
+                          </span>
+                        )}
+                      </button>
+                    )}
                     {userHasPermission(user, "notices_dispatch") && (
                       <button
                         type="button"
-                        onClick={() => setNoticeDrawerOpen(true)}
+                        onClick={() => {
+                          setNoticePaperPrefill(null);
+                          setNoticeDrawerOpen(true);
+                        }}
                         title="Send editable formal notice, complaint, or saved PCP format directly from DPR"
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
                       >
@@ -1503,11 +1546,15 @@ export default function FacultyDprPage() {
 
               <NoticeStudioDrawer
                 open={noticeDrawerOpen}
-                onClose={() => setNoticeDrawerOpen(false)}
+                onClose={() => {
+                  setNoticeDrawerOpen(false);
+                  setNoticePaperPrefill(null);
+                }}
                 meta={meta}
                 user={user}
                 defaultDate={date}
                 presetFacultyId={dpr.faculty.id}
+                paperPrefill={noticePaperPrefill}
                 dprTasks={dpr.tasks}
                 onIssued={(msg) => {
                   setFormMsg(msg);
@@ -1515,6 +1562,23 @@ export default function FacultyDprPage() {
                     void loadFacultyNotices(dpr.faculty.id);
                   }
                 }}
+              />
+
+              <QuestionPaperTaskDrawer
+                open={paperDrawerOpen}
+                onClose={() => setPaperDrawerOpen(false)}
+                facultyId={dpr.faculty.id}
+                facultyCode={dpr.faculty.faculty_code}
+                facultyName={dpr.faculty.name}
+                homeCampusId={dpr.faculty.home_campus_id}
+                defaultSubject={dpr.faculty.subject}
+                canIssueNotice={userHasPermission(user, "notices_dispatch")}
+                onOpenNoticeStudio={(prefill) => {
+                  setPaperDrawerOpen(false);
+                  setNoticePaperPrefill(prefill);
+                  setNoticeDrawerOpen(true);
+                }}
+                onSummaryChanged={(s) => setPaperSummaryOverride(s)}
               />
 
               {canViewNotices && (
