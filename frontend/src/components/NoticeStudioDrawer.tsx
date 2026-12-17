@@ -886,7 +886,7 @@ function NoticeStudioDrawerBody({
                   type="text"
                   value={referenceNo}
                   onChange={(e) => setReferenceNo(e.target.value)}
-                  placeholder="No./AHO/124/2026-27"
+                  placeholder={`No./AHO-${tokenMap["{{campus_code}}"]}/101/`}
                   className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
                 />
               </label>
@@ -1295,7 +1295,7 @@ function NoticeStudioDrawerBody({
 
             <div className="p-3.5 space-y-2.5 text-xs text-[#010440] max-h-[68vh] overflow-y-auto ocs-scroll">
               <div className="flex items-center justify-between text-[11px] font-mono border-b border-[#3B4FBF]/40 pb-1.5">
-                <span>Ref: {referenceNo.trim() || "No./AHO/Auto"}</span>
+                <span>Ref: {referenceNo.trim() || `No./AHO-${tokenMap["{{campus_code}}"]}/Auto`}</span>
                 <span>Date: {resolveClientNoticeTokens("{{notice_date_slash}}", tokenMap)}</span>
               </div>
 

@@ -151,22 +151,31 @@ final class NoticeTemplateService
         ]);
     }
 
-    public function generateReferenceNo(string $prefix = 'No./AHO/', ?string $noticeDate = null): string
-    {
-        $cleanPrefix = trim($prefix) !== '' ? rtrim(trim($prefix), '/').'/' : 'No./AHO/';
-        $dt = $noticeDate !== null && Carbon::canBeCreatedFromFormat($noticeDate, 'Y-m-d')
-            ? Carbon::createFromFormat('Y-m-d', $noticeDate, 'Asia/Kolkata')
-            : now('Asia/Kolkata');
+    public function generateReferenceNo(
+        string $prefix = 'No./AHO/',
+        ?string $noticeDate = null,
+        ?int $campusId = null,
+        ?string $campusCode = null,
+    ): string {
+        $resolvedCode = strtoupper(trim((string) $campusCode));
+        if ($resolvedCode === '' && $campusId !== null) {
+            $resolvedCode = strtoupper(trim((string) (Campus::query()->whereKey($campusId)->value('code') ?? '')));
+        }
 
-        $year = (int) $dt->format('Y');
-        $month = (int) $dt->format('n');
-        $ay = $month >= 4
-            ? sprintf('%d-%02d', $year, ($year + 1) % 100)
-            : sprintf('%d-%02d', $year - 1, $year % 100);
+        $baseStem = rtrim(trim($prefix) !== '' ? trim($prefix) : 'No./AHO/', '/');
+        if ($resolvedCode !== '' && ! str_ends_with(strtoupper($baseStem), "-{$resolvedCode}")) {
+            $cleanPrefix = rtrim($baseStem, '.')."-{$resolvedCode}/";
+        } else {
+            $cleanPrefix = "{$baseStem}/";
+        }
 
-        $seq = 100 + TeacherNotice::query()->count() + 1;
+        $existingCount = $campusId !== null
+            ? TeacherNotice::query()->visibleInWing($campusId)->count()
+            : TeacherNotice::query()->count();
 
-        return "{$cleanPrefix}{$seq}/{$ay}";
+        $seq = 100 + $existingCount + 1;
+
+        return "{$cleanPrefix}{$seq}/";
     }
 
     /**

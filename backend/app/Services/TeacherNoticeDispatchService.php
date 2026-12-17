@@ -265,7 +265,12 @@ final class TeacherNoticeDispatchService
         }
         $resolvedRef = $referenceNo !== null && trim($referenceNo) !== ''
             ? mb_substr(trim($this->templateService->resolveTextTokens($referenceNo, $tokens, false)), 0, 64)
-            : $this->templateService->generateReferenceNo($templatePrefix, $noticeDate);
+            : $this->templateService->generateReferenceNo(
+                $templatePrefix,
+                $noticeDate,
+                $resolvedCampus?->id,
+                $resolvedCampus?->code,
+            );
 
         $notice = new TeacherNotice([
             'faculty_id' => $faculty->id,

@@ -479,8 +479,23 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             'body_html' => '<p>Timeline check.</p>',
         ])->assertCreated();
         $notice3Id = (int) $issue3->json('data.id');
+        $this->assertSame('No./AHO-PARC/101/', $issue1->json('data.reference_no'));
+        $this->assertSame('No./AHO-PARC/102/', $issue2->json('data.reference_no'));
+        $this->assertSame('No./AHO-PARC/103/', $issue3->json('data.reference_no'));
         $this->assertSame('CONFIRMED_NO_OBJECTION', $issue3->json('data.final_validity_status'));
         $this->assertTrue((bool) $issue3->json('data.is_deadline_expired'));
+
+        // PIRC wing starts its own independent sequence No./AHO-PIRC/101/ without year suffix
+        Sanctum::actingAs($this->wingAdminPirc);
+        $pircIssue = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facPirc->id,
+            'notice_date' => $today,
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'PIRC Wing Reference Number Test',
+            'body_html' => '<p>PIRC independent ref check.</p>',
+        ])->assertCreated();
+        $this->assertSame('No./AHO-PIRC/101/', $pircIssue->json('data.reference_no'));
 
         Sanctum::actingAs($this->teacherUser1);
         $this->postJson("/api/v1/teacher/notices/{$notice3Id}/reply", [
