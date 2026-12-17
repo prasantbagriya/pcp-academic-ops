@@ -667,6 +667,9 @@ final class AdminUserController extends Controller
                 if (array_key_exists('designation', $validated)) {
                     $facUpdates['designation'] = $targetUser->designation;
                 }
+                if (array_key_exists('campus_id', $validated)) {
+                    $facUpdates['home_campus_id'] = $targetUser->campus_id;
+                }
                 if ($facUpdates !== []) {
                     $linkedFaculty->update($facUpdates);
                 }

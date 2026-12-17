@@ -494,6 +494,16 @@ export default function FacultyDprPage() {
     const h12 = h % 12 === 0 ? 12 : h % 12;
     return `${String(h12).padStart(2, "0")}:00 ${ampm}`;
   };
+  const dprHomeCampusCode =
+    dpr?.faculty.home_campus_code ||
+    (dpr?.faculty as { home_campus?: { code?: string | null } } | undefined)?.home_campus?.code ||
+    meta?.faculty.find((f) => f.id === dpr?.faculty.id)?.home_campus_code ||
+    (dpr?.faculty.home_campus_id
+      ? (meta?.shareable_campuses || meta?.campuses || []).find(
+          (c) => c.id === dpr.faculty.home_campus_id
+        )?.code
+      : null) ||
+    null;
 
   return (
     <AppShell
@@ -679,7 +689,7 @@ export default function FacultyDprPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs text-slate-500">
                       <span>
-                        Home Campus: <strong>{dpr.faculty.home_campus_code || "N/A"}</strong> ·
+                        Home Campus: <strong>{dprHomeCampusCode || "N/A"}</strong> ·
                         Norm:{" "}
                         <strong className="tabular-nums">
                           {formatDurationMinutes(dpr.faculty.min_daily_duty_minutes)}
@@ -706,7 +716,7 @@ export default function FacultyDprPage() {
                                     (c) => c.id === cid
                                   )?.code || `#${cid}`
                               )
-                              .join(", ") || dpr.faculty.home_campus_code || "Scoped"}`}
+                              .join(", ") || dprHomeCampusCode || "Scoped"}`}
                       </span>
                       <InfoHint
                         label="Explain Wing-Scoped vs Global"
@@ -718,11 +728,11 @@ export default function FacultyDprPage() {
                         if (
                           !isSuper &&
                           matched?.visibility_mode === "WING_SCOPED" &&
-                          dpr.faculty.home_campus_code
+                          dprHomeCampusCode
                         ) {
                           return (
                             <span className="text-[11px] text-amber-800 font-medium">
-                              · Shared by Primary Branch ({dpr.faculty.home_campus_code})
+                              · Shared by Primary Branch ({dprHomeCampusCode})
                             </span>
                           );
                         }
@@ -741,7 +751,7 @@ export default function FacultyDprPage() {
                                 <span className="font-bold text-[#010440]">
                                   {isSuper
                                     ? "Teacher Wing Scope"
-                                    : `Primary Branch Sharing (${dpr.faculty.home_campus_code || "Home Wing"})`}
+                                    : `Primary Branch Sharing (${dprHomeCampusCode || "Home Wing"})`}
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                   {(["GLOBAL", "WING_SCOPED"] as const)

@@ -213,6 +213,7 @@ final class QuestionPaperTaskWorkflowTest extends TestCase
         Sanctum::actingAs($this->ahParc);
         $this->getJson("/api/v1/faculty/{$this->facParc->id}/dpr?date=2026-12-18")
             ->assertOk()
+            ->assertJsonPath('data.faculty.home_campus_code', 'PARC')
             ->assertJsonPath('data.question_paper_daily_notes.0.id', $paper2Id)
             ->assertJsonPath('data.question_paper_daily_notes.0.effective_status', 'OVERDUE');
 
