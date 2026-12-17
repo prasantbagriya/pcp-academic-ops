@@ -202,7 +202,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/broadcasts/{broadcast}/cancel', [PushBroadcastController::class, 'cancel']);
         });
         Route::get('/notices/{notice}/pdf', [ResolutionAndNoticeController::class, 'downloadFormalNoticePdf'])
-            ->middleware('perm:notices_self,notices_dispatch,teacher_portal,resolutions_approval,reports_self,reports_all_faculty');
+            ->middleware('perm:notices_self,notices_dispatch,teacher_portal,resolutions_approval,reports_self,reports_all_faculty,ca_payroll_approval');
 
         // Super Admin User, Role, Module Permission & Operational Policy Settings
         Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {

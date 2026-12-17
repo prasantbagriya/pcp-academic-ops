@@ -21,6 +21,7 @@ import {
   downloadCaSummaryCsv,
   downloadCaSummaryPdf,
   downloadClNoticePdf,
+  downloadFormalNoticePdf,
 } from "@/lib/api";
 import type { CaMonthlyLedgerRow, CaMonthlyOverview, Campus } from "@/lib/types";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
@@ -485,12 +486,14 @@ export default function CaAccountsPortalPage() {
 
         {/* Main Statement Table */}
         <div className="card-clean rounded-md bg-white overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
-            <span>Teacher Monthly CL Deduction Statements — {billingMonth} ({filteredRows.length})</span>
-            <span className="text-[10px] text-[#CCD3D9]">Click any row to inspect exact fault reasons</span>
+          <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Teacher Monthly CL Deduction Statements — {billingMonth} ({filteredRows.length} faculty · {s?.total_notices ?? 0} official notices)
+            </span>
+            <span className="text-[10px] text-[#CCD3D9]">Click any row to inspect official notice PDFs &amp; exact fault reasons</span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
-            <table className="w-full min-w-[820px] text-xs text-left tabular-nums">
+            <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
               <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
                 <tr>
                   <th className="px-3 py-2">Faculty</th>
@@ -499,6 +502,7 @@ export default function CaAccountsPortalPage() {
                   <th className="px-3 py-2">Gross</th>
                   <th className="px-3 py-2">CL Deducted</th>
                   <th className="px-3 py-2">Next Carry</th>
+                  <th className="px-3 py-2">Notices</th>
                   <th className="px-3 py-2">Reasons Summary</th>
                   <th className="px-3 py-2">CA Status</th>
                   <th className="px-3 py-2 text-right">Actions</th>
@@ -507,7 +511,7 @@ export default function CaAccountsPortalPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-3 py-10 text-center text-slate-500">
+                    <td colSpan={10} className="px-3 py-10 text-center text-slate-500">
                       No monthly statements generated for {billingMonth} yet.
                     </td>
                   </tr>
@@ -547,6 +551,16 @@ export default function CaAccountsPortalPage() {
                           </td>
                           <td className="px-3 py-2 font-mono whitespace-nowrap">
                             {r.closing_carry_forward_points} pts
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {(r.notices_count ?? r.notices?.length ?? 0) > 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] text-[10px] font-bold font-mono">
+                                <FileText className="w-3 h-3 text-[#3B4FBF]" />
+                                {r.notices_count ?? r.notices?.length ?? 0}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">—</span>
+                            )}
                           </td>
                           <td className="px-3 py-2 max-w-[240px]">
                             <div className="cell-2line text-[11px] text-slate-700">
@@ -624,7 +638,7 @@ export default function CaAccountsPortalPage() {
                         </tr>
                         {isOpen && (
                           <tr className="bg-[#F6F8FA]/80">
-                            <td colSpan={9} className="px-4 py-3 space-y-2">
+                            <td colSpan={10} className="px-4 py-3 space-y-2.5">
                               {(r.custom_ah_note || r.ca_remarks) && (
                                 <div className="p-2.5 rounded-[4px] bg-white border border-slate-200 text-[11px] space-y-1">
                                   {r.custom_ah_note && (
@@ -641,6 +655,79 @@ export default function CaAccountsPortalPage() {
                                   )}
                                 </div>
                               )}
+
+                              {/* Official Notices Issued for this Teacher */}
+                              <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px] bg-white">
+                                <div className="px-3 py-1.5 bg-[#EEF2FF] border-b border-slate-200 text-[11px] font-bold text-[#010440] flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                                    Official Notices Issued — {r.billing_month} ({r.notices?.length ?? 0})
+                                  </span>
+                                  <span className="text-[10px] font-normal text-slate-600">
+                                    Approved/active notices only (rejected notices excluded)
+                                  </span>
+                                </div>
+                                {!r.notices || r.notices.length === 0 ? (
+                                  <div className="px-3 py-3 text-[11px] text-slate-500">
+                                    No active official notice letters recorded for {r.faculty_code} in {r.billing_month}.
+                                  </div>
+                                ) : (
+                                  <table className="w-full min-w-[600px] text-[11px] text-left tabular-nums">
+                                    <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 font-semibold">
+                                      <tr>
+                                        <th className="px-2.5 py-1.5">Ref. No.</th>
+                                        <th className="px-2.5 py-1.5">Date</th>
+                                        <th className="px-2.5 py-1.5">Notice Title</th>
+                                        <th className="px-2.5 py-1.5">Status</th>
+                                        <th className="px-2.5 py-1.5">Points</th>
+                                        <th className="px-2.5 py-1.5 text-right">PDF</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                      {r.notices.map((nt) => (
+                                        <tr key={nt.id}>
+                                          <td className="px-2.5 py-1.5 font-mono font-semibold text-[#010440] whitespace-nowrap">
+                                            {nt.reference_no || `#${nt.id}`}
+                                          </td>
+                                          <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                            {nt.notice_date || "—"}
+                                          </td>
+                                          <td className="px-2.5 py-1.5">
+                                            <div className="font-semibold text-[#010440]">{nt.title}</div>
+                                            <div className="text-[10px] text-slate-500">
+                                              {nt.campus_code || r.campus_code} · {nt.custom_type_label || nt.category}
+                                            </div>
+                                          </td>
+                                          <td className="px-2.5 py-1.5 text-[10px] font-semibold text-[#010440]">
+                                            {nt.final_validity_label}
+                                          </td>
+                                          <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
+                                            {nt.fault_total_points > 0 ? `+${nt.fault_total_points} pt` : "—"}
+                                          </td>
+                                          <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                void runDownload(() =>
+                                                  downloadFormalNoticePdf(
+                                                    nt.id,
+                                                    nt.reference_no || r.faculty_code || String(nt.id)
+                                                  )
+                                                )
+                                              }
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[10px] font-semibold btn-tactile"
+                                            >
+                                              <Download className="w-3 h-3" />
+                                              Notice PDF
+                                            </button>
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                )}
+                              </div>
+
                               <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px] bg-white">
                                 <table className="w-full min-w-[600px] text-[11px] text-left tabular-nums">
                                   <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 font-semibold">
@@ -672,6 +759,25 @@ export default function CaAccountsPortalPage() {
                                           </td>
                                           <td className="px-2.5 py-1.5">
                                             {en.reason || "—"}
+                                            {en.teacher_notice_id && en.notice_reference_no && (
+                                              <div className="mt-0.5">
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    void runDownload(() =>
+                                                      downloadFormalNoticePdf(
+                                                        en.teacher_notice_id!,
+                                                        en.notice_reference_no || r.faculty_code || String(en.teacher_notice_id)
+                                                      )
+                                                    )
+                                                  }
+                                                  className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-[#3B4FBF] hover:underline"
+                                                >
+                                                  <FileText className="w-2.5 h-2.5" />
+                                                  {en.notice_reference_no} (PDF)
+                                                </button>
+                                              </div>
+                                            )}
                                             {en.waived_reason && (
                                               <div className="text-[10px] text-emerald-700">
                                                 Waived: {en.waived_reason}

@@ -884,6 +884,21 @@ final class PenaltyLedgerService
         $totalCl = round((float) array_sum(array_column($generated, 'cl_deducted')), 2);
         $totalCarry = (int) array_sum(array_column($generated, 'closing_carry_forward_points'));
 
+        $facIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $r): int => (int) ($r['faculty_id'] ?? 0),
+            $generated,
+        ))));
+        $monthStart = "{$billingMonth}-01";
+        $monthEnd = Carbon::createFromFormat('Y-m-d', $monthStart, 'Asia/Kolkata')->endOfMonth()->toDateString();
+        $noticesCount = ($facIds !== [] && Schema::hasTable('teacher_notices'))
+            ? TeacherNotice::query()
+                ->whereIn('faculty_id', $facIds)
+                ->activeForProfileAndReports()
+                ->whereDate('notice_date', '>=', $monthStart)
+                ->whereDate('notice_date', '<=', $monthEnd)
+                ->count()
+            : 0;
+
         if ($dispatchedCount > 0 && $caUsers->isNotEmpty()) {
             foreach ($caUsers as $caUser) {
                 $this->notificationService->notifyChange(
@@ -892,11 +907,12 @@ final class PenaltyLedgerService
                     scheduleDate: now('Asia/Kolkata')->toDateString(),
                     eventType: 'CA_MONTHLY_LEDGER_READY',
                     eventLabel: 'Monthly CA Review',
-                    title: "CA Review Ready: {$billingMonth} ({$dispatchedCount} faculty · {$totalCl} CL)",
-                    reason: $customAhNote ? trim($customAhNote) : "Monthly teacher CL deduction & carry-forward statement for {$billingMonth} is ready for verification & approval.",
+                    title: "CA Review Ready: {$billingMonth} ({$dispatchedCount} faculty · {$totalCl} CL · {$noticesCount} notices)",
+                    reason: $customAhNote ? trim($customAhNote) : "Monthly teacher CL deduction, carry-forward statement & {$noticesCount} official notice(s) for {$billingMonth} are ready for verification & approval.",
                     changes: [
                         ['field' => 'Billing Month', 'old' => '—', 'new' => $billingMonth],
                         ['field' => 'Statements Sent', 'old' => '0', 'new' => (string) $dispatchedCount],
+                        ['field' => 'Official Notices', 'old' => '0', 'new' => (string) $noticesCount],
                         ['field' => 'Total CL Deducted', 'old' => '0', 'new' => "{$totalCl} CL"],
                     ],
                     actor: $actor,
@@ -909,6 +925,7 @@ final class PenaltyLedgerService
             'billing_month' => $billingMonth,
             'ledgers_count' => count($generated),
             'dispatched_count' => $dispatchedCount,
+            'notices_count' => $noticesCount,
             'ca_users_notified' => $dispatchedCount > 0 ? $caUsers->count() : 0,
             'total_cl_deducted' => $totalCl,
             'total_carry_forward_points' => $totalCarry,
@@ -932,6 +949,7 @@ final class PenaltyLedgerService
                 'billing_month' => $billingMonth,
                 'summary' => [
                     'total_faculty' => 0,
+                    'total_notices' => 0,
                     'total_opening_carry' => 0,
                     'total_month_fault_points' => 0,
                     'total_gross_points' => 0,
@@ -970,13 +988,50 @@ final class PenaltyLedgerService
 
         $allMonthLedgers = $ledgersQuery->get();
 
+        $hasNoticeCol = Schema::hasTable('faculty_penalty_entries') && Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
         $facIds = $allMonthLedgers->pluck('faculty_id')->filter()->unique()->values()->all();
         $entriesByFac = $facIds !== [] && Schema::hasTable('faculty_penalty_entries')
             ? FacultyPenaltyEntry::query()
+                ->when($hasNoticeCol, fn ($q) => $q->with('notice:id,reference_no'))
                 ->whereIn('faculty_id', $facIds)
                 ->where('billing_month', $billingMonth)
                 ->orderBy('entry_date')
                 ->orderBy('id')
+                ->get()
+                ->groupBy('faculty_id')
+            : collect();
+
+        $linkedNoticeIds = [];
+        if ($hasNoticeCol) {
+            foreach ($entriesByFac as $grp) {
+                foreach ($grp as $fe) {
+                    if ($fe->teacher_notice_id !== null) {
+                        $linkedNoticeIds[] = (int) $fe->teacher_notice_id;
+                    }
+                }
+            }
+            $linkedNoticeIds = array_values(array_unique($linkedNoticeIds));
+        }
+
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $monthStart = "{$billingMonth}-01";
+        $monthEnd = Carbon::createFromFormat('Y-m-d', $monthStart, 'Asia/Kolkata')->endOfMonth()->toDateString();
+        $noticesByFac = ($facIds !== [] && Schema::hasTable('teacher_notices'))
+            ? TeacherNotice::query()
+                ->with(['campus:id,code', 'penaltyRule:id,code,name'])
+                ->whereIn('faculty_id', $facIds)
+                ->activeForProfileAndReports()
+                ->where(function ($q) use ($monthStart, $monthEnd, $linkedNoticeIds): void {
+                    $q->where(function ($dq) use ($monthStart, $monthEnd): void {
+                        $dq->whereDate('notice_date', '>=', $monthStart)
+                            ->whereDate('notice_date', '<=', $monthEnd);
+                    });
+                    if ($linkedNoticeIds !== []) {
+                        $q->orWhereIn('id', $linkedNoticeIds);
+                    }
+                })
+                ->orderByDesc('notice_date')
+                ->orderByDesc('id')
                 ->get()
                 ->groupBy('faculty_id')
             : collect();
@@ -989,6 +1044,7 @@ final class PenaltyLedgerService
             }
 
             $fEntries = $entriesByFac->get($ledger->faculty_id, collect());
+            $fNotices = $noticesByFac->get($ledger->faculty_id, collect());
             $activeEntries = $fEntries->where('status', 'ACTIVE')->values();
             $reasonSummary = $activeEntries
                 ->groupBy('rule_name')
@@ -1016,6 +1072,7 @@ final class PenaltyLedgerService
                 'reasons_summary' => $reasonSummary !== '' ? $reasonSummary : ($ledger->opening_carry_forward_points > 0 ? 'Previous month carry-forward' : '—'),
                 'entries_count' => $fEntries->count(),
                 'active_entries_count' => $activeEntries->count(),
+                'notices_count' => $fNotices->count(),
                 'ca_status' => $status,
                 'sent_to_ca_at' => $hasCaCols ? $ledger->sent_to_ca_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($ledger->sent_to_ca_at ? ' IST' : '') : null,
                 'sent_to_ca_by_name' => $hasCaCols ? $ledger->sentToCaBy?->name : null,
@@ -1036,7 +1093,29 @@ final class PenaltyLedgerService
                     'status' => $e->status,
                     'reason' => $e->reason,
                     'waived_reason' => $e->waived_reason,
+                    'teacher_notice_id' => $hasNoticeCol ? $e->teacher_notice_id : null,
+                    'notice_reference_no' => $hasNoticeCol ? $e->notice?->reference_no : null,
                 ])->values()->all(),
+                'notices' => $fNotices->map(static function (TeacherNotice $n) use ($todayIst): array {
+                    $meta = $n->timelineSummary($todayIst);
+
+                    return [
+                        'id' => $n->id,
+                        'reference_no' => $n->reference_no,
+                        'notice_date' => $n->notice_date?->toDateString(),
+                        'title' => $n->title,
+                        'category' => $n->category,
+                        'custom_type_label' => $n->custom_type_label,
+                        'severity' => $n->severity,
+                        'campus_code' => $n->campus?->code,
+                        'reply_status' => $n->reply_status ?: 'NONE',
+                        'final_validity_status' => $meta['final_validity_status'],
+                        'final_validity_label' => $meta['final_validity_label'],
+                        'fault_rule_code' => $n->penaltyRule?->code,
+                        'fault_rule_name' => $n->penaltyRule?->name,
+                        'fault_total_points' => (int) ($n->fault_total_points ?? 0),
+                    ];
+                })->values()->all(),
             ];
         }
 
@@ -1056,6 +1135,7 @@ final class PenaltyLedgerService
             'billing_month' => $billingMonth,
             'summary' => [
                 'total_faculty' => count($rows),
+                'total_notices' => (int) array_sum(array_column($rows, 'notices_count')),
                 'total_opening_carry' => (int) array_sum(array_column($rows, 'opening_carry_forward_points')),
                 'total_month_fault_points' => (int) array_sum(array_column($rows, 'month_fault_points')),
                 'total_gross_points' => (int) array_sum(array_column($rows, 'gross_points')),

@@ -1056,12 +1056,22 @@ final class ResolutionAndNoticeController extends Controller
     {
         $user = $request->user()->loadMissing(['faculty']);
         $canReviewOrDispatch = $user->hasPermission('notices_dispatch', 'resolutions_approval');
+        $canCaView = $user->hasPermission('ca_payroll_approval');
 
-        if (! $canReviewOrDispatch) {
+        if (! $canReviewOrDispatch && ! $canCaView) {
             if ($user->faculty === null || (int) $user->faculty->id !== (int) $notice->faculty_id) {
                 abort(403, 'Forbidden: You can download only your own official notices.');
             }
         } else {
+            if (! $canReviewOrDispatch && $canCaView) {
+                $isActiveForCa = TeacherNotice::query()
+                    ->whereKey($notice->id)
+                    ->activeForProfileAndReports()
+                    ->exists();
+                if (! $isActiveForCa) {
+                    abort(403, 'Forbidden: Rejected notices are excluded from CA / Accounts records.');
+                }
+            }
             $wingCampusId = $user->wingRestrictedCampusId();
             if ($wingCampusId !== null && ! TeacherNotice::query()->whereKey($notice->id)->visibleInWing($wingCampusId)->exists()) {
                 abort(403, 'Forbidden: Wing Admin cannot download notices outside their assigned wing.');

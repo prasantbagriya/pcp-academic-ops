@@ -708,5 +708,48 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             ->assertJsonPath('active_count', 2)
             ->assertJsonPath('rejected_count', 1);
         $this->assertCount(3, $scopedRes->json('data'));
+
+        // Send monthly ledger & active notices together to CA
+        $caUser = User::query()->create([
+            'name' => 'CA Accounts Reviewer',
+            'email' => 'ca.notices@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $caUser->role = UserRole::CA_ACCOUNTS;
+        $caUser->permissions = ['ca_payroll_approval'];
+        $caUser->is_active = true;
+        $caUser->save();
+
+        $sendRes = $this->postJson('/api/v1/governance/penalties/send-to-ca', [
+            'billing_month' => $month,
+            'dispatch_notices' => false,
+        ])->assertOk();
+        $this->assertSame(2, (int) $sendRes->json('data.dispatched_count'));
+        $this->assertSame(3, (int) $sendRes->json('data.notices_count'));
+
+        // CA sees ALL 3 active/approved notices together (2 for facParc1 + 1 for facParc2; rejected excluded)
+        Sanctum::actingAs($caUser);
+        $caRes = $this->getJson("/api/v1/ca/ledgers?billing_month={$month}")
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_notices', 3);
+        $rowsByFac = collect($caRes->json('data.rows'))->keyBy('faculty_id');
+        $fac1Row = $rowsByFac->get($this->facParc1->id);
+        $fac2Row = $rowsByFac->get($this->facParc2->id);
+        $this->assertNotNull($fac1Row);
+        $this->assertNotNull($fac2Row);
+        $this->assertSame(2, (int) $fac1Row['notices_count']);
+        $this->assertSame(1, (int) $fac2Row['notices_count']);
+        $this->assertSame(0.5, (float) $fac2Row['cl_deducted']);
+        $this->assertSame(1, (int) $fac2Row['closing_carry_forward_points']);
+        $caNoticeIds = collect($fac1Row['notices'])->pluck('id')->all();
+        $this->assertContains($uniformNoticeId, $caNoticeIds);
+        $this->assertNotContains($paperNoticeId, $caNoticeIds);
+
+        // CA can download active official notice PDF, blocked (403) from rejected notice PDF
+        $this->get("/api/v1/notices/{$uniformNoticeId}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->get("/api/v1/notices/{$paperNoticeId}/pdf")
+            ->assertStatus(403);
     }
 }

@@ -1549,6 +1549,25 @@ export interface CaLedgerFaultEntry {
   status: string;
   reason: string | null;
   waived_reason: string | null;
+  teacher_notice_id?: number | null;
+  notice_reference_no?: string | null;
+}
+
+export interface CaLedgerNotice {
+  id: number;
+  reference_no: string | null;
+  notice_date: string | null;
+  title: string;
+  category: string;
+  custom_type_label: string | null;
+  severity: string;
+  campus_code: string | null;
+  reply_status: string;
+  final_validity_status: string;
+  final_validity_label: string;
+  fault_rule_code: string | null;
+  fault_rule_name: string | null;
+  fault_total_points: number;
 }
 
 export interface CaMonthlyLedgerRow {
@@ -1571,6 +1590,7 @@ export interface CaMonthlyLedgerRow {
   reasons_summary: string;
   entries_count: number;
   active_entries_count: number;
+  notices_count?: number;
   ca_status: "DRAFT" | "SENT_TO_CA" | "APPROVED" | "RETURNED";
   sent_to_ca_at: string | null;
   sent_to_ca_by_name: string | null;
@@ -1580,12 +1600,14 @@ export interface CaMonthlyLedgerRow {
   custom_ah_note: string | null;
   notice_sent_at: string | null;
   entries: CaLedgerFaultEntry[];
+  notices?: CaLedgerNotice[];
 }
 
 export interface CaMonthlyOverview {
   billing_month: string;
   summary: {
     total_faculty: number;
+    total_notices?: number;
     total_opening_carry: number;
     total_month_fault_points: number;
     total_gross_points: number;

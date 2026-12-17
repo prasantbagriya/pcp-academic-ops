@@ -332,7 +332,7 @@ final class GovernanceController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Sent {$result['dispatched_count']} CL deduction statement(s) for {$result['billing_month']} to CA / Accounts ({$result['ca_users_notified']} CA user(s) notified).",
+            'message' => "Sent {$result['dispatched_count']} CL deduction statement(s) & {$result['notices_count']} official notice(s) for {$result['billing_month']} to CA / Accounts ({$result['ca_users_notified']} CA user(s) notified).",
             'data' => $result,
         ]);
     }
