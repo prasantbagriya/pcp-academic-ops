@@ -11,12 +11,10 @@ import {
   Plus,
   Search,
   Send,
-  ShieldAlert,
   Trash2,
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { FaultPointDrawer } from "@/components/FaultPointDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
@@ -73,7 +71,6 @@ export default function FacultyDprPage() {
   const [busy, setBusy] = useState(false);
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
-  const [faultDrawerOpen, setFaultDrawerOpen] = useState(false);
   const [noticeDrawerOpen, setNoticeDrawerOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
@@ -709,15 +706,6 @@ export default function FacultyDprPage() {
                         <CalendarOff className="w-3.5 h-3.5" />
                         {leaveModalOpen ? "Close Leave Form" : "Mark On Leave"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setFaultDrawerOpen(true)}
-                        title="Submit a discipline or fault point directly from Faculty DPR"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900 text-xs font-bold whitespace-nowrap btn-tactile"
-                      >
-                        <ShieldAlert className="w-3.5 h-3.5" />
-                        Fault Point
-                      </button>
                       {userHasPermission(user, "notices_dispatch") && (
                         <button
                           type="button"
@@ -1197,17 +1185,6 @@ export default function FacultyDprPage() {
                   setFormMsg(msg);
                   await loadDpr();
                 }}
-              />
-
-              <FaultPointDrawer
-                open={faultDrawerOpen}
-                onClose={() => setFaultDrawerOpen(false)}
-                facultyId={dpr.faculty.id}
-                facultyCode={dpr.faculty.faculty_code}
-                facultyName={dpr.faculty.name}
-                defaultDate={date}
-                isAcademicHead={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
-                onSaved={(msg) => setFormMsg(msg)}
               />
 
               <NoticeStudioDrawer
