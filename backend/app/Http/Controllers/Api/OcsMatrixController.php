@@ -26,7 +26,6 @@ use App\Models\TaskTypeOption;
 use App\Models\User;
 use App\Models\WingTimeSlot;
 use App\Services\ClashDetectionService;
-use App\Services\DualNotificationService;
 use App\Services\LeaveAndCoverageService;
 use App\Services\OcsToDprSyncService;
 use App\Services\RoomBreakSlotService;
@@ -55,7 +54,6 @@ final class OcsMatrixController extends Controller
         private readonly ClashDetectionService $clashService,
         private readonly OcsToDprSyncService $syncService,
         private readonly SchedulePublicationService $publicationService,
-        private readonly DualNotificationService $notificationService,
         private readonly ScheduleTextSetService $textSetService,
         private readonly LeaveAndCoverageService $leaveService,
         private readonly RoomBreakSlotService $roomBreakService,
@@ -845,35 +843,9 @@ final class OcsMatrixController extends Controller
             'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
         ]);
 
-        $locationLabel = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
-        $timeRange = substr((string) $slot->start_time, 0, 5).'–'.substr((string) $slot->end_time, 0, 5);
-        $taskTypeLabel = TaskTypeOption::labelFor($taskType);
-        $createChanges = [
-            ['field' => 'Time', 'old' => '—', 'new' => $timeRange],
-            ['field' => 'Room / Location', 'old' => '—', 'new' => $locationLabel],
-            ['field' => 'Batch & Subject', 'old' => '—', 'new' => trim(($slot->batch_display ?: '—').' · '.($slot->subject ?: $taskTypeLabel))],
-            ['field' => 'Task Type', 'old' => '—', 'new' => $taskTypeLabel],
-        ];
-        if ($allowClash && $clash['has_clash']) {
-            $createChanges[] = ['field' => 'Clash Override', 'old' => 'None', 'new' => 'Allowed by Academic Head'];
-        }
-
-        if ($slot->schedule_date->toDateString() <= now('Asia/Kolkata')->toDateString()) {
-            $this->notificationService->notifyChange(
-                faculty: $freshSlot?->faculty,
-                targetUser: $freshSlot?->faculty?->user,
-                scheduleDate: $slot->schedule_date->toDateString(),
-                eventType: 'SLOT_CREATED',
-                eventLabel: 'Slot Added',
-                title: "New OCS Slot Added ({$slot->schedule_date->toDateString()})",
-                reason: $allowClash && $clash['has_clash']
-                    ? 'New OCS timetable slot added with clash override'
-                    : 'New OCS timetable slot added to your schedule',
-                changes: $createChanges,
-                actor: $request->user(),
-                targetUrl: '/teacher?date='.$slot->schedule_date->toDateString(),
-            );
-        }
+        // Individual slot creation never auto-notifies teachers. Alerts fire either
+        // together on scheduled Publish (Settings daily_publish_time) or manually
+        // from the teacher's profile/DPR page via POST /faculty/{faculty}/notify-schedule.
 
         return response()->json([
             'success' => true,
@@ -1129,38 +1101,8 @@ final class OcsMatrixController extends Controller
             'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
         ]);
 
-        $targetDate = $freshSlot?->schedule_date->toDateString() ?? $data['schedule_date'];
-        if ($targetDate <= now('Asia/Kolkata')->toDateString()) {
-            if ($oldFaculty !== null && $oldFaculty->id !== $newFaculty?->id) {
-                $this->notificationService->notifyChange(
-                    faculty: $oldFaculty,
-                    targetUser: $oldFaculty->user,
-                    scheduleDate: $targetDate,
-                    eventType: 'SLOT_REASSIGNED',
-                    eventLabel: 'Slot Reassigned',
-                    title: "OCS Slot Reassigned ({$targetDate})",
-                    reason: "Your {$oldTime} slot at {$oldLocation} was reassigned",
-                    changes: $changes,
-                    actor: $request->user(),
-                    targetUrl: '/teacher?date='.$targetDate,
-                );
-            }
-
-            $this->notificationService->notifyChange(
-                faculty: $newFaculty,
-                targetUser: $newFaculty?->user,
-                scheduleDate: $targetDate,
-                eventType: 'SLOT_UPDATED',
-                eventLabel: 'Slot Updated',
-                title: "OCS Slot Updated ({$targetDate})",
-                reason: $oldFaculty?->id !== $newFaculty?->id
-                    ? "OCS slot assigned to you at {$newLocation} ({$newTime})"
-                    : 'OCS timetable slot updated',
-                changes: $changes,
-                actor: $request->user(),
-                targetUrl: '/teacher?date='.$targetDate,
-            );
-        }
+        // Individual slot updates stay silent (tracked via has_unpublished_changes /
+        // last_change_note). Send via Publish batch or manually from /faculty profile.
 
         return response()->json([
             'success' => true,
@@ -1206,11 +1148,6 @@ final class OcsMatrixController extends Controller
 
         $oldValues = $ocsSlot->toArray();
         $slotId = $ocsSlot->id;
-        $faculty = $ocsSlot->faculty;
-        $targetDate = $ocsSlot->schedule_date->toDateString();
-        $oldTime = substr((string) $ocsSlot->start_time, 0, 5).'–'.substr((string) $ocsSlot->end_time, 0, 5);
-        $oldLocation = trim(($ocsSlot->campus?->code ?? '').' '.($ocsSlot->building?->code ?? '').' '.($ocsSlot->room?->room_no ?? 'COMMON'));
-        $oldBatch = (string) ($ocsSlot->batch_display ?: '—');
 
         $this->syncService->deleteSlotAndResync($ocsSlot);
 
@@ -1222,27 +1159,8 @@ final class OcsMatrixController extends Controller
             'old_values' => $oldValues,
         ]);
 
-        $wasLiveOrDispatched = $targetDate <= now('Asia/Kolkata')->toDateString()
-            || $this->publicationService->isInitialDispatchedFor($targetDate, (int) ($oldValues['campus_id'] ?? 0));
-
-        if ($wasLiveOrDispatched) {
-            $this->notificationService->notifyChange(
-                faculty: $faculty,
-                targetUser: $faculty?->user,
-                scheduleDate: $targetDate,
-                eventType: 'SLOT_REMOVED',
-                eventLabel: 'Slot Removed',
-                title: "OCS Slot Removed ({$targetDate})",
-                reason: 'OCS timetable slot cancelled/removed from schedule',
-                changes: [
-                    ['field' => 'Time', 'old' => $oldTime, 'new' => 'Removed'],
-                    ['field' => 'Room / Location', 'old' => $oldLocation, 'new' => 'Removed'],
-                    ['field' => 'Batch', 'old' => $oldBatch, 'new' => 'Removed'],
-                ],
-                actor: $request->user(),
-                targetUrl: '/teacher?date='.$targetDate,
-            );
-        }
+        // Individual slot deletions do not auto-notify teachers. Use Publish or
+        // POST /faculty/{faculty}/notify-schedule from the teacher's profile page.
 
         return response()->json([
             'success' => true,

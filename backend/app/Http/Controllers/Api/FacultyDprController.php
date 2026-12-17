@@ -368,24 +368,8 @@ final class FacultyDprController extends Controller
             'new_values' => $task->toArray(),
         ]);
 
-        $timeRange = substr($startTime, 0, 5).'–'.substr($endTime, 0, 5);
-        $this->notificationService->notifyChange(
-            faculty: $faculty->loadMissing('user.pushSubscriptions'),
-            targetUser: $faculty->user,
-            scheduleDate: $data['schedule_date'],
-            eventType: 'DPR_TASK_ADDED',
-            eventLabel: 'DPR Task Added',
-            title: "DPR Task Added ({$data['schedule_date']})",
-            reason: 'Manual duty/task added to your DPR timeline',
-            changes: [
-                ['field' => 'Time', 'old' => '—', 'new' => $timeRange],
-                ['field' => 'Task Type', 'old' => '—', 'new' => TaskTypeOption::labelFor($taskType)],
-                ['field' => 'Campus', 'old' => '—', 'new' => $freshTask?->creditCampus?->code ?? $freshTask?->campus?->code ?? '—'],
-                ['field' => 'Batch / Label', 'old' => '—', 'new' => (string) ($task->batch_display ?: '—')],
-            ],
-            actor: $request->user(),
-            targetUrl: '/teacher?date='.$data['schedule_date'],
-        );
+        // Individual manual DPR task additions do not auto-notify teachers.
+        // Use POST /faculty/{faculty}/notify-schedule or scheduled Publish instead.
 
         return response()->json([
             'success' => true,
@@ -421,13 +405,9 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
-        $task->loadMissing(['faculty.user.pushSubscriptions', 'campus']);
         $date = $task->schedule_date->toDateString();
         $oldValues = $task->toArray();
         $taskId = $task->id;
-        $faculty = $task->faculty;
-        $oldTime = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
-        $oldLabel = TaskTypeOption::labelFor($task->task_type);
 
         $task->delete();
         $this->clashService->recomputeForDate($date);
@@ -440,25 +420,112 @@ final class FacultyDprController extends Controller
             'old_values' => $oldValues,
         ]);
 
-        $this->notificationService->notifyChange(
-            faculty: $faculty,
-            targetUser: $faculty?->user,
-            scheduleDate: $date,
-            eventType: 'DPR_TASK_REMOVED',
-            eventLabel: 'DPR Task Removed',
-            title: "DPR Task Removed ({$date})",
-            reason: 'Manual DPR task removed from timeline',
-            changes: [
-                ['field' => 'Time', 'old' => $oldTime, 'new' => 'Removed'],
-                ['field' => 'Task Type', 'old' => $oldLabel, 'new' => 'Removed'],
-            ],
-            actor: $request->user(),
-            targetUrl: '/teacher?date='.$date,
-        );
-
         return response()->json([
             'success' => true,
             'message' => 'Manual DPR task deleted.',
+        ]);
+    }
+
+    /**
+     * Manually dispatch a single schedule update notification from a teacher's profile/DPR page.
+     */
+    public function notifySchedule(Request $request, Faculty $faculty): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ! $faculty->isVisibleInCampus($wingCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'schedule_date' => ['required', 'date_format:Y-m-d'],
+            'note' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $scheduleDate = (string) $data['schedule_date'];
+        $customNote = trim((string) ($data['note'] ?? ''));
+
+        $tasksQuery = FacultyDprTask::query()
+            ->with(['campus:id,code', 'building:id,code', 'room:id,room_no'])
+            ->where(function ($q) use ($faculty): void {
+                $q->where('faculty_id', $faculty->id)
+                    ->orWhere('substitute_faculty_id', $faculty->id);
+            })
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
+            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->orderBy('start_time');
+
+        $tasks = DateFilter::eq($tasksQuery, 'schedule_date', $scheduleDate)->get();
+        $totalMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($tasks);
+        $durationText = \App\Support\DurationFormatter::formatMinutes((int) $totalMins);
+
+        $slotLines = [];
+        foreach ($tasks->take(5) as $t) {
+            $range = substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5);
+            $loc = trim(($t->campus?->code ?? '').' '.($t->building?->code ?? '').' '.($t->room?->room_no ?? ''));
+            $label = trim(($t->batch_display ?: '').' '.($t->subject ?: TaskTypeOption::labelFor($t->task_type)));
+            $slotLines[] = trim("{$range} {$label}".($loc !== '' ? " ({$loc})" : ''));
+        }
+        if ($tasks->count() > 5) {
+            $slotLines[] = '+'.($tasks->count() - 5).' more slot(s)';
+        }
+
+        $reason = $customNote !== ''
+            ? $customNote
+            : ($tasks->count() > 0
+                ? "Your schedule for {$scheduleDate} has been updated ({$tasks->count()} task(s), {$durationText})."
+                : "Your schedule for {$scheduleDate} currently has 0 active tasks.");
+
+        $changes = [
+            ['field' => 'Schedule Load', 'old' => 'Check latest', 'new' => "{$tasks->count()} task(s) ({$durationText})"],
+        ];
+        if ($slotLines !== []) {
+            $changes[] = ['field' => 'Slots', 'old' => 'Updated', 'new' => implode('; ', $slotLines)];
+        }
+        if ($customNote !== '') {
+            $changes[] = ['field' => 'Note', 'old' => '—', 'new' => $customNote];
+        }
+
+        $faculty->loadMissing('user.pushSubscriptions');
+        $res = $this->notificationService->notifyChange(
+            faculty: $faculty,
+            targetUser: $faculty->user,
+            scheduleDate: $scheduleDate,
+            eventType: 'SCHEDULE_MANUAL_UPDATE',
+            eventLabel: 'Schedule Update',
+            title: "Schedule Updated ({$scheduleDate})",
+            reason: $reason,
+            changes: $changes,
+            actor: $user,
+            targetUrl: '/teacher?date='.$scheduleDate,
+        );
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'Faculty',
+            'entity_id' => $faculty->id,
+            'action' => 'MANUAL_NOTIFY_FACULTY_SCHEDULE',
+            'new_values' => [
+                'schedule_date' => $scheduleDate,
+                'tasks_count' => $tasks->count(),
+                'note' => $customNote !== '' ? $customNote : null,
+                'delivery_status' => $res['delivery_status'] ?? 'IN_APP_READY',
+            ],
+            'reason' => $customNote !== '' ? $customNote : 'Manual schedule update sent from teacher profile',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Schedule update notification sent to {$faculty->faculty_code} ({$tasks->count()} task(s) on {$scheduleDate}).",
+            'data' => [
+                'schedule_date' => $scheduleDate,
+                'tasks_count' => $tasks->count(),
+                'delivery_status' => $res['delivery_status'] ?? 'IN_APP_READY',
+            ],
         ]);
     }
 

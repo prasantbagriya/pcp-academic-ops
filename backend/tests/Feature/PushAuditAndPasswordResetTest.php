@@ -79,7 +79,7 @@ final class PushAuditAndPasswordResetTest extends TestCase
         ]);
     }
 
-    public function test_ocs_slot_create_and_update_logs_explicit_reason_and_change_diff(): void
+    public function test_ocs_slot_and_dpr_task_changes_stay_silent_until_manual_profile_notify(): void
     {
         Sanctum::actingAs($this->admin, [UserRole::ADMIN_HEAD->value]);
 
@@ -120,28 +120,70 @@ final class PushAuditAndPasswordResetTest extends TestCase
         ]);
         $updateRes->assertOk();
 
+        // Adding/editing a manual DPR task must also stay silent
+        $dprTaskRes = $this->postJson("/api/v1/faculty/{$this->rsz->id}/dpr-tasks", [
+            'schedule_date' => '2026-12-08',
+            'campus_id' => $parc->id,
+            'building_id' => $b4->id,
+            'room_id' => $this->rooms[0]->id,
+            'batch_display' => 'Doubt Desk',
+            'task_type' => TaskType::DOUBT_CLEARING->value,
+            'start_time' => '11:00',
+            'end_time' => '12:00',
+        ])->assertCreated();
+        $dprTaskId = (int) $dprTaskRes->json('data.id');
+        $this->deleteJson("/api/v1/dpr-tasks/{$dprTaskId}")->assertOk();
+
+        // Zero auto notifications fired during routine slot/DPR editing
+        $this->assertSame(
+            0,
+            NotificationLog::query()
+                ->where('faculty_id', $this->rsz->id)
+                ->whereIn('event_type', ['SLOT_CREATED', 'SLOT_UPDATED', 'SLOT_REASSIGNED', 'SLOT_REMOVED', 'DPR_TASK_ADDED', 'DPR_TASK_REMOVED'])
+                ->count()
+        );
+
+        // Manual notification from teacher's profile/DPR page fires exactly once with custom note
+        $this->postJson("/api/v1/faculty/{$this->rsz->id}/notify-schedule", [
+            'schedule_date' => '2026-12-08',
+            'note' => 'Room shifted to B4 second floor.',
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.tasks_count', 1);
+
         $latestLog = NotificationLog::query()
             ->where('faculty_id', $this->rsz->id)
-            ->where('event_type', 'SLOT_UPDATED')
+            ->where('event_type', 'SCHEDULE_MANUAL_UPDATE')
             ->latest('id')
             ->first();
 
         $this->assertNotNull($latestLog);
-        $this->assertSame('OCS timetable slot updated', $latestLog->payload['reason']);
+        $this->assertSame('Room shifted to B4 second floor.', $latestLog->payload['reason']);
         $this->assertSame($this->admin->name, $latestLog->payload['actor_name']);
 
-        $changedFields = collect($latestLog->payload['changes'])->pluck('field')->all();
-        $this->assertContains('Time', $changedFields);
-        $this->assertContains('Room / Location', $changedFields);
+        // Deleting OCS slot also stays silent
+        $this->deleteJson("/api/v1/ocs/slots/{$slotId}")->assertOk();
+        $this->assertSame(
+            0,
+            NotificationLog::query()
+                ->where('faculty_id', $this->rsz->id)
+                ->where('event_type', 'SLOT_REMOVED')
+                ->count()
+        );
 
+        // Teacher cannot trigger admin manual schedule notify endpoint
         $teacherUser = $this->rsz->user;
         $this->assertNotNull($teacherUser);
         Sanctum::actingAs($teacherUser, [UserRole::TEACHER->value]);
 
+        $this->postJson("/api/v1/faculty/{$this->rsz->id}/notify-schedule", [
+            'schedule_date' => '2026-12-08',
+        ])->assertStatus(403);
+
         $notifRes = $this->getJson('/api/v1/notifications');
         $notifRes->assertOk()
             ->assertJsonPath('success', true);
-        $this->assertGreaterThanOrEqual(2, count($notifRes->json('data.notification_logs')));
+        $this->assertCount(1, $notifRes->json('data.notification_logs'));
     }
 
     public function test_email_otp_password_reset_and_login_flow(): void

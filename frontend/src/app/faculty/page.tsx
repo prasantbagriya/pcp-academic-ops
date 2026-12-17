@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BellRing,
   Building2,
   Cake,
   CalendarOff,
@@ -13,6 +14,7 @@ import {
   Send,
   Trash2,
   UserCheck,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { InfoHint } from "@/components/InfoHint";
@@ -72,6 +74,9 @@ export default function FacultyDprPage() {
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
   const [noticeDrawerOpen, setNoticeDrawerOpen] = useState(false);
+  const [notifyModalOpen, setNotifyModalOpen] = useState(false);
+  const [notifyNote, setNotifyNote] = useState("");
+  const [notifySending, setNotifySending] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
@@ -177,6 +182,32 @@ export default function FacultyDprPage() {
       await loadDpr();
     } catch (err) {
       setFormMsg(err instanceof Error ? err.message : "Delete failed.");
+    }
+  }
+
+  async function handleNotifySchedule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dpr?.faculty?.id || notifySending) return;
+    setNotifySending(true);
+    setFormMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/faculty/${dpr.faculty.id}/notify-schedule`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            schedule_date: date,
+            note: notifyNote.trim() || null,
+          }),
+        }
+      );
+      setNotifyModalOpen(false);
+      setNotifyNote("");
+      setFormMsg(res.message || `Schedule update notification sent to ${dpr.faculty.faculty_code}.`);
+    } catch (err) {
+      setFormMsg(err instanceof Error ? err.message : "Failed to send schedule notification.");
+    } finally {
+      setNotifySending(false);
     }
   }
 
@@ -706,6 +737,21 @@ export default function FacultyDprPage() {
                         <CalendarOff className="w-3.5 h-3.5" />
                         {leaveModalOpen ? "Close Leave Form" : "Mark On Leave"}
                       </button>
+                      {(userHasPermission(user, "faculty_dpr") ||
+                        userHasPermission(user, "ocs_scheduler")) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotifyNote("");
+                            setNotifyModalOpen(true);
+                          }}
+                          title="Manually notify this teacher about their schedule for the selected date (slot edits no longer auto-notify)"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                        >
+                          <BellRing className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                          Notify Schedule
+                        </button>
+                      )}
                       {userHasPermission(user, "notices_dispatch") && (
                         <button
                           type="button"
@@ -1197,6 +1243,94 @@ export default function FacultyDprPage() {
                 dprTasks={dpr.tasks}
                 onIssued={(msg) => setFormMsg(msg)}
               />
+
+              {notifyModalOpen && (
+                <div
+                  className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#010440]/45"
+                  onClick={() => {
+                    if (!notifySending) setNotifyModalOpen(false);
+                  }}
+                >
+                  <form
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="notify-schedule-title"
+                    onSubmit={(e) => void handleNotifySchedule(e)}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && !notifySending) setNotifyModalOpen(false);
+                    }}
+                    className="w-full max-w-md bg-white card-clean rounded-lg overflow-hidden"
+                  >
+                    <div className="bg-[#010440] text-white px-4 py-3 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <BellRing className="w-4 h-4 shrink-0 text-[#BAC4F2]" />
+                        <h3 id="notify-schedule-title" className="text-sm font-semibold truncate">
+                          Send Schedule Notification
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={notifySending}
+                        onClick={() => setNotifyModalOpen(false)}
+                        aria-label="Close notify dialog"
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-40"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="p-4 bg-[#F6F8FA] space-y-3 text-xs">
+                      <div className="bg-white rounded-md border border-slate-200 p-3 space-y-1">
+                        <div className="font-bold text-[#010440]">
+                          {dpr.faculty.faculty_code} — {dpr.faculty.name}
+                        </div>
+                        <div className="text-[11px] text-slate-600 tabular-nums">
+                          Date: <strong className="font-mono text-[#010440]">{date}</strong> · Active tasks:{" "}
+                          <strong className="font-mono text-[#010440]">{dpr.tasks.length}</strong>
+                        </div>
+                        <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
+                          Sends one push &amp; in-app update with this teacher&apos;s current schedule summary. Routine slot edits never auto-notify teachers.
+                        </p>
+                      </div>
+
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[#010440]">
+                          Change Note / Message (Optional)
+                        </span>
+                        <textarea
+                          rows={3}
+                          autoFocus
+                          maxLength={300}
+                          value={notifyNote}
+                          onChange={(e) => setNotifyNote(e.target.value)}
+                          placeholder="e.g. Room shifted from B4-201 to B4-305 for 09:30 class"
+                          className="w-full px-2.5 py-2 rounded-[4px] border border-slate-200 focus:border-[#3B4FBF] bg-white text-xs text-[#010440] focus:outline-none"
+                        />
+                      </label>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={notifySending}
+                          onClick={() => setNotifyModalOpen(false)}
+                          className="px-3.5 py-1.5 rounded-md bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 btn-tactile disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={notifySending}
+                          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
+                        >
+                          <BellRing className="w-3.5 h-3.5" />
+                          {notifySending ? "Sending..." : "Send Notification"}
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              )}
             </>
           )}
         </div>

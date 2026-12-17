@@ -684,9 +684,9 @@ export default function SettingsPage() {
                   <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-600 leading-relaxed space-y-1">
                     <div className="font-bold text-[#010440]">How Wing Publish &amp; Notifications Work:</div>
                     <p>
-                      • When a wing finishes adding slots early and clicks <strong>Publish</strong>, its publish timestamp is recorded immediately while initial notifications hold until <strong>{dailyPublishTime} IST</strong>.
-                      <br />• At <strong>{dailyPublishTime} IST</strong>, every wing&apos;s schedule dispatches to all teachers at once.
-                      <br />• If any class is edited later and republished, notifications go <strong>strictly only to the edited teachers</strong>.
+                      • Adding, editing, or deleting individual slots in OCS / DPR sends <strong>zero auto-notifications</strong> to teachers.
+                      <br />• To notify a single teacher immediately about a change, open their profile in <strong>Faculty DPR</strong> and click <strong>Notify Schedule</strong>.
+                      <br />• When wings finish adding slots and click <strong>Publish</strong>, alerts queue and go out to <strong>all teachers together at {dailyPublishTime} IST</strong> (if already dispatched, republishing alerts only edited teachers).
                     </p>
                   </div>
                 </div>

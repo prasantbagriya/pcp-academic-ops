@@ -158,6 +158,7 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:user_access_management,profile_directory,ocs_scheduler,faculty_dpr');
         Route::middleware('perm:faculty_dpr,ocs_scheduler')->group(function (): void {
             Route::post('/faculty/{faculty}/dpr-tasks', [FacultyDprController::class, 'storeTask']);
+            Route::post('/faculty/{faculty}/notify-schedule', [FacultyDprController::class, 'notifySchedule']);
             Route::post('/dpr-tasks/{task}/assign-substitute', [FacultyDprController::class, 'assignSubstitute']);
             Route::delete('/dpr-tasks/{task}', [FacultyDprController::class, 'destroyTask']);
         });
