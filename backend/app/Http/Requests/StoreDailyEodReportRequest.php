@@ -41,6 +41,8 @@ final class StoreDailyEodReportRequest extends FormRequest
             'entries.*.actual_minutes' => ['nullable', 'integer', 'min:0', 'max:600'],
             'entries.*.progress_pct_delta' => ['nullable', 'integer', 'min:0', 'max:100'],
             'entries.*.remaining_subtopic' => ['nullable', 'string', 'max:255'],
+            'entries.*.covered_topic_paths' => ['nullable', 'array', 'max:100'],
+            'entries.*.covered_topic_paths.*' => ['string', 'max:255'],
             'entries.*.delay_reason_code' => ['nullable', 'string', 'max:32'],
             'entries.*.test_name' => ['nullable', 'string', 'max:180'],
             'entries.*.students_count' => ['nullable', 'integer', 'min:0', 'max:5000'],

@@ -141,6 +141,7 @@ final class FacultyDprController extends Controller
                     'actual_minutes' => $aMins,
                     'verify_status' => $flagged ? 'FLAGGED' : 'MATCHED',
                     'timeline_match_status' => $s->timeline_match_status,
+                    'covered_topic_paths' => is_array($s->covered_topic_paths_json ?? null) ? array_values($s->covered_topic_paths_json) : [],
                 ];
             })->values()->all();
 

@@ -466,6 +466,14 @@ final class DspTrackingEngineService
         $remainingSubtopic = isset($checkin['remaining_subtopic']) && trim((string) $checkin['remaining_subtopic']) !== ''
             ? substr(trim((string) $checkin['remaining_subtopic']), 0, 255)
             : null;
+        $hasCoveredPathsCol = Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+        $coveredTopicPathsProvided = array_key_exists('covered_topic_paths', $checkin) && is_array($checkin['covered_topic_paths']);
+        $coveredTopicPaths = $coveredTopicPathsProvided
+            ? array_values(array_unique(array_filter(array_map(
+                static fn ($p): string => mb_substr(trim((string) $p), 0, 255),
+                $checkin['covered_topic_paths'],
+            ), static fn (string $p): bool => $p !== '')))
+            : null;
 
         $targetNo = (int) ($eodLog->dsp_target_lecture_no ?? $plan->lectures->first()->lecture_no);
         $savedSessions = [];
@@ -483,6 +491,8 @@ final class DspTrackingEngineService
             $outcome,
             $pctDelta,
             $remainingSubtopic,
+            $hasCoveredPathsCol,
+            $coveredTopicPaths,
             $dprStatus,
             $mismatch,
             $ownerOnUnsortedLeave,
@@ -523,28 +533,41 @@ final class DspTrackingEngineService
                     default => 'BEHIND',
                 };
 
+                $sessionPayload = [
+                    'dsp_plan_id' => $plan->id,
+                    'eod_teaching_log_id' => $eodLog->id,
+                    'schedule_date' => $taskDateStr,
+                    'taught_by_faculty_id' => $taughtById,
+                    'is_substitute_session' => $isSubSession,
+                    'planned_minutes' => $lecPlannedMins,
+                    'actual_minutes' => $perLecActualMinutes,
+                    'session_outcome' => $outcome,
+                    'progress_pct_delta' => $pctDelta,
+                    'remaining_subtopic' => $remainingSubtopic,
+                    'timeline_match_status' => $matchStatus,
+                    'dpr_status_snapshot' => $dprStatus,
+                    'mismatch_flag' => $mismatch,
+                    'delay_reason_code' => $delayReasonCode,
+                    'remarks' => $eodLog->remarks ? substr((string) $eodLog->remarks, 0, 255) : null,
+                ];
+                if ($hasCoveredPathsCol && $coveredTopicPaths !== null) {
+                    $lecPrefix = "L{$lecId}::";
+                    $scopedPaths = array_values(array_map(
+                        static fn (string $p): string => str_starts_with($p, $lecPrefix) ? substr($p, strlen($lecPrefix)) : $p,
+                        array_filter(
+                            $coveredTopicPaths,
+                            static fn (string $p): bool => ! preg_match('/^L\d+::/', $p) || str_starts_with($p, $lecPrefix),
+                        ),
+                    ));
+                    $sessionPayload['covered_topic_paths_json'] = array_values(array_unique(array_filter($scopedPaths)));
+                }
+
                 $sess = DspLectureSession::query()->updateOrCreate(
                     [
                         'dpr_task_id' => $task->id,
                         'dsp_lecture_id' => $lecId,
                     ],
-                    [
-                        'dsp_plan_id' => $plan->id,
-                        'eod_teaching_log_id' => $eodLog->id,
-                        'schedule_date' => $taskDateStr,
-                        'taught_by_faculty_id' => $taughtById,
-                        'is_substitute_session' => $isSubSession,
-                        'planned_minutes' => $lecPlannedMins,
-                        'actual_minutes' => $perLecActualMinutes,
-                        'session_outcome' => $outcome,
-                        'progress_pct_delta' => $pctDelta,
-                        'remaining_subtopic' => $remainingSubtopic,
-                        'timeline_match_status' => $matchStatus,
-                        'dpr_status_snapshot' => $dprStatus,
-                        'mismatch_flag' => $mismatch,
-                        'delay_reason_code' => $delayReasonCode,
-                        'remarks' => $eodLog->remarks ? substr((string) $eodLog->remarks, 0, 255) : null,
-                    ],
+                    $sessionPayload,
                 );
                 $savedSessions[] = $sess;
             }

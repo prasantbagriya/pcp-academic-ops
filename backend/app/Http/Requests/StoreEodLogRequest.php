@@ -35,6 +35,8 @@ final class StoreEodLogRequest extends FormRequest
             'actual_minutes' => ['nullable', 'integer', 'min:0', 'max:600'],
             'progress_pct_delta' => ['nullable', 'integer', 'min:0', 'max:100'],
             'remaining_subtopic' => ['nullable', 'string', 'max:255'],
+            'covered_topic_paths' => ['nullable', 'array', 'max:100'],
+            'covered_topic_paths.*' => ['string', 'max:255'],
             'delay_reason_code' => ['nullable', 'string', 'max:32'],
             'test_name' => ['nullable', 'string', 'max:180'],
             'students_count' => ['nullable', 'integer', 'min:0', 'max:5000'],

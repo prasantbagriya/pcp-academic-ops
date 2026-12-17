@@ -160,7 +160,7 @@ final class DspClosedLoopTrackingTest extends TestCase
             'credit_minutes' => 0,
         ]);
 
-        // Teacher submits structured EOD: L1 partial (50%) on task1
+        // Teacher submits structured EOD: L1 partial (50%) on task1 with ticked nested topic/subtopic paths
         $this->postJson("/api/v1/teacher/dpr-tasks/{$task1->id}/eod", [
             'eod_status' => 'IN_PROCESS',
             'topic_name' => 'Kinematics',
@@ -169,6 +169,7 @@ final class DspClosedLoopTrackingTest extends TestCase
             'progress_pct_delta' => 50,
             'delay_reason_code' => 'DOUBT_TIME',
             'remaining_subtopic' => 'Projectile motion',
+            'covered_topic_paths' => ["L{$lec1->id}::Kinematics → 1D → Equations"],
         ])->assertOk();
 
         $lec1->refresh();
@@ -176,7 +177,7 @@ final class DspClosedLoopTrackingTest extends TestCase
         $this->assertSame(50, $lec1->completion_pct);
         $this->assertSame(80, $lec1->actual_minutes_spent);
 
-        // Reloading /teacher/schedule returns saved eod_dsp_selection so Daily EOD sheet & drawer stay pre-filled
+        // Reloading /teacher/schedule returns saved eod_dsp_selection including covered_topic_paths
         $schedRes = $this->getJson('/api/v1/teacher/schedule?date='.$task1->schedule_date->toDateString())
             ->assertOk();
         $schedTask1 = collect($schedRes->json('data.tasks'))->firstWhere('id', $task1->id);
@@ -186,6 +187,14 @@ final class DspClosedLoopTrackingTest extends TestCase
         $this->assertSame(50, $schedTask1['eod_dsp_selection']['progress_pct_delta']);
         $this->assertSame('DOUBT_TIME', $schedTask1['eod_dsp_selection']['delay_reason_code']);
         $this->assertSame('Projectile motion', $schedTask1['eod_dsp_selection']['remaining_subtopic']);
+        $this->assertSame(["L{$lec1->id}::Kinematics → 1D → Equations"], $schedTask1['eod_dsp_selection']['covered_topic_paths']);
+
+        // DB stores clean human-readable topic paths without internal L{id}:: prefix
+        $sess1 = DspLectureSession::query()
+            ->where('dpr_task_id', $task1->id)
+            ->where('dsp_lecture_id', $lec1->id)
+            ->firstOrFail();
+        $this->assertSame(['Kinematics → 1D → Equations'], $sess1->covered_topic_paths_json);
 
         // Teacher claims COMPLETED on task2 while DPR says NAHI_HUA -> DPR_MISMATCH flagged!
         $this->postJson("/api/v1/teacher/dpr-tasks/{$task2->id}/eod", [

@@ -337,12 +337,24 @@ final class TeacherPortalController extends Controller
                             }
                             $first = $rows->first();
 
+                            $coveredPaths = [];
+                            foreach ($rows as $row) {
+                                $rawCovered = is_array($row->covered_topic_paths_json ?? null) ? $row->covered_topic_paths_json : [];
+                                foreach ($rawCovered as $path) {
+                                    $trimmed = trim((string) $path);
+                                    if ($trimmed !== '') {
+                                        $coveredPaths[] = "L{$row->dsp_lecture_id}::{$trimmed}";
+                                    }
+                                }
+                            }
+
                             return [
                                 'dsp_lecture_ids' => $rows->pluck('dsp_lecture_id')->map(fn ($id): int => (int) $id)->unique()->values()->all(),
                                 'session_outcome' => (string) ($first->session_outcome ?: 'COMPLETED'),
                                 'actual_minutes' => (int) $rows->sum('actual_minutes'),
                                 'progress_pct_delta' => (int) ($first->progress_pct_delta ?? 100),
                                 'remaining_subtopic' => $first->remaining_subtopic,
+                                'covered_topic_paths' => array_values(array_unique($coveredPaths)),
                                 'delay_reason_code' => $first->delay_reason_code,
                             ];
                         })(),

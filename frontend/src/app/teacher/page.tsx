@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { InfoHint } from "@/components/InfoHint";
+import { DspLectureTopicPicker } from "@/components/DspLectureTopicPicker";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
@@ -29,7 +30,8 @@ import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import {
   flattenTopicTreeIndented,
-  flattenTopicTreePaths,
+  getLectureScopedLeafKeys,
+  summarizeSelectedLectureTopics,
   type DspTopicNode,
 } from "@/lib/dspTopics";
 import {
@@ -172,13 +174,15 @@ interface DraftEodEntry {
   actual_minutes: string;
   progress_pct_delta: string;
   remaining_subtopic: string;
+  covered_topic_paths: string[];
   delay_reason_code: string;
 }
 
 function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
   const eod = task.eod_teaching_log;
   const savedSel = task.eod_dsp_selection;
-  const hasSelectable = (task.dsp_progress?.selectable_lectures?.length || 0) > 0;
+  const selectable = task.dsp_progress?.selectable_lectures || [];
+  const hasSelectable = selectable.length > 0;
   const defaultLecId =
     savedSel && savedSel.dsp_lecture_ids.length > 0
       ? savedSel.dsp_lecture_ids
@@ -193,9 +197,13 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
       ? defaultOutcomeRaw
       : "COMPLETED";
   const matchedLec =
-    defaultLecId.length > 0
-      ? (task.dsp_progress?.selectable_lectures || []).find((l) => l.id === defaultLecId[0])
-      : undefined;
+    defaultLecId.length > 0 ? selectable.find((l) => l.id === defaultLecId[0]) : undefined;
+  const defaultCoveredKeys =
+    savedSel && Array.isArray(savedSel.covered_topic_paths)
+      ? savedSel.covered_topic_paths
+      : !eod && matchedLec
+        ? getLectureScopedLeafKeys(matchedLec)
+        : [];
 
   return {
     dpr_task_id: task.id,
@@ -217,6 +225,7 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
     progress_pct_delta:
       savedSel !== null && savedSel !== undefined ? String(savedSel.progress_pct_delta) : "100",
     remaining_subtopic: savedSel?.remaining_subtopic || "",
+    covered_topic_paths: defaultCoveredKeys,
     delay_reason_code: savedSel?.delay_reason_code || "",
   };
 }
@@ -294,6 +303,7 @@ export default function TeacherPortalPage() {
   const [eodActualMinutes, setEodActualMinutes] = useState("80");
   const [eodPctDelta, setEodPctDelta] = useState("100");
   const [eodRemainingSubtopic, setEodRemainingSubtopic] = useState("");
+  const [eodCoveredTopicKeys, setEodCoveredTopicKeys] = useState<string[]>([]);
   const [eodDelayReasonCode, setEodDelayReasonCode] = useState("");
   const [eodSlotBusy, setEodSlotBusy] = useState(false);
 
@@ -668,6 +678,7 @@ export default function TeacherPortalPage() {
               actual_minutes: "80",
               progress_pct_delta: "100",
               remaining_subtopic: "",
+              covered_topic_paths: [],
               delay_reason_code: "",
             });
       return {
@@ -680,6 +691,51 @@ export default function TeacherPortalPage() {
     });
   }
 
+  function applyTopicSelectionToDraft(
+    task: DprTaskItem,
+    base: DraftEodEntry,
+    nextIds: number[],
+    nextCoveredKeys: string[],
+    changedLec?: { lecture_no: number; topic_name: string },
+    wasLectureChecked?: boolean
+  ): DraftEodEntry {
+    const selectable = task.dsp_progress?.selectable_lectures || [];
+    const summary = summarizeSelectedLectureTopics(selectable, nextIds, nextCoveredKeys);
+    const chosen = selectable.filter((l) => nextIds.includes(l.id));
+    let nextTopic = base.topic_name;
+    if (wasLectureChecked && changedLec && !base.topic_name.trim()) {
+      nextTopic = changedLec.topic_name;
+    } else if (summary.totalLeaves > 0 && summary.coveredLabels.length > 0 && nextIds.length > 0) {
+      nextTopic = summary.coveredLabels.join(", ").slice(0, 255);
+    } else if (chosen.length === 1 && !base.topic_name.trim()) {
+      nextTopic = chosen[0].topic_name;
+    }
+    const nextLecNo =
+      wasLectureChecked &&
+      changedLec &&
+      (!base.lecture_no.trim() || /^L\d+$/i.test(base.lecture_no.trim()))
+        ? `L${changedLec.lecture_no}`
+        : chosen.length > 1
+          ? chosen.map((l) => `L${l.lecture_no}`).join(", ")
+          : base.lecture_no;
+
+    const hasTree = summary.totalLeaves > 0;
+    return {
+      ...base,
+      dsp_lecture_ids: nextIds,
+      covered_topic_paths: nextCoveredKeys,
+      topic_name: nextTopic,
+      lecture_no: nextLecNo,
+      ...(hasTree
+        ? {
+            progress_pct_delta: String(summary.pct),
+            session_outcome: summary.suggestedOutcome,
+            remaining_subtopic: summary.remainingLabels.join(", ").slice(0, 255),
+          }
+        : {}),
+    };
+  }
+
   function toggleDraftLecture(task: DprTaskItem, lecId: number, checked: boolean) {
     const lec = (task.dsp_progress?.selectable_lectures || []).find((l) => l.id === lecId);
     setEodDrafts((prev) => {
@@ -687,27 +743,27 @@ export default function TeacherPortalPage() {
       const nextIds = checked
         ? Array.from(new Set([...base.dsp_lecture_ids, lecId]))
         : base.dsp_lecture_ids.filter((id) => id !== lecId);
-      const chosen = (task.dsp_progress?.selectable_lectures || []).filter((l) =>
-        nextIds.includes(l.id)
-      );
-      const nextTopic =
-        checked && !base.topic_name.trim() && lec
-          ? lec.topic_name
-          : chosen.length === 1
-            ? base.topic_name || chosen[0].topic_name
-            : base.topic_name;
-      const nextLecNo =
-        checked && (!base.lecture_no.trim() || /^L\d+$/i.test(base.lecture_no.trim())) && lec
-          ? `L${lec.lecture_no}`
-          : base.lecture_no;
+      const lecKeys = lec ? getLectureScopedLeafKeys(lec) : [];
+      const nextCovered = checked
+        ? Array.from(new Set([...base.covered_topic_paths, ...lecKeys]))
+        : base.covered_topic_paths.filter((k) => !k.startsWith(`L${lecId}::`));
       return {
         ...prev,
-        [task.id]: {
-          ...base,
-          dsp_lecture_ids: nextIds,
-          topic_name: nextTopic,
-          lecture_no: nextLecNo,
-        },
+        [task.id]: applyTopicSelectionToDraft(task, base, nextIds, nextCovered, lec, checked),
+      };
+    });
+  }
+
+  function toggleDraftTopicKeys(task: DprTaskItem, keys: string[], checked: boolean) {
+    setEodDrafts((prev) => {
+      const base = prev[task.id] || makeDefaultDraft(task);
+      const keySet = new Set(keys);
+      const nextCovered = checked
+        ? Array.from(new Set([...base.covered_topic_paths, ...keys]))
+        : base.covered_topic_paths.filter((k) => !keySet.has(k));
+      return {
+        ...prev,
+        [task.id]: applyTopicSelectionToDraft(task, base, base.dsp_lecture_ids, nextCovered),
       };
     });
   }
@@ -737,41 +793,15 @@ export default function TeacherPortalPage() {
             Done L{t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures}
           </span>
         </div>
-        <div className="space-y-1 max-h-28 overflow-y-auto ocs-scroll">
-          {selectable.map((lec) => {
-            const checked = draft.dsp_lecture_ids.includes(lec.id);
-            const topicPaths =
-              lec.topics && lec.topics.length > 0 ? flattenTopicTreePaths(lec.topics) : [];
-            return (
-              <label
-                key={lec.id}
-                className={`flex items-start gap-1.5 p-1.5 rounded-[4px] border text-[10px] leading-snug ${
-                  canEditEod ? "cursor-pointer" : "cursor-not-allowed opacity-75"
-                } ${checked ? "bg-white border-[#3B4FBF]" : "bg-white/65 border-slate-200"}`}
-              >
-                <input
-                  type="checkbox"
-                  disabled={!canEditEod}
-                  checked={checked}
-                  onChange={(ev) => toggleDraftLecture(t, lec.id, ev.target.checked)}
-                  className="mt-0.5 shrink-0"
-                />
-                <span className="min-w-0">
-                  <strong>L{lec.lecture_no}</strong> · {lec.lecture_name || lec.topic_name}
-                  {topicPaths.length > 0 && (
-                    <span className="block text-[9px] text-slate-600">
-                      {topicPaths.join(" · ")}
-                    </span>
-                  )}
-                  <span className="block text-[9px] text-slate-500 font-mono">
-                    Wk {lec.week_no} · {lec.planned_sessions}s ({lec.planned_minutes}m) ·{" "}
-                    {lec.completion_pct}% done
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
+        <DspLectureTopicPicker
+          lectures={selectable}
+          selectedLectureIds={draft.dsp_lecture_ids}
+          coveredTopicKeys={draft.covered_topic_paths}
+          disabled={!canEditEod}
+          maxHeightClass="max-h-48"
+          onToggleLecture={(lec, checked) => toggleDraftLecture(t, lec.id, checked)}
+          onToggleTopicKeys={(keys, checked) => toggleDraftTopicKeys(t, keys, checked)}
+        />
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5">
           <div className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white">
@@ -897,6 +927,7 @@ export default function TeacherPortalPage() {
     setEodActualMinutes(savedDraft.actual_minutes);
     setEodPctDelta(savedDraft.progress_pct_delta);
     setEodRemainingSubtopic(savedDraft.remaining_subtopic);
+    setEodCoveredTopicKeys(savedDraft.covered_topic_paths);
     setEodDelayReasonCode(savedDraft.delay_reason_code);
   }
 
@@ -948,6 +979,7 @@ export default function TeacherPortalPage() {
                     : undefined,
                 progress_pct_delta: Number(eodPctDelta || 100),
                 remaining_subtopic: eodRemainingSubtopic.trim() || null,
+                covered_topic_paths: eodCoveredTopicKeys,
                 delay_reason_code: eodDelayReasonCode || null,
               }
             : {}),
@@ -998,6 +1030,7 @@ export default function TeacherPortalPage() {
                     : undefined,
                 progress_pct_delta: Number(d.progress_pct_delta || 100),
                 remaining_subtopic: d.remaining_subtopic.trim() || null,
+                covered_topic_paths: d.covered_topic_paths,
                 delay_reason_code: d.delay_reason_code || null,
               }
             : {}),
@@ -3289,51 +3322,56 @@ export default function TeacherPortalPage() {
                 </div>
                 <div className="space-y-1">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                    Select planned lecture(s) covered today
+                    Select planned lecture(s) &amp; tick topics / subtopics covered today
                   </div>
-                  <div className="space-y-1 max-h-32 overflow-y-auto ocs-scroll">
-                    {(eodTask.dsp_progress.selectable_lectures || []).map((lec) => {
-                      const checked = eodSelectedLectureIds.includes(lec.id);
-                      return (
-                        <label
-                          key={lec.id}
-                          className={`flex items-start gap-2 p-1.5 rounded-[4px] border cursor-pointer text-[11px] ${
-                            checked
-                              ? "bg-white border-[#3B4FBF]"
-                              : "bg-white/60 border-slate-200"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => {
-                              setEodSelectedLectureIds((prev) =>
-                                e.target.checked
-                                  ? [...prev, lec.id]
-                                  : prev.filter((x) => x !== lec.id)
-                              );
-                              if (e.target.checked && !topicName.trim()) {
-                                setTopicName(lec.topic_name);
-                                setLectureNo(`L${lec.lecture_no}`);
-                              }
-                            }}
-                            className="mt-0.5"
-                          />
-                          <span className="min-w-0">
-                            <strong>L{lec.lecture_no}</strong> · {lec.lecture_name || lec.topic_name}
-                            {lec.topics && lec.topics.length > 0 && (
-                              <span className="block text-[10px] text-slate-600">
-                                {flattenTopicTreePaths(lec.topics).join(" · ")}
-                              </span>
-                            )}
-                            <span className="block text-[10px] text-slate-500 font-mono">
-                              Wk {lec.week_no} · {lec.planned_sessions}s ({lec.planned_minutes}m) · {lec.completion_pct}% done
-                            </span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
+                  <DspLectureTopicPicker
+                    lectures={eodTask.dsp_progress.selectable_lectures || []}
+                    selectedLectureIds={eodSelectedLectureIds}
+                    coveredTopicKeys={eodCoveredTopicKeys}
+                    disabled={!canEditEod}
+                    maxHeightClass="max-h-56"
+                    onToggleLecture={(lec, checked) => {
+                      const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                      const nextIds = checked
+                        ? Array.from(new Set([...eodSelectedLectureIds, lec.id]))
+                        : eodSelectedLectureIds.filter((x) => x !== lec.id);
+                      const lecKeys = getLectureScopedLeafKeys(lec);
+                      const nextCovered = checked
+                        ? Array.from(new Set([...eodCoveredTopicKeys, ...lecKeys]))
+                        : eodCoveredTopicKeys.filter((k) => !k.startsWith(`L${lec.id}::`));
+                      setEodSelectedLectureIds(nextIds);
+                      setEodCoveredTopicKeys(nextCovered);
+                      const summary = summarizeSelectedLectureTopics(selectable, nextIds, nextCovered);
+                      if (checked && !topicName.trim()) {
+                        setTopicName(lec.topic_name);
+                        setLectureNo(`L${lec.lecture_no}`);
+                      } else if (summary.totalLeaves > 0 && summary.coveredLabels.length > 0) {
+                        setTopicName(summary.coveredLabels.join(", ").slice(0, 255));
+                      }
+                      if (summary.totalLeaves > 0) {
+                        setEodPctDelta(String(summary.pct));
+                        setEodSessionOutcome(summary.suggestedOutcome);
+                        setEodRemainingSubtopic(summary.remainingLabels.join(", ").slice(0, 255));
+                      }
+                    }}
+                    onToggleTopicKeys={(keys, checked) => {
+                      const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                      const keySet = new Set(keys);
+                      const nextCovered = checked
+                        ? Array.from(new Set([...eodCoveredTopicKeys, ...keys]))
+                        : eodCoveredTopicKeys.filter((k) => !keySet.has(k));
+                      setEodCoveredTopicKeys(nextCovered);
+                      const summary = summarizeSelectedLectureTopics(selectable, eodSelectedLectureIds, nextCovered);
+                      if (summary.totalLeaves > 0) {
+                        setEodPctDelta(String(summary.pct));
+                        setEodSessionOutcome(summary.suggestedOutcome);
+                        setEodRemainingSubtopic(summary.remainingLabels.join(", ").slice(0, 255));
+                        if (summary.coveredLabels.length > 0) {
+                          setTopicName(summary.coveredLabels.join(", ").slice(0, 255));
+                        }
+                      }
+                    }}
+                  />
                 </div>
                 {(() => {
                   const chosen = (eodTask.dsp_progress?.selectable_lectures || []).filter((l) =>

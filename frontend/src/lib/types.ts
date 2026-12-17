@@ -465,6 +465,7 @@ export interface DprTaskItem {
     actual_minutes: number;
     progress_pct_delta: number;
     remaining_subtopic?: string | null;
+    covered_topic_paths?: string[];
     delay_reason_code?: string | null;
   } | null;
   dsp_progress?: DspProgressMeta | null;
@@ -1395,6 +1396,7 @@ export interface DprTaskDspSession {
   actual_minutes: number;
   verify_status: "MATCHED" | "FLAGGED" | string;
   timeline_match_status: string;
+  covered_topic_paths?: string[];
 }
 
 export interface DspTrackingPlanCard {

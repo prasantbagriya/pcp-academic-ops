@@ -22,6 +22,7 @@ final class DspLectureSession extends Model
         'session_outcome',
         'progress_pct_delta',
         'remaining_subtopic',
+        'covered_topic_paths_json',
         'timeline_match_status',
         'dpr_status_snapshot',
         'mismatch_flag',
@@ -37,6 +38,7 @@ final class DspLectureSession extends Model
             'planned_minutes' => 'integer',
             'actual_minutes' => 'integer',
             'progress_pct_delta' => 'integer',
+            'covered_topic_paths_json' => 'array',
             'mismatch_flag' => 'boolean',
         ];
     }

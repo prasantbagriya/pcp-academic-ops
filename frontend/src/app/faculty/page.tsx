@@ -1258,20 +1258,30 @@ export default function FacultyDprPage() {
                             </span>
                           </div>
                           {t.dsp_sessions && t.dsp_sessions.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                              {t.dsp_sessions.map((ds, dsIdx) => (
-                                <span
-                                  key={dsIdx}
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold ${
-                                    ds.verify_status === "FLAGGED"
-                                      ? "bg-rose-50 border-rose-300 text-rose-800"
-                                      : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                                  }`}
-                                  title={ds.topic_name || ""}
-                                >
-                                  W{ds.week_no}·L{ds.lecture_no ?? "?"} ({ds.actual_minutes}/{ds.planned_minutes}m) · {ds.verify_status}
-                                </span>
-                              ))}
+                            <div className="space-y-0.5 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-1">
+                                {t.dsp_sessions.map((ds, dsIdx) => (
+                                  <span
+                                    key={dsIdx}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold ${
+                                      ds.verify_status === "FLAGGED"
+                                        ? "bg-rose-50 border-rose-300 text-rose-800"
+                                        : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                    }`}
+                                    title={ds.topic_name || ""}
+                                  >
+                                    W{ds.week_no}·L{ds.lecture_no ?? "?"} ({ds.actual_minutes}/{ds.planned_minutes}m) · {ds.verify_status}
+                                  </span>
+                                ))}
+                              </div>
+                              {t.dsp_sessions.some((ds) => ds.covered_topic_paths && ds.covered_topic_paths.length > 0) && (
+                                <div className="text-[10px] text-slate-600">
+                                  <span className="font-semibold text-[#010440]">Covered:</span>{" "}
+                                  {t.dsp_sessions
+                                    .flatMap((ds) => ds.covered_topic_paths || [])
+                                    .join(" · ")}
+                                </div>
+                              )}
                             </div>
                           )}
                           {t.eod_teaching_log && (
