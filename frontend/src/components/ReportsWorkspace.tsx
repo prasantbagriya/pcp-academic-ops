@@ -2266,7 +2266,7 @@ export function ReportsWorkspace({
                                   </td>
                                 </tr>
                               ) : (
-                                filteredLectureRows.map((row) => {
+                                filteredLectureRows.slice(0, 200).map((row) => {
                                   const isExpanded = expandedLectureGroupKey === row.group_key;
                                   return (
                                     <Fragment key={row.group_key}>
@@ -2758,7 +2758,7 @@ export function ReportsWorkspace({
                                     </td>
                                   </tr>
                                 ) : (
-                                  filteredDspWeekly.map((wp) => (
+                                  filteredDspWeekly.slice(0, 200).map((wp) => (
                                     <tr key={wp.week_key} className="hover:bg-[#F6F8FA]">
                                       <td className="px-3 py-2 font-mono whitespace-nowrap">
                                         {wp.week_label}
@@ -3075,7 +3075,7 @@ export function ReportsWorkspace({
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#CCD3D9]/60">
-                              {filteredRoomRows.map((rm) => {
+                              {filteredRoomRows.slice(0, 200).map((rm) => {
                                 const rowKey = `${rm.campus_code}-${rm.building_code}-${rm.room_no}`;
                                 const isExpanded = expandedRoomKey === rowKey;
                                 const deepRoom = data?.tables.room_breaks_report?.rooms.find(
@@ -3344,6 +3344,11 @@ export function ReportsWorkspace({
                                       Remark: {r.remarks}
                                     </div>
                                   )}
+                                  {r.daily_remark && (
+                                    <div className="text-[10px] font-normal text-[#3B4FBF] truncate max-w-[240px]" title={r.daily_remark}>
+                                      Day Remark: {r.daily_remark}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="px-3 py-2">
                                   <div className="cell-2line max-w-[200px]">
@@ -3362,24 +3367,39 @@ export function ReportsWorkspace({
                                   {r.submitted_at_label || "—"}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
-                                      r.eod_status === "COMPLETED" || r.eod_status === "SUBMITTED"
-                                        ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                        : r.eod_status === "IN_PROCESS"
-                                          ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
-                                          : r.eod_status === "NOT_COMPLETED"
-                                            ? "bg-rose-50 border-rose-300 text-rose-700"
-                                            : "bg-[#F6F8FA] border-slate-200 text-slate-600"
-                                    }`}
-                                  >
-                                    {String(r.eod_status).replace(/_/g, " ")}
-                                  </span>
+                                  <div className="inline-flex items-center gap-1">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                                        r.eod_status === "COMPLETED" || r.eod_status === "SUBMITTED"
+                                          ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                                          : r.eod_status === "IN_PROCESS"
+                                            ? "bg-[#3B4FBF]/10 border-[#3B4FBF] text-[#3B4FBF]"
+                                            : r.eod_status === "NOT_COMPLETED"
+                                              ? "bg-rose-50 border-rose-300 text-rose-700"
+                                              : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                      }`}
+                                    >
+                                      {String(r.eod_status).replace(/_/g, " ")}
+                                    </span>
+                                    {r.is_late_submission && (
+                                      <span
+                                        className="px-1.5 py-0.5 rounded-[4px] text-[9px] font-bold border border-amber-400 bg-amber-100 text-amber-950"
+                                        title="Submitted after 12:00 AM midnight IST — linked to DPR_PENDING"
+                                      >
+                                        LATE +{r.late_by_minutes ?? 0}m
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
+                        {filteredEodRows.length > 150 && (
+                          <div className="px-3 py-2 bg-[#F6F8FA] border-t border-slate-200 text-[11px] text-slate-600">
+                            Showing first 150 of {filteredEodRows.length} rows — narrow date/search filters or export CSV for the full dataset.
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -3712,7 +3732,7 @@ export function ReportsWorkspace({
                                   </td>
                                 </tr>
                               ) : (
-                                filteredClLedgerRows.map((cl) => (
+                                filteredClLedgerRows.slice(0, 200).map((cl) => (
                                   <tr key={cl.id} className="hover:bg-[#F6F8FA]">
                                     <td className="px-3 py-2">
                                       <span className="font-mono font-bold text-[#3B4FBF]">
@@ -3798,7 +3818,7 @@ export function ReportsWorkspace({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
-                            {filteredStaffLeaveRows.map((lv) => (
+                            {filteredStaffLeaveRows.slice(0, 200).map((lv) => (
                               <tr key={lv.leave_id} className="hover:bg-[#F6F8FA]">
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{lv.date}</td>
                                 <td className="px-3 py-2">
@@ -4016,7 +4036,7 @@ export function ReportsWorkspace({
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                              {filteredHolidayPeople.map((p) => (
+                              {filteredHolidayPeople.slice(0, 200).map((p) => (
                                 <tr key={p.person_key} className="hover:bg-[#F6F8FA]">
                                   <td className="px-3 py-2 whitespace-nowrap">
                                     <span className="font-semibold text-[#010440]">{p.name}</span>{" "}
@@ -4121,7 +4141,7 @@ export function ReportsWorkspace({
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {filteredHolidayDays.map((d) => (
+                                {filteredHolidayDays.slice(0, 200).map((d) => (
                                   <tr key={d.id} className="hover:bg-[#F6F8FA]">
                                     <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">
                                       {d.calendar_date}
@@ -4342,7 +4362,7 @@ export function ReportsWorkspace({
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {filteredSchedulerRows.map((dr, idx) => (
+                                {filteredSchedulerRows.slice(0, 200).map((dr, idx) => (
                                   <tr key={`${dr.schedule_date}-${dr.campus_id}-${idx}`} className="hover:bg-[#F6F8FA]">
                                     <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">{dr.schedule_date}</td>
                                     <td className="px-3 py-2 font-bold text-[#4B71BF] whitespace-nowrap">{dr.campus_code}</td>
@@ -4398,7 +4418,7 @@ export function ReportsWorkspace({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#CCD3D9]/60">
-                            {filteredGovernanceRows.map((r) => (
+                            {filteredGovernanceRows.slice(0, 200).map((r) => (
                               <tr key={r.record_key} className="hover:bg-[#F6F8FA]">
                                 <td className="px-3 py-2 font-mono whitespace-nowrap">{r.date}</td>
                                 <td className="px-3 py-2 font-bold whitespace-nowrap">{r.kind}</td>

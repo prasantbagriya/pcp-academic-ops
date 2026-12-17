@@ -457,6 +457,8 @@ export interface DprTaskItem {
     students_count?: number | null;
     remarks: string | null;
     is_auto_accepted: boolean;
+    is_late_submission?: boolean;
+    late_by_minutes?: number;
     submitted_at: string;
   } | null;
   eod_dsp_selection?: {
@@ -571,6 +573,9 @@ export type EodStatus = "COMPLETED" | "IN_PROCESS" | "PENDING" | "NOT_COMPLETED"
 export interface EodWindowMeta {
   schedule_date: string;
   is_same_day: boolean;
+  is_future_day?: boolean;
+  is_late_window?: boolean;
+  late_by_minutes?: number;
   can_edit_eod: boolean;
   is_locked: boolean;
   eod_deadline: string;
@@ -585,6 +590,8 @@ export interface TeacherDailyEodReport {
   remarks_by_faculty: string | null;
   faculty_signature: string | null;
   is_auto_accepted: boolean;
+  is_late_submission?: boolean;
+  late_by_minutes?: number;
   submitted_at: string;
   last_edited_at: string | null;
 }
@@ -932,6 +939,7 @@ export interface ReportsOverviewData {
     credited_hours: number;
     duty_attainment_pct: number;
     eod_submitted_count: number;
+    eod_late_count?: number;
     eod_coverage_pct: number;
     clash_count: number;
     resolutions_total: number;
@@ -1193,6 +1201,9 @@ export interface ReportsOverviewData {
       test_name?: string | null;
       students_count?: number | null;
       remarks?: string | null;
+      daily_remark?: string | null;
+      is_late_submission?: boolean;
+      late_by_minutes?: number;
       eod_status: EodStatus | "NOT_SUBMITTED" | "SUBMITTED" | "PENDING";
       submitted_at: string | null;
       submitted_at_label?: string | null;

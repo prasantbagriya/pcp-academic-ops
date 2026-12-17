@@ -62,6 +62,10 @@ final class ResolutionWindowService
      * @return array{
      *     schedule_date: string,
      *     is_same_day: bool,
+     *     is_same_day: bool,
+     *     is_future_day: bool,
+     *     is_late_window: bool,
+     *     late_by_minutes: int,
      *     can_edit_eod: bool,
      *     is_locked: bool,
      *     eod_deadline: string,
@@ -77,11 +81,18 @@ final class ResolutionWindowService
             ?: Carbon::parse($scheduleDate, self::TIMEZONE))->startOfDay();
         $deadline = $day->copy()->endOfDay();
         $isSameDay = $now->toDateString() === $day->toDateString();
-        $canEdit = $isSameDay && $now->lessThanOrEqualTo($deadline);
+        $isFutureDay = $day->toDateString() > $now->toDateString();
+        $isLateWindow = ! $isFutureDay && $now->greaterThan($deadline);
+        $lateByMinutes = $isLateWindow ? max(1, (int) ceil($deadline->diffInSeconds($now) / 60)) : 0;
+        // Teachers can still submit EOD after 12:00 AM midnight; it is saved & flagged as LATE in reports.
+        $canEdit = ! $isFutureDay;
 
         return [
             'schedule_date' => $day->toDateString(),
             'is_same_day' => $isSameDay,
+            'is_future_day' => $isFutureDay,
+            'is_late_window' => $isLateWindow,
+            'late_by_minutes' => $lateByMinutes,
             'can_edit_eod' => $canEdit,
             'is_locked' => ! $canEdit,
             'eod_deadline' => $deadline->toIso8601String(),

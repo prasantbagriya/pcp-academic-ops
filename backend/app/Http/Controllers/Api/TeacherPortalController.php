@@ -1014,10 +1014,13 @@ final class TeacherPortalController extends Controller
         if (! $eodWindow['can_edit_eod']) {
             return response()->json([
                 'success' => false,
-                'message' => "Daily EOD Progress Report for {$dateStr} is locked after 12:00 AM midnight ({$eodWindow['eod_deadline_label']}).",
+                'message' => "Cannot submit EOD report for future date {$dateStr}.",
                 'data' => ['eod_window' => $eodWindow],
-            ], 423);
+            ], 422);
         }
+
+        $isLateSubmission = (bool) ($eodWindow['is_late_window'] ?? false);
+        $lateByMinutes = (int) ($eodWindow['late_by_minutes'] ?? 0);
 
         $data = $request->validated();
         $task->loadMissing(['faculty.user.pushSubscriptions', 'eodTeachingLog']);
@@ -1028,26 +1031,36 @@ final class TeacherPortalController extends Controller
         $dspTarget = $this->dspService->resolveTargetForTask($task);
         $dspFields = $this->resolveDspFieldsForEod($data, $dspTarget, $eodStatus);
 
+        $eodPayload = [
+            'faculty_id' => $task->faculty_id,
+            'dsp_plan_id' => $dspFields['dsp_plan_id'],
+            'eod_status' => $eodStatus,
+            'topic_name' => $data['topic_name'] ?? null,
+            'lecture_no' => $data['lecture_no'] ?? null,
+            'dsp_target_lecture_no' => $dspFields['dsp_target_lecture_no'],
+            'dsp_completed_lecture_no' => $dspFields['dsp_completed_lecture_no'],
+            'dsp_progress_status' => $dspFields['dsp_progress_status'],
+            'test_name' => $data['test_name'] ?? null,
+            'students_count' => $data['students_count'] ?? null,
+            'remarks' => $data['remarks'] ?? null,
+            'is_auto_accepted' => true,
+            'submitted_at' => $now,
+        ];
+        if (Schema::hasColumn('eod_teaching_logs', 'is_late_submission')) {
+            $eodPayload['is_late_submission'] = $isLateSubmission || (bool) ($oldEod?->is_late_submission ?? false);
+            $eodPayload['late_by_minutes'] = $isLateSubmission ? $lateByMinutes : (int) ($oldEod?->late_by_minutes ?? 0);
+        }
+
         $eodLog = EodTeachingLog::query()->updateOrCreate(
             ['dpr_task_id' => $task->id],
-            [
-                'faculty_id' => $task->faculty_id,
-                'dsp_plan_id' => $dspFields['dsp_plan_id'],
-                'eod_status' => $eodStatus,
-                'topic_name' => $data['topic_name'] ?? null,
-                'lecture_no' => $data['lecture_no'] ?? null,
-                'dsp_target_lecture_no' => $dspFields['dsp_target_lecture_no'],
-                'dsp_completed_lecture_no' => $dspFields['dsp_completed_lecture_no'],
-                'dsp_progress_status' => $dspFields['dsp_progress_status'],
-                'test_name' => $data['test_name'] ?? null,
-                'students_count' => $data['students_count'] ?? null,
-                'remarks' => $data['remarks'] ?? null,
-                'is_auto_accepted' => true,
-                'submitted_at' => $now,
-            ],
+            $eodPayload,
         );
 
         app(\App\Services\DspTrackingEngineService::class)->syncSessionsFromEod($task, $eodLog, $data, $user);
+
+        if ($isLateSubmission && $task->faculty !== null) {
+            $this->penaltyService->queueLateDprPendingEntry($task->faculty, $dateStr, $lateByMinutes, $user);
+        }
 
         AuditTrail::query()->create([
             'actor_user_id' => $user->id,
@@ -1055,8 +1068,10 @@ final class TeacherPortalController extends Controller
             'entity_id' => $eodLog->id,
             'action' => $oldEod !== null ? 'EOD_SLOT_UPDATED' : 'EOD_SLOT_SUBMITTED',
             'old_values' => $oldEod?->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks']),
-            'new_values' => $eodLog->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks']),
-            'reason' => "Teacher EOD slot report saved for {$dateStr} (Auto-Accepted, editable until 11:59 PM IST).",
+            'new_values' => $eodLog->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks', 'is_late_submission', 'late_by_minutes']),
+            'reason' => $isLateSubmission
+                ? "Teacher submitted LATE EOD slot report for {$dateStr} (+{$lateByMinutes}m after 11:59 PM IST, flagged in reports & linked to DPR_PENDING)."
+                : "Teacher EOD slot report saved for {$dateStr} (Auto-Accepted, on time before 11:59 PM IST).",
             'created_at' => $now,
         ]);
 
@@ -1132,10 +1147,13 @@ final class TeacherPortalController extends Controller
         if (! $eodWindow['can_edit_eod']) {
             return response()->json([
                 'success' => false,
-                'message' => "Daily EOD Progress Report for {$date} is locked after 12:00 AM midnight ({$eodWindow['eod_deadline_label']}).",
+                'message' => "Cannot submit Daily EOD Progress Report for future date {$date}.",
                 'data' => ['eod_window' => $eodWindow],
-            ], 423);
+            ], 422);
         }
+
+        $isLateSubmission = (bool) ($eodWindow['is_late_window'] ?? false);
+        $lateByMinutes = (int) ($eodWindow['late_by_minutes'] ?? 0);
 
         $entries = collect($data['entries'] ?? []);
         $taskIds = $entries->pluck('dpr_task_id')->map(fn ($id): int => (int) $id)->unique()->values()->all();
@@ -1181,35 +1199,45 @@ final class TeacherPortalController extends Controller
             $matchingTasks,
             $user,
             $now,
+            $isLateSubmission,
+            $lateByMinutes,
         ): array {
             $existingQuery = TeacherDailyEodReport::query()
                 ->where('faculty_id', $faculty->id);
             $existingReport = DateFilter::eq($existingQuery, 'schedule_date', $date)
                 ->lockForUpdate()
                 ->first();
+            $hasLateEodCol = Schema::hasColumn('eod_teaching_logs', 'is_late_submission');
+            $hasLateReportCol = Schema::hasColumn('teacher_daily_eod_reports', 'is_late_submission');
 
             $logs = [];
             foreach ($entries as $entry) {
                 $entryTask = $matchingTasks->get((int) $entry['dpr_task_id']);
                 $entryDspTarget = $entryTask !== null ? $this->dspService->resolveTargetForTask($entryTask) : null;
                 $entryDspFields = $this->resolveDspFieldsForEod($entry, $entryDspTarget, (string) $entry['eod_status']);
+                $oldEntryLog = $entryTask?->eodTeachingLog;
+                $entryPayload = [
+                    'faculty_id' => $faculty->id,
+                    'dsp_plan_id' => $entryDspFields['dsp_plan_id'],
+                    'eod_status' => (string) $entry['eod_status'],
+                    'topic_name' => $entry['topic_name'] ?? null,
+                    'lecture_no' => $entry['lecture_no'] ?? null,
+                    'dsp_target_lecture_no' => $entryDspFields['dsp_target_lecture_no'],
+                    'dsp_completed_lecture_no' => $entryDspFields['dsp_completed_lecture_no'],
+                    'dsp_progress_status' => $entryDspFields['dsp_progress_status'],
+                    'test_name' => $entry['test_name'] ?? null,
+                    'students_count' => $entry['students_count'] ?? null,
+                    'remarks' => $entry['remarks'] ?? null,
+                    'is_auto_accepted' => true,
+                    'submitted_at' => $now,
+                ];
+                if ($hasLateEodCol) {
+                    $entryPayload['is_late_submission'] = $isLateSubmission || (bool) ($oldEntryLog?->is_late_submission ?? false);
+                    $entryPayload['late_by_minutes'] = $isLateSubmission ? $lateByMinutes : (int) ($oldEntryLog?->late_by_minutes ?? 0);
+                }
                 $savedEntryLog = EodTeachingLog::query()->updateOrCreate(
                     ['dpr_task_id' => (int) $entry['dpr_task_id']],
-                    [
-                        'faculty_id' => $faculty->id,
-                        'dsp_plan_id' => $entryDspFields['dsp_plan_id'],
-                        'eod_status' => (string) $entry['eod_status'],
-                        'topic_name' => $entry['topic_name'] ?? null,
-                        'lecture_no' => $entry['lecture_no'] ?? null,
-                        'dsp_target_lecture_no' => $entryDspFields['dsp_target_lecture_no'],
-                        'dsp_completed_lecture_no' => $entryDspFields['dsp_completed_lecture_no'],
-                        'dsp_progress_status' => $entryDspFields['dsp_progress_status'],
-                        'test_name' => $entry['test_name'] ?? null,
-                        'students_count' => $entry['students_count'] ?? null,
-                        'remarks' => $entry['remarks'] ?? null,
-                        'is_auto_accepted' => true,
-                        'submitted_at' => $now,
-                    ],
+                    $entryPayload,
                 );
                 if ($entryTask !== null) {
                     app(\App\Services\DspTrackingEngineService::class)->syncSessionsFromEod($entryTask, $savedEntryLog, $entry, $user);
@@ -1219,17 +1247,22 @@ final class TeacherPortalController extends Controller
 
             if ($existingReport !== null) {
                 $oldRemarks = $existingReport->remarks_by_faculty;
-                $existingReport->update([
+                $reportUpdates = [
                     'remarks_by_faculty' => $data['remarks_by_faculty'] ?? null,
                     'faculty_signature' => ($data['faculty_signature'] ?? null) ?: ($existingReport->faculty_signature ?? $faculty->name),
                     'submitted_by_user_id' => $user->id,
                     'is_auto_accepted' => true,
                     'last_edited_at' => $now,
-                ]);
+                ];
+                if ($hasLateReportCol) {
+                    $reportUpdates['is_late_submission'] = $isLateSubmission || (bool) $existingReport->is_late_submission;
+                    $reportUpdates['late_by_minutes'] = $isLateSubmission ? $lateByMinutes : (int) ($existingReport->late_by_minutes ?? 0);
+                }
+                $existingReport->update($reportUpdates);
                 $report = $existingReport->fresh('submittedBy:id,name,role');
             } else {
                 $oldRemarks = null;
-                $report = TeacherDailyEodReport::query()->create([
+                $reportCreate = [
                     'faculty_id' => $faculty->id,
                     'schedule_date' => $date,
                     'remarks_by_faculty' => $data['remarks_by_faculty'] ?? null,
@@ -1238,7 +1271,12 @@ final class TeacherPortalController extends Controller
                     'is_auto_accepted' => true,
                     'submitted_at' => $now,
                     'last_edited_at' => $now,
-                ])->load('submittedBy:id,name,role');
+                ];
+                if ($hasLateReportCol) {
+                    $reportCreate['is_late_submission'] = $isLateSubmission;
+                    $reportCreate['late_by_minutes'] = $lateByMinutes;
+                }
+                $report = TeacherDailyEodReport::query()->create($reportCreate)->load('submittedBy:id,name,role');
             }
 
             AuditTrail::query()->create([
@@ -1252,13 +1290,21 @@ final class TeacherPortalController extends Controller
                     'entries_count' => count($logs),
                     'remarks_by_faculty' => $report->remarks_by_faculty,
                     'faculty_signature' => $report->faculty_signature,
+                    'is_late_submission' => $isLateSubmission || (bool) ($report->is_late_submission ?? false),
+                    'late_by_minutes' => (int) ($report->late_by_minutes ?? 0),
                 ],
-                'reason' => 'Teacher evening Time Table cum DPR report submitted (Auto-Accepted, editable until 11:59 PM IST).',
+                'reason' => $isLateSubmission
+                    ? "Teacher submitted LATE Daily EOD report for {$date} (+{$lateByMinutes}m after 11:59 PM IST, flagged in reports & linked to DPR_PENDING)."
+                    : 'Teacher evening Time Table cum DPR report submitted (Auto-Accepted, on time before 11:59 PM IST).',
                 'created_at' => $now,
             ]);
 
             return [$report, $logs, $existingReport !== null];
         });
+
+        if ($isLateSubmission) {
+            $this->penaltyService->queueLateDprPendingEntry($faculty, $date, $lateByMinutes, $user);
+        }
 
         $completedCount = collect($savedLogs)->where('eod_status', 'COMPLETED')->count();
         $inProcessCount = collect($savedLogs)->where('eod_status', 'IN_PROCESS')->count();

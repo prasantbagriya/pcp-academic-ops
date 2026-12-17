@@ -202,12 +202,22 @@ final class FacultyDprController extends Controller
         $facultyPayload['is_birthday_today'] = $dob !== null && $dob->format('m-d') === $todayMd;
         $facultyPayload['is_birthday_on_date'] = $dob !== null && $dob->format('m-d') === $dateMd;
         $facultyPayload['birth_day_label'] = $dob?->format('d M');
+        $dailyEodReport = \Illuminate\Support\Facades\Schema::hasTable('teacher_daily_eod_reports')
+            ? DateFilter::eq(
+                \App\Models\TeacherDailyEodReport::query()
+                    ->with('submittedBy:id,name,role')
+                    ->where('faculty_id', $faculty->id),
+                'schedule_date',
+                $date,
+            )->first()
+            : null;
 
         return response()->json([
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
                 'faculty' => $facultyPayload,
+                'daily_eod_report' => $dailyEodReport,
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'active_leave' => $activeLeave ? [
                     'id' => $activeLeave->id,

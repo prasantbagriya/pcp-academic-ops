@@ -194,7 +194,20 @@ final class ReportBuilderService
         $weeklyRows = $this->buildWeeklySummaryRows($reportableTasks, $objections, $notices, $facultyId);
         $monthlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'MONTH', $facultyId);
         $yearlyRows = $this->buildPeriodRollups($reportableTasks, $objections, $notices, 'YEAR', $facultyId);
-        $eodRows = $this->buildEodCoverageRows($reportableTasks);
+        $eodDailyReportsMap = collect();
+        if (Schema::hasTable('teacher_daily_eod_reports') && $reportableTasks->isNotEmpty()) {
+            $eodFacIds = $reportableTasks->pluck('faculty_id')->filter()->unique()->values()->all();
+            if ($eodFacIds !== []) {
+                $eodDailyReportsMap = DateFilter::range(
+                    TeacherDailyEodReport::query()->whereIn('faculty_id', $eodFacIds),
+                    'schedule_date',
+                    $dateFrom,
+                    $dateTo,
+                )->get()->keyBy(static fn (TeacherDailyEodReport $r): string => "{$r->faculty_id}|{$r->schedule_date->toDateString()}");
+            }
+        }
+        $eodRows = $this->buildEodCoverageRows($reportableTasks, $eodDailyReportsMap);
+        $eodLateCount = count(array_filter($eodRows, static fn (array $r): bool => ! empty($r['is_late_submission'])));
         $governanceRows = $this->buildGovernanceRows($objections, $notices);
         $subjectRows = $this->buildSubjectSummaryRows($reportableTasks);
         $batchRows = $this->buildBatchSummaryRows($reportableTasks);
@@ -285,6 +298,7 @@ final class ReportBuilderService
             'credited_hours' => round($creditedMinutes / 60, 2),
             'duty_attainment_pct' => $scheduledMinutes > 0 ? round(($creditedMinutes / $scheduledMinutes) * 100, 1) : 0.0,
             'eod_submitted_count' => $eodCount,
+            'eod_late_count' => $eodLateCount,
             'eod_coverage_pct' => $reportableCount > 0 ? min(100.0, round(($eodCount / $reportableCount) * 100, 1)) : 0.0,
             'clash_count' => $clashCount,
             'resolutions_total' => $objections->count(),
@@ -457,6 +471,14 @@ final class ReportBuilderService
 
         if ($resolvedFrom > $resolvedTo) {
             [$resolvedFrom, $resolvedTo] = [$resolvedTo, $resolvedFrom];
+        }
+
+        // Guard against unbounded multi-year queries exhausting PHP memory in bulk reports.
+        $maxDays = 93;
+        $fromCarbon = Carbon::createFromFormat('Y-m-d', $resolvedFrom, 'Asia/Kolkata');
+        $toCarbon = Carbon::createFromFormat('Y-m-d', $resolvedTo, 'Asia/Kolkata');
+        if ($fromCarbon && $toCarbon && $fromCarbon->diffInDays($toCarbon) > $maxDays) {
+            $resolvedFrom = $toCarbon->copy()->subDays($maxDays)->toDateString();
         }
 
         return [$resolvedFrom, $resolvedTo];
@@ -940,17 +962,22 @@ final class ReportBuilderService
      * @param  Collection<int, FacultyDprTask>  $tasks
      * @return list<array<string, mixed>>
      */
-    private function buildEodCoverageRows(Collection $tasks): array
+    private function buildEodCoverageRows(Collection $tasks, ?Collection $dailyReportsMap = null): array
     {
         return $tasks
             ->filter(fn (FacultyDprTask $t): bool => $t->task_type === 'OFFLINE_CLASS' || $t->eodTeachingLog !== null)
-            ->map(function (FacultyDprTask $t): array {
+            ->map(function (FacultyDprTask $t) use ($dailyReportsMap): array {
                 /** @var EodTeachingLog|null $eod */
                 $eod = $t->eodTeachingLog;
+                $dateStr = $t->schedule_date->toDateString();
+                /** @var TeacherDailyEodReport|null $dayReport */
+                $dayReport = $dailyReportsMap?->get("{$t->faculty_id}|{$dateStr}");
+                $isLate = (bool) ($eod?->is_late_submission ?? false) || (bool) ($dayReport?->is_late_submission ?? false);
+                $lateMins = max((int) ($eod?->late_by_minutes ?? 0), (int) ($dayReport?->late_by_minutes ?? 0));
 
                 return [
                     'task_id' => $t->id,
-                    'date' => $t->schedule_date->toDateString(),
+                    'date' => $dateStr,
                     'faculty_code' => $t->faculty?->faculty_code,
                     'faculty_name' => $t->faculty?->name,
                     'campus_code' => $t->campus?->code,
@@ -964,6 +991,9 @@ final class ReportBuilderService
                     'test_name' => $eod?->test_name,
                     'students_count' => $eod?->students_count,
                     'remarks' => $eod?->remarks,
+                    'daily_remark' => $dayReport?->remarks_by_faculty,
+                    'is_late_submission' => $isLate,
+                    'late_by_minutes' => $lateMins,
                     'submitted_at' => $eod?->submitted_at?->toIso8601String(),
                     'submitted_at_label' => $eod?->submitted_at
                         ? $eod->submitted_at->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST'

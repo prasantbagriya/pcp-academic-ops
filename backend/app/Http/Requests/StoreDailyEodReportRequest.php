@@ -27,7 +27,7 @@ final class StoreDailyEodReportRequest extends FormRequest
             'schedule_date' => ['required', 'date_format:Y-m-d'],
             'remarks_by_faculty' => ['nullable', 'string', 'max:2000'],
             'faculty_signature' => ['nullable', 'string', 'max:120'],
-            'entries' => ['present', 'array'],
+            'entries' => ['present', 'array', 'max:50'],
             'entries.*.dpr_task_id' => ['required', 'integer', 'exists:faculty_dpr_tasks,id'],
             'entries.*.eod_status' => ['required', 'string', Rule::in(['COMPLETED', 'IN_PROCESS', 'PENDING', 'NOT_COMPLETED'])],
             'entries.*.topic_name' => ['nullable', 'string', 'max:255'],

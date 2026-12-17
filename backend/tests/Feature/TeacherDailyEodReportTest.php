@@ -193,30 +193,50 @@ final class TeacherDailyEodReportTest extends TestCase
             'test_name' => 'Minor Test-07 Physics',
         ]);
 
-        // 12:00:00 AM IST next day: locked & disabled!
+        // 12:00:00 AM IST next day: still allowed, marked LATE in reports & linked once to DPR_PENDING!
         Carbon::setTestNow(Carbon::create(2026, 12, 9, 0, 0, 0, 'Asia/Kolkata'));
 
         $this->getJson('/api/v1/teacher/schedule?date=2026-12-08')
             ->assertOk()
-            ->assertJsonPath('data.eod_window.can_edit_eod', false)
-            ->assertJsonPath('data.eod_window.is_locked', true);
+            ->assertJsonPath('data.eod_window.can_edit_eod', true)
+            ->assertJsonPath('data.eod_window.is_locked', false)
+            ->assertJsonPath('data.eod_window.is_late_window', true);
 
         $this->postJson('/api/v1/teacher/eod-report', [
             'schedule_date' => '2026-12-08',
-            'remarks_by_faculty' => 'Late next day edit attempt',
+            'remarks_by_faculty' => 'Submitted after midnight',
             'entries' => [
                 [
                     'dpr_task_id' => $this->tasksA[0]->id,
                     'eod_status' => 'COMPLETED',
-                    'topic_name' => 'Tamper attempt',
+                    'topic_name' => 'Late submission entry',
                 ],
             ],
-        ])->assertStatus(423);
+        ])->assertOk()
+            ->assertJsonPath('data.daily_eod_report.is_late_submission', true);
 
         $this->postJson("/api/v1/teacher/dpr-tasks/{$this->tasksA[0]->id}/eod", [
             'eod_status' => 'COMPLETED',
             'topic_name' => 'Late single slot attempt',
-        ])->assertStatus(423);
+        ])->assertOk()
+            ->assertJsonPath('data.is_late_submission', true);
+
+        // Idempotent: at most 1 PENDING_APPROVAL DPR_PENDING entry for that faculty + date
+        $this->assertSame(
+            1,
+            \App\Models\FacultyPenaltyEntry::query()
+                ->where('faculty_id', $this->tasksA[0]->faculty_id)
+                ->whereDate('entry_date', '2026-12-08')
+                ->where('rule_code', 'DPR_PENDING')
+                ->where('status', 'PENDING_APPROVAL')
+                ->count()
+        );
+
+        // Future date EOD remains blocked (422)
+        $this->postJson('/api/v1/teacher/eod-report', [
+            'schedule_date' => '2026-12-10',
+            'entries' => [],
+        ])->assertStatus(422);
     }
 
     public function test_teacher_cannot_submit_eod_report_for_another_teacher(): void

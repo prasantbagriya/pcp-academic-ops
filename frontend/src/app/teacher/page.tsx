@@ -1121,6 +1121,8 @@ export default function TeacherPortalPage() {
   const win = schedule?.window;
   const eodWindow = schedule?.eod_window;
   const canEditEod = userHasPermission(user, "teacher_portal") && Boolean(eodWindow?.can_edit_eod);
+  const isLateEodWindow = Boolean(eodWindow?.is_late_window);
+  const lateEodMinutes = Number(eodWindow?.late_by_minutes ?? 0);
   const canRaiseResolution = Boolean(schedule?.is_teacher_owner && win?.can_submit_resolution);
   const nowHhmm = getCurrentIstHhmm();
   const isViewingToday = date === todayIst;
@@ -1253,11 +1255,15 @@ export default function TeacherPortalPage() {
                     label: "Evening EOD DPR",
                     value: `${eodDoneCount}/${reportableTasks.length}`,
                     sub: schedule.daily_eod_report
-                      ? "Auto-Accepted"
+                      ? schedule.daily_eod_report.is_late_submission
+                        ? "Late Submitted"
+                        : "Auto-Accepted"
+                      : isLateEodWindow
+                      ? "Late (Marked in Report)"
                       : canEditEod
                       ? "Open till 11:59 PM"
-                      : "Locked after 12 AM",
-                    tone: canEditEod ? "olive" : "default",
+                      : "Opens on active day",
+                    tone: isLateEodWindow ? "amber" : canEditEod ? "olive" : "default",
                   },
                   {
                     label: "Notices & Window",
@@ -1323,13 +1329,15 @@ export default function TeacherPortalPage() {
                   </span>
                 </div>
                 {eodWindow && (
-                  <span className={canEditEod ? "font-semibold text-[#010440]" : "font-semibold text-rose-700"}>
+                  <span className={isLateEodWindow ? "font-semibold text-amber-800" : canEditEod ? "font-semibold text-[#010440]" : "font-semibold text-slate-600"}>
                     EOD ({date}):{" "}
                     {date > todayIst
                       ? `Opens on ${date} (Read-Only Tomorrow)`
+                      : isLateEodWindow
+                      ? `Open — Late Window (+${lateEodMinutes}m after 12:00 AM, marked Late)`
                       : canEditEod
                       ? `Open till ${eodWindow.eod_deadline_label}`
-                      : "Locked at 12:00 AM"}
+                      : "Read-Only"}
                   </span>
                 )}
               </div>
@@ -2523,10 +2531,18 @@ export default function TeacherPortalPage() {
                   <div className="text-[10px] uppercase text-slate-500 font-bold">Edit Window</div>
                   <div
                     className={`font-bold ${
-                      canEditEod ? "text-[#010440]" : "text-rose-700"
+                      isLateEodWindow
+                        ? "text-amber-800"
+                        : canEditEod
+                          ? "text-[#010440]"
+                          : "text-slate-600"
                     }`}
                   >
-                    {canEditEod ? "Open Till 11:59 PM" : "Locked (12 AM)"}
+                    {isLateEodWindow
+                      ? `Late (+${lateEodMinutes}m) · Allowed`
+                      : canEditEod
+                        ? "Open Till 11:59 PM"
+                        : "Future Date"}
                   </div>
                 </div>
               </div>
@@ -2569,10 +2585,15 @@ export default function TeacherPortalPage() {
                       Mark All Completed
                     </button>
                   )}
+                  {isLateEodWindow && canEditEod && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-[4px] whitespace-nowrap">
+                      Late after 12 AM (+{lateEodMinutes}m) — Marked Late &amp; DPR_PENDING
+                    </span>
+                  )}
                   {!canEditEod && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 whitespace-nowrap">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
-                      Read-only after 12:00 AM midnight.
+                      Opens on {date}.
                     </span>
                   )}
                 </div>
@@ -2963,14 +2984,22 @@ export default function TeacherPortalPage() {
                         <button
                           type="submit"
                           disabled={savingDailyEod}
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                          className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border-0 text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60 ${
+                            isLateEodWindow
+                              ? "bg-amber-400 hover:bg-amber-500 text-amber-950"
+                              : "bg-[#99A637] hover:bg-[#88942e] text-[#010440]"
+                          }`}
                         >
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
                           {savingDailyEod
                             ? "Saving DPR..."
-                            : schedule?.daily_eod_report
-                              ? "Update DPR Sheet"
-                              : "Submit DPR Sheet"}
+                            : isLateEodWindow
+                              ? schedule?.daily_eod_report
+                                ? "Update Late DPR Sheet"
+                                : "Submit Late DPR Sheet"
+                              : schedule?.daily_eod_report
+                                ? "Update DPR Sheet"
+                                : "Submit DPR Sheet"}
                         </button>
                       ) : (
                         <button
@@ -2979,7 +3008,7 @@ export default function TeacherPortalPage() {
                           className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[4px] border border-slate-200 bg-slate-100 text-slate-500 text-xs font-bold whitespace-nowrap cursor-not-allowed"
                         >
                           <Lock className="w-3.5 h-3.5 shrink-0" />
-                          Locked After 12 AM
+                          Future Date (Read-Only)
                         </button>
                       )}
                       {schedule?.daily_eod_report && (
@@ -2991,7 +3020,14 @@ export default function TeacherPortalPage() {
                                 schedule.daily_eod_report.submitted_at
                             ).toLocaleString()}
                           </strong>{" "}
-                          · Auto-Accepted
+                          ·{" "}
+                          {schedule.daily_eod_report.is_late_submission ? (
+                            <strong className="text-amber-800">
+                              LATE (+{schedule.daily_eod_report.late_by_minutes ?? 0}m)
+                            </strong>
+                          ) : (
+                            "On Time · Auto-Accepted"
+                          )}
                         </span>
                       )}
                     </div>

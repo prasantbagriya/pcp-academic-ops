@@ -16,6 +16,8 @@ final class TeacherDailyEodReport extends Model
         'faculty_signature',
         'submitted_by_user_id',
         'is_auto_accepted',
+        'is_late_submission',
+        'late_by_minutes',
         'submitted_at',
         'last_edited_at',
     ];
@@ -25,6 +27,8 @@ final class TeacherDailyEodReport extends Model
         return [
             'schedule_date' => 'date',
             'is_auto_accepted' => 'boolean',
+            'is_late_submission' => 'boolean',
+            'late_by_minutes' => 'integer',
             'submitted_at' => 'datetime',
             'last_edited_at' => 'datetime',
         ];

@@ -23,6 +23,8 @@ final class EodTeachingLog extends Model
         'students_count',
         'remarks',
         'is_auto_accepted',
+        'is_late_submission',
+        'late_by_minutes',
         'submitted_at',
     ];
 
@@ -33,6 +35,8 @@ final class EodTeachingLog extends Model
             'dsp_target_lecture_no' => 'integer',
             'dsp_completed_lecture_no' => 'integer',
             'is_auto_accepted' => 'boolean',
+            'is_late_submission' => 'boolean',
+            'late_by_minutes' => 'integer',
             'submitted_at' => 'datetime',
         ];
     }

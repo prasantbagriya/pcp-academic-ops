@@ -40,12 +40,14 @@ import type {
   DprTaskItem,
   FacultySummary,
   LeaveScopeType,
+  TeacherDailyEodReport,
   TeacherNoticeItem,
 } from "@/lib/types";
 
 interface FacultyDprResponse {
   schedule_date: string;
   faculty: FacultySummary & { legacy_name_variants?: string[] };
+  daily_eod_report?: TeacherDailyEodReport | null;
   active_leave?: ActiveLeaveBanner | null;
   summary: {
     effective_duty_minutes?: number;
@@ -1149,6 +1151,48 @@ export default function FacultyDprPage() {
                 )}
               </div>
 
+              {/* Teacher End-of-Day Report & Overall Remark */}
+              {dpr.daily_eod_report && (
+                <div
+                  className={`card-clean rounded-xl p-3.5 text-xs flex flex-wrap items-start justify-between gap-2 ${
+                    dpr.daily_eod_report.is_late_submission
+                      ? "bg-amber-50/70 border-amber-300"
+                      : "bg-[#EEF2FF]/60 border-[#3B4FBF]/25"
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-[#010440]">
+                        Teacher EOD Summary ({dpr.schedule_date})
+                      </span>
+                      {dpr.daily_eod_report.is_late_submission ? (
+                        <span className="px-2 py-0.5 rounded-[4px] border border-amber-400 bg-amber-100 text-amber-950 text-[10px] font-bold">
+                          LATE EOD (+{dpr.daily_eod_report.late_by_minutes ?? 0}m) · DPR_PENDING Linked
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/20 text-[#010440] text-[10px] font-bold">
+                          ON TIME
+                        </span>
+                      )}
+                      {dpr.daily_eod_report.faculty_signature && (
+                        <span className="text-[10px] text-slate-600">
+                          Sign: <strong>{dpr.daily_eod_report.faculty_signature}</strong>
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-slate-700">
+                      <strong className="text-[#010440]">Remarks by Faculty:</strong>{" "}
+                      {dpr.daily_eod_report.remarks_by_faculty?.trim() || "No overall EOD remark added."}
+                    </div>
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
+                    {new Date(
+                      dpr.daily_eod_report.last_edited_at || dpr.daily_eod_report.submitted_at
+                    ).toLocaleString()}
+                  </div>
+                </div>
+              )}
+
               {/* Merged Entries List */}
               <div className="card-clean rounded-xl overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#010440]">
@@ -1299,6 +1343,11 @@ export default function FacultyDprPage() {
                               >
                                 EOD: {String(t.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
                               </span>
+                              {t.eod_teaching_log.is_late_submission && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] border border-amber-400 bg-amber-100 text-amber-950 font-bold">
+                                  LATE (+{t.eod_teaching_log.late_by_minutes ?? 0}m)
+                                </span>
+                              )}
                               {t.eod_teaching_log.topic_name && (
                                 <span className="text-slate-700 font-medium">
                                   {t.eod_teaching_log.lecture_no ? `${t.eod_teaching_log.lecture_no} · ` : ""}

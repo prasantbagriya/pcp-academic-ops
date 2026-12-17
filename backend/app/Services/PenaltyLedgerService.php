@@ -1406,6 +1406,91 @@ final class PenaltyLedgerService
         ];
     }
 
+    /**
+     * Queue a single idempotent PENDING_APPROVAL DPR_PENDING entry when a teacher submits EOD after midnight.
+     * Links with the existing pcp-pending-dpr notice template for Academic Head review (never auto-deducted).
+     */
+    public function queueLateDprPendingEntry(
+        Faculty $faculty,
+        string $scheduleDate,
+        int $lateByMinutes,
+        User $actor,
+    ): ?FacultyPenaltyEntry {
+        if (! Schema::hasTable('penalty_rules') || ! Schema::hasTable('faculty_penalty_entries')) {
+            return null;
+        }
+
+        $rule = PenaltyRule::query()
+            ->where('code', 'DPR_PENDING')
+            ->where('is_active', true)
+            ->first();
+        if ($rule === null) {
+            return null;
+        }
+
+        $existing = FacultyPenaltyEntry::query()
+            ->where('faculty_id', $faculty->id)
+            ->whereDate('entry_date', $scheduleDate)
+            ->where('rule_code', 'DPR_PENDING')
+            ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+            ->first();
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $lateLabel = $lateByMinutes >= 60
+            ? sprintf('%dh %dm', intdiv($lateByMinutes, 60), $lateByMinutes % 60)
+            : "{$lateByMinutes}m";
+
+        $pts = max(1, (int) $rule->default_points);
+        $entry = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $faculty->id,
+            'campus_id' => $faculty->home_campus_id,
+            'penalty_rule_id' => $rule->id,
+            'rule_code' => $rule->code,
+            'rule_name' => $rule->name,
+            'entry_date' => $scheduleDate,
+            'billing_month' => substr($scheduleDate, 0, 7),
+            'quantity' => 1,
+            'points' => $pts,
+            'total_points' => $pts,
+            'source' => 'AUTO_LATE_DPR',
+            'status' => 'PENDING_APPROVAL',
+            'reason' => "Late EOD / DPR submission for {$scheduleDate} (+{$lateLabel} after 11:59 PM IST). Linked to pcp-pending-dpr notice template for AH review.",
+            'recorded_by_user_id' => $actor->id,
+        ]);
+
+        $ahUsers = User::query()
+            ->where('is_active', true)
+            ->where(function ($q): void {
+                $q->where('role', UserRole::ADMIN_HEAD->value)
+                    ->orWhere('is_super_admin', true);
+            })
+            ->where('id', '!=', $actor->id)
+            ->get();
+
+        foreach ($ahUsers as $ahUser) {
+            $this->notificationService->notifyChange(
+                faculty: null,
+                targetUser: $ahUser,
+                scheduleDate: $scheduleDate,
+                eventType: 'PENALTY_PENDING_APPROVAL',
+                eventLabel: 'Late EOD / DPR Review',
+                title: "Late EOD Submitted: {$faculty->faculty_code} ({$scheduleDate}, +{$lateLabel})",
+                reason: "Teacher submitted EOD after 11:59 PM IST. Review DPR_PENDING (+{$pts} pt) or issue pcp-pending-dpr notice.",
+                changes: [
+                    ['field' => 'Date', 'old' => '—', 'new' => $scheduleDate],
+                    ['field' => 'Delay', 'old' => '11:59 PM IST', 'new' => "+{$lateLabel}"],
+                    ['field' => 'Rule', 'old' => '—', 'new' => 'DPR_PENDING (pcp-pending-dpr)'],
+                ],
+                actor: $actor,
+                targetUrl: '/governance',
+            );
+        }
+
+        return $entry;
+    }
+
     public static function canManagePenalties(User $user): bool
     {
         return $user->isSuperAdmin() || $user->role === UserRole::ADMIN_HEAD;
