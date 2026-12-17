@@ -93,7 +93,7 @@ export function NoticeStudioDrawer({
       onClose={onClose}
       title="Official Custom Notice & Template Studio"
       subtitle="Choose or edit an exact PCP format, optimize text, save reusable templates, preview A4 PDF & dispatch"
-      widthClass="max-w-6xl"
+      widthClass="max-w-full sm:max-w-[94vw] 2xl:max-w-[1600px]"
     >
       {open ? (
         <NoticeStudioDrawerBody
