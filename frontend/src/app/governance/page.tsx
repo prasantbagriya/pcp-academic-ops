@@ -8,6 +8,7 @@ import {
   CalendarOff,
   CheckCircle2,
   ClipboardCheck,
+  Lock,
   Plus,
   RefreshCw,
   Scale,
@@ -1279,13 +1280,23 @@ export default function GovernancePage() {
                                   Generate Notice
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => void handleWaivePenalty(pe.id)}
-                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold hover:border-rose-300"
-                              >
-                                Waive
-                              </button>
+                              {pe.waive_locked ? (
+                                <span
+                                  title={pe.waive_lock_reason || "Month sent to CA. Waive is locked."}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-slate-100 text-slate-500 text-[10px] font-semibold cursor-not-allowed"
+                                >
+                                  <Lock className="w-3 h-3" />
+                                  Locked (CA)
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleWaivePenalty(pe.id)}
+                                  className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold hover:border-rose-300"
+                                >
+                                  Waive
+                                </button>
+                              )}
                             </div>
                           )}
                         </td>

@@ -303,6 +303,7 @@ export function NoticeDetailDrawer({
   initialShowObjectionForm = false,
   busy = false,
   disableEscape = false,
+  zIndexClass = "z-50",
   onClose,
   onDownloadPdf,
   onDownloadDprPdf,
@@ -317,6 +318,7 @@ export function NoticeDetailDrawer({
   initialShowObjectionForm?: boolean;
   busy?: boolean;
   disableEscape?: boolean;
+  zIndexClass?: string;
   onClose: () => void;
   onDownloadPdf: (notice: TeacherNoticeItem) => void;
   onDownloadDprPdf?: (notice: TeacherNoticeItem) => void;
@@ -335,6 +337,7 @@ export function NoticeDetailDrawer({
       open={Boolean(n)}
       onClose={onClose}
       disableEscape={disableEscape}
+      zIndexClass={zIndexClass}
       widthClass="max-w-2xl"
       title={n ? n.title : "Official Notice"}
       subtitle={

@@ -984,38 +984,53 @@ final class GovernanceController extends Controller
             ->orderByDesc('gross_points')
             ->get();
 
+        $ledgerByFaculty = $ledgers->keyBy('faculty_id');
+        $hasCaStatusCol = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
+
         return response()->json([
             'success' => true,
             'data' => [
                 'billing_month' => $month,
                 'pending_count' => $pendingCount,
                 'rules' => PenaltyRule::query()->orderBy('sort_order')->get(),
-                'entries' => $entries->map(static fn (FacultyPenaltyEntry $e): array => [
-                    'id' => $e->id,
-                    'faculty_id' => $e->faculty_id,
-                    'faculty_code' => $e->faculty?->faculty_code,
-                    'faculty_name' => $e->faculty?->name,
-                    'campus_code' => $e->faculty?->homeCampus?->code,
-                    'entry_date' => $e->entry_date->toDateString(),
-                    'billing_month' => $e->billing_month,
-                    'rule_code' => $e->rule_code,
-                    'rule_name' => $e->rule_name,
-                    'points' => $e->points,
-                    'quantity' => $e->quantity,
-                    'total_points' => $e->total_points,
-                    'source' => $e->source,
-                    'status' => $e->status,
-                    'reason' => $e->reason,
-                    'waived_reason' => $e->waived_reason,
-                    'teacher_notice_id' => $hasNoticeCol ? $e->teacher_notice_id : null,
-                    'notice_reference_no' => $hasNoticeCol ? $e->notice?->reference_no : null,
-                    'notice_reply_status' => $hasNoticeCol ? $e->notice?->reply_status : null,
-                    'recorded_by_name' => $e->recordedBy?->name,
-                    'approved_by_name' => $hasApprovalCols ? $e->approvedBy?->name : null,
-                    'approved_at' => $hasApprovalCols ? $e->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($e->approved_at ? ' IST' : '') : null,
-                    'approval_note' => $hasApprovalCols ? $e->approval_note : null,
-                    'waived_by_name' => $e->waivedBy?->name,
-                ])->values()->all(),
+                'entries' => $entries->map(function (FacultyPenaltyEntry $e) use ($hasApprovalCols, $hasNoticeCol, $ledgerByFaculty, $hasCaStatusCol): array {
+                    $ledger = $ledgerByFaculty->get($e->faculty_id);
+                    $caStatus = ($ledger !== null && $hasCaStatusCol) ? strtoupper((string) ($ledger->ca_status ?: 'DRAFT')) : '';
+                    $waiveLockReason = $this->penaltyService->waiveLockReasonForMonth(
+                        (int) $e->faculty_id,
+                        (string) $e->billing_month,
+                        $caStatus !== '' ? $caStatus : null,
+                    );
+
+                    return [
+                        'id' => $e->id,
+                        'faculty_id' => $e->faculty_id,
+                        'faculty_code' => $e->faculty?->faculty_code,
+                        'faculty_name' => $e->faculty?->name,
+                        'campus_code' => $e->faculty?->homeCampus?->code,
+                        'entry_date' => $e->entry_date->toDateString(),
+                        'billing_month' => $e->billing_month,
+                        'rule_code' => $e->rule_code,
+                        'rule_name' => $e->rule_name,
+                        'points' => $e->points,
+                        'quantity' => $e->quantity,
+                        'total_points' => $e->total_points,
+                        'source' => $e->source,
+                        'status' => $e->status,
+                        'reason' => $e->reason,
+                        'waived_reason' => $e->waived_reason,
+                        'teacher_notice_id' => $hasNoticeCol ? $e->teacher_notice_id : null,
+                        'notice_reference_no' => $hasNoticeCol ? $e->notice?->reference_no : null,
+                        'notice_reply_status' => $hasNoticeCol ? $e->notice?->reply_status : null,
+                        'recorded_by_name' => $e->recordedBy?->name,
+                        'approved_by_name' => $hasApprovalCols ? $e->approvedBy?->name : null,
+                        'approved_at' => $hasApprovalCols ? $e->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($e->approved_at ? ' IST' : '') : null,
+                        'approval_note' => $hasApprovalCols ? $e->approval_note : null,
+                        'waived_by_name' => $e->waivedBy?->name,
+                        'waive_locked' => $waiveLockReason !== null,
+                        'waive_lock_reason' => $waiveLockReason,
+                    ];
+                })->values()->all(),
                 'monthly_ledgers' => $ledgers->map(static fn (FacultyPenaltyMonthlyLedger $l): array => [
                     'id' => $l->id,
                     'faculty_id' => $l->faculty_id,
@@ -1031,6 +1046,7 @@ final class GovernanceController extends Controller
                     'cl_deducted' => (float) $l->cl_deducted,
                     'closing_carry_forward_points' => $l->closing_carry_forward_points,
                     'cc_accounts' => (bool) $l->cc_accounts,
+                    'ca_status' => $hasCaStatusCol ? strtoupper((string) ($l->ca_status ?: 'DRAFT')) : 'DRAFT',
                     'notice_sent_at' => $l->notice_sent_at?->toIso8601String(),
                 ])->values()->all(),
             ],
@@ -1299,6 +1315,24 @@ final class GovernanceController extends Controller
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
+
+        if ($entry->status !== 'ACTIVE') {
+            return response()->json([
+                'success' => false,
+                'message' => "Only ACTIVE fault entries can be waived (current status: {$entry->status}).",
+            ], 422);
+        }
+
+        $lockReason = $this->penaltyService->waiveLockReasonForMonth(
+            (int) $entry->faculty_id,
+            (string) $entry->billing_month,
+        );
+        if ($lockReason !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $lockReason,
+            ], 422);
+        }
 
         $waived = $this->penaltyService->waiveEntry($entry, $data['reason'], $user);
 

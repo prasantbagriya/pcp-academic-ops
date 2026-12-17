@@ -252,5 +252,41 @@ final class CaPayrollDspAndClNoticeWorkflowTest extends TestCase
         $this->getJson('/api/v1/teacher/penalties?billing_month=2026-11')
             ->assertOk()
             ->assertJsonPath('data.monthly_ledger.ca_status', 'APPROVED');
+
+        // 11. Waive is locked once billing month is SENT_TO_CA or APPROVED, allowed on DRAFT/RETURNED
+        Sanctum::actingAs($this->adminHead);
+        $novEntry = \App\Models\FacultyPenaltyEntry::query()
+            ->where('faculty_id', $this->faculty->id)
+            ->where('billing_month', '2026-11')
+            ->where('status', 'ACTIVE')
+            ->firstOrFail();
+
+        // While APPROVED -> locked in list & 422 on waive API
+        $this->getJson('/api/v1/governance/penalties?billing_month=2026-11')
+            ->assertOk()
+            ->assertJsonPath('data.entries.0.waive_locked', true);
+        $this->postJson("/api/v1/governance/penalties/{$novEntry->id}/waive", [
+            'reason' => 'Trying to waive after CA approved',
+        ])->assertStatus(422);
+
+        // If CA returns it -> waive is unlocked again
+        Sanctum::actingAs($this->caUser);
+        $this->postJson("/api/v1/ca/ledgers/{$novLedger->id}/review", [
+            'decision' => 'RETURNED',
+            'remarks' => 'Need correction on entry',
+        ])->assertOk();
+
+        Sanctum::actingAs($this->adminHead);
+        $this->getJson('/api/v1/governance/penalties?billing_month=2026-11')
+            ->assertOk()
+            ->assertJsonPath('data.entries.0.waive_locked', false);
+        $this->postJson("/api/v1/governance/penalties/{$novEntry->id}/waive", [
+            'reason' => 'Correction confirmed after CA return',
+        ])->assertOk()->assertJsonPath('data.status', 'WAIVED');
+
+        // Already waived entry cannot be waived again
+        $this->postJson("/api/v1/governance/penalties/{$novEntry->id}/waive", [
+            'reason' => 'Second waive attempt',
+        ])->assertStatus(422);
     }
 }

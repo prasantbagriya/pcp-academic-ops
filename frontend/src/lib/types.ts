@@ -529,6 +529,8 @@ export interface PenaltyEntryItem {
   approved_at?: string | null;
   approval_note?: string | null;
   waived_by_name?: string | null;
+  waive_locked?: boolean;
+  waive_lock_reason?: string | null;
 }
 
 export interface PenaltySummary {

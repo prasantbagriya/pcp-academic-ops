@@ -700,5 +700,13 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $this->getJson("/api/v1/teacher/penalties?month={$month}")
             ->assertOk()
             ->assertJsonPath('data.month_fault_points', 2);
+
+        // Scoped DPR notice lookup returns exact per-teacher counts + both active & rejected rows with reply_status=ALL
+        Sanctum::actingAs($this->superAdmin);
+        $scopedRes = $this->getJson("/api/v1/admin/notices?faculty_id={$this->facParc1->id}&reply_status=ALL")
+            ->assertOk()
+            ->assertJsonPath('active_count', 2)
+            ->assertJsonPath('rejected_count', 1);
+        $this->assertCount(3, $scopedRes->json('data'));
     }
 }

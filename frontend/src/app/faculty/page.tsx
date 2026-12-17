@@ -9,6 +9,7 @@ import {
   CalendarOff,
   Clock,
   Download,
+  FileText,
   Plus,
   Search,
   Send,
@@ -19,9 +20,16 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
+import { SideDrawer } from "@/components/SideDrawer";
 import { SlotFormDrawer } from "@/components/SlotFormDrawer";
-import { ApiError, apiRequest, downloadTeacherReportPdf } from "@/lib/api";
+import {
+  ApiError,
+  apiRequest,
+  downloadFormalNoticePdf,
+  downloadTeacherReportPdf,
+} from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
@@ -32,6 +40,7 @@ import type {
   DprTaskItem,
   FacultySummary,
   LeaveScopeType,
+  TeacherNoticeItem,
 } from "@/lib/types";
 
 interface FacultyDprResponse {
@@ -74,6 +83,17 @@ export default function FacultyDprPage() {
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
   const [noticeDrawerOpen, setNoticeDrawerOpen] = useState(false);
+  const [noticesListOpen, setNoticesListOpen] = useState(false);
+  const [noticesListTab, setNoticesListTab] = useState<"active" | "rejected">("active");
+  const [facultyNotices, setFacultyNotices] = useState<TeacherNoticeItem[]>([]);
+  const [facultyNoticesLoading, setFacultyNoticesLoading] = useState(false);
+  const [facultyNoticeCounts, setFacultyNoticeCounts] = useState({
+    active: 0,
+    pendingObjections: 0,
+    rejected: 0,
+  });
+  const [selectedNoticeId, setSelectedNoticeId] = useState<number | null>(null);
+  const [noticeReviewBusyId, setNoticeReviewBusyId] = useState<number | null>(null);
   const [notifyModalOpen, setNotifyModalOpen] = useState(false);
   const [notifyNote, setNotifyNote] = useState("");
   const [notifySending, setNotifySending] = useState(false);
@@ -173,6 +193,147 @@ export default function FacultyDprPage() {
       cancelled = true;
     };
   }, [user, selectedFacultyId, date, loadDpr]);
+
+  const canViewNotices =
+    userHasPermission(user, "notices_dispatch") ||
+    userHasPermission(user, "resolutions_approval");
+  const canReviewObjections = Boolean(
+    user?.is_super_admin ||
+      user?.role === "ADMIN_HEAD" ||
+      userHasPermission(user, "resolutions_approval")
+  );
+
+  const loadFacultyNotices = useCallback(
+    async (targetFacultyId: number) => {
+      if (!user || !canViewNotices || targetFacultyId <= 0) return;
+      setFacultyNoticesLoading(true);
+      try {
+        const res = await apiRequest<{
+          success: boolean;
+          active_count?: number;
+          pending_objections_count?: number;
+          rejected_count?: number;
+          data: TeacherNoticeItem[];
+        }>(`/admin/notices?faculty_id=${targetFacultyId}&reply_status=ALL`);
+        const rows = res.data || [];
+        const rejectedRows = rows.filter(
+          (n) =>
+            n.reply_status === "NOTICE_REJECTED" ||
+            n.reply_status === "OBJECTION_APPROVED"
+        );
+        const pendingRows = rows.filter((n) => n.reply_status === "OBJECTION_PENDING");
+        setFacultyNotices(rows);
+        setFacultyNoticeCounts({
+          active:
+            typeof res.active_count === "number"
+              ? res.active_count
+              : rows.length - rejectedRows.length,
+          pendingObjections:
+            typeof res.pending_objections_count === "number"
+              ? res.pending_objections_count
+              : pendingRows.length,
+          rejected:
+            typeof res.rejected_count === "number"
+              ? res.rejected_count
+              : rejectedRows.length,
+        });
+      } catch {
+        setFacultyNotices([]);
+        setFacultyNoticeCounts({ active: 0, pendingObjections: 0, rejected: 0 });
+      } finally {
+        setFacultyNoticesLoading(false);
+      }
+    },
+    [user, canViewNotices]
+  );
+
+  useEffect(() => {
+    if (!user || !canViewNotices || selectedFacultyId <= 0) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        setSelectedNoticeId(null);
+        setNoticesListTab("active");
+        void loadFacultyNotices(selectedFacultyId);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, canViewNotices, selectedFacultyId, loadFacultyNotices]);
+
+  const activeFacultyNotices = useMemo(
+    () =>
+      facultyNotices.filter(
+        (n) =>
+          n.reply_status !== "NOTICE_REJECTED" &&
+          n.reply_status !== "OBJECTION_APPROVED"
+      ),
+    [facultyNotices]
+  );
+  const rejectedFacultyNotices = useMemo(
+    () =>
+      facultyNotices.filter(
+        (n) =>
+          n.reply_status === "NOTICE_REJECTED" ||
+          n.reply_status === "OBJECTION_APPROVED"
+      ),
+    [facultyNotices]
+  );
+  const selectedFacultyNotice = useMemo(
+    () =>
+      selectedNoticeId === null
+        ? null
+        : facultyNotices.find((n) => n.id === selectedNoticeId) || null,
+    [facultyNotices, selectedNoticeId]
+  );
+
+  async function handleNoticeLetterPdf(notice: TeacherNoticeItem) {
+    try {
+      await downloadFormalNoticePdf(
+        notice.id,
+        notice.reference_no || notice.faculty?.faculty_code || String(notice.id)
+      );
+    } catch (err) {
+      setFormMsg(
+        err instanceof Error ? err.message : "Failed to download Official Notice PDF."
+      );
+    }
+  }
+
+  async function handleReviewNoticeReply(
+    noticeId: number,
+    decision: "APPROVE_NOTICE" | "REJECT_NOTICE",
+    reviewNote: string
+  ): Promise<boolean> {
+    if (noticeReviewBusyId !== null) return false;
+    setNoticeReviewBusyId(noticeId);
+    setFormMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/admin/notices/${noticeId}/review-reply`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision,
+            ah_review_note: reviewNote.trim(),
+          }),
+        }
+      );
+      setFormMsg(res.message || "Notice decision saved.");
+      if (selectedFacultyId > 0) {
+        await loadFacultyNotices(selectedFacultyId);
+      }
+      return true;
+    } catch (err) {
+      setFormMsg(
+        err instanceof Error ? err.message : "Unable to submit notice decision."
+      );
+      return false;
+    } finally {
+      setNoticeReviewBusyId(null);
+    }
+  }
 
   async function removeManualTask(taskId: number) {
     try {
@@ -752,6 +913,26 @@ export default function FacultyDprPage() {
                           Notify Schedule
                         </button>
                       )}
+                      {canViewNotices && (
+                        <button
+                          type="button"
+                          onClick={() => setNoticesListOpen(true)}
+                          title="View all official notices, objections, and removed notices for this teacher"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
+                            facultyNoticeCounts.pendingObjections > 0
+                              ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950"
+                              : "border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440]"
+                          }`}
+                        >
+                          <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                          Notices ({facultyNoticeCounts.active})
+                          {facultyNoticeCounts.pendingObjections > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] leading-none font-mono">
+                              {facultyNoticeCounts.pendingObjections} Obj
+                            </span>
+                          )}
+                        </button>
+                      )}
                       {userHasPermission(user, "notices_dispatch") && (
                         <button
                           type="button"
@@ -1241,8 +1422,123 @@ export default function FacultyDprPage() {
                 defaultDate={date}
                 presetFacultyId={dpr.faculty.id}
                 dprTasks={dpr.tasks}
-                onIssued={(msg) => setFormMsg(msg)}
+                onIssued={(msg) => {
+                  setFormMsg(msg);
+                  if (canViewNotices) {
+                    void loadFacultyNotices(dpr.faculty.id);
+                  }
+                }}
               />
+
+              {canViewNotices && (
+                <>
+                  <SideDrawer
+                    open={noticesListOpen}
+                    onClose={() => setNoticesListOpen(false)}
+                    disableEscape={Boolean(selectedFacultyNotice)}
+                    widthClass="max-w-xl"
+                    title={`Notices — ${dpr.faculty.faculty_code}`}
+                    subtitle={`${dpr.faculty.name} · ${facultyNoticeCounts.active} Active · ${facultyNoticeCounts.pendingObjections} Pending Objection · ${facultyNoticeCounts.rejected} Removed`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setNoticesListTab("active")}
+                            className={`px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                              noticesListTab === "active"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-white text-[#010440] border-slate-200"
+                            }`}
+                          >
+                            Active &amp; Approved ({activeFacultyNotices.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNoticesListTab("rejected")}
+                            className={`px-2.5 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                              noticesListTab === "rejected"
+                                ? "bg-[#010440] text-white border-[#010440]"
+                                : "bg-white text-slate-600 border-slate-200"
+                            }`}
+                          >
+                            Rejected / Removed ({rejectedFacultyNotices.length})
+                          </button>
+                        </div>
+                        {userHasPermission(user, "notices_dispatch") && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNoticesListOpen(false);
+                              setNoticeDrawerOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                          >
+                            <Send className="w-3 h-3" />
+                            Send Notice
+                          </button>
+                        )}
+                      </div>
+
+                      {facultyNoticesLoading ? (
+                        <LoadingState label="Loading teacher notices..." compact />
+                      ) : (noticesListTab === "active"
+                          ? activeFacultyNotices
+                          : rejectedFacultyNotices
+                        ).length === 0 ? (
+                        <div className="card-clean rounded-md p-6 text-center text-xs text-slate-500 bg-white">
+                          {noticesListTab === "active"
+                            ? `No active notices issued to ${dpr.faculty.faculty_code} yet.`
+                            : `No notices have been rejected or removed for ${dpr.faculty.faculty_code}.`}
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {(noticesListTab === "active"
+                            ? activeFacultyNotices
+                            : rejectedFacultyNotices
+                          ).map((n) => (
+                            <NoticeCompactCard
+                              key={n.id}
+                              notice={n}
+                              mode="admin"
+                              canReviewObjections={canReviewObjections}
+                              busy={noticeReviewBusyId === n.id}
+                              onView={(item) => setSelectedNoticeId(item.id)}
+                              onDownloadPdf={(item) => void handleNoticeLetterPdf(item)}
+                              onReviewClick={(item) => setSelectedNoticeId(item.id)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </SideDrawer>
+
+                  <NoticeDetailDrawer
+                    notice={selectedFacultyNotice}
+                    mode="admin"
+                    canReviewObjections={canReviewObjections}
+                    busy={
+                      selectedFacultyNotice
+                        ? noticeReviewBusyId === selectedFacultyNotice.id
+                        : false
+                    }
+                    zIndexClass="z-[55]"
+                    onClose={() => setSelectedNoticeId(null)}
+                    onDownloadPdf={(item) => void handleNoticeLetterPdf(item)}
+                    onDownloadDprPdf={(item) =>
+                      void downloadTeacherReportPdf(
+                        item.notice_date,
+                        item.faculty?.faculty_code || dpr.faculty.faculty_code,
+                        item.faculty_id
+                      )
+                    }
+                    onSubmitAhReview={(noticeId, decision, note) =>
+                      handleReviewNoticeReply(noticeId, decision, note)
+                    }
+                  />
+                </>
+              )}
 
               {notifyModalOpen && (
                 <div

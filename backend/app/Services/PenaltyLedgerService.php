@@ -635,6 +635,31 @@ final class PenaltyLedgerService
         return $entry->fresh();
     }
 
+    public function waiveLockReasonForMonth(int $facultyId, string $billingMonth, ?string $knownCaStatus = null): ?string
+    {
+        if (! Schema::hasTable('faculty_penalty_monthly_ledgers') || ! Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status')) {
+            return null;
+        }
+
+        $status = $knownCaStatus;
+        if ($status === null) {
+            $status = FacultyPenaltyMonthlyLedger::query()
+                ->where('faculty_id', $facultyId)
+                ->where('billing_month', $billingMonth)
+                ->value('ca_status');
+        }
+
+        $normalized = strtoupper(trim((string) ($status ?? '')));
+        if ($normalized === 'APPROVED') {
+            return "Month {$billingMonth} is approved by CA. Waive is locked.";
+        }
+        if ($normalized === 'SENT_TO_CA') {
+            return "Month {$billingMonth} is already sent to CA. Ask CA to return it before waiving.";
+        }
+
+        return null;
+    }
+
     public function waiveEntry(FacultyPenaltyEntry $entry, string $reason, User $actor): FacultyPenaltyEntry
     {
         $old = $entry->toArray();

@@ -379,7 +379,12 @@ final class ResolutionAndNoticeController extends Controller
         );
 
         $baseQuery = TeacherNotice::query()
-            ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId));
+            ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId))
+            ->when($facultyId !== null && $facultyId !== '', fn ($q) => $q->where('faculty_id', (int) $facultyId));
+
+        $activeCount = (clone $baseQuery)
+            ->activeForProfileAndReports()
+            ->count();
 
         $pendingObjectionsCount = (clone $baseQuery)
             ->where('reply_status', 'OBJECTION_PENDING')
@@ -402,13 +407,11 @@ final class ResolutionAndNoticeController extends Controller
             ->orderByRaw("CASE WHEN reply_status = 'OBJECTION_PENDING' THEN 0 ELSE 1 END")
             ->orderByDesc('id');
 
-        if ($facultyId !== null && $facultyId !== '') {
-            $query->where('faculty_id', (int) $facultyId);
-        }
-
         if ($replyStatus === 'NOTICE_REJECTED') {
             $query->whereIn('reply_status', ['NOTICE_REJECTED', 'OBJECTION_APPROVED']);
-        } elseif (is_string($replyStatus) && $replyStatus !== '' && $replyStatus !== 'ALL') {
+        } elseif ($replyStatus === 'ALL') {
+            // Return both active and rejected notices for scoped history drawers
+        } elseif (is_string($replyStatus) && $replyStatus !== '') {
             $query->where('reply_status', $replyStatus);
         } else {
             $query->activeForProfileAndReports();
@@ -416,6 +419,7 @@ final class ResolutionAndNoticeController extends Controller
 
         return response()->json([
             'success' => true,
+            'active_count' => $activeCount,
             'pending_objections_count' => $pendingObjectionsCount,
             'rejected_count' => $rejectedCount,
             'data' => $query->limit(100)->get()->map(fn (TeacherNotice $n): array => $n->serializeForApi($todayIst))->values()->all(),
