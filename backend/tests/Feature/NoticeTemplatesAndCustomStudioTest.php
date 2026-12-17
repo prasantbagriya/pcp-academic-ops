@@ -369,8 +369,13 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $this->wingAdminParc->forceFill(['permissions' => ['notices_dispatch', 'resolutions_approval', 'faculty_dpr']])->save();
         $this->wingAdminPirc->forceFill(['permissions' => ['notices_dispatch', 'resolutions_approval', 'faculty_dpr']])->save();
 
-        // 1. PARC Wing Admin issues Notice 1 to PARC Teacher 1 -> inherits PARC header, address & AH contact phone
+        // 1. PARC Wing Admin queries next Ref No (0 active for facParc1 -> No./AHO-PARC/1/) and issues Notice 1
         Sanctum::actingAs($this->wingAdminParc);
+        $preRef1 = $this->getJson("/api/v1/admin/notices/next-reference?faculty_id={$this->facParc1->id}")->assertOk();
+        $this->assertSame('No./AHO-PARC/1/', $preRef1->json('data.reference_no'));
+        $this->assertSame(0, (int) $preRef1->json('data.existing_active_count'));
+        $this->assertSame(1, (int) $preRef1->json('data.next_sequence'));
+
         $issue1 = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc1->id,
             'notice_date' => $today,
@@ -386,6 +391,11 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $this->assertSame('Mr. Neeraj Agrawal', $issue1->json('data.ah_contact_name'));
         $this->assertSame('9900523367', $issue1->json('data.ah_contact_phone'));
         $this->assertTrue((bool) $issue1->json('data.is_reply_window_open'));
+        $this->assertSame('No./AHO-PARC/1/', $issue1->json('data.reference_no'));
+
+        $midRef1 = $this->getJson("/api/v1/admin/notices/next-reference?faculty_id={$this->facParc1->id}")->assertOk();
+        $this->assertSame('No./AHO-PARC/2/', $midRef1->json('data.reference_no'));
+        $this->assertSame(1, (int) $midRef1->json('data.existing_active_count'));
 
         // Verify formal notice Blade includes wing header, address & AH contact phone in footer
         $n1Model = TeacherNotice::query()->with(['campus', 'faculty.homeCampus', 'issuer'])->findOrFail($notice1Id);
@@ -406,8 +416,9 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $this->assertStringContainsString('Palwas Road, Sikar (Raj.)', $renderedHtml);
         $this->assertStringContainsString('9900523367', $renderedHtml);
 
-        // PIRC admin cannot list or review PARC wing's notice
+        // PIRC admin cannot list, inspect next-reference, or review PARC wing's notice
         Sanctum::actingAs($this->wingAdminPirc);
+        $this->getJson("/api/v1/admin/notices/next-reference?faculty_id={$this->facParc1->id}")->assertForbidden();
         $pircNoticeIds = collect($this->getJson('/api/v1/admin/notices')->assertOk()->json('data'))->pluck('id')->all();
         $this->assertNotContains($notice1Id, $pircNoticeIds);
 
@@ -476,8 +487,13 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $t2ActiveIds = collect($this->getJson('/api/v1/teacher/notices')->assertOk()->json('data'))->pluck('id')->all();
         $this->assertContains($notice2Id, $t2ActiveIds);
 
-        // 4. Notice with expired reply timeline and zero objection stays Approved in profile & reports & rejects late objection
+        // After Notice 1 was rejected & removed, facParc1's active count resets to 0 -> next Ref No is No./AHO-PARC/1/
         Sanctum::actingAs($this->wingAdminParc);
+        $afterRejectRef = $this->getJson("/api/v1/admin/notices/next-reference?faculty_id={$this->facParc1->id}")->assertOk();
+        $this->assertSame('No./AHO-PARC/1/', $afterRejectRef->json('data.reference_no'));
+        $this->assertSame(0, (int) $afterRejectRef->json('data.existing_active_count'));
+
+        // Notice 3 with expired reply timeline and zero objection stays Approved in profile & reports & gets No./AHO-PARC/1/
         $issue3 = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc1->id,
             'notice_date' => $pastNoticeDate,
@@ -488,11 +504,17 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             'body_html' => '<p>Timeline check.</p>',
         ])->assertCreated();
         $notice3Id = (int) $issue3->json('data.id');
-        $this->assertSame('No./AHO-PARC/101/', $issue1->json('data.reference_no'));
-        $this->assertSame('No./AHO-PARC/102/', $issue2->json('data.reference_no'));
-        $this->assertSame('No./AHO-PARC/103/', $issue3->json('data.reference_no'));
+        $this->assertSame('No./AHO-PARC/1/', $issue1->json('data.reference_no'));
+        $this->assertSame('No./AHO-PARC/1/', $issue2->json('data.reference_no'));
+        $this->assertSame('No./AHO-PARC/1/', $issue3->json('data.reference_no'));
         $this->assertSame('APPROVED_NO_OBJECTION', $issue3->json('data.final_validity_status'));
         $this->assertTrue((bool) $issue3->json('data.is_deadline_expired'));
+
+        // Now facParc1 has 1 active notice -> next-reference previews No./AHO-PARC/2/
+        $afterNotice3Ref = $this->getJson("/api/v1/admin/notices/next-reference?faculty_id={$this->facParc1->id}")->assertOk();
+        $this->assertSame('No./AHO-PARC/2/', $afterNotice3Ref->json('data.reference_no'));
+        $this->assertSame(1, (int) $afterNotice3Ref->json('data.existing_active_count'));
+        $this->assertSame(2, (int) $afterNotice3Ref->json('data.next_sequence'));
 
         // Teacher 1 sees Notice 3 (Approved - no objection) in profile, and NOT Notice 1 (Rejected)
         Sanctum::actingAs($this->teacherUser1);
@@ -514,7 +536,19 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $this->assertContains('Past Notice Window Test', $repTitles);
         $this->assertSame(2, $rep['headline_kpis']['notices_total'] ?? null);
 
-        // PIRC wing starts its own independent sequence No./AHO-PIRC/101/ without year suffix
+        // Second active notice to facParc1 auto-generates No./AHO-PARC/2/
+        Sanctum::actingAs($this->wingAdminParc);
+        $issue4 = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc1->id,
+            'notice_date' => $today,
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'Second Active Notice Sequence Test',
+            'body_html' => '<p>Sequence check for same teacher.</p>',
+        ])->assertCreated();
+        $this->assertSame('No./AHO-PARC/2/', $issue4->json('data.reference_no'));
+
+        // PIRC wing teacher starts at No./AHO-PIRC/1/ without year suffix
         Sanctum::actingAs($this->wingAdminPirc);
         $pircIssue = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facPirc->id,
@@ -524,7 +558,7 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             'title' => 'PIRC Wing Reference Number Test',
             'body_html' => '<p>PIRC independent ref check.</p>',
         ])->assertCreated();
-        $this->assertSame('No./AHO-PIRC/101/', $pircIssue->json('data.reference_no'));
+        $this->assertSame('No./AHO-PIRC/1/', $pircIssue->json('data.reference_no'));
 
         Sanctum::actingAs($this->teacherUser1);
         $this->postJson("/api/v1/teacher/notices/{$notice3Id}/reply", [

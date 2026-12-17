@@ -184,6 +184,7 @@ Route::prefix('v1')->group(function (): void {
 
         // Admin Formal Notices, Reusable Templates & Complaints Dispatch Center
         Route::middleware('perm:notices_dispatch')->group(function (): void {
+            Route::get('/admin/notices/next-reference', [ResolutionAndNoticeController::class, 'nextNoticeReference']);
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
             Route::post('/admin/notices/preview-pdf', [ResolutionAndNoticeController::class, 'previewFormalNoticePdf']);
             Route::get('/admin/notice-templates', [ResolutionAndNoticeController::class, 'indexTemplates']);

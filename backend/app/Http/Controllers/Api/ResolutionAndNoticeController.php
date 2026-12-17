@@ -9,6 +9,7 @@ use App\Enums\MonitoringStatus;
 use App\Enums\ObjectionStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
+use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
@@ -745,6 +746,65 @@ final class ResolutionAndNoticeController extends Controller
                 'template' => $savedTemplate,
             ],
         ], $savedTemplate !== null ? 201 : 200);
+    }
+
+    public function nextNoticeReference(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'template_id' => ['nullable', 'integer', 'exists:notice_templates,id'],
+            'notice_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
+
+        $faculty = null;
+        if (isset($data['faculty_id'])) {
+            /** @var Faculty $faculty */
+            $faculty = Faculty::query()->with('homeCampus')->findOrFail((int) $data['faculty_id']);
+            if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can inspect notice references only for faculty inside their wing.',
+                ], 403);
+            }
+        }
+
+        $requestedCampusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
+        $resolvedCampusId = $wingCampusId
+            ?? $requestedCampusId
+            ?? ($faculty?->home_campus_id ? (int) $faculty->home_campus_id : null)
+            ?? ($user->campus_id ? (int) $user->campus_id : null);
+
+        $resolvedCampus = $resolvedCampusId !== null
+            ? Campus::query()->find($resolvedCampusId)
+            : $faculty?->homeCampus;
+
+        $templatePrefix = 'No./AHO/';
+        if (isset($data['template_id'])) {
+            $tpl = NoticeTemplate::query()->find((int) $data['template_id']);
+            if ($tpl !== null && trim((string) $tpl->reference_prefix) !== '') {
+                $templatePrefix = trim((string) $tpl->reference_prefix);
+            }
+        }
+
+        $meta = $this->templateService->previewReferenceMeta(
+            prefix: $templatePrefix,
+            facultyId: $faculty?->id,
+            campusId: $resolvedCampus?->id,
+            campusCode: $resolvedCampus?->code,
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                ...$meta,
+                'faculty_id' => $faculty?->id,
+            ],
+        ]);
     }
 
     public function storeNotice(Request $request): JsonResponse

@@ -270,6 +270,7 @@ final class TeacherNoticeDispatchService
                 $noticeDate,
                 $resolvedCampus?->id,
                 $resolvedCampus?->code,
+                $faculty->id,
             );
 
         $notice = new TeacherNotice([

@@ -176,6 +176,15 @@ function NoticeStudioDrawerBody({
   const [customTypeLabel, setCustomTypeLabel] = useState("");
   const [severity, setSeverity] = useState<"INFO" | "WARNING" | "URGENT">("WARNING");
   const [referenceNo, setReferenceNo] = useState("");
+  const [isRefManuallyEdited, setIsRefManuallyEdited] = useState(false);
+  const [refMeta, setRefMeta] = useState<{
+    reference_no: string;
+    existing_active_count: number;
+    next_sequence: number;
+    wing_active_count: number;
+    campus_code: string;
+  } | null>(null);
+  const [loadingRefMeta, setLoadingRefMeta] = useState(false);
   const [title, setTitle] = useState("");
   const [salutation, setSalutation] = useState("Dear {{faculty_name}},");
   const [bodyHtml, setBodyHtml] = useState("<p></p>");
@@ -241,7 +250,7 @@ function NoticeStudioDrawerBody({
     setCategory("CUSTOM");
     setCustomTypeLabel("Custom Circular");
     setSeverity("INFO");
-    setReferenceNo("");
+    setIsRefManuallyEdited(false);
     setTitle("");
     setSalutation("Dear {{faculty_name}},");
     setBodyHtml("<p></p>");
@@ -329,6 +338,60 @@ function NoticeStudioDrawerBody({
     return facultyList.find((f) => f.id === idNum) || (isLockedRecipient ? null : facultyList[0] || null);
   }, [facultyList, effectiveMultiMode, effectiveFacultyId, facultyIds, isLockedRecipient]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const facIdForQuery = effectiveMultiMode ? "" : activeFaculty?.id ? String(activeFaculty.id) : "";
+    if (effectiveMultiMode || (!facIdForQuery && !wingCampusId)) {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        setRefMeta(null);
+        setLoadingRefMeta(false);
+        if (!isRefManuallyEdited) setReferenceNo("");
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const params = new URLSearchParams();
+    if (facIdForQuery) params.set("faculty_id", facIdForQuery);
+    if (wingCampusId) params.set("campus_id", wingCampusId);
+    if (selectedTemplateId) params.set("template_id", selectedTemplateId);
+    if (noticeDate) params.set("notice_date", noticeDate);
+
+    Promise.resolve()
+      .then(() => {
+        if (!cancelled) setLoadingRefMeta(true);
+        return apiRequest<{
+          success: boolean;
+          data: {
+            reference_no: string;
+            existing_active_count: number;
+            next_sequence: number;
+            wing_active_count: number;
+            campus_code: string;
+          };
+        }>(`/admin/notices/next-reference?${params.toString()}`);
+      })
+      .then((res) => {
+        if (cancelled) return;
+        setRefMeta(res.data);
+        if (!isRefManuallyEdited) {
+          setReferenceNo(res.data.reference_no || "");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRefMeta(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRefMeta(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveMultiMode, activeFaculty?.id, wingCampusId, selectedTemplateId, noticeDate, isRefManuallyEdited]);
+
   const tokenMap = useMemo(
     () =>
       buildClientNoticeTokens({
@@ -411,7 +474,7 @@ function NoticeStudioDrawerBody({
       campus_id: wingCampusId ? Number(wingCampusId) : undefined,
       notice_date: noticeDate,
       template_id: selectedTemplateId ? Number(selectedTemplateId) : undefined,
-      reference_no: referenceNo.trim() || undefined,
+      reference_no: isRefManuallyEdited ? referenceNo.trim() || undefined : undefined,
       category,
       custom_type_label: customTypeLabel.trim() || undefined,
       severity,
@@ -880,16 +943,54 @@ function NoticeStudioDrawerBody({
                   className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
                 />
               </label>
-              <label className="space-y-1">
-                <span className="block font-semibold text-[#010440]">Ref. No. (Auto if blank)</span>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <label htmlFor="notice-ref-no-input" className="font-semibold text-[#010440]">
+                    Ref. No.
+                  </label>
+                  {effectiveMultiMode ? (
+                    <span className="text-[10px] font-mono text-[#64748B]">Per-teacher auto</span>
+                  ) : loadingRefMeta ? (
+                    <span className="text-[10px] font-mono text-[#64748B]">Loading...</span>
+                  ) : refMeta ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        title="Saved active/approved notices count for this teacher"
+                        className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px] bg-[#EEF2FF] text-[#3B4FBF] font-bold"
+                      >
+                        Saved: {refMeta.existing_active_count} · #{refMeta.next_sequence}
+                      </span>
+                      {isRefManuallyEdited && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsRefManuallyEdited(false);
+                            setReferenceNo(refMeta.reference_no || "");
+                          }}
+                          className="text-[10px] font-semibold text-[#3B4FBF] hover:underline"
+                        >
+                          Auto
+                        </button>
+                      )}
+                    </span>
+                  ) : null}
+                </div>
                 <input
+                  id="notice-ref-no-input"
                   type="text"
                   value={referenceNo}
-                  onChange={(e) => setReferenceNo(e.target.value)}
-                  placeholder={`No./AHO-${tokenMap["{{campus_code}}"]}/101/`}
+                  onChange={(e) => {
+                    setIsRefManuallyEdited(true);
+                    setReferenceNo(e.target.value);
+                  }}
+                  placeholder={
+                    effectiveMultiMode
+                      ? `Auto per teacher (No./AHO-${tokenMap["{{campus_code}}"]}/1, 2...)`
+                      : refMeta?.reference_no || `No./AHO-${tokenMap["{{campus_code}}"]}/1/`
+                  }
                   className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
                 />
-              </label>
+              </div>
               <label className="space-y-1">
                 <span className="block font-semibold text-[#010440]">Severity</span>
                 <select
@@ -1295,7 +1396,12 @@ function NoticeStudioDrawerBody({
 
             <div className="p-3.5 space-y-2.5 text-xs text-[#010440] max-h-[68vh] overflow-y-auto ocs-scroll">
               <div className="flex items-center justify-between text-[11px] font-mono border-b border-[#3B4FBF]/40 pb-1.5">
-                <span>Ref: {referenceNo.trim() || `No./AHO-${tokenMap["{{campus_code}}"]}/Auto`}</span>
+                <span>
+                  Ref:{" "}
+                  {referenceNo.trim() ||
+                    refMeta?.reference_no ||
+                    `No./AHO-${tokenMap["{{campus_code}}"]}/1/`}
+                </span>
                 <span>Date: {resolveClientNoticeTokens("{{notice_date_slash}}", tokenMap)}</span>
               </div>
 

@@ -151,12 +151,17 @@ final class NoticeTemplateService
         ]);
     }
 
-    public function generateReferenceNo(
+    /**
+     * Compute the next per-teacher sequential Reference No. from active saved notices (1, 2, 3...).
+     *
+     * @return array{reference_no: string, existing_active_count: int, next_sequence: int, wing_active_count: int, campus_code: string}
+     */
+    public function previewReferenceMeta(
         string $prefix = 'No./AHO/',
-        ?string $noticeDate = null,
+        ?int $facultyId = null,
         ?int $campusId = null,
         ?string $campusCode = null,
-    ): string {
+    ): array {
         $resolvedCode = strtoupper(trim((string) $campusCode));
         if ($resolvedCode === '' && $campusId !== null) {
             $resolvedCode = strtoupper(trim((string) (Campus::query()->whereKey($campusId)->value('code') ?? '')));
@@ -169,13 +174,55 @@ final class NoticeTemplateService
             $cleanPrefix = "{$baseStem}/";
         }
 
-        $existingCount = $campusId !== null
-            ? TeacherNotice::query()->visibleInWing($campusId)->count()
-            : TeacherNotice::query()->count();
+        $wingActiveCount = $campusId !== null
+            ? TeacherNotice::query()->activeForProfileAndReports()->visibleInWing($campusId)->count()
+            : TeacherNotice::query()->activeForProfileAndReports()->count();
 
-        $seq = 100 + $existingCount + 1;
+        if ($facultyId !== null) {
+            $teacherQuery = TeacherNotice::query()
+                ->activeForProfileAndReports()
+                ->where('faculty_id', $facultyId);
+            if ($campusId !== null) {
+                $teacherQuery->visibleInWing($campusId);
+            }
+            $existingActiveCount = $teacherQuery->count();
+        } else {
+            $existingActiveCount = $wingActiveCount;
+        }
 
-        return "{$cleanPrefix}{$seq}/";
+        $seq = $existingActiveCount + 1;
+        $candidate = "{$cleanPrefix}{$seq}/";
+
+        if ($facultyId !== null) {
+            while (
+                TeacherNotice::query()
+                    ->activeForProfileAndReports()
+                    ->where('faculty_id', $facultyId)
+                    ->where('reference_no', $candidate)
+                    ->exists()
+            ) {
+                $seq++;
+                $candidate = "{$cleanPrefix}{$seq}/";
+            }
+        }
+
+        return [
+            'reference_no' => $candidate,
+            'existing_active_count' => $existingActiveCount,
+            'next_sequence' => $seq,
+            'wing_active_count' => $wingActiveCount,
+            'campus_code' => $resolvedCode !== '' ? $resolvedCode : 'PCP',
+        ];
+    }
+
+    public function generateReferenceNo(
+        string $prefix = 'No./AHO/',
+        ?string $noticeDate = null,
+        ?int $campusId = null,
+        ?string $campusCode = null,
+        ?int $facultyId = null,
+    ): string {
+        return $this->previewReferenceMeta($prefix, $facultyId, $campusId, $campusCode)['reference_no'];
     }
 
     /**
