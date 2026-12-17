@@ -867,6 +867,9 @@ export function ReportsWorkspace({
     }
   }
 
+  const canViewSchedulerCutoff = canAllFaculty || userHasPermission(user, "ocs_scheduler");
+  const schedulerLateCount = schedulerReport?.summary.late_count ?? 0;
+
   const tabOptions = useMemo(() => {
     if (isPureFloorOversight) {
       return [{ id: "floor_building" as ReportSubTab, label: "My Floor Submission & Error Report" }];
@@ -890,7 +893,14 @@ export function ReportsWorkspace({
       { id: "penalty_cl_ledger", label: `CL & Carry-Forward (${filteredClLedgerRows.length})` },
       { id: "staff_leaves", label: `Leaves & Cover (${filteredStaffLeaveRows.length})` },
       { id: "holidays", label: `Holidays & Leaves (${holidayLeaveReport?.summary.total_holiday_days ?? 0}d)` },
-      { id: "scheduler_submissions", label: `Scheduler Cutoff (${schedulerReport?.summary.late_count ?? 0} late)` },
+      ...(canViewSchedulerCutoff
+        ? [
+            {
+              id: "scheduler_submissions" as ReportSubTab,
+              label: `Scheduler Cutoff (${schedulerLateCount} late)`,
+            },
+          ]
+        : []),
       { id: "governance", label: `Governance (${filteredGovernanceRows.length})` },
     ];
     if (canAllFaculty && !forcedFacultyId && scope === "ALL") {
@@ -919,6 +929,7 @@ export function ReportsWorkspace({
     }
     return items;
   }, [
+    canViewSchedulerCutoff,
     isPureFloorOversight,
     isPureBuildingOversight,
     canFloorBuilding,
@@ -928,7 +939,7 @@ export function ReportsWorkspace({
     filteredFacultyRows.length,
     filteredWingBreakRows.length,
     holidayLeaveReport?.summary.total_holiday_days,
-    schedulerReport?.summary.late_count,
+    schedulerLateCount,
     lateFlagsCount,
     filteredDailyRows.length,
     filteredWeeklyRows.length,
@@ -1804,6 +1815,7 @@ export function ReportsWorkspace({
                               <th className="px-3 py-2 whitespace-nowrap">Norm</th>
                               <th className="px-3 py-2 whitespace-nowrap">Leave / Sub</th>
                               <th className="px-3 py-2 whitespace-nowrap">EOD</th>
+                              <th className="px-3 py-2 whitespace-nowrap">Notices</th>
                               <th className="px-3 py-2 whitespace-nowrap">Status</th>
                               {canSwitchScope && <th className="px-3 py-2 whitespace-nowrap">Action</th>}
                             </tr>
@@ -1852,6 +1864,15 @@ export function ReportsWorkspace({
                                   )}
                                 </td>
                                 <td className="px-3 py-2 whitespace-nowrap">{r.eod_count}</td>
+                                <td className="px-3 py-2 whitespace-nowrap font-mono">
+                                  {(r.notices_count ?? 0) > 0 ? (
+                                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#010440] text-[10px] font-bold">
+                                      {r.notices_count}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">0</span>
+                                  )}
+                                </td>
                                 <td className="px-3 py-2 whitespace-nowrap">
                                   <span
                                     className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${

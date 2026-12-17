@@ -62,6 +62,15 @@ final class CaAccountsController extends Controller
             ], 403);
         }
 
+        $ledger->loadMissing('faculty');
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ($ledger->faculty === null || (int) $ledger->faculty->home_campus_id !== $wingCampusId)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing restriction prevents reviewing statements outside your assigned wing.',
+            ], 403);
+        }
+
         if (! Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status')) {
             return response()->json([
                 'success' => false,
@@ -157,6 +166,16 @@ final class CaAccountsController extends Controller
         $ledger->loadMissing('faculty');
         if ($ledger->faculty === null) {
             return response()->json(['success' => false, 'message' => 'Faculty record not found.'], 404);
+        }
+
+        if (! $isOwnerTeacher) {
+            $wingCampusId = $user->wingRestrictedCampusId();
+            if ($wingCampusId !== null && (int) $ledger->faculty->home_campus_id !== $wingCampusId) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing restriction prevents downloading notice PDFs outside your assigned wing.',
+                ], 403);
+            }
         }
 
         $data = $this->penaltyService->buildNoticePdfData($ledger->faculty, $ledger->billing_month, $ledger);

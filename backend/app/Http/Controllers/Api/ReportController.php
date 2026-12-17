@@ -180,6 +180,15 @@ final class ReportController extends Controller
         }
 
         $reportType = strtolower(trim((string) $request->query('report_type', 'daily')));
+        if (
+            in_array($reportType, ['scheduler_submissions', 'scheduler_wing_summary'], true)
+            && ! $user->hasPermission('ocs_scheduler', 'reports_all_faculty', 'audit_alerts', 'user_access_management')
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: scheduler compliance exports require manager or scheduler permission.',
+            ], 403);
+        }
         $overview = $this->reportService->buildOverview($user, $request->only([
             'scope',
             'faculty_id',

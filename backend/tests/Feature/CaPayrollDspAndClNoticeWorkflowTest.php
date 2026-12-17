@@ -288,5 +288,40 @@ final class CaPayrollDspAndClNoticeWorkflowTest extends TestCase
         $this->postJson("/api/v1/governance/penalties/{$novEntry->id}/waive", [
             'reason' => 'Second waive attempt',
         ])->assertStatus(422);
+
+        // 12. Wing-scoped user with ca_payroll_approval cannot review or download another wing's ledger PDF
+        $otherWing = Campus::query()->create([
+            'code' => 'PIRC',
+            'name' => 'Piprali Road',
+            'short_name' => 'PiRC',
+            'sort_order' => 2,
+        ]);
+        $wingCaUser = User::query()->create([
+            'name' => 'PIRC Scoped CA',
+            'email' => 'ca.pirc@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $wingCaUser->role = UserRole::FLOOR_INCHARGE;
+        $wingCaUser->campus_id = $otherWing->id;
+        $wingCaUser->permissions = ['ca_payroll_approval'];
+        $wingCaUser->is_active = true;
+        $wingCaUser->save();
+
+        Sanctum::actingAs($wingCaUser);
+        $this->postJson("/api/v1/ca/ledgers/{$novLedger->id}/review", [
+            'decision' => 'APPROVED',
+            'remarks' => 'Cross-wing attempt',
+        ])->assertStatus(403);
+        $this->get("/api/v1/ca/ledgers/{$novLedger->id}/notice-pdf")
+            ->assertStatus(403);
+
+        // 13. Teacher cannot leak scheduler compliance rows or export scheduler CSV via reports API
+        Sanctum::actingAs($this->teacherUser);
+        $teacherReport = $this->getJson('/api/v1/reports/overview?date_from=2026-11-01&date_to=2026-11-30')
+            ->assertOk();
+        $this->assertSame([], $teacherReport->json('data.tables.scheduler_submissions.daily_rows'));
+        $this->assertSame([], $teacherReport->json('data.tables.scheduler_submissions.wing_summary'));
+        $this->get('/api/v1/reports/export-csv?report_type=scheduler_submissions&date_from=2026-11-01&date_to=2026-11-30')
+            ->assertStatus(403);
     }
 }

@@ -109,6 +109,13 @@ final class ReportBuilderService
             ? DateFilter::range(
                 FacultyLeave::query()
                     ->with(['faculty.homeCampus', 'user.campus', 'user.assignedBuilding', 'replacementUser:id,name', 'approvedBy:id,name'])
+                    ->when($facultyId !== null, fn ($q) => $q->where('faculty_id', $facultyId))
+                    ->when($facultyId === null && $campusId !== null, function ($q) use ($campusId): void {
+                        $q->where(function ($wq) use ($campusId): void {
+                            $wq->whereHas('faculty', fn ($fq) => $fq->where('home_campus_id', $campusId))
+                                ->orWhere(fn ($sq) => $sq->whereNull('faculty_id')->whereHas('user', fn ($uq) => $uq->where('campus_id', $campusId)));
+                        });
+                    })
                     ->orderByDesc('leave_date')
                     ->orderByDesc('id'),
                 'leave_date',
@@ -203,12 +210,35 @@ final class ReportBuilderService
             preloadedLeaves: $allLeavesInRange,
             preloadedFaculties: $faculties,
         );
-        $schedulerSubmissions = app(SchedulerSubmissionReportService::class)->buildReport(
-            dateFrom: $dateFrom,
-            dateTo: $dateTo,
-            campusId: $campusId,
-            viewer: $viewer,
-        );
+        $canViewSchedulerCompliance = $viewer->hasPermission('ocs_scheduler', 'reports_all_faculty', 'audit_alerts', 'user_access_management');
+        $schedulerSubmissions = $canViewSchedulerCompliance
+            ? app(SchedulerSubmissionReportService::class)->buildReport(
+                dateFrom: $dateFrom,
+                dateTo: $dateTo,
+                campusId: $campusId,
+                viewer: $viewer,
+            )
+            : [
+                'date_from' => $dateFrom,
+                'date_to' => $dateTo,
+                'cutoff_time' => '',
+                'cutoff_label' => 'Restricted',
+                'no_cap_note' => '',
+                'summary' => [
+                    'total_expected' => 0,
+                    'early_count' => 0,
+                    'on_time_count' => 0,
+                    'late_count' => 0,
+                    'auto_only_count' => 0,
+                    'not_submitted_count' => 0,
+                    'holiday_exempt_count' => 0,
+                    'post_cutoff_edits_count' => 0,
+                    'on_time_rate_pct' => 0,
+                ],
+                'wing_summary' => [],
+                'scheduler_summary' => [],
+                'daily_rows' => [],
+            ];
         $penaltyClLedger = app(PenaltyLedgerService::class)->buildCaOverview(
             billingMonth: substr($dateTo, 0, 7),
             campusId: $campusId,
