@@ -1184,28 +1184,75 @@ final class PenaltyLedgerService
             'created_at' => now(),
         ]);
 
-        $ledger->loadMissing('faculty.user');
-        if ($ledger->faculty !== null) {
-            $title = $normalized === 'APPROVED'
-                ? "CA Approved CL Statement ({$ledger->billing_month}) — {$ledger->cl_deducted} CL"
-                : "CA Query on CL Statement ({$ledger->billing_month})";
-            $this->notificationService->notifyChange(
-                faculty: $ledger->faculty,
-                targetUser: $ledger->faculty->user,
-                scheduleDate: now('Asia/Kolkata')->toDateString(),
-                eventType: $normalized === 'APPROVED' ? 'CA_CL_APPROVED' : 'CA_CL_RETURNED',
-                eventLabel: $normalized === 'APPROVED' ? 'CA Approved' : 'CA Returned',
-                title: $title,
-                reason: $ledger->ca_remarks ?? $title,
-                changes: [
-                    ['field' => 'Billing Month', 'old' => '—', 'new' => $ledger->billing_month],
-                    ['field' => 'CL Deducted', 'old' => '—', 'new' => "{$ledger->cl_deducted} CL"],
-                    ['field' => 'Carry-Forward', 'old' => '—', 'new' => "{$ledger->closing_carry_forward_points} pts"],
-                    ['field' => 'CA Status', 'old' => 'SENT_TO_CA', 'new' => $normalized],
-                ],
-                actor: $actor,
-                targetUrl: '/teacher',
-            );
+        $ledger->loadMissing(['faculty.user', 'sentToCaBy']);
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $changes = [
+            ['field' => 'Billing Month', 'old' => '—', 'new' => $ledger->billing_month],
+            ['field' => 'CL Deducted', 'old' => '—', 'new' => "{$ledger->cl_deducted} CL"],
+            ['field' => 'Carry-Forward', 'old' => '—', 'new' => "{$ledger->closing_carry_forward_points} pts"],
+            ['field' => 'CA Status', 'old' => 'SENT_TO_CA', 'new' => $normalized],
+        ];
+
+        if ($normalized === 'APPROVED') {
+            if ($ledger->faculty !== null) {
+                $title = "CA Approved CL Statement ({$ledger->billing_month}) — {$ledger->cl_deducted} CL";
+                $this->notificationService->notifyChange(
+                    faculty: $ledger->faculty,
+                    targetUser: $ledger->faculty->user,
+                    scheduleDate: $todayIst,
+                    eventType: 'CA_CL_APPROVED',
+                    eventLabel: 'CA Approved',
+                    title: $title,
+                    reason: $ledger->ca_remarks ?? $title,
+                    changes: $changes,
+                    actor: $actor,
+                    targetUrl: '/teacher',
+                );
+            }
+        } else {
+            $facultyLabel = $ledger->faculty !== null
+                ? trim("{$ledger->faculty->faculty_code} — {$ledger->faculty->name}", ' —')
+                : "Faculty #{$ledger->faculty_id}";
+            $title = "CA Query: {$facultyLabel} ({$ledger->billing_month})";
+            $facultyCampusId = (int) ($ledger->faculty?->home_campus_id ?? 0);
+
+            $recipients = User::query()
+                ->where('is_active', true)
+                ->where(function ($q): void {
+                    $q->where('role', UserRole::ADMIN_HEAD->value)
+                        ->orWhere('is_super_admin', true);
+                })
+                ->get();
+
+            if ($ledger->sentToCaBy !== null && $ledger->sentToCaBy->is_active) {
+                $recipients->push($ledger->sentToCaBy);
+            }
+
+            $recipients = $recipients
+                ->unique('id')
+                ->filter(function (User $recipient) use ($actor, $facultyCampusId): bool {
+                    if ((int) $recipient->id === (int) $actor->id) {
+                        return false;
+                    }
+                    $wingCampusId = $recipient->wingRestrictedCampusId();
+
+                    return $wingCampusId === null || ($facultyCampusId > 0 && $wingCampusId === $facultyCampusId);
+                });
+
+            foreach ($recipients as $recipient) {
+                $this->notificationService->notifyChange(
+                    faculty: null,
+                    targetUser: $recipient,
+                    scheduleDate: $todayIst,
+                    eventType: 'CA_CL_RETURNED',
+                    eventLabel: 'CA Query',
+                    title: $title,
+                    reason: $ledger->ca_remarks ?? $title,
+                    changes: $changes,
+                    actor: $actor,
+                    targetUrl: '/ca',
+                );
+            }
         }
 
         return $ledger->fresh(['faculty.homeCampus', 'caReviewedBy:id,name', 'sentToCaBy:id,name']);

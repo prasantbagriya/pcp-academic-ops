@@ -80,30 +80,13 @@ const QUICK_ACCOUNTS = [
 ];
 
 function PortalCrest({ size = "md" }: { size?: "sm" | "md" }) {
-  const [logoFailed, setLogoFailed] = useState(false);
   const dim = size === "sm" ? "w-7 h-7" : "w-9 h-9";
   const iconDim = size === "sm" ? "w-4 h-4" : "w-5 h-5";
-
-  if (!logoFailed) {
-    return (
-      <span
-        className={`${dim} rounded-md bg-white border border-slate-200 inline-flex items-center justify-center overflow-hidden shrink-0`}
-      >
-        {/* Auto-displays official logo once /pcp-logo.png is placed in public/ */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/pcp-logo.png"
-          alt="PCP Staff Portal"
-          className="w-full h-full object-contain p-0.5"
-          onError={() => setLogoFailed(true)}
-        />
-      </span>
-    );
-  }
 
   return (
     <span
       className={`${dim} rounded-md bg-[#010440] text-[#99A637] border border-[#010440]/20 inline-flex items-center justify-center shrink-0`}
+      aria-hidden="true"
     >
       <ShieldCheck className={iconDim} strokeWidth={1.7} />
     </span>

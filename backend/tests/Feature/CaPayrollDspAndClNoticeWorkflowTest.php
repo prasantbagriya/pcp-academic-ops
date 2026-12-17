@@ -9,6 +9,7 @@ use App\Models\Campus;
 use App\Models\DspPlan;
 use App\Models\Faculty;
 use App\Models\FacultyPenaltyMonthlyLedger;
+use App\Models\NotificationLog;
 use App\Models\PenaltyRule;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -237,10 +238,33 @@ final class CaPayrollDspAndClNoticeWorkflowTest extends TestCase
             'remarks' => 'Please confirm Test-2 count',
         ])->assertOk()->assertJsonPath('data.ca_status', 'RETURNED');
 
+        // CA Query notifies Academic Head (NOT the teacher) with faculty_id=null and target_url=/ca
+        $this->assertTrue(
+            NotificationLog::query()
+                ->where('event_type', 'CA_CL_RETURNED')
+                ->where('user_id', $this->adminHead->id)
+                ->whereNull('faculty_id')
+                ->exists()
+        );
+        $this->assertFalse(
+            NotificationLog::query()
+                ->where('event_type', 'CA_CL_RETURNED')
+                ->where('user_id', $this->teacherUser->id)
+                ->exists()
+        );
+
         $this->postJson("/api/v1/ca/ledgers/{$novLedger->id}/review", [
             'decision' => 'APPROVED',
             'remarks' => 'Verified with AH, approved for payroll.',
         ])->assertOk()->assertJsonPath('data.ca_status', 'APPROVED');
+
+        $this->assertTrue(
+            NotificationLog::query()
+                ->where('event_type', 'CA_CL_APPROVED')
+                ->where('user_id', $this->teacherUser->id)
+                ->where('faculty_id', $this->faculty->id)
+                ->exists()
+        );
 
         // 9. Scheduled Artisan command stays idempotent & preserves APPROVED status
         $this->artisan('penalties:dispatch-monthly-ca', ['--month' => '2026-11', '--force' => true])
