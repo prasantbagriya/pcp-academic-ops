@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -157,6 +157,11 @@ export function QuestionPaperTaskDrawer({
   const [corrNote, setCorrNote] = useState("");
   const [corrBusy, setCorrBusy] = useState(false);
 
+  const onSummaryChangedRef = useRef(onSummaryChanged);
+  useEffect(() => {
+    onSummaryChangedRef.current = onSummaryChanged;
+  }, [onSummaryChanged]);
+
   const loadTasks = useCallback(async () => {
     if (!open || !facultyId) return;
     setBusy(true);
@@ -168,7 +173,7 @@ export function QuestionPaperTaskDrawer({
       setTasks(res.data?.tasks || []);
       if (res.data?.summary) {
         setSummary(res.data.summary);
-        onSummaryChanged?.(res.data.summary);
+        onSummaryChangedRef.current?.(res.data.summary);
       }
     } catch (err) {
       setMsg({
@@ -178,7 +183,7 @@ export function QuestionPaperTaskDrawer({
     } finally {
       setBusy(false);
     }
-  }, [open, facultyId, onSummaryChanged]);
+  }, [open, facultyId]);
 
   useEffect(() => {
     if (!open) return;
@@ -193,7 +198,7 @@ export function QuestionPaperTaskDrawer({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, defaultSubject, loadTasks]);
+  }, [open, facultyId, defaultSubject, loadTasks]);
 
   function openNewForm() {
     setEditingTaskId(null);

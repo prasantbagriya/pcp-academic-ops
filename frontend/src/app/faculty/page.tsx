@@ -1639,7 +1639,7 @@ export default function FacultyDprPage() {
                   setNoticePaperPrefill(prefill);
                   setNoticeDrawerOpen(true);
                 }}
-                onSummaryChanged={(s) => setPaperSummaryOverride(s)}
+                onSummaryChanged={setPaperSummaryOverride}
               />
 
               {canViewNotices && (
