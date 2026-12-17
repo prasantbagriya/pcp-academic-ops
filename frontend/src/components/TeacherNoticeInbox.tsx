@@ -215,36 +215,36 @@ export function TeacherNoticeInbox({
   return (
     <div className="space-y-3">
       {/* Compact Header & Summary Counts */}
-      <div className="card-clean rounded-md p-4 bg-white space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
+      <div className="card-clean rounded-md p-3.5 sm:p-4 bg-white space-y-3 overflow-hidden min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-[#010440] flex items-center gap-2">
               <FileText className="w-4 h-4 text-[#3B4FBF] shrink-0" />
-              <span>{heading}</span>
+              <span className="truncate">{heading}</span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold shrink-0">
-            <span className="px-2.5 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
+          <div className="flex flex-nowrap items-center gap-1.5 text-[11px] font-semibold max-w-full overflow-x-auto ocs-scroll shrink-0">
+            <span className="px-2.5 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] whitespace-nowrap shrink-0">
               Total: {counts.all}
             </span>
             {counts.action > 0 && (
-              <span className="px-2.5 py-1 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF]">
+              <span className="px-2.5 py-1 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] whitespace-nowrap shrink-0">
                 Open: {counts.action}
               </span>
             )}
             {counts.objection > 0 && (
-              <span className="px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950">
+              <span className="px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950 whitespace-nowrap shrink-0">
                 Pending AH: {counts.objection}
               </span>
             )}
           </div>
         </div>
 
-        {/* Filter Chips & Search */}
+        {/* Filter Chips & Search — single clean scrollable row inside card */}
         {items.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 pt-2 border-t border-slate-100 min-w-0">
+            <div className="flex flex-nowrap items-center gap-1.5 w-full lg:w-auto max-w-full overflow-x-auto ocs-scroll pb-0.5 min-w-0">
               {(
                 [
                   { id: "all", label: `All (${counts.all})` },
@@ -260,7 +260,7 @@ export function TeacherNoticeInbox({
                   key={chip.id}
                   type="button"
                   onClick={() => setFilter(chip.id)}
-                  className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border transition-colors btn-tactile ${
+                  className={`px-2 py-1 sm:px-2.5 rounded-[4px] text-[10.5px] sm:text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 btn-tactile ${
                     filter === chip.id
                       ? "bg-[#010440] text-white border-[#010440]"
                       : chip.id === "action" && counts.action > 0
@@ -274,7 +274,7 @@ export function TeacherNoticeInbox({
             </div>
 
             {items.length >= 4 && (
-              <div className="relative w-full sm:w-56">
+              <div className="relative w-full lg:w-52 shrink-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"

@@ -456,8 +456,8 @@ export default function NoticesPage() {
         )}
 
         {isTeacher && user.faculty && (
-          <div className="card-clean rounded-md p-4 bg-white flex flex-wrap items-center justify-between gap-3">
-            <div>
+          <div className="card-clean rounded-md p-3.5 sm:p-4 bg-white flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 overflow-hidden min-w-0">
+            <div className="min-w-0 flex-1">
               <h2 className="text-sm font-bold text-[#010440]">
                 Download Printable Rectangular Timetable &amp; Complete Notices PDF
               </h2>
@@ -465,7 +465,7 @@ export default function NoticesPage() {
                 Choose a 1-page rectangular daily timetable, Mon–Sat weekly grid with lunch windows, or full DPR &amp; notices audit PDF.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:flex-nowrap items-stretch lg:items-center gap-1.5 w-full lg:w-auto min-w-0">
               <button
                 type="button"
                 onClick={() =>
@@ -476,10 +476,10 @@ export default function NoticesPage() {
                     "timetable_daily"
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap min-w-0 btn-tactile"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
-                Day Timetable PDF
+                <span className="truncate">Day Timetable PDF</span>
               </button>
               <button
                 type="button"
@@ -491,10 +491,10 @@ export default function NoticesPage() {
                     "timetable_weekly"
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap min-w-0 btn-tactile"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
-                Week Grid PDF
+                <span className="truncate">Week Grid PDF</span>
               </button>
               <button
                 type="button"
@@ -506,10 +506,10 @@ export default function NoticesPage() {
                     "full"
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap min-w-0 btn-tactile"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
-                Full Audit PDF
+                <span className="truncate">Full Audit PDF</span>
               </button>
             </div>
           </div>

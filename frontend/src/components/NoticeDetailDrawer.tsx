@@ -114,7 +114,7 @@ export function NoticeCompactCard({
 
   return (
     <article
-      className={`card-clean rounded-md bg-white hover:border-[#3B4FBF]/45 transition-colors px-3.5 py-3 sm:px-4 sm:py-3.5 ${noticeAccentBorder(
+      className={`card-clean rounded-md bg-white hover:border-[#3B4FBF]/45 transition-colors px-3.5 py-3 sm:px-4 sm:py-3.5 overflow-hidden min-w-0 ${noticeAccentBorder(
         n
       )}`}
     >
@@ -232,7 +232,7 @@ export function NoticeCompactCard({
         </div>
 
         {/* Right compact action bar */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100 min-w-0 lg:shrink-0">
           {mode === "admin" && canReviewObjections && isObjPending && onReviewClick && (
             <button
               type="button"
