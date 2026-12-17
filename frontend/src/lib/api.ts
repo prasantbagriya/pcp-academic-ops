@@ -386,6 +386,54 @@ export async function downloadFormalNoticePdf(noticeId: number, tag = "NOTICE"):
   return downloadAuthorizedFile(`/notices/${noticeId}/pdf`, `PCP_Notice_${safeTag}.pdf`);
 }
 
+export async function importDocxNoticeTemplate(
+  file: File,
+  saveAsTemplate = false
+): Promise<{
+  success: boolean;
+  message: string;
+  data: {
+    parsed: {
+      name: string;
+      category: string;
+      custom_type_label: string | null;
+      severity: "INFO" | "WARNING" | "URGENT";
+      reference_prefix: string;
+      reference_no: string | null;
+      default_subject: string;
+      default_salutation: string;
+      body_html: string;
+      structured_table_json: { columns: string[]; rows: string[][] } | null;
+      default_action_note: string | null;
+      default_cc: string | null;
+      default_signatory: string;
+      default_designation: string;
+      default_contact_line: string;
+    };
+    template: import("./types").NoticeTemplateItem | null;
+  };
+}> {
+  const token = getStoredToken();
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("save_as_template", saveAsTemplate ? "1" : "0");
+
+  const res = await fetch(`${getApiBaseUrl()}/admin/notice-templates/import-docx`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: fd,
+  });
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(json?.message || `Failed to import .docx (${res.status})`, res.status, json);
+  }
+  return json;
+}
+
 export async function previewFormalNoticePdf(
   payload: Record<string, unknown>,
   fallbackFilename = "PCP_Notice_Preview.pdf"

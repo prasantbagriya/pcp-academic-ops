@@ -20,10 +20,21 @@ final class NoticeTemplateService
     public function ensureSystemTemplates(): void
     {
         foreach ($this->systemPresets() as $preset) {
-            NoticeTemplate::query()->firstOrCreate(
-                ['slug' => $preset['slug']],
-                $preset,
-            );
+            $existing = NoticeTemplate::query()->where('slug', $preset['slug'])->first();
+            if ($existing === null) {
+                NoticeTemplate::query()->create($preset);
+                continue;
+            }
+
+            // Keep unmodified system presets synced with latest wording refinements while preserving manual edits
+            if ($existing->is_system && $existing->created_at?->equalTo($existing->updated_at)) {
+                $existing->forceFill([
+                    'reference_prefix' => $preset['reference_prefix'],
+                    'body_html' => $preset['body_html'],
+                    'structured_table_json' => $preset['structured_table_json'],
+                    'default_contact_line' => $preset['default_contact_line'],
+                ])->saveQuietly();
+            }
         }
     }
 
@@ -144,7 +155,7 @@ final class NoticeTemplateService
     private function systemPresets(): array
     {
         $defaultCc = 'Academic Head / HOD';
-        $defaultWebsite = 'www.pcpsikar.com · pcpsikar@gmail.com';
+        $defaultWebsite = 'www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938';
 
         return [
             [
@@ -161,6 +172,7 @@ final class NoticeTemplateService
                     "<p>I understand that there may be occasional circumstances that prevent you from arriving in uniform. However, it's crucial that you prioritize compliance with the uniform policy to avoid any negative impact on our operations and reputation.</p>",
                     "<p>Moving forward, I kindly request your cooperation in ensuring that you arrive at work properly attired in the designated uniform. If there are any challenges or concerns regarding the uniform policy, please don't hesitate to discuss with me.</p>",
                     '<p>Thank you for your attention to this matter, and I look forward to your continued dedication to upholding our company standards.</p>',
+                    '<p>Thank you for your cooperation, and I look forward to receiving your report soon.</p>',
                 ]),
                 'structured_table_json' => null,
                 'default_action_note' => 'Please ensure arrival in proper designated uniform from your next duty session.',
@@ -201,7 +213,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLAINT',
                 'custom_type_label' => 'Paper Correction',
                 'severity' => 'WARNING',
-                'reference_prefix' => 'No./AHO/',
+                'reference_prefix' => 'No./CORR./',
                 'default_subject' => 'Correction in question paper',
                 'default_salutation' => 'Dear {{faculty_name}},',
                 'body_html' => implode("\n", [
@@ -214,6 +226,7 @@ final class NoticeTemplateService
                     'columns' => ['S.No.', 'Subject', 'Class', 'Exam Date', 'Q.Number', 'In Answer key', 'Final Decision'],
                     'rows' => [
                         ['1.', '{{subject}}', '{{batch_name}}', '{{notice_date_slash}}', '120', '1', '2'],
+                        ['2.', '{{subject}}', '{{batch_name}}', '{{notice_date_slash}}', '125', '2', '1'],
                     ],
                 ],
                 'default_action_note' => 'Please verify question paper and answer keys with your HOD prior to final submission.',

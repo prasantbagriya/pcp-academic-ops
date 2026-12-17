@@ -17,6 +17,7 @@ use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
 use App\Services\ClashDetectionService;
 use App\Services\CrossWingBreakAnalysisService;
+use App\Services\DocxNoticeParserService;
 use App\Services\NoticeTemplateService;
 use App\Services\PunctualityGovernanceService;
 use App\Services\ResolutionWindowService;
@@ -39,6 +40,7 @@ final class ResolutionAndNoticeController extends Controller
         private readonly TeacherReportPdfService $pdfService,
         private readonly PunctualityGovernanceService $governanceService,
         private readonly NoticeTemplateService $templateService,
+        private readonly DocxNoticeParserService $docxParser,
     ) {}
 
     public function indexResolutions(Request $request): JsonResponse
@@ -548,6 +550,67 @@ final class ResolutionAndNoticeController extends Controller
             'success' => true,
             'message' => 'Notice template archived cleanly.',
         ]);
+    }
+
+    public function importDocxTemplate(Request $request): JsonResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'extensions:docx', 'max:3072'],
+            'save_as_template' => ['nullable', 'boolean'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'name' => ['nullable', 'string', 'min:2', 'max:140'],
+        ]);
+
+        try {
+            $parsed = $this->docxParser->parseUploadedFile($request->file('file'));
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        if ($request->filled('name')) {
+            $parsed['name'] = trim((string) $request->input('name'));
+        }
+
+        $savedTemplate = null;
+        if ($request->boolean('save_as_template', false)) {
+            $wingCampusId = $request->user()->wingRestrictedCampusId();
+            $resolvedCampusId = $wingCampusId ?? ($request->filled('campus_id') ? (int) $request->input('campus_id') : null);
+
+            $savedTemplate = NoticeTemplate::query()->create([
+                'campus_id' => $resolvedCampusId,
+                'name' => $parsed['name'],
+                'category' => $parsed['category'],
+                'custom_type_label' => $parsed['custom_type_label'],
+                'severity' => $parsed['severity'],
+                'reference_prefix' => $parsed['reference_prefix'],
+                'default_subject' => $parsed['default_subject'],
+                'default_salutation' => $parsed['default_salutation'],
+                'body_html' => $parsed['body_html'],
+                'structured_table_json' => $parsed['structured_table_json'],
+                'default_action_note' => $parsed['default_action_note'],
+                'default_cc' => $parsed['default_cc'],
+                'default_signatory' => $parsed['default_signatory'],
+                'default_designation' => $parsed['default_designation'],
+                'default_contact_line' => $parsed['default_contact_line'],
+                'is_system' => false,
+                'is_active' => true,
+                'created_by_user_id' => $request->user()->id,
+            ])->fresh('campus:id,code,name');
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $savedTemplate !== null
+                ? "Imported '{$savedTemplate->name}' from .docx and saved to selectable templates."
+                : 'Extracted notice content and tables from .docx cleanly.',
+            'data' => [
+                'parsed' => $parsed,
+                'template' => $savedTemplate,
+            ],
+        ], $savedTemplate !== null ? 201 : 200);
     }
 
     public function storeNotice(Request $request): JsonResponse

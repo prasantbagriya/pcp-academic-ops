@@ -185,6 +185,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/admin/notices/preview-pdf', [ResolutionAndNoticeController::class, 'previewFormalNoticePdf']);
             Route::get('/admin/notice-templates', [ResolutionAndNoticeController::class, 'indexTemplates']);
             Route::post('/admin/notice-templates', [ResolutionAndNoticeController::class, 'storeTemplate']);
+            Route::post('/admin/notice-templates/import-docx', [ResolutionAndNoticeController::class, 'importDocxTemplate']);
             Route::put('/admin/notice-templates/{template}', [ResolutionAndNoticeController::class, 'updateTemplate']);
             Route::post('/admin/notice-templates/{template}/archive', [ResolutionAndNoticeController::class, 'archiveTemplate']);
 

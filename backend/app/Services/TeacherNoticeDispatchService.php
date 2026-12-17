@@ -221,9 +221,16 @@ final class TeacherNoticeDispatchService
         $resolvedContact = $contactLine !== null && trim($contactLine) !== ''
             ? mb_substr(trim($this->templateService->resolveTextTokens($contactLine, $tokens, false)), 0, 220)
             : 'www.pcpsikar.com · pcpsikar@gmail.com';
+        $templatePrefix = 'No./AHO/';
+        if ($templateId !== null) {
+            $tpl = \App\Models\NoticeTemplate::query()->find($templateId);
+            if ($tpl !== null && trim((string) $tpl->reference_prefix) !== '') {
+                $templatePrefix = trim((string) $tpl->reference_prefix);
+            }
+        }
         $resolvedRef = $referenceNo !== null && trim($referenceNo) !== ''
             ? mb_substr(trim($this->templateService->resolveTextTokens($referenceNo, $tokens, false)), 0, 64)
-            : $this->templateService->generateReferenceNo('No./AHO/', $noticeDate);
+            : $this->templateService->generateReferenceNo($templatePrefix, $noticeDate);
 
         $notice = new TeacherNotice([
             'faculty_id' => $faculty->id,

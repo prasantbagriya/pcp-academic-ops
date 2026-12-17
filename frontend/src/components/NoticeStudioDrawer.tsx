@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookmarkPlus,
   Check,
@@ -12,11 +12,16 @@ import {
   Send,
   Table2,
   Trash2,
+  Upload,
   Users,
 } from "lucide-react";
 import { NoticeRichEditor, stripHtmlToText } from "@/components/NoticeRichEditor";
 import { SideDrawer } from "@/components/SideDrawer";
-import { apiRequest, previewFormalNoticePdf } from "@/lib/api";
+import {
+  apiRequest,
+  importDocxNoticeTemplate,
+  previewFormalNoticePdf,
+} from "@/lib/api";
 import {
   buildClientNoticeTokens,
   resolveClientNoticeTokens,
@@ -195,7 +200,9 @@ function NoticeStudioDrawerBody({
       : "15";
   });
 
-  // Save Format mini-panel
+  // Save Format & .docx Import state
+  const docxInputRef = useRef<HTMLInputElement | null>(null);
+  const [importingDocx, setImportingDocx] = useState(false);
   const [saveFmtOpen, setSaveFmtOpen] = useState(false);
   const [fmtName, setFmtName] = useState("");
   const [fmtGlobal, setFmtGlobal] = useState(Boolean(user.is_super_admin));
@@ -206,6 +213,21 @@ function NoticeStudioDrawerBody({
   const [sending, setSending] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
+
+  const resetToBlankCustom = useCallback(() => {
+    setSelectedTemplateId("");
+    setCategory("CUSTOM");
+    setCustomTypeLabel("Custom Circular");
+    setSeverity("INFO");
+    setReferenceNo("");
+    setTitle("");
+    setSalutation("Dear {{faculty_name}},");
+    setBodyHtml("<p></p>");
+    setHasTable(false);
+    setActionRequired("");
+    setOkMsg("Blank Custom Notice mode ready.");
+    setErrMsg(null);
+  }, []);
 
   const applyTemplate = useCallback((tpl: NoticeTemplateItem) => {
     setSelectedTemplateId(String(tpl.id));
@@ -233,7 +255,7 @@ function NoticeStudioDrawerBody({
     setCcLine(tpl.default_cc || "");
     setSignatoryLine(tpl.default_signatory || "{{issuer_name}}");
     setSignatoryDesignation(tpl.default_designation || "Academic Head ({{campus_code}}) Campus");
-    setContactLine(tpl.default_contact_line || "www.pcpsikar.com · pcpsikar@gmail.com");
+    setContactLine(tpl.default_contact_line || "www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938");
     setOkMsg(`Loaded format: ${tpl.name}`);
     setErrMsg(null);
   }, []);
@@ -478,6 +500,49 @@ function NoticeStudioDrawerBody({
     }
   }
 
+  async function handleDocxUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setErrMsg(null);
+    setOkMsg(null);
+    setImportingDocx(true);
+    try {
+      const res = await importDocxNoticeTemplate(file, true);
+      if (res.data?.template) {
+        applyTemplate(res.data.template);
+        await loadTemplates();
+        if (onTemplatesChanged) await onTemplatesChanged();
+        setOkMsg(res.message || `Imported & saved "${res.data.template.name}".`);
+      } else if (res.data?.parsed) {
+        const p = res.data.parsed;
+        setCategory(
+          p.category === "COMPLAINT" || p.category === "COMPLIANCE_WARNING" || p.category === "CUSTOM"
+            ? p.category
+            : "NOTICE"
+        );
+        setCustomTypeLabel(p.custom_type_label || "");
+        setSeverity(p.severity || "INFO");
+        setTitle(p.default_subject || "");
+        setSalutation(p.default_salutation || "Dear {{faculty_name}},");
+        setBodyHtml(p.body_html || "<p></p>");
+        if (p.structured_table_json?.columns?.length) {
+          setHasTable(true);
+          setTableData(p.structured_table_json);
+        }
+        setSignatoryLine(p.default_signatory || "{{issuer_name}}");
+        setSignatoryDesignation(p.default_designation || "Academic Head ({{campus_code}}) Campus");
+        setContactLine(p.default_contact_line || "www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938");
+        setOkMsg(res.message);
+      }
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Failed to parse .docx notice file.");
+    } finally {
+      setImportingDocx(false);
+    }
+  }
+
   const filteredRecipients = useMemo(() => {
     const q = facSearch.trim().toLowerCase();
     if (!q) return facultyList;
@@ -491,11 +556,11 @@ function NoticeStudioDrawerBody({
   return (
     <form onSubmit={handleDispatch} className="space-y-3 text-xs">
       {/* Top Format / Template Bar */}
-      <div className="card-clean rounded-[4px] p-3 bg-[#F6F8FA] space-y-2">
+      <div className="card-clean rounded-[4px] p-3 bg-[#F6F8FA] space-y-2.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex-1 min-w-0">
             <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
-              Load Official PCP Format or Saved Custom Template ({templates.length})
+              Select Saved PCP / .docx Format or Blank Custom Notice ({templates.length} Saved)
             </label>
             <select
               disabled={loadingTpl}
@@ -503,11 +568,7 @@ function NoticeStudioDrawerBody({
               onChange={(e) => {
                 const val = e.target.value;
                 if (!val) {
-                  setSelectedTemplateId("");
-                  setCategory("CUSTOM");
-                  setCustomTypeLabel("Custom Circular");
-                  setHasTable(false);
-                  setOkMsg("Blank Custom Notice mode ready.");
+                  resetToBlankCustom();
                   return;
                 }
                 const found = templates.find((t) => String(t.id) === val);
@@ -527,6 +588,23 @@ function NoticeStudioDrawerBody({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 sm:pt-4">
+            <input
+              ref={docxInputRef}
+              type="file"
+              accept=".docx"
+              onChange={(e) => void handleDocxUpload(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={importingDocx}
+              onClick={() => docxInputRef.current?.click()}
+              title="Upload any Word .docx notice file to load & save its content"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[#010440] text-[11px] font-semibold btn-tactile disabled:opacity-60"
+            >
+              <Upload className="w-3 h-3 text-[#3B4FBF]" />
+              {importingDocx ? "Importing..." : "Import .docx"}
+            </button>
             {selectedTemplateId && (
               <button
                 type="button"
@@ -551,6 +629,42 @@ function NoticeStudioDrawerBody({
             </button>
           </div>
         </div>
+
+        {/* 1-Tap Selectable Saved Notice Pills */}
+        {templates.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-200/70">
+            <button
+              type="button"
+              onClick={resetToBlankCustom}
+              className={`px-2 py-1 rounded-[4px] border text-[11px] font-semibold transition-colors ${
+                selectedTemplateId === ""
+                  ? "bg-[#010440] text-white border-[#010440]"
+                  : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]"
+              }`}
+            >
+              + Blank Custom
+            </button>
+            {templates.map((t) => {
+              const active = String(t.id) === selectedTemplateId;
+              const chipLabel = (t.custom_type_label || t.name).replace(/^Reminder:\s*/i, "");
+              return (
+                <button
+                  key={`chip-${t.id}`}
+                  type="button"
+                  onClick={() => applyTemplate(t)}
+                  title={t.name}
+                  className={`px-2 py-1 rounded-[4px] border text-[11px] font-semibold transition-colors ${
+                    active
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                      : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]"
+                  }`}
+                >
+                  {chipLabel}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {saveFmtOpen && (
           <div className="p-2.5 rounded-[4px] bg-white border border-[#99A637]/60 flex flex-col sm:flex-row sm:items-end gap-2">

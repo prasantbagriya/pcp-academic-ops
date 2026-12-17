@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   BookmarkCheck,
@@ -8,6 +8,7 @@ import {
   FilePenLine,
   FileText,
   Plus,
+  Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
@@ -17,6 +18,7 @@ import {
   apiRequest,
   downloadFormalNoticePdf,
   downloadTeacherReportPdf,
+  importDocxNoticeTemplate,
 } from "@/lib/api";
 import { clampMaxDateYmd, getTodayIstYmd } from "@/lib/dateIst";
 import { SafeNoticeHtml } from "@/lib/noticeRenderer";
@@ -45,6 +47,8 @@ export default function NoticesPage() {
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Notice Studio Drawer state
+  const docxInputRef = useRef<HTMLInputElement | null>(null);
+  const [importingDocx, setImportingDocx] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTemplateId, setStudioTemplateId] = useState<number | null>(null);
   const [ackBusyId, setAckBusyId] = useState<number | null>(null);
@@ -154,6 +158,31 @@ export default function NoticesPage() {
     }
   }
 
+  async function handleImportDocxTemplate(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || importingDocx) return;
+
+    setImportingDocx(true);
+    setBanner(null);
+    try {
+      const res = await importDocxNoticeTemplate(file, true);
+      setBanner({
+        type: "ok",
+        text: res.message || "Imported .docx notice and saved to selectable templates.",
+      });
+      setActiveTab("templates");
+      await loadAll();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Unable to import .docx file.",
+      });
+    } finally {
+      setImportingDocx(false);
+    }
+  }
+
   if (loading || !user) {
     return <LoadingState label="Loading Notices & PDFs..." />;
   }
@@ -243,6 +272,24 @@ export default function NoticesPage() {
               >
                 <BookmarkCheck className="w-3.5 h-3.5" />
                 Saved Formats &amp; Templates ({templates.length})
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={docxInputRef}
+                type="file"
+                accept=".docx"
+                onChange={(e) => void handleImportDocxTemplate(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={importingDocx}
+                onClick={() => docxInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {importingDocx ? "Importing .docx..." : "Import .docx as Saved Template"}
               </button>
             </div>
           </div>

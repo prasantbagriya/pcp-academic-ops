@@ -285,4 +285,64 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         Sanctum::actingAs($this->wingAdminPirc);
         $this->get("/api/v1/notices/{$n1->id}/pdf")->assertForbidden();
     }
+
+    public function test_importing_docx_notice_extracts_subject_body_and_table_and_saves_template(): void
+    {
+        $tmpDocx = tempnam(sys_get_temp_dir(), 'pcp_notice_').'.docx';
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($tmpDocx, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+        $zip->addFromString('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>To,</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Mr. Sachin Saharan</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Subject: Reminder: Special Circular Test Docx</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Dear Mr. Sachin Saharan,</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Please verify your uploaded test sheet corrections below.</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>S.No.</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>Subject</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>Q.No</w:t></w:r></w:p></w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc><w:p><w:r><w:t>1.</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>Botany</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>145</w:t></w:r></w:p></w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>No./CORR./115/2025-26</w:t></w:r></w:p>
+  </w:body>
+</w:document>');
+        $zip->close();
+
+        try {
+            Sanctum::actingAs($this->wingAdminParc);
+            $uploaded = new \Illuminate\Http\UploadedFile(
+                $tmpDocx,
+                'special_circular.docx',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                null,
+                true,
+            );
+
+            $res = $this->post('/api/v1/admin/notice-templates/import-docx', [
+                'file' => $uploaded,
+                'save_as_template' => '1',
+            ])->assertCreated();
+
+            $res->assertJsonPath('data.template.campus_id', $this->parc->id)
+                ->assertJsonPath('data.template.default_subject', 'Reminder: Special Circular Test Docx')
+                ->assertJsonPath('data.template.reference_prefix', 'No./CORR./')
+                ->assertJsonPath('data.template.structured_table_json.rows.0.2', '145');
+
+            $this->assertStringContainsString(
+                'Please verify your uploaded test sheet corrections below.',
+                (string) $res->json('data.template.body_html'),
+            );
+        } finally {
+            @unlink($tmpDocx);
+        }
+    }
 }
