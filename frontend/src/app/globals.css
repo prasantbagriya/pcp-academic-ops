@@ -135,6 +135,11 @@ textarea:focus-visible {
   max-height: 2.7em;
 }
 
+/* Keep table header labels on a single line across all modules; tables scroll horizontally inside overflow wrappers */
+table thead th {
+  white-space: nowrap;
+}
+
 @media print {
   aside,
   header,

@@ -10,7 +10,6 @@ import {
   Lock,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Unlock,
@@ -188,9 +187,11 @@ export default function AcademicCalendarPage() {
       setDays(daysRes.data || []);
       setReport(sumRes.data || null);
     } catch (e) {
-      setBanner({ type: "err", text: e instanceof ApiError ? e.message : "Failed to load academic calendar." });
+      if (showSpinner) {
+        setBanner({ type: "err", text: e instanceof ApiError ? e.message : "Failed to load academic calendar." });
+      }
     } finally {
-      setBusy(false);
+      if (showSpinner) setBusy(false);
     }
   }, [user, activeMonth, tab, dateFrom, dateTo, effectiveCampusFilter, typeFilter, includeArchived]);
 
@@ -250,6 +251,24 @@ export default function AcademicCalendarPage() {
       active = false;
     };
   }, [user, activeMonth, tab, dateFrom, dateTo, effectiveCampusFilter, typeFilter, includeArchived]);
+
+  // Automatic silent background refresh (replaces manual Refresh button)
+  useEffect(() => {
+    if (!user) return;
+    const refreshIfVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (drawerOpen) return;
+      void loadData(false);
+    };
+    const timer = window.setInterval(refreshIfVisible, 60_000);
+    window.addEventListener("focus", refreshIfVisible);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshIfVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [user, drawerOpen, loadData]);
 
   const monthInfo = useMemo(() => monthBounds(activeMonth), [activeMonth]);
 
@@ -443,7 +462,7 @@ export default function AcademicCalendarPage() {
       title="Academic Calendar — Holidays & Exam Days"
       subtitle="Manage holidays, vacations, exam days, and working overrides without deleting existing schedules — plus full leave counts report"
       headerActions={
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
           {canManage && (
             <button
               type="button"
@@ -476,27 +495,19 @@ export default function AcademicCalendarPage() {
                   });
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-xs font-semibold hover:bg-[#E1E7F7] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440] text-xs font-semibold hover:bg-[#E1E7F7] disabled:opacity-60 whitespace-nowrap shrink-0"
             >
-              <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF]" />
+              <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" />
               Load Fixed Holidays ({activeMonth.slice(0, 4)})
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold hover:bg-slate-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
           {canManage && (
             <button
               type="button"
               onClick={() => openAddDrawer(todayIst)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] text-white text-xs font-semibold hover:bg-[#2E3FA0]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] text-white text-xs font-semibold hover:bg-[#2E3FA0] whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 shrink-0" />
               Add Holiday / Exam Day
             </button>
           )}
@@ -583,11 +594,11 @@ export default function AcademicCalendarPage() {
 
         {/* Controls & Tabs */}
         <div className="card-clean rounded-[4px] bg-white p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
             <button
               type="button"
               onClick={() => setTab("calendar")}
-              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold ${
+              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap shrink-0 ${
                 tab === "calendar"
                   ? "bg-[#010440] text-white"
                   : "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:bg-slate-100"
@@ -598,7 +609,7 @@ export default function AcademicCalendarPage() {
             <button
               type="button"
               onClick={() => setTab("summary")}
-              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold ${
+              className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold whitespace-nowrap shrink-0 ${
                 tab === "summary"
                   ? "bg-[#010440] text-white"
                   : "bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:bg-slate-100"
@@ -1025,17 +1036,17 @@ export default function AcademicCalendarPage() {
                   <button
                     type="button"
                     onClick={() => void handleExportCsv("sunday_duty_log")}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-3 h-3" />
+                    <Download className="w-3 h-3 shrink-0" />
                     Sunday Duty CSV
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleExportCsv("holiday_leave_summary")}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-3 h-3" />
+                    <Download className="w-3 h-3 shrink-0" />
                     Leave Summary CSV
                   </button>
                 </div>
