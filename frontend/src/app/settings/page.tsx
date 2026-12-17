@@ -73,6 +73,7 @@ export default function SettingsPage() {
   const [caDispatchDay, setCaDispatchDay] = useState("1");
   const [caDispatchTime, setCaDispatchTime] = useState("09:00");
   const [autoSendCaEnabled, setAutoSendCaEnabled] = useState(true);
+  const [autoNoticeOnLateApproval, setAutoNoticeOnLateApproval] = useState(false);
   const [dspSlipAlertLectures, setDspSlipAlertLectures] = useState("2");
   const [dspSlipAlertDays, setDspSlipAlertDays] = useState("2");
   const [dspRequireDelayReason, setDspRequireDelayReason] = useState(true);
@@ -156,6 +157,7 @@ export default function SettingsPage() {
       setCaDispatchDay(String(p.ca_dispatch_day ?? 1));
       setCaDispatchTime(p.ca_dispatch_time || "09:00");
       setAutoSendCaEnabled(p.auto_send_ca_enabled !== false);
+      setAutoNoticeOnLateApproval(Boolean(p.auto_notice_on_late_approval ?? false));
       setDspSlipAlertLectures(String(p.dsp_slip_alert_lectures ?? 2));
       setDspSlipAlertDays(String(p.dsp_slip_alert_days ?? 2));
       setDspRequireDelayReason(p.dsp_require_delay_reason !== false);
@@ -292,6 +294,7 @@ export default function SettingsPage() {
           ca_dispatch_day: Number(caDispatchDay || 1),
           ca_dispatch_time: caDispatchTime || "09:00",
           auto_send_ca_enabled: autoSendCaEnabled,
+          auto_notice_on_late_approval: autoNoticeOnLateApproval,
           dsp_slip_alert_lectures: Number(dspSlipAlertLectures || 2),
           dsp_slip_alert_days: Number(dspSlipAlertDays || 2),
           dsp_require_delay_reason: dspRequireDelayReason,
@@ -976,6 +979,20 @@ export default function SettingsPage() {
                         <strong className="text-[#010440]">Auto-send prior month to CA</strong>
                         <span className="block text-[11px] text-slate-500">
                           Sends monthly CL &amp; carry-forward statement on Day {caDispatchDay || 1} at {caDispatchTime || "09:00"} IST.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-2 text-xs cursor-pointer sm:col-span-3">
+                      <input
+                        type="checkbox"
+                        checked={autoNoticeOnLateApproval}
+                        onChange={(e) => setAutoNoticeOnLateApproval(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
+                      />
+                      <span>
+                        <strong className="text-[#010440]">Auto-issue Formal Notice when approving Auto-Late</strong>
+                        <span className="block text-[11px] text-slate-500">
+                          When ON, approving an Auto-Late entry automatically generates &amp; links the official Late Entry Notice PDF (locked Ref. No., zero duplicate points). When OFF, use the per-row &ldquo;Approve + Send Notice&rdquo; or &ldquo;Generate Notice&rdquo; button in Governance.
                         </span>
                       </span>
                     </label>

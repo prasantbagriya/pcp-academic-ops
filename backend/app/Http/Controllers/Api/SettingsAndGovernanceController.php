@@ -74,6 +74,7 @@ final class SettingsAndGovernanceController extends Controller
             'ca_dispatch_day' => ['sometimes', 'integer', 'min:1', 'max:28'],
             'ca_dispatch_time' => ['sometimes', 'date_format:H:i'],
             'auto_send_ca_enabled' => ['sometimes', 'boolean'],
+            'auto_notice_on_late_approval' => ['sometimes', 'boolean'],
             'dsp_slip_alert_lectures' => ['sometimes', 'integer', 'min:1', 'max:20'],
             'dsp_slip_alert_days' => ['sometimes', 'integer', 'min:1', 'max:30'],
             'dsp_require_delay_reason' => ['sometimes', 'boolean'],
@@ -181,6 +182,11 @@ final class SettingsAndGovernanceController extends Controller
                         ? filter_var($data['auto_send_ca_enabled'], FILTER_VALIDATE_BOOLEAN)
                         : (bool) ($policy->auto_send_ca_enabled ?? true))
                     : true,
+                'auto_notice_on_late_approval' => Schema::hasColumn('operational_policies', 'auto_notice_on_late_approval')
+                    ? (array_key_exists('auto_notice_on_late_approval', $data)
+                        ? filter_var($data['auto_notice_on_late_approval'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) ($policy->auto_notice_on_late_approval ?? false))
+                    : false,
                 'dsp_slip_alert_lectures' => Schema::hasColumn('operational_policies', 'dsp_slip_alert_lectures')
                     ? (array_key_exists('dsp_slip_alert_lectures', $data)
                         ? (int) $data['dsp_slip_alert_lectures']
@@ -493,6 +499,7 @@ final class SettingsAndGovernanceController extends Controller
             'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),
             'ca_dispatch_time' => (string) ($policy->ca_dispatch_time ?? '09:00'),
             'auto_send_ca_enabled' => (bool) ($policy->auto_send_ca_enabled ?? true),
+            'auto_notice_on_late_approval' => (bool) ($policy->auto_notice_on_late_approval ?? false),
             'dsp_slip_alert_lectures' => (int) ($policy->dsp_slip_alert_lectures ?? 2),
             'dsp_slip_alert_days' => (int) ($policy->dsp_slip_alert_days ?? 2),
             'dsp_require_delay_reason' => (bool) ($policy->dsp_require_delay_reason ?? true),

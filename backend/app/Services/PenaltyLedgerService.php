@@ -252,6 +252,139 @@ final class PenaltyLedgerService
     }
 
     /**
+     * Issue and link a formal PCP Notice PDF for an existing Fault / Auto-Late entry WITHOUT creating duplicate points.
+     */
+    public function issueLinkedNoticeForEntry(
+        FacultyPenaltyEntry $entry,
+        User $actor,
+        bool $sendEmail = true,
+        bool $sendPush = true,
+    ): TeacherNotice {
+        $entry->loadMissing(['faculty.homeCampus', 'dprTask.monitoringLog', 'rule']);
+        $faculty = $entry->faculty;
+        if ($faculty === null) {
+            throw new \RuntimeException('Faculty profile not found for this fault entry.');
+        }
+
+        $noticeTplService = app(NoticeTemplateService::class);
+        $noticeTplService->ensureSystemTemplates();
+
+        $template = null;
+        if ($entry->penalty_rule_id !== null && Schema::hasColumn('notice_templates', 'penalty_rule_id')) {
+            $template = \App\Models\NoticeTemplate::query()
+                ->where('penalty_rule_id', $entry->penalty_rule_id)
+                ->where('is_active', true)
+                ->orderByDesc('is_system')
+                ->orderBy('id')
+                ->first();
+        }
+        if ($template === null) {
+            $ruleCodeUpper = strtoupper(trim((string) $entry->rule_code));
+            $fallbackSlug = match (true) {
+                in_array($ruleCodeUpper, ['LATE_5M', 'LATE_10M', 'LATE_20M'], true) => 'pcp-late-entry-class',
+                PenaltyRule::isPaperCorrectionTierCode($ruleCodeUpper) => 'pcp-question-paper-correction',
+                default => null,
+            };
+            if ($fallbackSlug !== null) {
+                $template = \App\Models\NoticeTemplate::query()
+                    ->where('slug', $fallbackSlug)
+                    ->where('is_active', true)
+                    ->first();
+            }
+        }
+
+        $task = $entry->dprTask;
+        $ctxOverrides = [];
+        if ($task !== null) {
+            if ($task->batch_display) {
+                $ctxOverrides['batch_name'] = (string) $task->batch_display;
+            }
+            $s12 = Carbon::createFromFormat('H:i:s', substr((string) $task->start_time, 0, 8))->format('g:i A');
+            $e12 = Carbon::createFromFormat('H:i:s', substr((string) $task->end_time, 0, 8))->format('g:i A');
+            $ctxOverrides['start_time_12h'] = $s12;
+            $ctxOverrides['end_time_12h'] = $e12;
+            $ctxOverrides['slot_window'] = "{$s12} - {$e12}";
+        }
+        if (preg_match('/late by\s+(\d+)\s*m/i', (string) ($entry->reason ?? ''), $matches) === 1) {
+            $ctxOverrides['late_minutes'] = $matches[1];
+        }
+
+        $noticeDate = $entry->entry_date?->toDateString() ?? now('Asia/Kolkata')->toDateString();
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        if ($noticeDate > $todayIst) {
+            $noticeDate = $todayIst;
+        }
+        $category = $template?->category ?: 'COMPLIANCE_WARNING';
+        $severity = $template?->severity ?: 'WARNING';
+        $title = $template?->default_subject ?: "Official Notice: {$entry->rule_name}";
+        $bodyHtml = $template?->body_html
+            ?: '<p>This is to bring to your attention the following disciplinary / compliance observation recorded on {{notice_date_slash}}:</p><p><strong>'.e($entry->rule_name).'</strong></p><p>'.e((string) ($entry->reason ?: $entry->rule_name)).'</p><p>You are requested to adhere strictly to institutional guidelines going forward. Thank you for your cooperation.</p>';
+        $salutation = $template?->default_salutation ?: 'Dear {{faculty_name}},';
+        $actionRequired = $template?->default_action_note ?: 'Please acknowledge this notice or submit a formal objection within the reply timeline.';
+
+        $noticeDispatch = app(TeacherNoticeDispatchService::class);
+        $notice = $noticeDispatch->issueNotice(
+            faculty: $faculty,
+            issuer: $actor,
+            noticeDate: $noticeDate,
+            category: $category,
+            severity: $severity,
+            title: $title,
+            message: (string) ($entry->reason ?: $entry->rule_name),
+            templateId: $template?->id,
+            referenceNo: null, // Strictly system-generated
+            customTypeLabel: $template?->custom_type_label ?: 'Linked Notice',
+            salutation: $salutation,
+            bodyHtml: $bodyHtml,
+            structuredTable: $template?->structured_table_json,
+            actionRequired: $actionRequired,
+            replyDueDate: null,
+            ccLine: $template?->default_cc ?: 'Academic Head / HOD',
+            signatoryLine: $template?->default_signatory ?: '{{ah_name}}',
+            signatoryDesignation: $template?->default_designation ?: 'Academic Head ({{campus_code}}) Campus',
+            contactLine: $template?->default_contact_line ?: '{{wing_website}} · {{wing_email}}',
+            sendEmail: $sendEmail,
+            sendPush: $sendPush,
+            includeDailyReportPdf: false,
+            contextOverrides: $ctxOverrides,
+            campusId: $entry->campus_id ?? $faculty->home_campus_id,
+            applyFaultPoints: false, // Existing entry is linked directly — ZERO duplicate points!
+        );
+
+        // Stamp the linked fault summary snapshot onto the notice and bind the existing entry -> notice.
+        if (Schema::hasColumn('teacher_notices', 'fault_total_points')) {
+            $notice->update([
+                'penalty_rule_id' => $entry->penalty_rule_id,
+                'fault_rule_code' => $entry->rule_code,
+                'fault_rule_name' => $entry->rule_name,
+                'fault_points_per_unit' => max(1, (int) $entry->points),
+                'fault_quantity' => max(1, (int) $entry->quantity),
+                'fault_total_points' => max(1, (int) $entry->total_points),
+            ]);
+        }
+
+        if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id')) {
+            $entry->update(['teacher_notice_id' => $notice->id]);
+        }
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $actor->id,
+            'entity_type' => 'FacultyPenaltyEntry',
+            'entity_id' => $entry->id,
+            'action' => 'ISSUE_LINKED_NOTICE_FOR_PENALTY',
+            'new_values' => [
+                'teacher_notice_id' => $notice->id,
+                'reference_no' => $notice->reference_no,
+                'total_points' => $entry->total_points,
+            ],
+            'reason' => "Generated formal notice {$notice->reference_no} for existing fault entry #{$entry->id} (zero duplicate points).",
+            'created_at' => now(),
+        ]);
+
+        return $notice->fresh(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'template', 'penaltyEntries:id,teacher_notice_id,status,total_points']);
+    }
+
+    /**
      * Create a linked Fault Point Ledger entry when a Notice with an attached Fault Rule is dispatched.
      * Starts as PENDING_APPROVAL while the notice reply/objection timeline is open or when issued by non-AH staff.
      */

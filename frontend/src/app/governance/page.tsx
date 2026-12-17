@@ -422,17 +422,47 @@ export default function GovernancePage() {
     }
   }
 
-  async function handleApprovePenalty(entryId: number) {
+  async function handleApprovePenalty(entryId: number, issueNotice = false) {
     setBanner(null);
     try {
       const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/approve`, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify(issueNotice ? { issue_notice: true } : {}),
       });
-      setBanner({ type: "ok", text: res.message || "Fault point approved & linked to Teacher Ledger." });
+      setBanner({
+        type: "ok",
+        text:
+          res.message ||
+          (issueNotice
+            ? "Fault point approved & linked Official Notice sent."
+            : "Fault point approved & linked to Teacher Ledger."),
+      });
       await loadActiveTab();
     } catch (err) {
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Approval failed." });
+    }
+  }
+
+  async function handleGenerateNoticeForEntry(entryId: number) {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(
+        `/governance/penalties/${entryId}/issue-notice`,
+        {
+          method: "POST",
+          body: JSON.stringify({}),
+        }
+      );
+      setBanner({
+        type: "ok",
+        text: res.message || "Official Notice generated & linked (zero duplicate points).",
+      });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Notice generation failed.",
+      });
     }
   }
 
@@ -1104,7 +1134,7 @@ export default function GovernancePage() {
                             Submitted by: <strong>{pe.recorded_by_name || "System Auto"}</strong>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                           {pe.notice_reply_status === "OBJECTION_PENDING" ? (
                             <Link
                               href="/notices"
@@ -1113,13 +1143,24 @@ export default function GovernancePage() {
                               Decide in Notices
                             </Link>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => void handleApprovePenalty(pe.id)}
-                              className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
-                            >
-                              Approve &amp; Link
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleApprovePenalty(pe.id, false)}
+                                className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
+                              >
+                                Approve Only
+                              </button>
+                              {!pe.teacher_notice_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleApprovePenalty(pe.id, true)}
+                                  className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                                >
+                                  Approve + Send Notice
+                                </button>
+                              )}
+                            </>
                           )}
                           <button
                             type="button"
@@ -1199,13 +1240,24 @@ export default function GovernancePage() {
                                   Review Notice
                                 </Link>
                               ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleApprovePenalty(pe.id)}
-                                  className="px-2 py-1 rounded bg-[#99A637] text-white text-[10px] font-semibold"
-                                >
-                                  Approve
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleApprovePenalty(pe.id, false)}
+                                    className="px-2 py-1 rounded bg-[#99A637] text-white text-[10px] font-semibold"
+                                  >
+                                    Approve
+                                  </button>
+                                  {!pe.teacher_notice_id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleApprovePenalty(pe.id, true)}
+                                      className="px-2 py-1 rounded bg-[#3B4FBF] text-white text-[10px] font-semibold"
+                                    >
+                                      + Notice
+                                    </button>
+                                  )}
+                                </>
                               )}
                               <button
                                 type="button"
@@ -1217,13 +1269,24 @@ export default function GovernancePage() {
                             </div>
                           )}
                           {pe.status === "ACTIVE" && (
-                            <button
-                              type="button"
-                              onClick={() => void handleWaivePenalty(pe.id)}
-                              className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold hover:border-rose-300"
-                            >
-                              Waive
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              {!pe.teacher_notice_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleGenerateNoticeForEntry(pe.id)}
+                                  className="px-2 py-1 rounded bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
+                                >
+                                  Generate Notice
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleWaivePenalty(pe.id)}
+                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold hover:border-rose-300"
+                              >
+                                Waive
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>

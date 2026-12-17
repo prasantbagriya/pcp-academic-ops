@@ -1647,6 +1647,7 @@ export interface OperationalPolicySettings {
   ca_dispatch_day?: number;
   ca_dispatch_time?: string;
   auto_send_ca_enabled?: boolean;
+  auto_notice_on_late_approval?: boolean;
   dsp_slip_alert_lectures?: number;
   dsp_slip_alert_days?: number;
   dsp_require_delay_reason?: boolean;

@@ -67,6 +67,11 @@ final class FacultyPenaltyEntry extends Model
         return $this->belongsTo(TeacherNotice::class, 'teacher_notice_id');
     }
 
+    public function dprTask(): BelongsTo
+    {
+        return $this->belongsTo(FacultyDprTask::class, 'dpr_task_id');
+    }
+
     public function recordedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by_user_id');

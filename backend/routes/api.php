@@ -318,6 +318,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('/penalties', [GovernanceController::class, 'indexPenalties']);
                 Route::post('/penalties', [GovernanceController::class, 'storePenalty']);
                 Route::post('/penalties/{entry}/approve', [GovernanceController::class, 'approvePenalty']);
+                Route::post('/penalties/{entry}/issue-notice', [GovernanceController::class, 'issueNoticeForPenalty']);
                 Route::post('/penalties/{entry}/reject', [GovernanceController::class, 'rejectPenalty']);
                 Route::post('/penalties/{entry}/waive', [GovernanceController::class, 'waivePenalty']);
                 Route::post('/penalties/monthly-generate', [GovernanceController::class, 'generateMonthlyPenalties']);

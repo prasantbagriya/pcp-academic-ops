@@ -15,6 +15,7 @@ use App\Models\FacultyLeave;
 use App\Models\FacultyPenaltyEntry;
 use App\Models\FacultyPenaltyMonthlyLedger;
 use App\Models\FloorCoverageOverride;
+use App\Models\OperationalPolicy;
 use App\Models\PenaltyRule;
 use App\Models\SchedulerComplianceLog;
 use App\Models\StaffCoverageOverride;
@@ -1165,15 +1166,81 @@ final class GovernanceController extends Controller
 
         $data = $request->validate([
             'note' => ['nullable', 'string', 'max:500'],
+            'issue_notice' => ['nullable', 'boolean'],
+            'send_email' => ['nullable', 'boolean'],
+            'send_push' => ['nullable', 'boolean'],
         ]);
 
         $fresh = $this->penaltyService->approveEntry($entry, $user, $data['note'] ?? null);
 
+        $policyAutoNotice = Schema::hasColumn('operational_policies', 'auto_notice_on_late_approval')
+            && (bool) (OperationalPolicy::current()->auto_notice_on_late_approval ?? false);
+        $wantsNotice = array_key_exists('issue_notice', $data)
+            ? (bool) $data['issue_notice']
+            : ($policyAutoNotice && $fresh->source === 'AUTO_LATE');
+
+        $issuedNotice = null;
+        if ($wantsNotice && Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $fresh->teacher_notice_id === null) {
+            $issuedNotice = $this->penaltyService->issueLinkedNoticeForEntry(
+                entry: $fresh,
+                actor: $user,
+                sendEmail: (bool) ($data['send_email'] ?? true),
+                sendPush: (bool) ($data['send_push'] ?? true),
+            );
+            $fresh = $fresh->fresh(['faculty', 'notice:id,reference_no,reply_status,title']);
+        }
+
+        $noticeSuffix = $issuedNotice !== null
+            ? " & Official Notice {$issuedNotice->reference_no} issued (no duplicate points)."
+            : ' — now linked to Teacher Ledger & CL.';
+
         return response()->json([
             'success' => true,
-            'message' => "Approved +{$fresh->total_points} pt for {$fresh->faculty?->faculty_code} — now linked to Teacher Ledger & CL.",
+            'message' => "Approved +{$fresh->total_points} pt for {$fresh->faculty?->faculty_code}{$noticeSuffix}",
             'data' => $fresh,
+            'notice' => $issuedNotice?->serializeForApi(),
         ]);
+    }
+
+    public function issueNoticeForPenalty(Request $request, FacultyPenaltyEntry $entry): JsonResponse
+    {
+        $user = $request->user();
+        if (! PenaltyLedgerService::canManagePenalties($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or Super Admin can generate official notices from fault entries.',
+            ], 403);
+        }
+        if ($entry->status !== 'ACTIVE') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only APPROVED / ACTIVE fault entries can generate a standalone notice. Use Approve + Send Notice for pending entries.',
+            ], 422);
+        }
+        if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $entry->teacher_notice_id !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A formal notice is already linked to this fault entry.',
+            ], 409);
+        }
+
+        $data = $request->validate([
+            'send_email' => ['nullable', 'boolean'],
+            'send_push' => ['nullable', 'boolean'],
+        ]);
+
+        $notice = $this->penaltyService->issueLinkedNoticeForEntry(
+            entry: $entry,
+            actor: $user,
+            sendEmail: (bool) ($data['send_email'] ?? true),
+            sendPush: (bool) ($data['send_push'] ?? true),
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Official Notice {$notice->reference_no} generated & linked to fault entry (zero duplicate points).",
+            'data' => $notice->serializeForApi(),
+        ], 201);
     }
 
     public function rejectPenalty(Request $request, FacultyPenaltyEntry $entry): JsonResponse

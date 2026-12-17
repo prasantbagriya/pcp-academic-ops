@@ -256,4 +256,112 @@ final class FaultPointApprovalWorkflowTest extends TestCase
         $this->assertSame('LATE_20M', $e3->rule_code);
         $this->assertSame(6, $e3->total_points);
     }
+
+    public function test_auto_late_and_active_fault_entries_generate_linked_notice_without_duplicate_points(): void
+    {
+        PenaltyRule::ensureDefaults();
+
+        $wingA = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PARC', 'sort_order' => 1]);
+        $ah = User::query()->create(['name' => 'Academic Head', 'email' => 'ah.autonotice@example.com', 'password' => Hash::make('Pcp@2026')]);
+        $ah->role = UserRole::ADMIN_HEAD;
+        $ah->is_super_admin = true;
+        $ah->is_active = true;
+        $ah->save();
+
+        $teacherUser = User::query()->create(['name' => 'Teacher Auto', 'email' => 't.autonotice@example.com', 'password' => Hash::make('Pcp@2026')]);
+        $teacherUser->role = UserRole::TEACHER;
+        $teacherUser->campus_id = $wingA->id;
+        $teacherUser->is_active = true;
+        $teacherUser->save();
+
+        $fac = Faculty::query()->create([
+            'user_id' => $teacherUser->id,
+            'faculty_code' => 'FAU1',
+            'name' => 'Faculty Auto Notice',
+            'subject' => 'Physics',
+            'home_campus_id' => $wingA->id,
+            'min_daily_duty_minutes' => 480,
+        ]);
+
+        $today = now('Asia/Kolkata')->toDateString();
+        $month = substr($today, 0, 7);
+
+        $task = FacultyDprTask::query()->create([
+            'schedule_date' => $today,
+            'faculty_id' => $fac->id,
+            'campus_id' => $wingA->id,
+            'credit_campus_id' => $wingA->id,
+            'batch_display' => 'NEET-S1',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $log = MonitoringLog::query()->create([
+            'dpr_task_id' => $task->id,
+            'logged_by_user_id' => $ah->id,
+            'status' => 'HELD',
+        ]);
+
+        $autoEntry = app(PenaltyLedgerService::class)->syncAutoLatePenalty($task, $log, 15, $ah);
+        $this->assertNotNull($autoEntry);
+        $this->assertSame('LATE_10M', $autoEntry->rule_code);
+        $this->assertSame(4, $autoEntry->total_points);
+
+        // 1. Approve + Send Notice creates ONE linked notice with ZERO duplicate penalty rows
+        Sanctum::actingAs($ah);
+        $res = $this->postJson("/api/v1/governance/penalties/{$autoEntry->id}/approve", [
+            'issue_notice' => true,
+            'send_email' => false,
+            'send_push' => false,
+        ])->assertOk();
+
+        $noticeId = (int) $res->json('notice.id');
+        $this->assertGreaterThan(0, $noticeId);
+        $this->assertSame('No./AHO-PARC/1/', $res->json('notice.reference_no'));
+        $this->assertSame(4, (int) $res->json('notice.fault_total_points'));
+        $this->assertSame($noticeId, (int) $autoEntry->fresh()->teacher_notice_id);
+        $this->assertSame(1, FacultyPenaltyEntry::query()->count());
+
+        // Attempting to issue a second notice for the same entry returns 409 Conflict
+        $this->postJson("/api/v1/governance/penalties/{$autoEntry->id}/issue-notice", [
+            'send_email' => false,
+            'send_push' => false,
+        ])->assertStatus(409);
+
+        // 2. Teacher objects to the Auto-Late notice & AH rejects it -> BOTH notice and Auto-Late point are rejected!
+        Sanctum::actingAs($teacherUser);
+        $this->postJson("/api/v1/teacher/notices/{$noticeId}/reply", [
+            'action' => 'OBJECTION',
+            'reply_text' => 'Biometric log shows arrival on time; floor clock was ahead.',
+        ])->assertOk();
+
+        Sanctum::actingAs($ah);
+        $this->postJson("/api/v1/admin/notices/{$noticeId}/review-reply", [
+            'decision' => 'REJECT_NOTICE',
+            'ah_review_note' => 'Verified biometric timestamp; auto-late notice and points removed.',
+        ])->assertOk();
+
+        $this->assertSame('REJECTED', $autoEntry->fresh()->status);
+
+        // 3. Policy toggle auto_notice_on_late_approval=true automatically issues a notice on plain approve
+        $policy = \App\Models\OperationalPolicy::current();
+        $policy->forceFill(['auto_notice_on_late_approval' => true])->save();
+
+        $autoEntry2 = app(PenaltyLedgerService::class)->syncAutoLatePenalty($task, $log, 35, $ah);
+        $this->assertNotNull($autoEntry2);
+        $res2 = $this->postJson("/api/v1/governance/penalties/{$autoEntry2->id}/approve", [
+            'send_email' => false,
+            'send_push' => false,
+        ])->assertOk();
+        $this->assertNotNull($res2->json('notice.id'));
+        $this->assertSame(2, FacultyPenaltyEntry::query()->count()); // autoEntry (REJECTED) + autoEntry2 (ACTIVE)
+
+        Sanctum::actingAs($teacherUser);
+        $this->getJson("/api/v1/teacher/penalties?month={$month}")
+            ->assertOk()
+            ->assertJsonPath('data.month_fault_points', 5);
+    }
 }
