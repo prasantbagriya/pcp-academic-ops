@@ -11,18 +11,26 @@
             <td align="center">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#ffffff;border:1px solid #ccd3d9;border-radius:10px;overflow:hidden;">
                     <tr>
-                        <td style="background-color:#010440;padding:18px 22px;color:#ffffff;">
-                            <div style="font-size:11px;font-weight:700;letter-spacing:1px;color:#99a637;text-transform:uppercase;">
-                                PCP Academic Ops · {{ $notice->displayCategoryLabel() }} ({{ $notice->severity }})
+                        <td style="background-color:#010440;padding:22px 24px 18px;color:#ffffff;border-bottom:4px solid #99a637;">
+                            <div style="font-size:10px;font-weight:700;letter-spacing:1.6px;color:#99a637;text-transform:uppercase;">
+                                Prince Eduhub · Sikar (Rajasthan)
                             </div>
-                            <h1 style="margin:6px 0 2px 0;font-size:17px;font-weight:700;color:#ffffff;">
-                                {{ $notice->title }}
-                            </h1>
-                            @if(!empty($notice->reference_no))
-                                <div style="font-size:11px;color:#ccd3d9;margin-top:4px;">
-                                    Ref: {{ $notice->reference_no }} · Date: {{ $notice->notice_date?->format('d/m/Y') }}
-                                </div>
-                            @endif
+                            <div style="font-size:19px;font-weight:800;letter-spacing:0.3px;color:#ffffff;margin:4px 0 2px 0;">
+                                PRINCE CAREER PIONEER (PCP)
+                            </div>
+                            <div style="font-size:11px;font-weight:600;color:#e2e8f0;">
+                                Official Faculty Notice / Memorandum · {{ $notice->displayCategoryLabel() }} ({{ $notice->severity }})
+                            </div>
+                            <div style="margin-top:12px;padding-top:10px;border-top:1px solid #24306e;">
+                                <h1 style="margin:0;font-size:16px;font-weight:700;color:#ffffff;line-height:1.35;">
+                                    {{ $notice->title }}
+                                </h1>
+                                @if(!empty($notice->reference_no))
+                                    <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
+                                        Ref: {{ $notice->reference_no }} · Date: {{ $notice->notice_date?->format('d/m/Y') }}
+                                    </div>
+                                @endif
+                            </div>
                         </td>
                     </tr>
                     <tr>

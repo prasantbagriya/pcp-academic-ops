@@ -1168,24 +1168,49 @@ function NoticeStudioDrawerBody({
         {/* Right: Live A4 PCP Letterhead Preview */}
         <div className={`lg:col-span-5 ${mobileTab === "compose" ? "hidden lg:block" : ""}`}>
           <div className="card-clean rounded-[4px] overflow-hidden bg-white sticky top-2">
-            <div className="px-3.5 py-2.5 bg-[#010440] text-white flex items-start justify-between gap-2">
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#99A637]">
-                  PCP – Prince Eduhub, Sikar · Live Letterhead Preview
+            <div className="px-5 py-4 sm:py-5 bg-[#010440] text-white border-b-4 border-[#99A637]">
+              <div className="flex items-center gap-3.5">
+                <div className="w-14 h-14 rounded-[4px] border-2 border-[#99A637] bg-[#0B1259] flex flex-col items-center justify-center shrink-0 px-1">
+                  <span className="text-[17px] font-black tracking-[0.12em] text-white leading-none">
+                    PCP
+                  </span>
+                  <span className="w-9 h-[1px] bg-[#3B4FBF] my-1" />
+                  <span className="text-[8px] font-bold tracking-[0.2em] text-[#99A637] leading-none">
+                    SIKAR
+                  </span>
                 </div>
-                <div className="text-xs font-bold mt-0.5">Official Faculty Communication</div>
-                <div className="text-[10px] text-slate-300">{contactLine || "www.pcpsikar.com"}</div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#99A637]">
+                    Prince Eduhub · Sikar (Rajasthan)
+                  </div>
+                  <div className="text-base sm:text-[18px] font-extrabold tracking-tight text-white leading-snug mt-0.5">
+                    PRINCE CAREER PIONEER (PCP)
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-200 mt-0.5 truncate">
+                    Office of Academic Operations · {tokenMap["{{campus_name}}"]}
+                  </div>
+                  <div className="text-[10px] text-slate-300 mt-1.5 pt-1.5 border-t border-white/15 truncate">
+                    {contactLine || "www.pcpsikar.com · pcpsikar@gmail.com"}
+                  </div>
+                </div>
               </div>
+            </div>
+
+            <div className="px-5 py-2 bg-[#EEF2FF] border-b-2 border-[#3B4FBF] flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#010440]">
+                Official Faculty Notice / Memorandum
+              </span>
               <span
-                className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold shrink-0 ${
+                className={`px-2 py-0.5 rounded-[4px] text-[10px] font-extrabold uppercase tracking-wider border shrink-0 ${
                   severity === "URGENT"
-                    ? "bg-rose-100 text-rose-800"
+                    ? "bg-rose-100 text-rose-900 border-rose-300"
                     : severity === "WARNING"
-                      ? "bg-amber-100 text-amber-900"
-                      : "bg-[#EEF2FF] text-[#010440]"
+                      ? "bg-amber-100 text-amber-900 border-amber-300"
+                      : "bg-white text-[#010440] border-[#3B4FBF]/30"
                 }`}
               >
-                {customTypeLabel.trim() || category}
+                {customTypeLabel.trim() || category} · {severity}
               </span>
             </div>
 

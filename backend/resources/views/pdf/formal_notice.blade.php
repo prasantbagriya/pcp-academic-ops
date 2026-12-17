@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <title>{{ $notice->reference_no ? $notice->reference_no . ' — ' : '' }}{{ $notice->title }}</title>
     <style>
-        @page { margin: 14mm 15mm; }
+        @page { margin: 13mm 14mm; }
         body {
             font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
             font-size: 10.5px;
@@ -15,39 +15,93 @@
         .letterhead {
             background: #010440;
             color: #ffffff;
-            padding: 13px 16px;
-            border-radius: 4px;
-            margin-bottom: 12px;
+            padding: 20px 24px 17px;
+            border-bottom: 4px solid #99a637;
+            border-radius: 4px 4px 0 0;
         }
         .lh-table { width: 100%; border-collapse: collapse; }
         .lh-table td { vertical-align: middle; }
         .logo-box {
-            width: 48px;
-            padding-right: 10px;
+            width: 68px;
+            padding-right: 16px;
         }
         .logo-box img {
-            width: 42px;
-            height: 42px;
+            width: 56px;
+            height: 56px;
             background: #ffffff;
-            padding: 2px;
+            padding: 3px;
             border-radius: 4px;
+            border: 1.5px solid #99a637;
+        }
+        .crest-seal {
+            width: 56px;
+            background: #0b1259;
+            border: 2px solid #99a637;
+            border-radius: 4px;
+            padding: 8px 4px 7px;
+            text-align: center;
+        }
+        .crest-main {
+            font-size: 17px;
+            font-weight: bold;
+            color: #ffffff;
+            letter-spacing: 1.5px;
+            line-height: 1.05;
+        }
+        .crest-sub {
+            font-size: 7.5px;
+            font-weight: bold;
+            color: #99a637;
+            letter-spacing: 2px;
+            border-top: 1px solid #3b4fbf;
+            padding-top: 3px;
+            margin-top: 3px;
+            line-height: 1.05;
         }
         .brand-tag {
-            font-size: 8.5px;
+            font-size: 9px;
             font-weight: bold;
             color: #99a637;
             text-transform: uppercase;
-            letter-spacing: 0.9px;
+            letter-spacing: 1.5px;
         }
         .brand-title {
-            font-size: 15px;
+            font-size: 20px;
             font-weight: bold;
             color: #ffffff;
-            margin: 2px 0;
+            margin: 4px 0 2px;
+            letter-spacing: 0.4px;
+            line-height: 1.15;
+        }
+        .brand-dept {
+            font-size: 10.5px;
+            font-weight: bold;
+            color: #e2e8f0;
         }
         .brand-sub {
             font-size: 8.5px;
-            color: #ccd3d9;
+            color: #cbd5e1;
+            border-top: 1px solid #24306e;
+            margin-top: 7px;
+            padding-top: 5px;
+        }
+        .doc-strip {
+            background: #eef2ff;
+            border: 1px solid #c7d2fe;
+            border-top: 0;
+            border-bottom: 2px solid #3b4fbf;
+            padding: 8px 24px;
+            margin-bottom: 13px;
+            border-radius: 0 0 4px 4px;
+        }
+        .doc-strip-table { width: 100%; border-collapse: collapse; }
+        .doc-strip-table td { vertical-align: middle; }
+        .doc-strip-label {
+            font-size: 10px;
+            font-weight: bold;
+            color: #010440;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
         }
         .ref-bar {
             width: 100%;
@@ -178,19 +232,37 @@
     <div class="letterhead">
         <table class="lh-table">
             <tr>
-                @if(!empty($logoDataUri))
-                    <td class="logo-box">
+                <td class="logo-box">
+                    @if(!empty($logoDataUri))
                         <img src="{{ $logoDataUri }}" alt="PCP Logo" />
-                    </td>
-                @endif
+                    @else
+                        <div class="crest-seal">
+                            <div class="crest-main">PCP</div>
+                            <div class="crest-sub">SIKAR</div>
+                        </div>
+                    @endif
+                </td>
                 <td>
                     <div class="brand-tag">
-                        PCP – Prince Eduhub, Sikar · {{ $campus?->name ?? 'Academic Operations' }}
+                        Prince Eduhub · Sikar (Rajasthan)
                     </div>
-                    <div class="brand-title">Official Faculty Notice / Communication</div>
+                    <div class="brand-title">PRINCE CAREER PIONEER (PCP)</div>
+                    <div class="brand-dept">
+                        Office of Academic Operations &amp; Faculty Administration · {{ $campus?->name ?? 'All Campuses' }}
+                    </div>
                     <div class="brand-sub">
                         {{ $notice->contact_line ?: 'www.pcpsikar.com · pcpsikar@gmail.com' }}
                     </div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="doc-strip">
+        <table class="doc-strip-table">
+            <tr>
+                <td class="doc-strip-label">
+                    Official Faculty Notice / Memorandum
                 </td>
                 <td style="text-align: right;">
                     <span class="badge {{ $notice->severity === 'URGENT' ? 'badge-urgent' : ($notice->severity === 'WARNING' ? 'badge-warning' : 'badge-info') }}">
