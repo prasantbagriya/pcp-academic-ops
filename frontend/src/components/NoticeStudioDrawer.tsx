@@ -643,42 +643,6 @@ function NoticeStudioDrawerBody({
           </div>
         </div>
 
-        {/* 1-Tap Selectable Saved Notice Pills */}
-        {templates.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-200/70">
-            <button
-              type="button"
-              onClick={resetToBlankCustom}
-              className={`px-2 py-1 rounded-[4px] border text-[11px] font-semibold transition-colors ${
-                selectedTemplateId === ""
-                  ? "bg-[#010440] text-white border-[#010440]"
-                  : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]"
-              }`}
-            >
-              + Blank Custom
-            </button>
-            {templates.map((t) => {
-              const active = String(t.id) === selectedTemplateId;
-              const chipLabel = (t.custom_type_label || t.name).replace(/^Reminder:\s*/i, "");
-              return (
-                <button
-                  key={`chip-${t.id}`}
-                  type="button"
-                  onClick={() => applyTemplate(t)}
-                  title={t.name}
-                  className={`px-2 py-1 rounded-[4px] border text-[11px] font-semibold transition-colors ${
-                    active
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]"
-                  }`}
-                >
-                  {chipLabel}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {saveFmtOpen && (
           <div className="p-2.5 rounded-[4px] bg-white border border-[#99A637]/60 flex flex-col sm:flex-row sm:items-end gap-2">
             <label className="flex-1 space-y-1">
