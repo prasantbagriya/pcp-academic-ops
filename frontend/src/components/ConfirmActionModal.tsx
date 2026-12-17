@@ -25,6 +25,7 @@ export function ConfirmActionModal({
   tone = "danger",
   busy = false,
   otpVerification = null,
+  requireConfirmCheckboxLabel,
 }: {
   open: boolean;
   onCancel: () => void;
@@ -38,6 +39,7 @@ export function ConfirmActionModal({
   tone?: ConfirmTone;
   busy?: boolean;
   otpVerification?: ActionOtpSpec | null;
+  requireConfirmCheckboxLabel?: string;
 }) {
   if (!open) return null;
 
@@ -46,6 +48,7 @@ export function ConfirmActionModal({
     otpVerification?.entityType ?? "NONE",
     otpVerification?.entityId ?? 0,
     title,
+    details ?? "",
   ].join("|");
 
   return (
@@ -62,6 +65,7 @@ export function ConfirmActionModal({
       tone={tone}
       busy={busy}
       otpVerification={otpVerification}
+      requireConfirmCheckboxLabel={requireConfirmCheckboxLabel}
     />
   );
 }
@@ -78,6 +82,7 @@ function ConfirmActionModalInner({
   tone,
   busy,
   otpVerification,
+  requireConfirmCheckboxLabel,
 }: {
   onCancel: () => void;
   onConfirm: (otpProof?: ActionOtpProof) => void | Promise<void>;
@@ -90,6 +95,7 @@ function ConfirmActionModalInner({
   tone: ConfirmTone;
   busy: boolean;
   otpVerification: ActionOtpSpec | null;
+  requireConfirmCheckboxLabel?: string;
 }) {
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -100,12 +106,14 @@ function ConfirmActionModalInner({
   const [otpInfo, setOtpInfo] = useState<string | null>(null);
   const [otpErr, setOtpErr] = useState<string | null>(null);
   const [firebaseConfirm, setFirebaseConfirm] = useState<ConfirmationResult | null>(null);
+  const [confirmedCheck, setConfirmedCheck] = useState(false);
 
   const isBusy = busy || sendingOtp || verifying;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isBusy) {
+        e.preventDefault();
         clearFirebaseRecaptcha();
         onCancel();
       }
@@ -248,9 +256,10 @@ function ConfirmActionModalInner({
         ? "bg-amber-50 text-amber-800 border-amber-200"
         : "bg-indigo-50 text-[#010440] border-indigo-200";
 
+  const checkboxSatisfied = !requireConfirmCheckboxLabel || confirmedCheck;
   const canSubmit = !otpVerification
-    ? !isBusy
-    : !isBusy && Boolean(challengeId) && /^\d{6}$/.test(otpCode.trim());
+    ? !isBusy && checkboxSatisfied
+    : !isBusy && checkboxSatisfied && Boolean(challengeId) && /^\d{6}$/.test(otpCode.trim());
 
   return (
     <div
@@ -308,6 +317,21 @@ function ConfirmActionModalInner({
               </div>
             )}
           </div>
+
+          {requireConfirmCheckboxLabel && (
+            <label className="flex items-start gap-2.5 rounded-md border border-[#3B4FBF]/30 bg-white px-3 py-2.5 cursor-pointer hover:bg-[#EEF2FF]/40 transition-colors select-none">
+              <input
+                type="checkbox"
+                checked={confirmedCheck}
+                disabled={isBusy}
+                onChange={(e) => setConfirmedCheck(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#3B4FBF] shrink-0"
+              />
+              <span className="text-xs font-semibold text-[#010440] leading-snug">
+                {requireConfirmCheckboxLabel}
+              </span>
+            </label>
+          )}
 
           {otpVerification && (
             <div className="bg-white rounded-md border border-[#3B4FBF]/30 p-3.5 space-y-2.5">

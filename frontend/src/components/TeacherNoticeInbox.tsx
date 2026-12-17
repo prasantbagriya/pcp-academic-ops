@@ -1,39 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import {
-  CheckCircle2,
-  Clock,
-  Download,
-  FileText,
-  MessageSquareWarning,
-  Phone,
-  Send,
-  ShieldAlert,
-  X,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FileText, Search, X } from "lucide-react";
+import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { LoadingState } from "@/components/LoadingState";
+import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import { apiRequest, downloadFormalNoticePdf } from "@/lib/api";
-import { SafeNoticeHtml } from "@/lib/noticeRenderer";
 import type { TeacherNoticeItem } from "@/lib/types";
 
-function validityBadgeStyle(status?: string): string {
-  switch (status) {
-    case "REJECTED_REMOVED":
-    case "OBJECTION_APPROVED":
-      return "bg-rose-50 border-rose-300 text-rose-900";
-    case "APPROVED_BY_AH":
-    case "APPROVED_ACKNOWLEDGED":
-    case "APPROVED_NO_OBJECTION":
-    case "CONFIRMED_AFTER_REJECT":
-    case "CONFIRMED_ACKNOWLEDGED":
-    case "CONFIRMED_NO_OBJECTION":
-      return "bg-[#99A637]/20 border-[#99A637] text-[#010440]";
-    case "OBJECTION_PENDING":
-      return "bg-amber-50 border-amber-300 text-amber-950";
-    default:
-      return "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#010440]";
+type TeacherFilter = "all" | "action" | "objection" | "approved" | "rejected";
+
+function matchesTeacherFilter(n: TeacherNoticeItem, filter: TeacherFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "action") return Boolean(n.is_reply_window_open);
+  if (filter === "objection") return n.reply_status === "OBJECTION_PENDING";
+  if (filter === "rejected") {
+    return (
+      n.reply_status === "NOTICE_REJECTED" ||
+      n.reply_status === "OBJECTION_APPROVED" ||
+      n.final_validity_status === "REJECTED_REMOVED"
+    );
   }
+  return (
+    n.reply_status === "NOTICE_APPROVED" ||
+    n.reply_status === "OBJECTION_REJECTED" ||
+    n.reply_status === "ACKNOWLEDGED" ||
+    Boolean(n.acknowledged_at)
+  );
 }
 
 export function TeacherNoticeInbox({
@@ -41,7 +34,7 @@ export function TeacherNoticeInbox({
   loading: externalLoading = false,
   allowReplyActions = true,
   heading = "Official Notices, Replies & Academic Head Decisions",
-  subtitle = "Acknowledge notices or submit an objection within the reply timeline. Notices without an objection stay Approved in profile & reports; AH-rejected notices are removed.",
+  subtitle = "Click any notice to read the full letter, download PDF, acknowledge via confirmation popup, or raise an objection within the reply timeline.",
   facultyCodeFallback = "FACULTY",
   onChanged,
 }: {
@@ -58,8 +51,11 @@ export function TeacherNoticeInbox({
   const [internalLoading, setInternalLoading] = useState(!isControlled);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  const [activeObjectionId, setActiveObjectionId] = useState<number | null>(null);
-  const [replyText, setReplyText] = useState("");
+  const [filter, setFilter] = useState<TeacherFilter>("all");
+  const [query, setQuery] = useState("");
+  const [selectedNoticeId, setSelectedNoticeId] = useState<number | null>(null);
+  const [openObjectionInDrawer, setOpenObjectionInDrawer] = useState(false);
+  const [ackTargetId, setAckTargetId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const loadOwnNotices = useCallback(async () => {
@@ -89,16 +85,56 @@ export function TeacherNoticeInbox({
     };
   }, [isControlled, loadOwnNotices]);
 
-  const items = isControlled ? externalNotices : internalNotices;
+  const items = useMemo(
+    () => (isControlled ? externalNotices : internalNotices),
+    [isControlled, externalNotices, internalNotices]
+  );
   const busy = isControlled ? externalLoading : internalLoading;
 
-  async function submitNoticeReply(noticeId: number, action: "ACKNOWLEDGE" | "OBJECTION") {
-    if (action === "OBJECTION" && replyText.trim().length < 5) {
+  const selectedNotice = useMemo(
+    () => (selectedNoticeId === null ? null : items.find((x) => x.id === selectedNoticeId) || null),
+    [items, selectedNoticeId]
+  );
+  const ackTarget = useMemo(
+    () => (ackTargetId === null ? null : items.find((x) => x.id === ackTargetId) || null),
+    [items, ackTargetId]
+  );
+
+  const counts = useMemo(() => {
+    return {
+      all: items.length,
+      action: items.filter((n) => matchesTeacherFilter(n, "action")).length,
+      objection: items.filter((n) => matchesTeacherFilter(n, "objection")).length,
+      approved: items.filter((n) => matchesTeacherFilter(n, "approved")).length,
+      rejected: items.filter((n) => matchesTeacherFilter(n, "rejected")).length,
+    };
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((n) => {
+      if (!matchesTeacherFilter(n, filter)) return false;
+      if (!q) return true;
+      return (
+        n.title.toLowerCase().includes(q) ||
+        (n.reference_no || "").toLowerCase().includes(q) ||
+        (n.custom_type_label || n.category || "").toLowerCase().includes(q) ||
+        (n.notice_date || "").toLowerCase().includes(q)
+      );
+    });
+  }, [items, filter, query]);
+
+  async function submitNoticeReply(
+    noticeId: number,
+    action: "ACKNOWLEDGE" | "OBJECTION",
+    objectionText?: string
+  ): Promise<boolean> {
+    if (action === "OBJECTION" && (!objectionText || objectionText.trim().length < 5)) {
       setBanner({
         type: "err",
         text: "Please enter at least 5 characters explaining your objection.",
       });
-      return;
+      return false;
     }
 
     setBusyId(noticeId);
@@ -110,7 +146,7 @@ export function TeacherNoticeInbox({
           method: "POST",
           body: JSON.stringify({
             action,
-            reply_text: action === "OBJECTION" ? replyText.trim() : undefined,
+            reply_text: action === "OBJECTION" ? objectionText?.trim() : undefined,
           }),
         }
       );
@@ -118,8 +154,11 @@ export function TeacherNoticeInbox({
       if (!isControlled && res.data) {
         setInternalNotices((prev) => prev.map((x) => (x.id === noticeId ? res.data! : x)));
       }
-      setActiveObjectionId(null);
-      setReplyText("");
+      if (action === "ACKNOWLEDGE") {
+        setAckTargetId(null);
+      } else {
+        setOpenObjectionInDrawer(false);
+      }
       setBanner({
         type: "ok",
         text:
@@ -131,11 +170,13 @@ export function TeacherNoticeInbox({
       if (onChanged) {
         await onChanged();
       }
+      return true;
     } catch (err) {
       setBanner({
         type: "err",
         text: err instanceof Error ? err.message : "Unable to record notice response.",
       });
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -156,34 +197,96 @@ export function TeacherNoticeInbox({
     }
   }
 
-  const pendingCount = items.filter((n) => n.is_reply_window_open).length;
-  const objPendingCount = items.filter((n) => n.reply_status === "OBJECTION_PENDING").length;
+  const ackDetails = ackTarget
+    ? [
+        ackTarget.reference_no || `Notice #${ackTarget.id}`,
+        ackTarget.title,
+        `Date: ${ackTarget.notice_date}`,
+        (ackTarget.fault_total_points ?? 0) > 0
+          ? `Linked Fault: +${ackTarget.fault_total_points} pt (${
+              ackTarget.fault_rule_name || ackTarget.fault_rule_code || "Discipline Fault"
+            })`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : undefined;
 
   return (
     <div className="space-y-3">
-      <div className="card-clean rounded-[4px] p-4 bg-white flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-sm font-bold text-[#010440] flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#3B4FBF] shrink-0" />
-            <span>{heading}</span>
+      {/* Compact Header & Summary Counts */}
+      <div className="card-clean rounded-md p-4 bg-white space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-[#010440] flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#3B4FBF] shrink-0" />
+              <span>{heading}</span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-          <span className="px-2.5 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
-            Total: {items.length}
-          </span>
-          {pendingCount > 0 && (
-            <span className="px-2.5 py-1 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF]">
-              Open Window: {pendingCount}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold shrink-0">
+            <span className="px-2.5 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
+              Total: {counts.all}
             </span>
-          )}
-          {objPendingCount > 0 && (
-            <span className="px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950">
-              Pending AH Review: {objPendingCount}
-            </span>
-          )}
+            {counts.action > 0 && (
+              <span className="px-2.5 py-1 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF]">
+                Open: {counts.action}
+              </span>
+            )}
+            {counts.objection > 0 && (
+              <span className="px-2.5 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-950">
+                Pending AH: {counts.objection}
+              </span>
+            )}
+          </div>
         </div>
+
+        {/* Filter Chips & Search */}
+        {items.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all", label: `All (${counts.all})` },
+                  { id: "action", label: `Action Needed (${counts.action})` },
+                  { id: "objection", label: `Pending Review (${counts.objection})` },
+                  { id: "approved", label: `Approved (${counts.approved})` },
+                  ...(counts.rejected > 0
+                    ? [{ id: "rejected" as const, label: `Removed (${counts.rejected})` }]
+                    : []),
+                ] as Array<{ id: TeacherFilter; label: string }>
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setFilter(chip.id)}
+                  className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border transition-colors btn-tactile ${
+                    filter === chip.id
+                      ? "bg-[#010440] text-white border-[#010440]"
+                      : chip.id === "action" && counts.action > 0
+                        ? "bg-[#EEF2FF] text-[#3B4FBF] border-[#3B4FBF]/35"
+                        : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/40"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            {items.length >= 4 && (
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search Ref No or title..."
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {banner && (
@@ -195,7 +298,7 @@ export function TeacherNoticeInbox({
           }`}
         >
           <span>{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)}>
+          <button type="button" aria-label="Dismiss message" onClick={() => setBanner(null)}>
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -204,266 +307,74 @@ export function TeacherNoticeInbox({
       {busy && items.length === 0 ? (
         <LoadingState label="Loading your official notices..." compact />
       ) : items.length === 0 ? (
-        <div className="card-clean rounded-[4px] p-8 text-center text-xs text-slate-500 bg-white">
+        <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500 bg-white">
           No official notices or disciplinary circulars have been issued to your profile yet.
         </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="card-clean rounded-md p-6 text-center text-xs text-slate-500 bg-white">
+          No notices match the selected filter.
+        </div>
       ) : (
-        <div className="space-y-3">
-          {items.map((n) => {
-            const wingCode = n.campus?.code || n.faculty?.home_campus?.code || "PCP";
-            const isReplyingHere = activeObjectionId === n.id;
-
-            return (
-              <div key={n.id} className="card-clean rounded-[4px] p-4 bg-white space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#010440] text-white">
-                      {wingCode} Wing
-                    </span>
-                    {n.reference_no && (
-                      <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#010440]">
-                        {n.reference_no}
-                      </span>
-                    )}
-                    <span
-                      className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
-                        n.severity === "URGENT" || n.category === "COMPLAINT"
-                          ? "bg-rose-50 border-rose-200 text-rose-800"
-                          : n.severity === "WARNING"
-                            ? "bg-amber-50 border-amber-200 text-amber-900"
-                            : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                      }`}
-                    >
-                      {n.custom_type_label || n.category} · {n.severity}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-500">{n.notice_date}</span>
-                  </div>
-
-                  <span
-                    className={`px-2.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${validityBadgeStyle(
-                      n.final_validity_status
-                    )}`}
-                  >
-                    {n.final_validity_label ||
-                      (n.acknowledged_at ? "Approved (Acknowledged)" : "Issued")}
-                  </span>
-                </div>
-
-                <div className="text-sm font-bold text-[#010440]">{n.title}</div>
-                {n.salutation && (
-                  <div className="text-xs font-semibold text-[#010440]">{n.salutation}</div>
-                )}
-
-                <SafeNoticeHtml html={n.body_html} fallbackText={n.message} />
-
-                {n.structured_table_json &&
-                  n.structured_table_json.columns?.length > 0 &&
-                  n.structured_table_json.rows?.length > 0 && (
-                    <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                      <table className="w-full text-[11px] text-left border-collapse">
-                        <thead>
-                          <tr className="bg-[#010440] text-white">
-                            {n.structured_table_json.columns.map((col, idx) => (
-                              <th key={idx} className="px-2.5 py-1.5 border border-[#010440]">
-                                {col}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {n.structured_table_json.rows.map((row, ri) => (
-                            <tr key={ri} className="border-t border-slate-200">
-                              {row.map((cell, ci) => (
-                                <td
-                                  key={ci}
-                                  className="px-2.5 py-1.5 border-r border-slate-200 last:border-r-0"
-                                >
-                                  {cell}
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                {(n.fault_total_points ?? 0) > 0 && (
-                  <div className="px-3 py-2 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] text-rose-900 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <strong>Linked Fault Point:</strong>{" "}
-                      {n.fault_rule_name || n.fault_rule_code || "Discipline Fault"} —{" "}
-                      <span className="font-mono font-bold">+{n.fault_total_points} pt</span>{" "}
-                      <span className="text-rose-700">
-                        {n.fault_rule_code?.startsWith("PAPER_CORRECTION")
-                          ? `(${n.fault_quantity || 1} correction${(n.fault_quantity || 1) === 1 ? "" : "s"} · PDF Tier)`
-                          : `(${n.fault_quantity || 1} × ${n.fault_points_per_unit || n.fault_total_points} pt)`}
-                      </span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold">
-                      {n.linked_fault_status === "ACTIVE"
-                        ? "ACTIVE IN LEDGER"
-                        : n.linked_fault_status === "REJECTED"
-                          ? "REMOVED"
-                          : "PENDING APPROVAL / TIMELINE"}
-                    </span>
-                  </div>
-                )}
-
-                {(n.action_required || n.effective_reply_deadline_slash) && (
-                  <div className="px-3 py-2 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-0.5">
-                    {n.action_required && (
-                      <div>
-                        <strong>Action Required:</strong> {n.action_required}
-                      </div>
-                    )}
-                    {n.effective_reply_deadline_slash && (
-                      <div className="flex items-center gap-1.5">
-                        <Clock className="w-3 h-3 shrink-0" />
-                        <span>
-                          <strong>Reply / Objection Timeline:</strong> By{" "}
-                          {n.effective_reply_deadline_slash}. If no objection is submitted within timeline, this notice stays Approved in your profile &amp; reports.
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {n.teacher_reply_text && (
-                  <div className="px-3 py-2 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[11px] text-[#010440]">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <MessageSquareWarning className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                      <span>
-                        Your Objection / Reply
-                        {n.reply_status === "OBJECTION_PENDING"
-                          ? " (Pending Academic Head Decision)"
-                          : ""}
-                      </span>
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap">{n.teacher_reply_text}</p>
-                  </div>
-                )}
-
-                {n.ah_review_note && (
-                  <div
-                    className={`px-3 py-2 rounded-[4px] border text-[11px] ${
-                      n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED"
-                        ? "bg-rose-50 border-rose-200 text-rose-900"
-                        : "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
-                    }`}
-                  >
-                    <div className="font-bold flex items-center gap-1.5">
-                      {n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED" ? (
-                        <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
-                      ) : (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#5D6B12]" />
-                      )}
-                      <span>
-                        Academic Head Decision ({n.ah_reviewer_name || "Academic Head"}):{" "}
-                        {n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED"
-                          ? "NOTICE REJECTED & REMOVED"
-                          : "NOTICE APPROVED — REMAINS IN PROFILE & REPORTS"}
-                      </span>
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap">{n.ah_review_note}</p>
-                  </div>
-                )}
-
-                {allowReplyActions && isReplyingHere && n.is_reply_window_open && (
-                  <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-[#3B4FBF]/40 space-y-2">
-                    <label className="block space-y-1">
-                      <span className="text-[11px] font-bold text-[#010440]">
-                        Explain Your Objection / Reply to Academic Head ({wingCode} Wing) *
-                      </span>
-                      <textarea
-                        rows={3}
-                        value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
-                        placeholder="Write clear factual reason or clarification for the Academic Head to review..."
-                        className="w-full px-2.5 py-2 rounded-[4px] border border-slate-200 bg-white text-xs text-[#010440]"
-                      />
-                    </label>
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveObjectionId(null);
-                          setReplyText("");
-                        }}
-                        className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === n.id}
-                        onClick={() => void submitNoticeReply(n.id, "OBJECTION")}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        {busyId === n.id ? "Submitting..." : "Submit Objection to Academic Head"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] text-slate-600">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span>
-                      Signatory: <strong>{n.signatory_line || n.issuer_name || "Academic Head"}</strong>
-                      {n.signatory_designation ? ` (${n.signatory_designation})` : ""}
-                    </span>
-                    {(n.ah_contact_name || n.ah_contact_phone) && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] font-semibold">
-                        <Phone className="w-3 h-3 text-[#3B4FBF]" />
-                        AH ({wingCode}): {n.ah_contact_name || "Academic Head"}
-                        {n.ah_contact_phone ? ` · ${n.ah_contact_phone}` : ""}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadPdf(n)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-semibold btn-tactile"
-                    >
-                      <Download className="w-3 h-3" />
-                      Notice PDF
-                    </button>
-
-                    {allowReplyActions && n.is_reply_window_open && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyId === n.id}
-                          onClick={() => {
-                            setActiveObjectionId(isReplyingHere ? null : n.id);
-                            setReplyText("");
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-semibold btn-tactile disabled:opacity-60"
-                        >
-                          <MessageSquareWarning className="w-3 h-3" />
-                          {isReplyingHere ? "Hide Objection Form" : "Raise Objection / Reply"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === n.id}
-                          onClick={() => void submitNoticeReply(n.id, "ACKNOWLEDGE")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 font-semibold btn-tactile disabled:opacity-60"
-                        >
-                          <CheckCircle2 className="w-3 h-3" />
-                          {busyId === n.id ? "Saving..." : "Acknowledge"}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+        <div className="space-y-2">
+          {filteredItems.map((n) => (
+            <NoticeCompactCard
+              key={n.id}
+              notice={n}
+              mode="teacher"
+              allowTeacherActions={allowReplyActions}
+              busy={busyId === n.id}
+              onView={(item) => {
+                setOpenObjectionInDrawer(false);
+                setSelectedNoticeId(item.id);
+              }}
+              onDownloadPdf={(item) => void handleDownloadPdf(item)}
+              onAcknowledgeClick={(item) => setAckTargetId(item.id)}
+              onObjectionClick={(item) => {
+                setOpenObjectionInDrawer(true);
+                setSelectedNoticeId(item.id);
+              }}
+            />
+          ))}
         </div>
       )}
+
+      {/* Full Notice Details Slide-Over Drawer */}
+      <NoticeDetailDrawer
+        notice={selectedNotice}
+        mode="teacher"
+        allowTeacherActions={allowReplyActions}
+        initialShowObjectionForm={openObjectionInDrawer}
+        busy={selectedNotice ? busyId === selectedNotice.id : false}
+        disableEscape={Boolean(ackTarget)}
+        onClose={() => {
+          setSelectedNoticeId(null);
+          setOpenObjectionInDrawer(false);
+        }}
+        onDownloadPdf={(item) => void handleDownloadPdf(item)}
+        onAcknowledgeClick={(item) => setAckTargetId(item.id)}
+        onSubmitObjection={(noticeId, text) => submitNoticeReply(noticeId, "OBJECTION", text)}
+      />
+
+      {/* Second-Approval Confirmation Popup for Teacher Acknowledge */}
+      <ConfirmActionModal
+        open={Boolean(ackTarget)}
+        onCancel={() => {
+          if (busyId === null) setAckTargetId(null);
+        }}
+        onConfirm={async () => {
+          if (!ackTarget) return;
+          await submitNoticeReply(ackTarget.id, "ACKNOWLEDGE");
+        }}
+        title="Confirm Notice Acknowledgement"
+        description="Please review and confirm before accepting this official notice. Your acknowledgement will be recorded permanently."
+        details={ackDetails}
+        safetyNote="Once acknowledged, this notice remains Approved in your profile & reports and you cannot submit an objection later."
+        requireConfirmCheckboxLabel="I have read this notice and confirm my acknowledgement."
+        confirmLabel="Confirm & Acknowledge"
+        cancelLabel="Cancel"
+        tone="primary"
+        busy={ackTarget ? busyId === ackTarget.id : false}
+      />
     </div>
   );
 }

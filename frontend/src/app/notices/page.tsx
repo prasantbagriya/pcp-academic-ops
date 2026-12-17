@@ -1,22 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   BookmarkCheck,
-  CheckCircle2,
-  Clock,
   Download,
   FilePenLine,
-  FileText,
   MessageSquareWarning,
-  Phone,
   Plus,
+  Search,
   ShieldAlert,
   Upload,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
+import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import { stripHtmlToText } from "@/components/NoticeRichEditor";
 import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
 import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
@@ -27,7 +26,6 @@ import {
   importDocxNoticeTemplate,
 } from "@/lib/api";
 import { clampMaxDateYmd, getTodayIstYmd } from "@/lib/dateIst";
-import { SafeNoticeHtml } from "@/lib/noticeRenderer";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
 import type {
   BootstrapData,
@@ -50,6 +48,7 @@ export default function NoticesPage() {
 
   const [date, setDate] = useState(() => getTodayIstYmd());
   const [activeTab, setActiveTab] = useState<"notices" | "objections" | "rejected" | "templates">("notices");
+  const [searchQuery, setSearchQuery] = useState("");
   const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
   const [rejectedNotices, setRejectedNotices] = useState<TeacherNoticeItem[]>([]);
   const [pendingObjectionsCount, setPendingObjectionsCount] = useState(0);
@@ -66,9 +65,8 @@ export default function NoticesPage() {
   const [studioTemplateId, setStudioTemplateId] = useState<number | null>(null);
   const [archiveBusyId, setArchiveBusyId] = useState<number | null>(null);
 
-  // AH Objection Review inline state
-  const [reviewingId, setReviewingId] = useState<number | null>(null);
-  const [reviewNote, setReviewNote] = useState("");
+  // Admin Notice Detail Drawer & Objection Review state
+  const [selectedNoticeId, setSelectedNoticeId] = useState<number | null>(null);
   const [reviewBusyId, setReviewBusyId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -149,6 +147,36 @@ export default function NoticesPage() {
     };
   }, [user, loadAll]);
 
+  const selectedNotice = useMemo(() => {
+    if (selectedNoticeId === null) return null;
+    return (
+      notices.find((x) => x.id === selectedNoticeId) ||
+      rejectedNotices.find((x) => x.id === selectedNoticeId) ||
+      null
+    );
+  }, [notices, rejectedNotices, selectedNoticeId]);
+
+  const displayedNotices = useMemo(() => {
+    const base =
+      activeTab === "objections"
+        ? notices.filter((n) => n.reply_status === "OBJECTION_PENDING")
+        : activeTab === "rejected"
+          ? rejectedNotices
+          : notices;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        (n.reference_no || "").toLowerCase().includes(q) ||
+        (n.faculty?.faculty_code || "").toLowerCase().includes(q) ||
+        (n.faculty?.name || "").toLowerCase().includes(q) ||
+        (n.custom_type_label || n.category || "").toLowerCase().includes(q) ||
+        (n.campus?.code || "").toLowerCase().includes(q) ||
+        (n.notice_date || "").toLowerCase().includes(q)
+    );
+  }, [activeTab, notices, rejectedNotices, searchQuery]);
+
   async function handlePdfDownload(
     targetDate: string,
     code: string,
@@ -181,15 +209,16 @@ export default function NoticesPage() {
 
   async function handleReviewNoticeReply(
     noticeId: number,
-    decision: "APPROVE_NOTICE" | "REJECT_NOTICE"
-  ) {
-    if (reviewBusyId !== null) return;
+    decision: "APPROVE_NOTICE" | "REJECT_NOTICE",
+    reviewNote: string
+  ): Promise<boolean> {
+    if (reviewBusyId !== null) return false;
     if (reviewNote.trim().length < 3) {
       setBanner({
         type: "err",
         text: "Enter at least 3 characters of Academic Head review remarks.",
       });
-      return;
+      return false;
     }
     setReviewBusyId(noticeId);
     setBanner(null);
@@ -204,18 +233,18 @@ export default function NoticesPage() {
           }),
         }
       );
-      setReviewingId(null);
-      setReviewNote("");
       setBanner({
         type: "ok",
         text: res.message || "Notice decision saved cleanly.",
       });
       await loadAll();
+      return true;
     } catch (err) {
       setBanner({
         type: "err",
         text: err instanceof Error ? err.message : "Unable to submit notice decision.",
       });
+      return false;
     } finally {
       setReviewBusyId(null);
     }
@@ -270,21 +299,14 @@ export default function NoticesPage() {
     return <LoadingState label="Loading Notices & PDFs..." />;
   }
 
-  const displayedNotices =
-    activeTab === "objections"
-      ? notices.filter((n) => n.reply_status === "OBJECTION_PENDING")
-      : activeTab === "rejected"
-        ? rejectedNotices
-        : notices;
-
   return (
     <AppShell
       user={user}
       title={canAdminView ? "Formal Notices, Templates & Objection Review" : "My Notices & PDF Reports"}
       subtitle={
         canAdminView
-          ? "Wing-scoped official notices, Academic Head Approve/Reject decisions, templates & A4 PDFs"
-          : "View official notices, download letterhead PDFs, acknowledge, or submit an objection within the reply timeline"
+          ? "Compact wing-scoped notice log — click any row to inspect the full letter, objection thread, and AH controls"
+          : "View official notices, download letterhead PDFs, acknowledge via confirmation popup, or submit an objection within the reply timeline"
       }
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
@@ -327,18 +349,21 @@ export default function NoticesPage() {
       <div className="w-full space-y-4">
         {banner && (
           <div
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold ${
+            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                 : "bg-rose-50 border-rose-200 text-rose-800"
             }`}
           >
-            {banner.text}
+            <span>{banner.text}</span>
+            <button type="button" aria-label="Dismiss banner" onClick={() => setBanner(null)}>
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
         {canAdminView && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
@@ -349,7 +374,7 @@ export default function NoticesPage() {
                     : "bg-white text-[#010440] border-slate-200"
                 }`}
               >
-                Active &amp; Approved Notices ({notices.length})
+                Active &amp; Approved ({notices.length})
               </button>
               <button
                 type="button"
@@ -388,30 +413,45 @@ export default function NoticesPage() {
                   }`}
                 >
                   <BookmarkCheck className="w-3.5 h-3.5" />
-                  Saved Formats &amp; Templates ({templates.length})
+                  Saved Templates ({templates.length})
                 </button>
               )}
             </div>
-            {canDispatch && (
-              <div className="flex items-center gap-1.5">
-                <input
-                  ref={docxInputRef}
-                  type="file"
-                  accept=".docx"
-                  onChange={(e) => void handleImportDocxTemplate(e)}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={importingDocx}
-                  onClick={() => docxInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  {importingDocx ? "Importing .docx..." : "Import .docx as Saved Template"}
-                </button>
-              </div>
-            )}
+
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+              {activeTab !== "templates" && (
+                <div className="relative flex-1 sm:flex-none sm:w-60">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search faculty, Ref No, title..."
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] focus:outline-none"
+                  />
+                </div>
+              )}
+              {canDispatch && (
+                <>
+                  <input
+                    ref={docxInputRef}
+                    type="file"
+                    accept=".docx"
+                    onChange={(e) => void handleImportDocxTemplate(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={importingDocx}
+                    onClick={() => docxInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {importingDocx ? "Importing..." : "Import .docx"}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         )}
 
@@ -476,47 +516,44 @@ export default function NoticesPage() {
         )}
 
         {canDispatch && activeTab === "templates" ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {templates.map((tpl) => (
-              <div key={tpl.id} className="card-clean rounded-md p-4 bg-white space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                      <span
-                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
-                          tpl.is_system
-                            ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
-                            : "bg-[#F3F5E4] border-[#99A637]/60 text-[#010440]"
-                        }`}
-                      >
-                        {tpl.is_system ? "PCP Standard" : "Saved Custom"}
+              <div key={tpl.id} className="card-clean rounded-md p-3.5 bg-white flex flex-col justify-between gap-2.5">
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                        tpl.is_system
+                          ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                          : "bg-[#F3F5E4] border-[#99A637]/60 text-[#010440]"
+                      }`}
+                    >
+                      {tpl.is_system ? "PCP Standard" : "Saved Custom"}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
+                      {tpl.custom_type_label || tpl.category}
+                    </span>
+                    {tpl.penalty_rule && tpl.apply_fault_points !== false && (
+                      <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-mono font-bold text-rose-800">
+                        +{tpl.penalty_rule.default_points}pt
                       </span>
-                      <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
-                        {tpl.custom_type_label || tpl.category} · {tpl.severity}
+                    )}
+                    {tpl.campus?.code && (
+                      <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 text-[10px] font-mono text-slate-600">
+                        {tpl.campus.code}
                       </span>
-                      {tpl.penalty_rule && tpl.apply_fault_points !== false && (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-mono font-bold text-rose-800">
-                          +{tpl.penalty_rule.default_points}pt · {tpl.penalty_rule.code}
-                        </span>
-                      )}
-                      {tpl.campus?.code && (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 text-[10px] font-mono text-slate-600">
-                          {tpl.campus.code}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-xs font-bold text-[#010440]">{tpl.name}</h3>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      Subject: {tpl.default_subject}
-                    </div>
+                    )}
                   </div>
+                  <h3 className="text-xs font-bold text-[#010440] truncate">{tpl.name}</h3>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    Subject: {tpl.default_subject}
+                  </div>
+                  <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
+                    {stripHtmlToText(tpl.body_html)}
+                  </p>
                 </div>
 
-                <p className="text-[11px] text-slate-600 line-clamp-3 leading-relaxed">
-                  {stripHtmlToText(tpl.body_html)}
-                </p>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => {
@@ -554,296 +591,52 @@ export default function NoticesPage() {
           <LoadingState label="Loading notices..." compact />
         ) : displayedNotices.length === 0 ? (
           <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
-            {activeTab === "objections"
-              ? "No teacher notice objections are currently pending Academic Head review."
-              : activeTab === "rejected"
-                ? "No notices have been rejected or removed from teacher profiles."
-                : "No active official notices or complaints recorded yet."}
+            {searchQuery.trim()
+              ? "No notices match your search query."
+              : activeTab === "objections"
+                ? "No teacher notice objections are currently pending Academic Head review."
+                : activeTab === "rejected"
+                  ? "No notices have been rejected or removed from teacher profiles."
+                  : "No active official notices or complaints recorded yet."}
           </div>
         ) : (
-          <div className="space-y-3">
-            {displayedNotices.map((n) => {
-              const wingCode = n.campus?.code || n.faculty?.home_campus?.code || "PCP";
-              const isReviewOpen = reviewingId === n.id;
-
-              return (
-                <div key={n.id} className="card-clean rounded-md p-4 bg-white space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF]">
-                        {wingCode}
-                      </span>
-                      {n.faculty?.faculty_code && (
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] bg-[#010440] text-white">
-                          {n.faculty.faculty_code}
-                        </span>
-                      )}
-                      {n.reference_no && (
-                        <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#010440]">
-                          {n.reference_no}
-                        </span>
-                      )}
-                      <span
-                        className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
-                          n.severity === "URGENT" || n.category === "COMPLAINT"
-                            ? "bg-rose-50 border-rose-200 text-rose-800"
-                            : n.severity === "WARNING"
-                              ? "bg-amber-50 border-amber-200 text-amber-900"
-                              : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                        }`}
-                      >
-                        {n.custom_type_label || n.category} · {n.severity}
-                      </span>
-                      <span className="font-mono text-xs text-slate-500">{n.notice_date}</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                      <span
-                        className={`px-2 py-0.5 rounded-[4px] border font-sans font-bold ${
-                          n.reply_status === "OBJECTION_PENDING"
-                            ? "bg-amber-50 border-amber-300 text-amber-950"
-                            : n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED"
-                              ? "bg-rose-50 border-rose-300 text-rose-900"
-                              : n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED"
-                                ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                : "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#010440]"
-                        }`}
-                      >
-                        {n.final_validity_label || "Issued"}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-slate-600">
-                        Email: {n.email_status}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-slate-600">
-                        Push: {n.push_status}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-sm font-bold text-[#010440]">{n.title}</div>
-                  {n.salutation && (
-                    <div className="text-xs font-semibold text-[#010440]">{n.salutation}</div>
-                  )}
-
-                  <SafeNoticeHtml html={n.body_html} fallbackText={n.message} />
-
-                  {n.structured_table_json &&
-                    n.structured_table_json.columns?.length > 0 &&
-                    n.structured_table_json.rows?.length > 0 && (
-                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                        <table className="w-full text-[11px] text-left border-collapse">
-                          <thead>
-                            <tr className="bg-[#010440] text-white">
-                              {n.structured_table_json.columns.map((col, idx) => (
-                                <th key={idx} className="px-2.5 py-1.5 border border-[#010440]">
-                                  {col}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {n.structured_table_json.rows.map((row, ri) => (
-                              <tr key={ri} className="border-t border-slate-200">
-                                {row.map((cell, ci) => (
-                                  <td
-                                    key={ci}
-                                    className="px-2.5 py-1.5 border-r border-slate-200 last:border-r-0"
-                                  >
-                                    {cell}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                  {(n.fault_total_points ?? 0) > 0 && (
-                    <div className="px-3 py-2 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] text-rose-900 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <strong>Linked Fault Point:</strong>{" "}
-                        {n.fault_rule_name || n.fault_rule_code || "Discipline Fault"} —{" "}
-                        <span className="font-mono font-bold">+{n.fault_total_points} pt</span>{" "}
-                        <span className="text-rose-700">
-                          {n.fault_rule_code?.startsWith("PAPER_CORRECTION")
-                            ? `(${n.fault_quantity || 1} correction${(n.fault_quantity || 1) === 1 ? "" : "s"} · PDF Tier)`
-                            : `(${n.fault_quantity || 1} × ${n.fault_points_per_unit || n.fault_total_points} pt)`}
-                        </span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold">
-                        {n.linked_fault_status === "ACTIVE"
-                          ? "ACTIVE IN LEDGER"
-                          : n.linked_fault_status === "REJECTED"
-                            ? "REMOVED"
-                            : "PENDING APPROVAL / TIMELINE"}
-                      </span>
-                    </div>
-                  )}
-
-                  {(n.action_required || n.effective_reply_deadline_slash) && (
-                    <div className="px-3 py-2 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-0.5">
-                      {n.action_required && (
-                        <div>
-                          <strong>Action Required:</strong> {n.action_required}
-                        </div>
-                      )}
-                      {n.effective_reply_deadline_slash && (
-                        <div className="flex items-center gap-1.5">
-                          <Clock className="w-3 h-3 shrink-0" />
-                          <span>
-                            <strong>Reply Timeline:</strong> Due {n.effective_reply_deadline_slash} (stays Approved in profile &amp; reports if no objection arrives).
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {n.teacher_reply_text && (
-                    <div className="px-3 py-2 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[11px] text-[#010440]">
-                      <div className="font-bold flex items-center gap-1.5">
-                        <MessageSquareWarning className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                        <span>
-                          Teacher Objection / Reply ({n.faculty?.faculty_code || "TEACHER"} ·{" "}
-                          {n.faculty?.name || "Faculty"})
-                        </span>
-                      </div>
-                      <p className="mt-1 whitespace-pre-wrap">{n.teacher_reply_text}</p>
-                    </div>
-                  )}
-
-                  {n.ah_review_note && (
-                    <div
-                      className={`px-3 py-2 rounded-[4px] border text-[11px] ${
-                        n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED"
-                          ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
-                          : "bg-rose-50 border-rose-200 text-rose-900"
-                      }`}
-                    >
-                      <div className="font-bold flex items-center gap-1.5">
-                        {n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED" ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#5D6B12]" />
-                        ) : (
-                          <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
-                        )}
-                        <span>
-                          Academic Head Decision ({n.ah_reviewer_name || "Academic Head"}):{" "}
-                          {n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED"
-                            ? "NOTICE APPROVED — STAYS ACTIVE IN PROFILE & REPORTS"
-                            : "NOTICE REJECTED & REMOVED FROM PROFILE & REPORTS"}
-                        </span>
-                      </div>
-                      <p className="mt-1 whitespace-pre-wrap">{n.ah_review_note}</p>
-                    </div>
-                  )}
-
-                  {canReviewObjections && n.reply_status === "OBJECTION_PENDING" && isReviewOpen && (
-                    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-[#3B4FBF]/40 space-y-2">
-                      <label className="block space-y-1">
-                        <span className="text-[11px] font-bold text-[#010440]">
-                          Academic Head Review Remarks ({wingCode} Wing) *
-                        </span>
-                        <textarea
-                          rows={2}
-                          value={reviewNote}
-                          onChange={(e) => setReviewNote(e.target.value)}
-                          placeholder="Explain why this notice stands approved or is rejected & removed from the teacher's profile & reports..."
-                          className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs text-[#010440]"
-                        />
-                      </label>
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReviewingId(null);
-                            setReviewNote("");
-                          }}
-                          className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={reviewBusyId === n.id}
-                          onClick={() => void handleReviewNoticeReply(n.id, "REJECT_NOTICE")}
-                          className="px-3 py-1.5 rounded-[4px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                        >
-                          Reject Notice (Remove from Profile &amp; Report)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={reviewBusyId === n.id}
-                          onClick={() => void handleReviewNoticeReply(n.id, "APPROVE_NOTICE")}
-                          className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                        >
-                          Approve Notice (Keep in Profile &amp; Report)
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50 text-[11px] text-slate-500">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span>
-                        Signatory: {n.signatory_line || n.issuer?.name || n.issuer_name || "Academic Head"}
-                        {n.faculty?.name ? ` · Recipient: ${n.faculty.name}` : ""}
-                        {n.cc_line ? ` · CC: ${n.cc_line}` : ""}
-                      </span>
-                      {(n.ah_contact_name || n.ah_contact_phone) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] font-semibold">
-                          <Phone className="w-3 h-3 text-[#3B4FBF]" />
-                          AH ({wingCode}): {n.ah_contact_name || "Academic Head"}
-                          {n.ah_contact_phone ? ` · ${n.ah_contact_phone}` : ""}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canReviewObjections && n.reply_status === "OBJECTION_PENDING" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReviewingId(isReviewOpen ? null : n.id);
-                            setReviewNote("");
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-bold btn-tactile"
-                        >
-                          <MessageSquareWarning className="w-3 h-3" />
-                          {isReviewOpen ? "Close Review" : "Review Objection"}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => void handleNoticeLetterPdf(n)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-semibold btn-tactile"
-                      >
-                        <FileText className="w-3 h-3" />
-                        Notice PDF
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handlePdfDownload(
-                            n.notice_date,
-                            n.faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
-                            canAdminView ? n.faculty_id : undefined
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
-                      >
-                        <Download className="w-3 h-3" />
-                        DPR Report PDF
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="space-y-2">
+            {displayedNotices.map((n) => (
+              <NoticeCompactCard
+                key={n.id}
+                notice={n}
+                mode="admin"
+                canReviewObjections={canReviewObjections}
+                busy={reviewBusyId === n.id}
+                onView={(item) => setSelectedNoticeId(item.id)}
+                onDownloadPdf={(item) => void handleNoticeLetterPdf(item)}
+                onReviewClick={(item) => setSelectedNoticeId(item.id)}
+              />
+            ))}
           </div>
         )}
       </div>
+
+      {canAdminView && (
+        <NoticeDetailDrawer
+          notice={selectedNotice}
+          mode="admin"
+          canReviewObjections={canReviewObjections}
+          busy={selectedNotice ? reviewBusyId === selectedNotice.id : false}
+          onClose={() => setSelectedNoticeId(null)}
+          onDownloadPdf={(item) => void handleNoticeLetterPdf(item)}
+          onDownloadDprPdf={(item) =>
+            void handlePdfDownload(
+              item.notice_date,
+              item.faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
+              item.faculty_id
+            )
+          }
+          onSubmitAhReview={(noticeId, decision, note) =>
+            handleReviewNoticeReply(noticeId, decision, note)
+          }
+        />
+      )}
 
       {canDispatch && (
         <NoticeStudioDrawer

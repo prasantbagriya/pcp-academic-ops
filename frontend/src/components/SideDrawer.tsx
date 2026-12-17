@@ -9,6 +9,8 @@ export function SideDrawer({
   title,
   subtitle,
   widthClass = "max-w-xl",
+  zIndexClass = "z-50",
+  disableEscape = false,
   children,
 }: {
   open: boolean;
@@ -16,22 +18,24 @@ export function SideDrawer({
   title: string;
   subtitle?: string;
   widthClass?: string;
+  zIndexClass?: string;
+  disableEscape?: boolean;
   children: React.ReactNode;
 }) {
   useEffect(() => {
-    if (!open) return;
+    if (!open || disableEscape) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, disableEscape, onClose]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#010440]/40 flex justify-end"
+      className={`fixed inset-0 ${zIndexClass} bg-[#010440]/40 flex justify-end`}
       onClick={onClose}
     >
       <div
