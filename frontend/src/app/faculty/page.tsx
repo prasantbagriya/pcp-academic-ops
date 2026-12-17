@@ -1274,6 +1274,34 @@ export default function FacultyDprPage() {
                               ))}
                             </div>
                           )}
+                          {t.eod_teaching_log && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border font-bold ${
+                                  t.eod_teaching_log.eod_status === "COMPLETED"
+                                    ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                    : t.eod_teaching_log.eod_status === "IN_PROCESS"
+                                      ? "bg-[#3B4FBF]/10 border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                      : t.eod_teaching_log.eod_status === "NOT_COMPLETED"
+                                        ? "bg-rose-50 border-rose-300 text-rose-800"
+                                        : "bg-[#F6F8FA] border-slate-200 text-slate-600"
+                                }`}
+                              >
+                                EOD: {String(t.eod_teaching_log.eod_status || "LOGGED").replace(/_/g, " ")}
+                              </span>
+                              {t.eod_teaching_log.topic_name && (
+                                <span className="text-slate-700 font-medium">
+                                  {t.eod_teaching_log.lecture_no ? `${t.eod_teaching_log.lecture_no} · ` : ""}
+                                  {t.eod_teaching_log.topic_name}
+                                </span>
+                              )}
+                              {t.eod_teaching_log.remarks && (
+                                <span className="text-slate-500 italic">
+                                  Remark: {t.eod_teaching_log.remarks}
+                                </span>
+                              )}
+                            </div>
+                          )}
                           {clash && (
                             <div className="text-[11px] font-semibold text-rose-700">
                               {(t.clash_details?.faculty_clashes || []).map((c, idx) => (

@@ -167,6 +167,58 @@ interface DraftEodEntry {
   test_name: string;
   students_count: string;
   remarks: string;
+  dsp_lecture_ids: number[];
+  session_outcome: "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
+  actual_minutes: string;
+  progress_pct_delta: string;
+  remaining_subtopic: string;
+  delay_reason_code: string;
+}
+
+function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
+  const eod = task.eod_teaching_log;
+  const savedSel = task.eod_dsp_selection;
+  const hasSelectable = (task.dsp_progress?.selectable_lectures?.length || 0) > 0;
+  const defaultLecId =
+    savedSel && savedSel.dsp_lecture_ids.length > 0
+      ? savedSel.dsp_lecture_ids
+      : !eod && hasSelectable && task.dsp_progress?.target_lecture_id
+        ? [task.dsp_progress.target_lecture_id]
+        : [];
+  const defaultOutcomeRaw = (savedSel?.session_outcome || "COMPLETED").toUpperCase();
+  const defaultOutcome: DraftEodEntry["session_outcome"] =
+    defaultOutcomeRaw === "PARTIAL" ||
+    defaultOutcomeRaw === "CONTINUED" ||
+    defaultOutcomeRaw === "NOT_TAKEN"
+      ? defaultOutcomeRaw
+      : "COMPLETED";
+  const matchedLec =
+    defaultLecId.length > 0
+      ? (task.dsp_progress?.selectable_lectures || []).find((l) => l.id === defaultLecId[0])
+      : undefined;
+
+  return {
+    dpr_task_id: task.id,
+    eod_status: eod?.eod_status || "COMPLETED",
+    topic_name: eod?.topic_name || (!eod && matchedLec ? matchedLec.topic_name : ""),
+    lecture_no: eod?.lecture_no || (!eod && matchedLec ? `L${matchedLec.lecture_no}` : ""),
+    test_name: eod?.test_name || "",
+    students_count:
+      eod?.students_count !== null && eod?.students_count !== undefined
+        ? String(eod.students_count)
+        : "",
+    remarks: eod?.remarks || "",
+    dsp_lecture_ids: defaultLecId,
+    session_outcome: defaultOutcome,
+    actual_minutes:
+      savedSel !== null && savedSel !== undefined
+        ? String(savedSel.actual_minutes)
+        : String(task.duration_minutes > 0 ? task.duration_minutes : 80),
+    progress_pct_delta:
+      savedSel !== null && savedSel !== undefined ? String(savedSel.progress_pct_delta) : "100",
+    remaining_subtopic: savedSel?.remaining_subtopic || "",
+    delay_reason_code: savedSel?.delay_reason_code || "",
+  };
 }
 
 const EOD_STATUS_OPTIONS: Array<{
@@ -528,19 +580,7 @@ export default function TeacherPortalPage() {
       const nextDrafts: Record<number, DraftEodEntry> = {};
       for (const task of schedRes.data.tasks || []) {
         if (task.task_type === "LUNCH_BREAK") continue;
-        const eod = task.eod_teaching_log;
-        nextDrafts[task.id] = {
-          dpr_task_id: task.id,
-          eod_status: eod?.eod_status || "COMPLETED",
-          topic_name: eod?.topic_name || "",
-          lecture_no: eod?.lecture_no || "",
-          test_name: eod?.test_name || "",
-          students_count:
-            eod?.students_count !== null && eod?.students_count !== undefined
-              ? String(eod.students_count)
-              : "",
-          remarks: eod?.remarks || "",
-        };
+        nextDrafts[task.id] = makeDefaultDraft(task);
       }
       setEodDrafts(nextDrafts);
       setRemarksByFaculty(schedRes.data.daily_eod_report?.remarks_by_faculty || "");
@@ -610,15 +650,26 @@ export default function TeacherPortalPage() {
     value: DraftEodEntry[K]
   ) {
     setEodDrafts((prev) => {
-      const base: DraftEodEntry = prev[taskId] || {
-        dpr_task_id: taskId,
-        eod_status: "COMPLETED",
-        topic_name: "",
-        lecture_no: "",
-        test_name: "",
-        students_count: "",
-        remarks: "",
-      };
+      const task = (schedule?.tasks || []).find((x) => x.id === taskId);
+      const base: DraftEodEntry =
+        prev[taskId] ||
+        (task
+          ? makeDefaultDraft(task)
+          : {
+              dpr_task_id: taskId,
+              eod_status: "COMPLETED",
+              topic_name: "",
+              lecture_no: "",
+              test_name: "",
+              students_count: "",
+              remarks: "",
+              dsp_lecture_ids: [],
+              session_outcome: "COMPLETED",
+              actual_minutes: "80",
+              progress_pct_delta: "100",
+              remaining_subtopic: "",
+              delay_reason_code: "",
+            });
       return {
         ...prev,
         [taskId]: {
@@ -629,27 +680,224 @@ export default function TeacherPortalPage() {
     });
   }
 
+  function toggleDraftLecture(task: DprTaskItem, lecId: number, checked: boolean) {
+    const lec = (task.dsp_progress?.selectable_lectures || []).find((l) => l.id === lecId);
+    setEodDrafts((prev) => {
+      const base = prev[task.id] || makeDefaultDraft(task);
+      const nextIds = checked
+        ? Array.from(new Set([...base.dsp_lecture_ids, lecId]))
+        : base.dsp_lecture_ids.filter((id) => id !== lecId);
+      const chosen = (task.dsp_progress?.selectable_lectures || []).filter((l) =>
+        nextIds.includes(l.id)
+      );
+      const nextTopic =
+        checked && !base.topic_name.trim() && lec
+          ? lec.topic_name
+          : chosen.length === 1
+            ? base.topic_name || chosen[0].topic_name
+            : base.topic_name;
+      const nextLecNo =
+        checked && (!base.lecture_no.trim() || /^L\d+$/i.test(base.lecture_no.trim())) && lec
+          ? `L${lec.lecture_no}`
+          : base.lecture_no;
+      return {
+        ...prev,
+        [task.id]: {
+          ...base,
+          dsp_lecture_ids: nextIds,
+          topic_name: nextTopic,
+          lecture_no: nextLecNo,
+        },
+      };
+    });
+  }
+
+  function renderDailyDspPicker(t: DprTaskItem, draft: DraftEodEntry) {
+    const selectable = t.dsp_progress?.selectable_lectures || [];
+    if (!t.dsp_progress || selectable.length === 0) return null;
+
+    const chosen = selectable.filter((l) => draft.dsp_lecture_ids.includes(l.id));
+    const totalAllotted = chosen.reduce((a, l) => a + (l.planned_minutes || 80), 0);
+    const totalDays = chosen.reduce((a, l) => a + (l.planned_days || l.planned_sessions || 1), 0);
+    const totalClasses = chosen.reduce((a, l) => a + (l.planned_sessions || 1), 0);
+    const alreadyTaken = chosen.reduce((a, l) => a + (l.actual_minutes_spent || 0), 0);
+    const enteredMins = Math.max(0, Number(draft.actual_minutes) || 0);
+    const projectedTotal = alreadyTaken + enteredMins;
+    const diff = totalAllotted > 0 ? projectedTotal - totalAllotted : 0;
+    const willFlagTime =
+      chosen.length > 0 && draft.session_outcome !== "NOT_TAKEN" && diff > 0;
+
+    return (
+      <div className="p-2 rounded-[4px] bg-[#EEF2FF]/60 border border-[#3B4FBF]/25 space-y-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-[#010440]">
+          <span>
+            Lecture Plan (DSP) · Target L{t.dsp_progress.target_lecture_no}
+          </span>
+          <span className="font-mono text-[#3B4FBF]">
+            Done L{t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures}
+          </span>
+        </div>
+        <div className="space-y-1 max-h-28 overflow-y-auto ocs-scroll">
+          {selectable.map((lec) => {
+            const checked = draft.dsp_lecture_ids.includes(lec.id);
+            const topicPaths =
+              lec.topics && lec.topics.length > 0 ? flattenTopicTreePaths(lec.topics) : [];
+            return (
+              <label
+                key={lec.id}
+                className={`flex items-start gap-1.5 p-1.5 rounded-[4px] border text-[10px] leading-snug ${
+                  canEditEod ? "cursor-pointer" : "cursor-not-allowed opacity-75"
+                } ${checked ? "bg-white border-[#3B4FBF]" : "bg-white/65 border-slate-200"}`}
+              >
+                <input
+                  type="checkbox"
+                  disabled={!canEditEod}
+                  checked={checked}
+                  onChange={(ev) => toggleDraftLecture(t, lec.id, ev.target.checked)}
+                  className="mt-0.5 shrink-0"
+                />
+                <span className="min-w-0">
+                  <strong>L{lec.lecture_no}</strong> · {lec.lecture_name || lec.topic_name}
+                  {topicPaths.length > 0 && (
+                    <span className="block text-[9px] text-slate-600">
+                      {topicPaths.join(" · ")}
+                    </span>
+                  )}
+                  <span className="block text-[9px] text-slate-500 font-mono">
+                    Wk {lec.week_no} · {lec.planned_sessions}s ({lec.planned_minutes}m) ·{" "}
+                    {lec.completion_pct}% done
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5">
+          <div className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white">
+            <div className="text-[9px] font-bold uppercase text-[#4B71BF]">Allotted</div>
+            <div className="font-mono font-bold text-[#010440] text-[10px] whitespace-nowrap">
+              {totalAllotted > 0 ? `${totalDays}d · ${totalClasses}c · ${totalAllotted}m` : "Select"}
+            </div>
+          </div>
+          <label className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white block">
+            <span className="text-[9px] font-bold uppercase text-[#4B71BF] block">Taken (m)</span>
+            <input
+              type="number"
+              min={0}
+              max={600}
+              step={5}
+              disabled={!canEditEod}
+              value={draft.actual_minutes}
+              onChange={(ev) => updateDraftField(t.id, "actual_minutes", ev.target.value)}
+              className="w-full font-mono font-bold text-[#010440] text-[10px] bg-transparent outline-none disabled:text-slate-500"
+            />
+          </label>
+          <select
+            aria-label={`DSP outcome for ${t.start_time}`}
+            disabled={!canEditEod}
+            value={draft.session_outcome}
+            onChange={(ev) => {
+              const v = ev.target.value as DraftEodEntry["session_outcome"];
+              setEodDrafts((prev) => {
+                const base = prev[t.id] || makeDefaultDraft(t);
+                return {
+                  ...prev,
+                  [t.id]: {
+                    ...base,
+                    session_outcome: v,
+                    progress_pct_delta:
+                      v === "COMPLETED" ? "100" : v === "PARTIAL" ? "50" : v === "CONTINUED" ? "25" : "0",
+                    actual_minutes: v === "NOT_TAKEN" ? "0" : base.actual_minutes,
+                  },
+                };
+              });
+            }}
+            className="px-1.5 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] font-semibold disabled:bg-slate-100"
+          >
+            <option value="COMPLETED">Completed</option>
+            <option value="PARTIAL">In Progress</option>
+            <option value="CONTINUED">Extra Time</option>
+            <option value="NOT_TAKEN">Not Taken</option>
+          </select>
+          <select
+            aria-label={`DSP coverage percent for ${t.start_time}`}
+            disabled={!canEditEod}
+            value={draft.progress_pct_delta}
+            onChange={(ev) => updateDraftField(t.id, "progress_pct_delta", ev.target.value)}
+            className="px-1.5 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] font-mono disabled:bg-slate-100"
+          >
+            <option value="100">100%</option>
+            <option value="75">75%</option>
+            <option value="50">50%</option>
+            <option value="25">25%</option>
+            <option value="0">0%</option>
+          </select>
+        </div>
+
+        {chosen.length > 0 && (
+          <div
+            className={`px-2 py-0.5 rounded-[4px] border text-[9px] font-bold flex flex-wrap items-center justify-between gap-1 ${
+              willFlagTime
+                ? "bg-amber-50 border-amber-300 text-amber-950"
+                : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+            }`}
+          >
+            <span>
+              {willFlagTime
+                ? `Report Note: EXTRA TIME (+${diff}m) · No block`
+                : `Pace OK (${projectedTotal}/${totalAllotted}m)`}
+            </span>
+            <span className="font-mono font-normal">Prev: {alreadyTaken}m</span>
+          </div>
+        )}
+
+        {draft.session_outcome !== "COMPLETED" && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <select
+              aria-label={`Delay reason for ${t.start_time}`}
+              disabled={!canEditEod}
+              value={draft.delay_reason_code}
+              onChange={(ev) => updateDraftField(t.id, "delay_reason_code", ev.target.value)}
+              className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] disabled:bg-slate-100"
+            >
+              <option value="">Select delay reason...</option>
+              {Object.entries(t.dsp_progress.delay_reasons || {}).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              disabled={!canEditEod}
+              value={draft.remaining_subtopic}
+              onChange={(ev) => updateDraftField(t.id, "remaining_subtopic", ev.target.value)}
+              placeholder="Remaining subtopic for next class"
+              className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] disabled:bg-slate-100"
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   function openEodDrawer(t: DprTaskItem) {
     setEodTask(t);
     setEodDrawerErr(null);
-    setEodSlotStatus(t.eod_teaching_log?.eod_status || "COMPLETED");
-    setTopicName(t.eod_teaching_log?.topic_name || "");
-    setLectureNo(t.eod_teaching_log?.lecture_no || "");
-    setEodTestName(t.eod_teaching_log?.test_name || "");
-    setEodStudentsCount(
-      t.eod_teaching_log?.students_count !== null &&
-        t.eod_teaching_log?.students_count !== undefined
-        ? String(t.eod_teaching_log.students_count)
-        : ""
-    );
-    setEodSlotRemarks(t.eod_teaching_log?.remarks || "");
-    const targetId = t.dsp_progress?.target_lecture_id;
-    setEodSelectedLectureIds(targetId ? [targetId] : []);
-    setEodSessionOutcome("COMPLETED");
-    setEodActualMinutes(String(t.duration_minutes > 0 ? t.duration_minutes : 80));
-    setEodPctDelta("100");
-    setEodRemainingSubtopic("");
-    setEodDelayReasonCode("");
+    const savedDraft = makeDefaultDraft(t);
+    setEodSlotStatus(savedDraft.eod_status);
+    setTopicName(savedDraft.topic_name);
+    setLectureNo(savedDraft.lecture_no);
+    setEodTestName(savedDraft.test_name);
+    setEodStudentsCount(savedDraft.students_count);
+    setEodSlotRemarks(savedDraft.remarks);
+    setEodSelectedLectureIds(savedDraft.dsp_lecture_ids);
+    setEodSessionOutcome(savedDraft.session_outcome);
+    setEodActualMinutes(savedDraft.actual_minutes);
+    setEodPctDelta(savedDraft.progress_pct_delta);
+    setEodRemainingSubtopic(savedDraft.remaining_subtopic);
+    setEodDelayReasonCode(savedDraft.delay_reason_code);
   }
 
   async function handlePdfDownload(layout: "timetable_daily" | "timetable_weekly" | "full") {
@@ -728,18 +976,31 @@ export default function TeacherPortalPage() {
     try {
       const targetTasks = (schedule.tasks || []).filter((t) => t.task_type !== "LUNCH_BREAK");
       const entries = targetTasks.map((t) => {
-        const d = eodDrafts[t.id];
+        const d = eodDrafts[t.id] || makeDefaultDraft(t);
         return {
           dpr_task_id: t.id,
-          eod_status: d?.eod_status || "COMPLETED",
-          topic_name: d?.topic_name.trim() || null,
-          lecture_no: d?.lecture_no.trim() || null,
-          test_name: d?.test_name.trim() || null,
+          eod_status: d.eod_status || "COMPLETED",
+          topic_name: d.topic_name.trim() || null,
+          lecture_no: d.lecture_no.trim() || null,
+          test_name: d.test_name.trim() || null,
           students_count:
-            d?.students_count.trim() !== "" && !Number.isNaN(Number(d?.students_count))
-              ? Number(d?.students_count)
+            d.students_count.trim() !== "" && !Number.isNaN(Number(d.students_count))
+              ? Number(d.students_count)
               : null,
-          remarks: d?.remarks.trim() || null,
+          remarks: d.remarks.trim() || null,
+          ...(d.dsp_lecture_ids.length > 0
+            ? {
+                dsp_lecture_ids: d.dsp_lecture_ids,
+                session_outcome: d.session_outcome,
+                actual_minutes:
+                  d.actual_minutes.trim() !== "" && !Number.isNaN(Number(d.actual_minutes))
+                    ? Math.max(0, Math.min(600, Number(d.actual_minutes)))
+                    : undefined,
+                progress_pct_delta: Number(d.progress_pct_delta || 100),
+                remaining_subtopic: d.remaining_subtopic.trim() || null,
+                delay_reason_code: d.delay_reason_code || null,
+              }
+            : {}),
         };
       });
 
@@ -2264,15 +2525,7 @@ export default function TeacherPortalPage() {
                         setEodDrafts((prev) => {
                           const updated = { ...prev };
                           for (const t of reportableTasks) {
-                            const base = updated[t.id] || {
-                              dpr_task_id: t.id,
-                              eod_status: "COMPLETED" as EodStatus,
-                              topic_name: "",
-                              lecture_no: "",
-                              test_name: "",
-                              students_count: "",
-                              remarks: "",
-                            };
+                            const base = updated[t.id] || makeDefaultDraft(t);
                             updated[t.id] = { ...base, eod_status: "COMPLETED" };
                           }
                           return updated;
@@ -2324,15 +2577,7 @@ export default function TeacherPortalPage() {
                       </thead>
                       <tbody className="divide-y divide-[#CCD3D9]/80 bg-white">
                         {reportableTasks.map((t) => {
-                          const draft = eodDrafts[t.id] || {
-                            dpr_task_id: t.id,
-                            eod_status: "COMPLETED" as EodStatus,
-                            topic_name: "",
-                            lecture_no: "",
-                            test_name: "",
-                            students_count: "",
-                            remarks: "",
-                          };
+                          const draft = eodDrafts[t.id] || makeDefaultDraft(t);
                           const taskShort =
                             t.task_label ||
                             (t.task_type === "OFFLINE_CLASS"
@@ -2404,7 +2649,8 @@ export default function TeacherPortalPage() {
                                 }`}
                               >
                                 <div className="space-y-1.5">
-                                  {t.dsp_progress && (
+                                  {renderDailyDspPicker(t, draft)}
+                                  {t.dsp_progress && (t.dsp_progress.selectable_lectures?.length || 0) === 0 && (
                                     <div className="px-2 py-1 rounded-[4px] bg-[#EEF2FF]/70 border border-[#3B4FBF]/25 text-[10px] font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-1">
                                       <span>
                                         DSP Target L{t.dsp_progress.target_lecture_no}:{" "}
@@ -2482,15 +2728,7 @@ export default function TeacherPortalPage() {
                 {/* Mobile Touch-Friendly Card Stack Matching Official DPR Columns */}
                 <div className="md:hidden space-y-3">
                   {reportableTasks.map((t) => {
-                    const draft = eodDrafts[t.id] || {
-                      dpr_task_id: t.id,
-                      eod_status: "COMPLETED" as EodStatus,
-                      topic_name: "",
-                      lecture_no: "",
-                      test_name: "",
-                      students_count: "",
-                      remarks: "",
-                    };
+                    const draft = eodDrafts[t.id] || makeDefaultDraft(t);
                     const taskShort =
                       t.task_label ||
                       (t.task_type === "OFFLINE_CLASS"
@@ -2565,6 +2803,7 @@ export default function TeacherPortalPage() {
 
                         {/* Blank/Fillable Unified Details Block */}
                         <div className="space-y-2 p-2.5 rounded-[4px] bg-amber-50/40 border border-amber-200/80">
+                          {renderDailyDspPicker(t, draft)}
                           <div>
                             <label className="block text-[10px] font-bold text-[#010440] mb-0.5">
                               Details — Topic / Work Covered (Fill)

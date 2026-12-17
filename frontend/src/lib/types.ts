@@ -459,6 +459,14 @@ export interface DprTaskItem {
     is_auto_accepted: boolean;
     submitted_at: string;
   } | null;
+  eod_dsp_selection?: {
+    dsp_lecture_ids: number[];
+    session_outcome: "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN" | "CANCELLED" | string;
+    actual_minutes: number;
+    progress_pct_delta: number;
+    remaining_subtopic?: string | null;
+    delay_reason_code?: string | null;
+  } | null;
   dsp_progress?: DspProgressMeta | null;
   objections?: TeacherResolutionItem[];
 }

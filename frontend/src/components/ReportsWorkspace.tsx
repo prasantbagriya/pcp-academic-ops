@@ -3339,6 +3339,11 @@ export function ReportsWorkspace({
                                         ? "Logged @ EOD"
                                         : "Pending EOD Entry")}
                                   </div>
+                                  {r.remarks && (r.topic_name || r.test_name) && (
+                                    <div className="text-[10px] font-normal italic text-slate-500 truncate max-w-[240px]" title={r.remarks}>
+                                      Remark: {r.remarks}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="px-3 py-2">
                                   <div className="cell-2line max-w-[200px]">

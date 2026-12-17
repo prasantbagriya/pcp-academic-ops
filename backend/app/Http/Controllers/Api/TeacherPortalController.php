@@ -160,6 +160,15 @@ final class TeacherPortalController extends Controller
         $ownTasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
         $tasks = $allFetchedTasks->values();
 
+        $dspSessionsByTask = collect();
+        if (Schema::hasTable('dsp_lecture_sessions') && $tasks->isNotEmpty()) {
+            $dspSessionsByTask = \App\Models\DspLectureSession::query()
+                ->whereIn('dpr_task_id', $tasks->pluck('id')->all())
+                ->orderBy('id')
+                ->get()
+                ->groupBy('dpr_task_id');
+        }
+
         $analytics = $this->dutyService->buildDailyAnalytics($date, null, $faculty->id);
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
@@ -240,7 +249,7 @@ final class TeacherPortalController extends Controller
                 'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                 'notices_count' => $noticesCount,
                 'open_notices_count' => $openNoticesCount,
-                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap): array {
+                'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap, $dspSessionsByTask): array {
                     $nowIst = now('Asia/Kolkata');
                     $taskEndAt = Carbon::createFromFormat(
                         'Y-m-d H:i:s',
@@ -321,6 +330,22 @@ final class TeacherPortalController extends Controller
                             'remark' => $t->monitoringLog->remark,
                         ] : null,
                         'eod_teaching_log' => $t->eodTeachingLog,
+                        'eod_dsp_selection' => (function () use ($dspSessionsByTask, $t): ?array {
+                            $rows = $dspSessionsByTask->get($t->id, collect());
+                            if ($rows->isEmpty()) {
+                                return null;
+                            }
+                            $first = $rows->first();
+
+                            return [
+                                'dsp_lecture_ids' => $rows->pluck('dsp_lecture_id')->map(fn ($id): int => (int) $id)->unique()->values()->all(),
+                                'session_outcome' => (string) ($first->session_outcome ?: 'COMPLETED'),
+                                'actual_minutes' => (int) $rows->sum('actual_minutes'),
+                                'progress_pct_delta' => (int) ($first->progress_pct_delta ?? 100),
+                                'remaining_subtopic' => $first->remaining_subtopic,
+                                'delay_reason_code' => $first->delay_reason_code,
+                            ];
+                        })(),
                         'dsp_progress' => $isBreakTask ? null : $this->dspService->resolveTargetForTask($t),
                         'objections' => $t->objections->map(fn (PunctualityObjection $o): array => $this->serializeObjection($o))->values()->all(),
                     ];
