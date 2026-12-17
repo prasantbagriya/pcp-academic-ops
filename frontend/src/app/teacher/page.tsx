@@ -8,7 +8,6 @@ import {
   CalendarDays,
   CalendarOff,
   CheckCircle2,
-  ChevronLeft,
   ClipboardCheck,
   Clock,
   Download,
@@ -852,12 +851,12 @@ export default function TeacherPortalPage() {
       title="Faculty Home — Schedule & EOD"
       subtitle="Today's classes, Evening DPR submission, past history & direct corrections"
       headerActions={
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto">
           {canPreviewFaculty && meta && (
             <select
               value={previewFacultyId}
               onChange={(e) => setPreviewFacultyId(Number(e.target.value))}
-              className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium sm:max-w-[180px]"
+              className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] font-medium sm:max-w-[180px] min-w-0"
             >
               {meta.faculty.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -866,74 +865,13 @@ export default function TeacherPortalPage() {
               ))}
             </select>
           )}
-          <div className="flex items-center gap-1.5 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => selectScheduleDate(shiftDateYmd(date, -1))}
-              title="Previous Day"
-              aria-label="Previous Day"
-              className="p-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] btn-tactile shrink-0"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <input
-              type="date"
-              max={!canPreviewFaculty ? tomorrowIst : undefined}
-              value={date}
-              onChange={(e) => selectScheduleDate(e.target.value)}
-              className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
-            />
-            {!isViewingToday && (
-              <button
-                type="button"
-                onClick={() => selectScheduleDate(todayIst)}
-                className="px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
-              >
-                Today
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => selectScheduleDate(tomorrowIst)}
-              className={`px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile shrink-0 ${
-                date === tomorrowIst
-                  ? "border-[#99A637] bg-[#99A637]/20 text-[#010440]"
-                  : "border-slate-200 bg-white text-[#010440] hover:border-[#3B4FBF]/45"
-              }`}
-            >
-              Tomorrow
-            </button>
-            {schedule?.faculty && !schedule?.future_locked && (
-              <div className="no-print flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void handlePdfDownload("timetable_daily")}
-                  title="Download 1-page printable rectangular Daily Timetable PDF"
-                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Day PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handlePdfDownload("timetable_weekly")}
-                  title="Download printable A4 Landscape Mon–Sat Weekly Rectangular Grid PDF"
-                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Week Grid PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handlePdfDownload("full")}
-                  title="Download Complete DPR, Notices & Resolution Audit PDF"
-                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile shrink-0"
-                >
-                  Full PDF
-                </button>
-              </div>
-            )}
-          </div>
+          <input
+            type="date"
+            max={!canPreviewFaculty ? tomorrowIst : undefined}
+            value={date}
+            onChange={(e) => selectScheduleDate(e.target.value)}
+            className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs font-medium border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums"
+          />
         </div>
       }
     >
@@ -1809,6 +1747,38 @@ export default function TeacherPortalPage() {
                   </div>
                 )}
 
+                <div className="card-clean rounded-md px-3.5 py-2.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="inline-flex items-center gap-1.5 font-semibold text-[#010440]">
+                    <span>Daily Timetable</span>
+                    <InfoHint text="Submit EOD Topic or Resolution after each slot's end time." />
+                    <span className="font-mono text-[11px] text-slate-500 font-normal">
+                      · {schedule.tasks.length} slots
+                    </span>
+                  </div>
+                  {schedule.faculty && !schedule.future_locked && (
+                    <div className="no-print flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handlePdfDownload("timetable_daily")}
+                        title="Download 1-page printable rectangular Daily Timetable PDF"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold whitespace-nowrap btn-tactile"
+                      >
+                        <Download className="w-3 h-3" />
+                        Day PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePdfDownload("full")}
+                        title="Download Complete DPR, Notices & Resolution Audit PDF"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                      >
+                        <Download className="w-3 h-3 text-[#3B4FBF]" />
+                        Full PDF
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Mobile App Timeline Feed (Zero horizontal scroll needed on mobile phones) */}
                 <div className="md:hidden space-y-2.5">
                   {schedule.tasks.map((t) => {
@@ -1983,15 +1953,6 @@ export default function TeacherPortalPage() {
 
                 {/* Desktop Tabular Schedule View */}
                 <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
-                  <div className="px-3.5 py-2 border-b border-slate-200/70 bg-[#F6F8FA] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[#010440]">
-                      <span>Daily Timetable</span>
-                      <InfoHint text="Submit EOD Topic or Resolution after each slot's end time." />
-                    </span>
-                    <span className="font-mono font-semibold text-[#010440]">
-                      {schedule.tasks.length} slots
-                    </span>
-                  </div>
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#010440] text-white text-[11px] font-medium">
