@@ -182,6 +182,11 @@ export default function SetupMasterPage() {
   const [campusShortName, setCampusShortName] = useState("");
   const [campusSortOrder, setCampusSortOrder] = useState("10");
   const [campusActive, setCampusActive] = useState(true);
+  const [campusAhName, setCampusAhName] = useState("");
+  const [campusAhPhone, setCampusAhPhone] = useState("");
+  const [campusWingAddress, setCampusWingAddress] = useState("");
+  const [campusWingEmail, setCampusWingEmail] = useState("");
+  const [campusWingWebsite, setCampusWingWebsite] = useState("");
   const [campusSaving, setCampusSaving] = useState(false);
 
   // OCS Divisions state
@@ -567,6 +572,11 @@ export default function SetupMasterPage() {
       setCampusShortName("");
       setCampusSortOrder("10");
       setCampusActive(true);
+      setCampusAhName("");
+      setCampusAhPhone("");
+      setCampusWingAddress("");
+      setCampusWingEmail("");
+      setCampusWingWebsite("");
     } else if (activeTab === "divisions") {
       setDivEditingId(null);
       setDivCampusId(defaultCampusStr);
@@ -641,6 +651,11 @@ export default function SetupMasterPage() {
     setCampusShortName(c.short_name);
     setCampusSortOrder(String(c.sort_order ?? 10));
     setCampusActive(c.is_active !== false);
+    setCampusAhName(c.academic_head_name || "");
+    setCampusAhPhone(c.academic_head_phone || "");
+    setCampusWingAddress(c.wing_address || "");
+    setCampusWingEmail(c.wing_contact_email || "");
+    setCampusWingWebsite(c.wing_website || "");
     setDrawerOpen(true);
   }
 
@@ -663,6 +678,11 @@ export default function SetupMasterPage() {
       short_name: campusShortName.trim() || campusCode.trim().toUpperCase(),
       sort_order: Number(campusSortOrder || "10"),
       is_active: campusActive,
+      academic_head_name: campusAhName.trim() || null,
+      academic_head_phone: campusAhPhone.trim() || null,
+      wing_address: campusWingAddress.trim() || null,
+      wing_contact_email: campusWingEmail.trim() || null,
+      wing_website: campusWingWebsite.trim() || null,
     };
 
     const submitCampus = async (otpProof?: ActionOtpProof) => {
@@ -1827,6 +1847,7 @@ export default function SetupMasterPage() {
                       <thead className="bg-[#010440] text-white text-[11px] font-medium">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
+                          <th className="px-3 py-2.5 whitespace-nowrap">Wing AH &amp; Notice Contact</th>
                           <th className="px-3 py-2.5 text-center whitespace-nowrap">Divisions</th>
                           <th className="px-3 py-2.5 text-center whitespace-nowrap">Buildings</th>
                           <th className="px-3 py-2.5 text-center whitespace-nowrap">Rooms</th>
@@ -1845,6 +1866,21 @@ export default function SetupMasterPage() {
                                   <span className="font-normal text-slate-500">({c.short_name})</span>
                                 </div>
                                 <div className="text-[11px] text-slate-600 truncate">{c.name}</div>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="max-w-[230px]">
+                                <div className="font-semibold text-[#010440] truncate">
+                                  {c.effective_academic_head_name || c.academic_head_name || "Academic Head"}
+                                </div>
+                                <div className="text-[11px] text-slate-600 font-mono truncate">
+                                  {c.effective_academic_head_phone || c.academic_head_phone || "No phone"}
+                                </div>
+                                {(c.effective_wing_address || c.wing_address) && (
+                                  <div className="text-[10px] text-slate-500 truncate">
+                                    {c.effective_wing_address || c.wing_address}
+                                  </div>
+                                )}
                               </div>
                             </td>
                             <td className="px-3 py-2.5 text-center font-semibold text-[#010440]">
@@ -2929,6 +2965,66 @@ export default function SetupMasterPage() {
                   />
                   Active Wing
                 </label>
+              </div>
+
+              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-[#4B71BF]">
+                  Notice Letterhead &amp; Wing Academic Head Contact (Footer / PDF)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={labelCls}>Academic Head Name (Wing)</label>
+                    <input
+                      type="text"
+                      value={campusAhName}
+                      onChange={(e) => setCampusAhName(e.target.value)}
+                      placeholder="e.g. Mr. Neeraj Agrawal"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Academic Head Phone (Footer Contact)</label>
+                    <input
+                      type="text"
+                      value={campusAhPhone}
+                      onChange={(e) => setCampusAhPhone(e.target.value)}
+                      placeholder="e.g. 9900523367"
+                      className={`${inputCls} font-mono`}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls}>Wing Address / Location Line</label>
+                  <input
+                    type="text"
+                    value={campusWingAddress}
+                    onChange={(e) => setCampusWingAddress(e.target.value)}
+                    placeholder="e.g. Palwas Road, Sikar (Rajasthan)"
+                    className={inputCls}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={labelCls}>Wing Email</label>
+                    <input
+                      type="text"
+                      value={campusWingEmail}
+                      onChange={(e) => setCampusWingEmail(e.target.value)}
+                      placeholder="pcpsikar@gmail.com"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Wing Website</label>
+                    <input
+                      type="text"
+                      value={campusWingWebsite}
+                      onChange={(e) => setCampusWingWebsite(e.target.value)}
+                      placeholder="www.pcpsikar.com"
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
               </div>
 
               <button

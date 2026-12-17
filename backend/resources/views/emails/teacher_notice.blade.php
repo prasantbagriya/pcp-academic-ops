@@ -12,14 +12,22 @@
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#ffffff;border:1px solid #ccd3d9;border-radius:10px;overflow:hidden;">
                     <tr>
                         <td style="background-color:#010440;padding:22px 24px 18px;color:#ffffff;border-bottom:4px solid #99a637;">
+                            @php
+                                $emWingCode = $wingProfile['wing_code'] ?? ($campus?->code ?? 'PCP');
+                                $emWingName = $wingProfile['wing_name'] ?? ($campus?->name ?? 'All Campuses');
+                                $emWingAddr = $wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)';
+                                $emAhName = $notice->ah_contact_name ?: ($wingProfile['academic_head_name'] ?? $issuerName);
+                                $emAhPhone = $notice->ah_contact_phone ?: ($wingProfile['academic_head_phone'] ?? null);
+                                $emTimeline = $timeline ?? $notice->timelineSummary();
+                            @endphp
                             <div style="font-size:10px;font-weight:700;letter-spacing:1.6px;color:#99a637;text-transform:uppercase;">
-                                Prince Eduhub · Sikar (Rajasthan)
+                                Prince Eduhub · {{ strtoupper($emWingCode) }} Wing
                             </div>
                             <div style="font-size:19px;font-weight:800;letter-spacing:0.3px;color:#ffffff;margin:4px 0 2px 0;">
                                 PRINCE CAREER PIONEER (PCP)
                             </div>
                             <div style="font-size:11px;font-weight:600;color:#e2e8f0;">
-                                Official Faculty Notice / Memorandum · {{ $notice->displayCategoryLabel() }} ({{ $notice->severity }})
+                                {{ $emWingName }} · {{ $emWingAddr }} · {{ $notice->displayCategoryLabel() }} ({{ $notice->severity }})
                             </div>
                             <div style="margin-top:12px;padding-top:10px;border-top:1px solid #24306e;">
                                 <h1 style="margin:0;font-size:16px;font-weight:700;color:#ffffff;line-height:1.35;">
@@ -27,7 +35,7 @@
                                 </h1>
                                 @if(!empty($notice->reference_no))
                                     <div style="font-size:11px;color:#cbd5e1;margin-top:4px;">
-                                        Ref: {{ $notice->reference_no }} · Date: {{ $notice->notice_date?->format('d/m/Y') }}
+                                        Ref: {{ $notice->reference_no }} · Date: {{ $notice->notice_date?->format('d/m/Y') }} · Reply Due: {{ $emTimeline['effective_reply_deadline_slash'] }}
                                     </div>
                                 @endif
                             </div>
@@ -64,33 +72,34 @@
                                 </table>
                             @endif
 
-                            @if(!empty($notice->action_required) || $notice->reply_due_date !== null)
+                            @if(!empty($notice->action_required) || !empty($emTimeline['effective_reply_deadline_slash']))
                                 <div style="background-color:#fffbeb;border:1px solid #f59e0b;border-radius:6px;padding:10px 12px;font-size:12.5px;color:#78350f;margin-bottom:16px;">
-                                    <strong>Action Required:</strong> {{ $notice->action_required ?: 'Please review and acknowledge.' }}
-                                    @if($notice->reply_due_date !== null)
-                                        <br /><strong>Due Date:</strong> {{ $notice->reply_due_date->format('d/m/Y') }}
+                                    @if(!empty($notice->action_required))
+                                        <strong>Action Required:</strong> {{ $notice->action_required }}<br />
                                     @endif
+                                    <strong>Reply / Objection Timeline:</strong> Submit acknowledgment or objection by <strong>{{ $emTimeline['effective_reply_deadline_slash'] }}</strong>. If no objection is submitted within timeline, this notice stands confirmed.
                                 </div>
                             @endif
 
                             <p style="margin:0 0 16px 0;font-size:12px;line-height:1.5;color:#334155;">
-                                <strong>Attached PDF:</strong> Your formal PCP Official Notice Letterhead PDF{{ $notice->include_daily_report_pdf ? ' and Complete Daily Report PDF' : '' }} is attached to this email and saved in your Teacher Portal.
+                                <strong>Attached PDF:</strong> Your formal PCP Official Notice Letterhead PDF{{ $notice->include_daily_report_pdf ? ' and Complete Daily Report PDF' : '' }} is attached to this email and also visible inside your Teacher Home &amp; Profile.
                             </p>
 
                             <div style="text-align:center;margin-bottom:16px;">
                                 <a href="{{ $portalUrl }}" target="_blank" style="display:inline-block;background-color:#3b4fbf;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 22px;border-radius:6px;">
-                                    Open Teacher Portal &amp; Acknowledge
+                                    Open Teacher Portal &amp; Reply / Acknowledge
                                 </a>
                             </div>
 
-                            <p style="margin:0;font-size:11.5px;color:#475569;border-top:1px solid #e2e8f0;padding-top:10px;">
-                                Best regards, <strong>{{ $notice->signatory_line ?: $issuerName }}</strong>
+                            <p style="margin:0;font-size:11.5px;color:#475569;border-top:1px solid #e2e8f0;padding-top:10px;line-height:1.55;">
+                                Best regards, <strong>{{ $notice->signatory_line ?: $emAhName }}</strong>
                                 @if(!empty($notice->signatory_designation))
                                     · {{ $notice->signatory_designation }}
                                 @endif
                                 @if(!empty($notice->cc_line))
                                     <br />CC: {{ $notice->cc_line }}
                                 @endif
+                                <br /><strong>Academic Head ({{ $emWingCode }} Wing):</strong> {{ $emAhName }}@if(!empty($emAhPhone)) · <strong>Contact:</strong> {{ $emAhPhone }}@endif
                                 <br />Issued Date: {{ $notice->notice_date?->toDateString() }}
                                 @if(!empty($notice->contact_line))
                                     · {{ $notice->contact_line }}

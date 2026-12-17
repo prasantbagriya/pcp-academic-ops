@@ -25,6 +25,7 @@ import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
+import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import {
   flattenTopicTreeIndented,
@@ -110,6 +111,7 @@ interface TeacherScheduleResponse {
   } | null;
   penalty_summary?: PenaltySummary | null;
   notices_count: number;
+  open_notices_count?: number;
   calendar_day?: AcademicCalendarDayItem | null;
   active_leave?: ActiveLeaveBanner | null;
   tasks: DprTaskItem[];
@@ -208,7 +210,7 @@ export default function TeacherPortalPage() {
   const { user, loading } = useAuthGuard({
     permissions: ["teacher_portal", "faculty_dpr", "ocs_scheduler"],
   });
-  const [tab, setTab] = useState<"schedule" | "weekly_grid" | "eod" | "history">("schedule");
+  const [tab, setTab] = useState<"schedule" | "weekly_grid" | "eod" | "history" | "notices">("schedule");
   const todayIst = getTodayIstYmd();
   const tomorrowIst = shiftDateYmd(todayIst, 1);
   const [date, setDate] = useState(() => getTodayIstYmd());
@@ -450,10 +452,6 @@ export default function TeacherPortalPage() {
       navigateClientHref("/resolutions", router);
       return;
     }
-    if (t === "notices") {
-      navigateClientHref("/notices", router);
-      return;
-    }
     if (t === "reports") {
       navigateClientHref("/reports", router);
       return;
@@ -463,7 +461,7 @@ export default function TeacherPortalPage() {
       return;
     }
     Promise.resolve().then(() => {
-      if (t === "history" || t === "schedule" || t === "eod" || t === "weekly_grid") {
+      if (t === "history" || t === "schedule" || t === "eod" || t === "weekly_grid" || t === "notices") {
         setTab(t);
       }
       if (d) {
@@ -1005,6 +1003,12 @@ export default function TeacherPortalPage() {
               active: tab === "history",
               onClick: () => setTab("history"),
             },
+            {
+              label: `Notices (${schedule?.notices_count ?? 0})`,
+              icon: <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />,
+              active: tab === "notices",
+              onClick: () => setTab("notices"),
+            },
           ]}
           footerNote={
             win ? (
@@ -1085,6 +1089,21 @@ export default function TeacherPortalPage() {
             <span>{banner.text}</span>
             <button type="button" onClick={() => setBanner(null)}>
               <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {(schedule?.open_notices_count ?? 0) > 0 && tab !== "notices" && (
+          <div className="px-4 py-2.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] text-xs font-semibold text-[#010440] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              You have {schedule?.open_notices_count} official notice(s) open for acknowledgment or reply/objection within the deadline.
+            </span>
+            <button
+              type="button"
+              onClick={() => setTab("notices")}
+              className="px-3 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+            >
+              Open Notices &amp; Reply
             </button>
           </div>
         )}
@@ -2989,6 +3008,16 @@ export default function TeacherPortalPage() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB 5: OFFICIAL NOTICES, REPLIES & OBJECTIONS */}
+        {tab === "notices" && (
+          <TeacherNoticeInbox
+            heading="My Official Notices & Reply / Objection History"
+            subtitle="View notices issued by your Wing Academic Head, download official PDFs, acknowledge, or file an objection within the reply timeline."
+            facultyCodeFallback={schedule?.faculty?.faculty_code || "FACULTY"}
+            onChanged={loadAll}
+          />
         )}
 
       </div>

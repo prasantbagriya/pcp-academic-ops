@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\NoticeTemplate;
 use App\Models\TeacherNotice;
@@ -34,12 +35,16 @@ final class NoticeTemplateService
                     'structured_table_json' => $preset['structured_table_json'],
                     'default_contact_line' => $preset['default_contact_line'],
                 ])->saveQuietly();
+            } elseif ($existing->is_system && $existing->default_contact_line === 'www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938') {
+                $existing->forceFill([
+                    'default_contact_line' => $preset['default_contact_line'],
+                ])->saveQuietly();
             }
         }
     }
 
     /**
-     * Build merge tokens for a target faculty member, issuer, date, and optional DPR context.
+     * Build merge tokens for a target faculty member, issuer, date, and optional issuing wing & DPR context.
      *
      * @param  array<string, mixed>  $overrides
      * @return array<string, string>
@@ -49,14 +54,24 @@ final class NoticeTemplateService
         User $issuer,
         string $noticeDate,
         array $overrides = [],
+        ?Campus $noticeCampus = null,
     ): array {
         $faculty->loadMissing(['homeCampus']);
         $parsedDate = Carbon::canBeCreatedFromFormat($noticeDate, 'Y-m-d')
             ? Carbon::createFromFormat('Y-m-d', $noticeDate, 'Asia/Kolkata')
             : now('Asia/Kolkata');
 
-        $campusCode = trim((string) ($faculty->homeCampus?->code ?? 'PCP'));
-        $campusName = trim((string) ($faculty->homeCampus?->name ?? 'PCP Sikar'));
+        $targetCampus = $noticeCampus ?? $faculty->homeCampus ?? $issuer->campus;
+        $wingProfile = $targetCampus?->effectiveNoticeProfile();
+
+        $campusCode = trim((string) ($targetCampus?->code ?? 'PCP'));
+        $campusName = trim((string) ($targetCampus?->name ?? 'PCP Sikar'));
+        $wingAddress = trim((string) ($wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)'));
+        $wingEmail = trim((string) ($wingProfile['wing_contact_email'] ?? 'pcpsikar@gmail.com'));
+        $wingWebsite = trim((string) ($wingProfile['wing_website'] ?? 'www.pcpsikar.com'));
+        $ahName = trim((string) ($wingProfile['academic_head_name'] ?? 'Academic Head'));
+        $ahPhone = trim((string) ($wingProfile['academic_head_phone'] ?? ''));
+
         $department = trim((string) ($faculty->department ?: $faculty->subject ?: 'Academic'));
         $issuerDesignation = trim((string) ($overrides['signatory_designation'] ?? ''));
         if ($issuerDesignation === '') {
@@ -73,6 +88,11 @@ final class NoticeTemplateService
             '{{subject}}' => trim((string) ($overrides['subject'] ?? $faculty->subject ?? $department)),
             '{{campus_code}}' => $campusCode,
             '{{campus_name}}' => $campusName,
+            '{{wing_address}}' => $wingAddress,
+            '{{wing_email}}' => $wingEmail,
+            '{{wing_website}}' => $wingWebsite,
+            '{{ah_name}}' => $ahName,
+            '{{ah_phone}}' => $ahPhone,
             '{{date}}' => $parsedDate->format('Y-m-d'),
             '{{notice_date_slash}}' => $parsedDate->format('d/m/Y'),
             '{{notice_date_dot}}' => $parsedDate->format('d.m.Y'),
@@ -155,7 +175,7 @@ final class NoticeTemplateService
     private function systemPresets(): array
     {
         $defaultCc = 'Academic Head / HOD';
-        $defaultWebsite = 'www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938';
+        $defaultWebsite = '{{wing_website}} · {{wing_email}}';
 
         return [
             [

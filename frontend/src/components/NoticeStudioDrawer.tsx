@@ -8,6 +8,7 @@ import {
   Eye,
   FilePenLine,
   Lock,
+  Phone,
   Plus,
   Save,
   Send,
@@ -23,6 +24,7 @@ import {
   importDocxNoticeTemplate,
   previewFormalNoticePdf,
 } from "@/lib/api";
+import { shiftDateYmd } from "@/lib/dateIst";
 import {
   buildClientNoticeTokens,
   resolveClientNoticeTokens,
@@ -155,6 +157,19 @@ function NoticeStudioDrawerBody({
   const effectiveFacultyId = isLockedRecipient ? String(presetFacultyId) : facultyId;
 
   const [noticeDate, setNoticeDate] = useState(defaultDate);
+  const [wingCampusId, setWingCampusId] = useState<string>(() => {
+    if (user.wing_restricted_campus_id) return String(user.wing_restricted_campus_id);
+    const presetFac = presetFacultyId ? facultyList.find((f) => f.id === presetFacultyId) : null;
+    if (presetFac?.home_campus_id) return String(presetFac.home_campus_id);
+    const firstFac = facultyList[0];
+    if (firstFac?.home_campus_id) return String(firstFac.home_campus_id);
+    return meta?.campuses?.[0] ? String(meta.campuses[0].id) : "";
+  });
+  const selectedWingCampus = useMemo(
+    () => (meta?.campuses || []).find((c) => String(c.id) === wingCampusId) || null,
+    [meta?.campuses, wingCampusId]
+  );
+
   const [category, setCategory] = useState<"NOTICE" | "COMPLAINT" | "COMPLIANCE_WARNING" | "CUSTOM">(
     "NOTICE"
   );
@@ -170,11 +185,13 @@ function NoticeStudioDrawerBody({
     rows: [["1.", "{{subject}}", "{{batch_name}}", "{{notice_date_slash}}", "120", "1", "2"]],
   });
   const [actionRequired, setActionRequired] = useState("");
-  const [replyDueDate, setReplyDueDate] = useState("");
+  const [replyDueDate, setReplyDueDate] = useState(() => shiftDateYmd(defaultDate, 2));
   const [ccLine, setCcLine] = useState("Academic Head / HOD");
-  const [signatoryLine, setSignatoryLine] = useState("{{issuer_name}}");
+  const [signatoryLine, setSignatoryLine] = useState("{{ah_name}}");
   const [signatoryDesignation, setSignatoryDesignation] = useState("Academic Head ({{campus_code}}) Campus");
-  const [contactLine, setContactLine] = useState("www.pcpsikar.com · pcpsikar@gmail.com");
+  const [contactLine, setContactLine] = useState("{{wing_website}} · {{wing_email}}");
+  const [ahContactName, setAhContactName] = useState("{{ah_name}}");
+  const [ahContactPhone, setAhContactPhone] = useState("{{ah_phone}}");
 
   const [sendEmail, setSendEmail] = useState(true);
   const [sendPush, setSendPush] = useState(true);
@@ -258,9 +275,14 @@ function NoticeStudioDrawerBody({
     }
     setActionRequired(tpl.default_action_note || "");
     setCcLine(tpl.default_cc || "");
-    setSignatoryLine(tpl.default_signatory || "{{issuer_name}}");
+    setSignatoryLine(tpl.default_signatory || "{{ah_name}}");
     setSignatoryDesignation(tpl.default_designation || "Academic Head ({{campus_code}}) Campus");
-    setContactLine(tpl.default_contact_line || "www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938");
+    const rawContact = tpl.default_contact_line || "";
+    setContactLine(
+      rawContact && !rawContact.includes("9610-44-7938")
+        ? rawContact
+        : "{{wing_website}} · {{wing_email}}"
+    );
     setOkMsg(`Loaded format: ${tpl.name}`);
     setErrMsg(null);
   }, []);
@@ -312,6 +334,7 @@ function NoticeStudioDrawerBody({
       buildClientNoticeTokens({
         faculty: activeFaculty,
         campuses: meta?.campuses,
+        wingCampus: selectedWingCampus,
         issuer: user,
         noticeDate,
         signatoryDesignation,
@@ -324,6 +347,7 @@ function NoticeStudioDrawerBody({
     [
       activeFaculty,
       meta?.campuses,
+      selectedWingCampus,
       user,
       noticeDate,
       signatoryDesignation,
@@ -361,6 +385,18 @@ function NoticeStudioDrawerBody({
     () => resolveClientNoticeTokens(signatoryDesignation, tokenMap),
     [signatoryDesignation, tokenMap]
   );
+  const previewContact = useMemo(
+    () => resolveClientNoticeTokens(contactLine, tokenMap),
+    [contactLine, tokenMap]
+  );
+  const previewAhName = useMemo(
+    () => resolveClientNoticeTokens(ahContactName, tokenMap),
+    [ahContactName, tokenMap]
+  );
+  const previewAhPhone = useMemo(
+    () => resolveClientNoticeTokens(ahContactPhone, tokenMap),
+    [ahContactPhone, tokenMap]
+  );
 
   function buildSubmitPayload() {
     const plain = stripHtmlToText(bodyHtml);
@@ -372,6 +408,7 @@ function NoticeStudioDrawerBody({
 
     return {
       ...(effectiveMultiMode ? { faculty_ids: chosenIds } : { faculty_id: chosenIds[0] }),
+      campus_id: wingCampusId ? Number(wingCampusId) : undefined,
       notice_date: noticeDate,
       template_id: selectedTemplateId ? Number(selectedTemplateId) : undefined,
       reference_no: referenceNo.trim() || undefined,
@@ -389,6 +426,8 @@ function NoticeStudioDrawerBody({
       signatory_line: signatoryLine.trim() || undefined,
       signatory_designation: signatoryDesignation.trim() || undefined,
       contact_line: contactLine.trim() || undefined,
+      ah_contact_name: ahContactName.trim() || undefined,
+      ah_contact_phone: ahContactPhone.trim() || undefined,
       send_email: sendEmail,
       send_push: sendPush,
       include_daily_report_pdf: includeDailyReportPdf,
@@ -810,7 +849,27 @@ function NoticeStudioDrawerBody({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Issuing Wing *</span>
+                {user.wing_restricted_campus_id ? (
+                  <div className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] text-xs font-bold text-[#010440] truncate">
+                    {selectedWingCampus ? `${selectedWingCampus.code} — ${selectedWingCampus.name}` : "Assigned Wing"}
+                  </div>
+                ) : (
+                  <select
+                    value={wingCampusId}
+                    onChange={(e) => setWingCampusId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs font-semibold text-[#010440]"
+                  >
+                    {(meta?.campuses || []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} — {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </label>
               <label className="space-y-1">
                 <span className="block font-semibold text-[#010440]">Notice Date *</span>
                 <input
@@ -1095,7 +1154,7 @@ function NoticeStudioDrawerBody({
                 />
               </label>
               <label className="space-y-1">
-                <span className="block font-semibold text-[#010440]">Reply Due Date</span>
+                <span className="block font-semibold text-[#010440]">Reply / Objection Deadline</span>
                 <input
                   type="date"
                   value={replyDueDate}
@@ -1122,6 +1181,26 @@ function NoticeStudioDrawerBody({
                   value={signatoryDesignation}
                   onChange={(e) => setSignatoryDesignation(e.target.value)}
                   className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Academic Head Name (Footer)</span>
+                <input
+                  type="text"
+                  value={ahContactName}
+                  onChange={(e) => setAhContactName(e.target.value)}
+                  placeholder="{{ah_name}}"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Academic Head Contact No. (Footer)</span>
+                <input
+                  type="text"
+                  value={ahContactPhone}
+                  onChange={(e) => setAhContactPhone(e.target.value)}
+                  placeholder="{{ah_phone}}"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
                 />
               </label>
               <label className="space-y-1">
@@ -1182,16 +1261,16 @@ function NoticeStudioDrawerBody({
 
                 <div className="flex-1 min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#99A637]">
-                    Prince Eduhub · Sikar (Rajasthan)
+                    Prince Eduhub · {tokenMap["{{campus_code}}"]} Wing
                   </div>
                   <div className="text-base sm:text-[18px] font-extrabold tracking-tight text-white leading-snug mt-0.5">
                     PRINCE CAREER PIONEER (PCP)
                   </div>
                   <div className="text-[11px] font-semibold text-slate-200 mt-0.5 truncate">
-                    Office of Academic Operations · {tokenMap["{{campus_name}}"]}
+                    Office of Academic Operations · {tokenMap["{{campus_name}}"]} · {tokenMap["{{wing_address}}"]}
                   </div>
                   <div className="text-[10px] text-slate-300 mt-1.5 pt-1.5 border-t border-white/15 truncate">
-                    {contactLine || "www.pcpsikar.com · pcpsikar@gmail.com"}
+                    {previewContact || `${tokenMap["{{wing_website}}"]} · ${tokenMap["{{wing_email}}"]}`}
                   </div>
                 </div>
               </div>
@@ -1199,7 +1278,7 @@ function NoticeStudioDrawerBody({
 
             <div className="px-5 py-2 bg-[#EEF2FF] border-b-2 border-[#3B4FBF] flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#010440]">
-                Official Faculty Notice / Memorandum
+                Official Faculty Notice / Memorandum ({tokenMap["{{campus_code}}"]})
               </span>
               <span
                 className={`px-2 py-0.5 rounded-[4px] text-[10px] font-extrabold uppercase tracking-wider border shrink-0 ${
@@ -1226,7 +1305,9 @@ function NoticeStudioDrawerBody({
                   {activeFaculty?.name || "Faculty Name"} ({activeFaculty?.faculty_code || "CODE"})
                 </div>
                 <div>Educator, Department of {tokenMap["{{department}}"]}</div>
-                <div>PCP, {tokenMap["{{campus_name}}"]}, Sikar, Rajasthan</div>
+                <div>
+                  PCP, {tokenMap["{{campus_name}}"]}, {tokenMap["{{wing_address}}"]}
+                </div>
               </div>
 
               <div className="px-2.5 py-1.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/20 font-bold text-xs">
@@ -1265,9 +1346,17 @@ function NoticeStudioDrawerBody({
               )}
 
               {(previewAction || replyDueDate) && (
-                <div className="p-2 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] text-amber-950">
-                  <strong>Action Required:</strong> {previewAction || "Please review and acknowledge."}
-                  {replyDueDate ? ` · Due: ${replyDueDate}` : ""}
+                <div className="p-2 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-0.5">
+                  {previewAction && (
+                    <div>
+                      <strong>Action Required:</strong> {previewAction}
+                    </div>
+                  )}
+                  {replyDueDate && (
+                    <div>
+                      <strong>Reply / Objection Timeline:</strong> By {replyDueDate} (confirms if no objection arrives).
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1277,6 +1366,21 @@ function NoticeStudioDrawerBody({
                   <div>Best regards,</div>
                   <div className="font-bold">{previewSignatory}</div>
                   <div className="text-[10px] text-slate-600">{previewDesig}</div>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 text-center space-y-0.5">
+                <div className="text-[10px] font-bold text-[#010440] inline-flex items-center gap-1 justify-center">
+                  <Phone className="w-3 h-3 text-[#3B4FBF]" />
+                  <span>
+                    Academic Head ({tokenMap["{{campus_code}}"]} Wing):{" "}
+                    {previewAhName || tokenMap["{{ah_name}}"]}
+                    {previewAhPhone ? ` · Contact No: ${previewAhPhone}` : ""}
+                  </span>
+                </div>
+                <div className="text-[9.5px] text-slate-500">
+                  PCP Official Record ({tokenMap["{{campus_name}}"]}) ·{" "}
+                  {previewContact || `${tokenMap["{{wing_website}}"]} · ${tokenMap["{{wing_email}}"]}`}
                 </div>
               </div>
             </div>

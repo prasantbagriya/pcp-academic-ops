@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Batch;
 use App\Models\Building;
@@ -16,6 +17,7 @@ use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\StaffCoverageOverride;
 use App\Models\TaskTypeOption;
+use App\Models\User;
 use App\Models\WingTimeSlot;
 use App\Support\DateFilter;
 use Illuminate\Http\JsonResponse;
@@ -66,17 +68,32 @@ final class MetaController extends Controller
         $visibleCampusIds = (! $user->isSuperAdmin() && ! $user->isSupportOwner() && ! $user->isGlobalVisibility())
             ? array_values(array_unique(array_merge($user->visibleCampusIds(), $coveringCampusIds)))
             : [];
+        $wingManagers = User::query()
+            ->where('is_active', true)
+            ->whereIn('role', [UserRole::ADMIN_HEAD->value, UserRole::SCHEDULER->value])
+            ->whereNotNull('campus_id')
+            ->orderBy('id')
+            ->get(['id', 'name', 'phone', 'email', 'role', 'campus_id']);
+
         $campuses = Campus::query()
+            ->with('academicHeadUser:id,name,phone,email')
             ->where('is_active', true)
             ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('id', $allowedMetaCampusIds))
             ->when($allowedMetaCampusIds === null && $visibleCampusIds !== [], fn ($q) => $q->whereIn('id', $visibleCampusIds))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (Campus $c) use ($globalPolicy): array {
+            ->map(function (Campus $c) use ($globalPolicy, $wingManagers): array {
                 $eff = $c->effectiveBreakPolicy($globalPolicy);
+                $noticeProfile = $c->effectiveNoticeProfile($wingManagers);
 
                 return array_merge($c->toArray(), [
+                    'academic_head_user_id' => $noticeProfile['academic_head_user_id'],
+                    'academic_head_name' => $noticeProfile['academic_head_name'],
+                    'academic_head_phone' => $noticeProfile['academic_head_phone'],
+                    'wing_address' => $noticeProfile['wing_address'],
+                    'wing_contact_email' => $noticeProfile['wing_contact_email'],
+                    'wing_website' => $noticeProfile['wing_website'],
                     'effective_lunch_window_start' => $eff['lunch_window_start'],
                     'effective_lunch_window_end' => $eff['lunch_window_end'],
                     'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],

@@ -358,11 +358,20 @@
                         <span class="badge {{ $notice->severity === 'URGENT' ? 'badge-warn' : 'badge-ok' }}">
                             {{ $notice->displayCategoryLabel() }} · {{ $notice->severity }}
                         </span>
+                        <br /><span style="font-size: 7.8px; color: #334155;">{{ $notice->timelineSummary()['final_validity_label'] }}</span>
                         @if(!empty($notice->reference_no))
                             <br /><span style="font-size: 8px; color: #475569;">{{ $notice->reference_no }}</span>
                         @endif
                     </td>
-                    <td><strong>{{ $notice->title }}</strong><br />{{ $notice->message }}</td>
+                    <td>
+                        <strong>{{ $notice->title }}</strong><br />{{ $notice->message }}
+                        @if(!empty($notice->teacher_reply_text))
+                            <br /><span style="font-size: 8px; color: #1e3a8a;"><strong>Teacher Reply/Objection:</strong> {{ $notice->teacher_reply_text }}</span>
+                        @endif
+                        @if(!empty($notice->ah_review_note))
+                            <br /><span style="font-size: 8px; color: #010440;"><strong>AH Decision:</strong> {{ $notice->ah_review_note }}</span>
+                        @endif
+                    </td>
                     <td>{{ $notice->signatory_line ?: ($notice->issuer?->name ?? 'Admin Head') }}</td>
                 </tr>
             @empty

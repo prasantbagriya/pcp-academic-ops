@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
-import type { AuthUser, BootstrapData, NoticeStructuredTable } from "@/lib/types";
+import type { AuthUser, BootstrapData, Campus, NoticeStructuredTable } from "@/lib/types";
 
 export interface NoticeTokenContextInput {
   faculty?: BootstrapData["faculty"][number] | null;
   campuses?: BootstrapData["campuses"];
+  wingCampus?: Campus | null;
   issuer?: AuthUser | null;
   noticeDate: string;
   signatoryDesignation?: string;
@@ -22,9 +23,15 @@ export function buildClientNoticeTokens(input: NoticeTokenContextInput): Record<
   const dd = dateParts[2] || "01";
   const mm = dateParts[1] || "01";
   const yyyy = dateParts[0] || "2026";
-  const matchedCampus = input.campuses?.find((c) => c.id === fac?.home_campus_id);
-  const campusCode = fac?.home_campus_code || matchedCampus?.code || "PCP";
+  const matchedCampus =
+    input.wingCampus || input.campuses?.find((c) => c.id === fac?.home_campus_id) || null;
+  const campusCode = matchedCampus?.code || fac?.home_campus_code || "PCP";
   const campusName = matchedCampus?.name || campusCode || "PCP Sikar";
+  const wingAddress = matchedCampus?.wing_address || "Prince Eduhub, Sikar (Rajasthan)";
+  const wingEmail = matchedCampus?.wing_contact_email || "pcpsikar@gmail.com";
+  const wingWebsite = matchedCampus?.wing_website || "www.pcpsikar.com";
+  const ahName = matchedCampus?.academic_head_name || input.issuer?.name || "Academic Head";
+  const ahPhone = matchedCampus?.academic_head_phone || "";
   const dept = fac?.subject || "Academic";
   const defaultDesig =
     input.signatoryDesignation?.trim() ||
@@ -38,10 +45,15 @@ export function buildClientNoticeTokens(input: NoticeTokenContextInput): Record<
     "{{subject}}": fac?.subject || dept,
     "{{campus_code}}": campusCode,
     "{{campus_name}}": campusName,
+    "{{wing_address}}": wingAddress,
+    "{{wing_email}}": wingEmail,
+    "{{wing_website}}": wingWebsite,
+    "{{ah_name}}": ahName,
+    "{{ah_phone}}": ahPhone,
     "{{date}}": input.noticeDate,
     "{{notice_date_slash}}": `${dd}/${mm}/${yyyy}`,
     "{{notice_date_dot}}": `${dd}.${mm}.${yyyy}`,
-    "{{issuer_name}}": input.issuer?.name || "Academic Head",
+    "{{issuer_name}}": input.issuer?.name || ahName || "Academic Head",
     "{{issuer_designation}}": defaultDesig,
     "{{batch_name}}": input.batchName?.trim() || "Batch",
     "{{slot_window}}": input.slotWindow?.trim() || "09:00 AM - 11:00 AM",

@@ -37,6 +37,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 final class TeacherPortalController extends Controller
 {
@@ -90,9 +91,13 @@ final class TeacherPortalController extends Controller
         }
         $alerts = $alertsQuery->limit(15)->get();
 
-        $noticesCount = TeacherNotice::query()
+        $facultyNotices = TeacherNotice::query()
             ->where('faculty_id', $faculty->id)
-            ->count();
+            ->get(['id', 'notice_date', 'reply_due_date', 'acknowledged_at', 'reply_status']);
+        $noticesCount = $facultyNotices->count();
+        $openNoticesCount = $facultyNotices->filter(
+            static fn (TeacherNotice $n): bool => $n->timelineSummary($todayIst)['is_reply_window_open']
+        )->count();
 
         $isOwnerTeacher = $user->isTeacher() && $user->faculty?->id === $faculty->id;
 
@@ -120,6 +125,7 @@ final class TeacherPortalController extends Controller
                     'summary' => null,
                     'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                     'notices_count' => $noticesCount,
+                    'open_notices_count' => $openNoticesCount,
                     'tasks' => [],
                     'alerts' => $alerts,
                 ],
@@ -232,6 +238,7 @@ final class TeacherPortalController extends Controller
                 'summary' => $summary,
                 'penalty_summary' => $this->penaltyService->summaryForFaculty($faculty->id, substr($date, 0, 7)),
                 'notices_count' => $noticesCount,
+                'open_notices_count' => $openNoticesCount,
                 'tasks' => $tasks->map(function (FacultyDprTask $t) use ($date, $isOwnerTeacher, $window, $faculty, $leaveMap): array {
                     $nowIst = now('Asia/Kolkata');
                     $taskEndAt = Carbon::createFromFormat(
@@ -640,8 +647,17 @@ final class TeacherPortalController extends Controller
             ], 404);
         }
 
+        $todayIst = now('Asia/Kolkata')->toDateString();
+
         $notices = TeacherNotice::query()
-            ->with(['issuer', 'objection'])
+            ->with([
+                'campus.academicHeadUser',
+                'faculty.homeCampus.academicHeadUser',
+                'issuer',
+                'ahReviewer',
+                'objection',
+                'template:id,name,slug',
+            ])
             ->where('faculty_id', $faculty->id)
             ->orderByDesc('id')
             ->limit(50)
@@ -649,55 +665,185 @@ final class TeacherPortalController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $notices->map(fn (TeacherNotice $n): array => [
-                'id' => $n->id,
-                'faculty_id' => $n->faculty_id,
-                'template_id' => $n->template_id,
-                'notice_date' => $n->notice_date->toDateString(),
-                'week_start_date' => $n->week_start_date->toDateString(),
-                'reference_no' => $n->reference_no,
-                'category' => $n->category,
-                'custom_type_label' => $n->custom_type_label,
-                'severity' => $n->severity,
-                'title' => $n->title,
-                'salutation' => $n->salutation,
-                'message' => $n->message,
-                'body_html' => $n->effectiveBodyHtml(),
-                'structured_table_json' => $n->structured_table_json,
-                'action_required' => $n->action_required,
-                'reply_due_date' => $n->reply_due_date?->toDateString(),
-                'cc_line' => $n->cc_line,
-                'signatory_line' => $n->signatory_line,
-                'signatory_designation' => $n->signatory_designation,
-                'contact_line' => $n->contact_line,
-                'email_status' => $n->email_status,
-                'push_status' => $n->push_status,
-                'include_daily_report_pdf' => (bool) $n->include_daily_report_pdf,
-                'acknowledged_at' => $n->acknowledged_at?->toIso8601String(),
-                'issuer_name' => $n->issuer?->name ?? 'Admin Incharge',
-                'related_objection_id' => $n->related_objection_id,
-                'created_at' => $n->created_at?->toIso8601String(),
-            ])->values()->all(),
+            'data' => $notices->map(fn (TeacherNotice $n): array => $n->serializeForApi($todayIst))->values()->all(),
         ]);
     }
 
     public function acknowledgeNotice(Request $request, TeacherNotice $notice): JsonResponse
     {
         $user = $request->user()->loadMissing(['faculty']);
-        if (! $user->isTeacher() || $user->faculty === null || $notice->faculty_id !== $user->faculty->id) {
+        if (! $user->isTeacher() || $user->faculty === null || (int) $notice->faculty_id !== (int) $user->faculty->id) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: only the target teacher can acknowledge this notice.',
             ], 403);
         }
 
+        $updates = [];
         if ($notice->acknowledged_at === null) {
-            $notice->update(['acknowledged_at' => now()]);
+            $updates['acknowledged_at'] = now();
+        }
+        if (($notice->reply_status ?? 'NONE') === 'NONE') {
+            $updates['reply_status'] = 'ACKNOWLEDGED';
+            $updates['teacher_replied_at'] = $notice->teacher_replied_at ?? now();
+        }
+        if ($updates !== []) {
+            $notice->update($updates);
+        }
+
+        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Notice acknowledged and confirmed.',
+            'data' => $fresh?->serializeForApi(now('Asia/Kolkata')->toDateString()),
+        ]);
+    }
+
+    public function replyNotice(Request $request, TeacherNotice $notice): JsonResponse
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        if (! $user->isTeacher() || $user->faculty === null || (int) $notice->faculty_id !== (int) $user->faculty->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only the target teacher can reply or raise an objection on this notice.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'action' => ['required', 'in:OBJECTION,ACKNOWLEDGE'],
+            'reply_text' => [
+                Rule::requiredIf(fn (): bool => $request->input('action') === 'OBJECTION'),
+                'nullable',
+                'string',
+                'max:2000',
+            ],
+        ]);
+
+        $action = (string) $data['action'];
+        $replyText = trim((string) ($data['reply_text'] ?? ''));
+
+        if ($action === 'OBJECTION' && mb_strlen($replyText) < 5) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Please explain your objection clearly (minimum 5 characters).',
+            ], 422);
+        }
+
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $conflictMessage = null;
+        $deadlineMessage = null;
+
+        DB::transaction(function () use ($notice, $user, $action, $replyText, $todayIst, &$conflictMessage, &$deadlineMessage): void {
+            $locked = TeacherNotice::query()->whereKey($notice->id)->lockForUpdate()->first();
+            if ($locked === null) {
+                $conflictMessage = 'Notice not found.';
+
+                return;
+            }
+
+            $currentStatus = strtoupper((string) ($locked->reply_status ?: 'NONE'));
+            if ($currentStatus === 'NONE' && $locked->acknowledged_at !== null) {
+                $currentStatus = 'ACKNOWLEDGED';
+            }
+
+            if ($currentStatus !== 'NONE') {
+                $conflictMessage = 'A response or objection has already been recorded for this notice.';
+
+                return;
+            }
+
+            $timeline = $locked->timelineSummary($todayIst);
+            if ($action === 'OBJECTION' && $timeline['is_deadline_expired']) {
+                $deadlineMessage = "Reply timeline ended on {$timeline['effective_reply_deadline_slash']}. Since no objection was submitted within the timeline, this notice stands confirmed.";
+
+                return;
+            }
+
+            $oldValues = ['reply_status' => $locked->reply_status];
+            if ($action === 'OBJECTION') {
+                $locked->update([
+                    'reply_status' => 'OBJECTION_PENDING',
+                    'teacher_reply_text' => $replyText,
+                    'teacher_replied_at' => now(),
+                ]);
+                AuditTrail::query()->create([
+                    'actor_user_id' => $user->id,
+                    'entity_type' => 'TeacherNotice',
+                    'entity_id' => $locked->id,
+                    'action' => 'TEACHER_NOTICE_OBJECTION_SUBMITTED',
+                    'old_values' => $oldValues,
+                    'new_values' => ['reply_status' => 'OBJECTION_PENDING', 'teacher_reply_text' => $replyText],
+                    'reason' => $replyText,
+                ]);
+            } else {
+                $locked->update([
+                    'acknowledged_at' => $locked->acknowledged_at ?? now(),
+                    'reply_status' => 'ACKNOWLEDGED',
+                    'teacher_reply_text' => $replyText !== '' ? $replyText : null,
+                    'teacher_replied_at' => now(),
+                ]);
+                AuditTrail::query()->create([
+                    'actor_user_id' => $user->id,
+                    'entity_type' => 'TeacherNotice',
+                    'entity_id' => $locked->id,
+                    'action' => 'TEACHER_NOTICE_ACKNOWLEDGED',
+                    'old_values' => $oldValues,
+                    'new_values' => ['reply_status' => 'ACKNOWLEDGED'],
+                    'reason' => $replyText !== '' ? $replyText : 'Teacher accepted & acknowledged notice',
+                ]);
+            }
+        });
+
+        if ($conflictMessage !== null) {
+            return response()->json(['success' => false, 'message' => $conflictMessage], 409);
+        }
+        if ($deadlineMessage !== null) {
+            return response()->json(['success' => false, 'message' => $deadlineMessage], 422);
+        }
+
+        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug']);
+
+        if ($action === 'OBJECTION' && $fresh !== null) {
+            $wingId = $fresh->campus_id ?? $fresh->faculty?->home_campus_id;
+            $ahRecipients = User::query()
+                ->with('pushSubscriptions')
+                ->where('is_active', true)
+                ->where('role', UserRole::ADMIN_HEAD->value)
+                ->when($wingId !== null, fn ($q) => $q->where(fn ($sq) => $sq->where('campus_id', $wingId)->orWhereNull('campus_id')))
+                ->get();
+
+            if ($fresh->issuer !== null && $fresh->issuer->is_active && ! $ahRecipients->contains('id', $fresh->issuer->id)) {
+                $fresh->issuer->loadMissing('pushSubscriptions');
+                $ahRecipients->push($fresh->issuer);
+            }
+
+            $notifySvc = app(DualNotificationService::class);
+            foreach ($ahRecipients as $recipientUser) {
+                $notifySvc->notifyChange(
+                    faculty: $user->faculty,
+                    targetUser: $recipientUser,
+                    scheduleDate: $fresh->notice_date?->toDateString() ?? $todayIst,
+                    eventType: 'TEACHER_NOTICE_OBJECTION',
+                    eventLabel: 'Notice Objection Raised',
+                    title: "{$user->faculty->faculty_code} objected on Notice: {$fresh->title}",
+                    reason: $replyText,
+                    changes: [
+                        ['field' => 'Notice Ref', 'old' => 'ISSUED', 'new' => $fresh->reference_no ?: "#{$fresh->id}"],
+                        ['field' => 'Objection Status', 'old' => 'OPEN', 'new' => 'PENDING AH APPROVAL'],
+                    ],
+                    actor: $user,
+                    targetUrl: '/notices',
+                );
+            }
         }
 
         return response()->json([
             'success' => true,
-            'data' => ['id' => $notice->id, 'acknowledged_at' => $notice->acknowledged_at?->toIso8601String()],
+            'message' => $action === 'OBJECTION'
+                ? 'Your objection has been submitted to the Academic Head for review.'
+                : 'Notice acknowledged and confirmed.',
+            'data' => $fresh?->serializeForApi($todayIst),
         ]);
     }
 

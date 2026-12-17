@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Support\NoticeHtmlSanitizer;
+use Carbon\Carbon;
 
 final class TeacherNoticeDispatchService
 {
@@ -53,6 +55,9 @@ final class TeacherNoticeDispatchService
         bool $sendPush = true,
         bool $includeDailyReportPdf = false,
         array $contextOverrides = [],
+        ?int $campusId = null,
+        ?string $ahContactName = null,
+        ?string $ahContactPhone = null,
     ): TeacherNotice {
         $faculty->loadMissing(['user.pushSubscriptions', 'homeCampus']);
         $window = $this->windowService->windowForDate($noticeDate);
@@ -81,13 +86,17 @@ final class TeacherNoticeDispatchService
             contactLine: $contactLine,
             includeDailyReportPdf: $includeDailyReportPdf || $category === 'RESOLUTION_UPDATE',
             contextOverrides: $contextOverrides,
+            campusId: $campusId,
+            ahContactName: $ahContactName,
+            ahContactPhone: $ahContactPhone,
         );
 
         $hydrated->email_status = $sendEmail ? 'PENDING' : 'SKIPPED';
         $hydrated->push_status = $sendPush ? 'QUEUED' : 'SKIPPED';
+        $hydrated->reply_status = 'NONE';
         $hydrated->save();
 
-        $notice = $hydrated->fresh(['issuer', 'faculty.homeCampus']);
+        $notice = $hydrated->fresh(['campus.academicHeadUser', 'issuer', 'ahReviewer', 'faculty.homeCampus', 'template']);
 
         $safeRef = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($notice->reference_no ?? $notice->id)) ?: (string) $notice->id;
         $noticePdfFilename = "PCP_Notice_{$faculty->faculty_code}_{$safeRef}.pdf";
@@ -144,7 +153,7 @@ final class TeacherNoticeDispatchService
             'push_status' => $pushStatus,
         ]);
 
-        return $notice->fresh(['issuer', 'faculty.homeCampus', 'template']);
+        return $notice->fresh(['campus.academicHeadUser', 'issuer', 'ahReviewer', 'faculty.homeCampus', 'template']);
     }
 
     /**
@@ -178,11 +187,21 @@ final class TeacherNoticeDispatchService
         ?string $contactLine = null,
         bool $includeDailyReportPdf = false,
         array $contextOverrides = [],
+        ?int $campusId = null,
+        ?string $ahContactName = null,
+        ?string $ahContactPhone = null,
     ): TeacherNotice {
+        $resolvedCampus = $campusId !== null
+            ? Campus::query()->with('academicHeadUser')->find($campusId)
+            : ($issuer->wingRestrictedCampusId() !== null
+                ? Campus::query()->with('academicHeadUser')->find($issuer->wingRestrictedCampusId())
+                : ($faculty->homeCampus ?? $issuer->campus));
+        $wingProfile = $resolvedCampus?->effectiveNoticeProfile();
+
         $tokens = $this->templateService->buildTokenContext($faculty, $issuer, $noticeDate, [
             ...$contextOverrides,
             'signatory_designation' => $signatoryDesignation,
-        ]);
+        ], $resolvedCampus);
 
         $resolvedTitle = mb_substr(trim($this->templateService->resolveTextTokens($title, $tokens, false)), 0, 200);
         $resolvedSalutation = $salutation !== null && trim($salutation) !== ''
@@ -214,13 +233,29 @@ final class TeacherNoticeDispatchService
             : null;
         $resolvedSignatory = $signatoryLine !== null && trim($signatoryLine) !== ''
             ? mb_substr(trim($this->templateService->resolveTextTokens($signatoryLine, $tokens, false)), 0, 160)
-            : $issuer->name;
+            : ($wingProfile['academic_head_name'] ?? $issuer->name);
         $resolvedDesignation = $signatoryDesignation !== null && trim($signatoryDesignation) !== ''
             ? mb_substr(trim($this->templateService->resolveTextTokens($signatoryDesignation, $tokens, false)), 0, 160)
             : ($tokens['{{issuer_designation}}'] ?? 'Academic Head');
+        $defaultWingContact = ($wingProfile['wing_website'] ?? 'www.pcpsikar.com')
+            .' · '.($wingProfile['wing_contact_email'] ?? 'pcpsikar@gmail.com');
         $resolvedContact = $contactLine !== null && trim($contactLine) !== ''
             ? mb_substr(trim($this->templateService->resolveTextTokens($contactLine, $tokens, false)), 0, 220)
-            : 'www.pcpsikar.com · pcpsikar@gmail.com';
+            : $defaultWingContact;
+        $resolvedAhName = $ahContactName !== null && trim($ahContactName) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($ahContactName, $tokens, false)), 0, 120)
+            : ($wingProfile['academic_head_name'] ?? $issuer->name);
+        $resolvedAhPhone = $ahContactPhone !== null && trim($ahContactPhone) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($ahContactPhone, $tokens, false)), 0, 32)
+            : ($wingProfile['academic_head_phone'] ?? null);
+        $resolvedReplyDue = $replyDueDate !== null && trim($replyDueDate) !== ''
+            ? trim($replyDueDate)
+            : ($category !== 'RESOLUTION_UPDATE'
+                ? (Carbon::canBeCreatedFromFormat($noticeDate, 'Y-m-d')
+                    ? Carbon::createFromFormat('Y-m-d', $noticeDate, 'Asia/Kolkata')->addDays(2)->toDateString()
+                    : now('Asia/Kolkata')->addDays(2)->toDateString())
+                : null);
+
         $templatePrefix = 'No./AHO/';
         if ($templateId !== null) {
             $tpl = \App\Models\NoticeTemplate::query()->find($templateId);
@@ -234,6 +269,7 @@ final class TeacherNoticeDispatchService
 
         $notice = new TeacherNotice([
             'faculty_id' => $faculty->id,
+            'campus_id' => $resolvedCampus?->id,
             'issued_by_user_id' => $issuer->id,
             'related_objection_id' => $relatedObjectionId,
             'template_id' => $templateId,
@@ -251,15 +287,21 @@ final class TeacherNoticeDispatchService
             'body_html' => $resolvedBodyHtml,
             'structured_table_json' => $resolvedTable,
             'action_required' => $resolvedAction,
-            'reply_due_date' => $replyDueDate ?: null,
+            'reply_due_date' => $resolvedReplyDue,
             'cc_line' => $resolvedCc,
             'signatory_line' => $resolvedSignatory,
             'signatory_designation' => $resolvedDesignation,
             'contact_line' => $resolvedContact,
+            'ah_contact_name' => $resolvedAhName ?: null,
+            'ah_contact_phone' => $resolvedAhPhone ?: null,
             'include_daily_report_pdf' => $includeDailyReportPdf,
+            'reply_status' => 'NONE',
         ]);
         $notice->setRelation('faculty', $faculty);
         $notice->setRelation('issuer', $issuer);
+        if ($resolvedCampus !== null) {
+            $notice->setRelation('campus', $resolvedCampus);
+        }
 
         return $notice;
     }

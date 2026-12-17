@@ -176,11 +176,14 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('perm:resolutions_approval')->group(function (): void {
             Route::get('/admin/resolutions', [ResolutionAndNoticeController::class, 'indexResolutions']);
             Route::post('/admin/resolutions/{objection}/resolve', [ResolutionAndNoticeController::class, 'resolve']);
+            Route::post('/admin/notices/{notice}/review-reply', [ResolutionAndNoticeController::class, 'reviewNoticeReply']);
         });
+
+        Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices'])
+            ->middleware('perm:notices_dispatch,resolutions_approval');
 
         // Admin Formal Notices, Reusable Templates & Complaints Dispatch Center
         Route::middleware('perm:notices_dispatch')->group(function (): void {
-            Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices']);
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
             Route::post('/admin/notices/preview-pdf', [ResolutionAndNoticeController::class, 'previewFormalNoticePdf']);
             Route::get('/admin/notice-templates', [ResolutionAndNoticeController::class, 'indexTemplates']);
@@ -255,6 +258,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/resolutions', [TeacherPortalController::class, 'submitResolution'])
                 ->middleware(['role:TEACHER', 'perm:resolutions_self']);
             Route::post('/notices/{notice}/acknowledge', [TeacherPortalController::class, 'acknowledgeNotice'])
+                ->middleware(['role:TEACHER', 'perm:notices_self']);
+            Route::post('/notices/{notice}/reply', [TeacherPortalController::class, 'replyNotice'])
                 ->middleware(['role:TEACHER', 'perm:notices_self']);
         });
 

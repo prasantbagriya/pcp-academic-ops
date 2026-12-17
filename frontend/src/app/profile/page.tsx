@@ -7,6 +7,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { SideDrawer } from "@/components/SideDrawer";
+import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import { apiRequest, updateStoredUser } from "@/lib/api";
 import { openProfileSupportEnquiry } from "@/support-desk/bugBus";
 import { defaultRouteForUser, userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
@@ -243,6 +244,14 @@ export default function ProfileAndDirectoryPage() {
               <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
                 {profileErr ? "Could not load profile bio-data." : "Loading your profile bio-data..."}
               </div>
+            )}
+
+            {user.role === "TEACHER" && (
+              <TeacherNoticeInbox
+                heading="My Official Notices & Reply / Objection History"
+                subtitle="View formal notices sent by Academic Head, download PDF letters, acknowledge, or file an objection within the reply timeline."
+                facultyCodeFallback={user.faculty?.faculty_code || "FACULTY"}
+              />
             )}
 
             <div className="card-clean rounded-md p-3.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">

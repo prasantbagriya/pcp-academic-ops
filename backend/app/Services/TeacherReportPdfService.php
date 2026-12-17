@@ -346,9 +346,16 @@ final class TeacherReportPdfService
 
     public function renderFormalNoticePdfBinary(TeacherNotice $notice): string
     {
-        $notice->loadMissing(['faculty.homeCampus', 'issuer']);
+        $notice->loadMissing([
+            'campus.academicHeadUser',
+            'faculty.homeCampus.academicHeadUser',
+            'issuer',
+            'ahReviewer',
+        ]);
         $faculty = $notice->faculty;
-        $campus = $faculty?->homeCampus;
+        $campus = $notice->effectiveCampus();
+        $wingProfile = $campus?->effectiveNoticeProfile();
+        $timeline = $notice->timelineSummary();
         $policy = OperationalPolicy::current();
         $noticeDateStr = $notice->notice_date?->format('d/m/Y') ?? now('Asia/Kolkata')->format('d/m/Y');
 
@@ -356,6 +363,8 @@ final class TeacherReportPdfService
             'notice' => $notice,
             'faculty' => $faculty,
             'campus' => $campus,
+            'wingProfile' => $wingProfile,
+            'timeline' => $timeline,
             'showEmp' => (bool) $policy->show_emp_in_pdf,
             'logoDataUri' => $this->resolveInstitutionalLogoDataUri(),
             'bodyHtml' => $notice->effectiveBodyHtml(),

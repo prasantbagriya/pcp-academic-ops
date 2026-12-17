@@ -4,16 +4,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   BookmarkCheck,
+  CheckCircle2,
+  Clock,
   Download,
   FilePenLine,
   FileText,
+  MessageSquareWarning,
+  Phone,
   Plus,
+  ShieldAlert,
   Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { stripHtmlToText } from "@/components/NoticeRichEditor";
 import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
+import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import {
   apiRequest,
   downloadFormalNoticePdf,
@@ -31,16 +37,21 @@ import type {
 
 export default function NoticesPage() {
   const { user, loading } = useAuthGuard({
-    permissions: ["notices_self", "notices_dispatch"],
+    permissions: ["notices_self", "notices_dispatch", "resolutions_approval"],
   });
 
   const canDispatch = userHasPermission(user, "notices_dispatch");
+  const canReviewObjections = Boolean(
+    user?.is_super_admin || user?.role === "ADMIN_HEAD" || userHasPermission(user, "resolutions_approval")
+  );
+  const canAdminView = canDispatch || canReviewObjections;
   const isTeacher = user?.role === "TEACHER";
   const todayIst = getTodayIstYmd();
 
   const [date, setDate] = useState(() => getTodayIstYmd());
-  const [activeTab, setActiveTab] = useState<"notices" | "templates">("notices");
+  const [activeTab, setActiveTab] = useState<"notices" | "objections" | "templates">("notices");
   const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
+  const [pendingObjectionsCount, setPendingObjectionsCount] = useState(0);
   const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [busy, setBusy] = useState(true);
@@ -51,22 +62,45 @@ export default function NoticesPage() {
   const [importingDocx, setImportingDocx] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTemplateId, setStudioTemplateId] = useState<number | null>(null);
-  const [ackBusyId, setAckBusyId] = useState<number | null>(null);
   const [archiveBusyId, setArchiveBusyId] = useState<number | null>(null);
+
+  // AH Objection Review inline state
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const [reviewBusyId, setReviewBusyId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!user) return;
     setBusy(true);
     try {
-      if (canDispatch) {
+      if (canAdminView) {
+        const requests: [
+          Promise<{ success: boolean; pending_objections_count?: number; data: TeacherNoticeItem[] }>,
+          Promise<{ success: boolean; data: BootstrapData }> | null,
+          Promise<{ success: boolean; data: NoticeTemplateItem[] }> | null,
+        ] = [
+          apiRequest<{ success: boolean; pending_objections_count?: number; data: TeacherNoticeItem[] }>(
+            "/admin/notices"
+          ),
+          canDispatch ? apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap") : null,
+          canDispatch
+            ? apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates")
+            : null,
+        ];
         const [nRes, mRes, tRes] = await Promise.all([
-          apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>("/admin/notices"),
-          apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap"),
-          apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates"),
+          requests[0],
+          requests[1] || Promise.resolve(null),
+          requests[2] || Promise.resolve(null),
         ]);
-        setNotices(nRes.data || []);
-        setMeta(mRes.data);
-        setTemplates(tRes.data || []);
+        const loaded = nRes.data || [];
+        setNotices(loaded);
+        setPendingObjectionsCount(
+          typeof nRes.pending_objections_count === "number"
+            ? nRes.pending_objections_count
+            : loaded.filter((x) => x.reply_status === "OBJECTION_PENDING").length
+        );
+        if (mRes) setMeta(mRes.data);
+        if (tRes) setTemplates(tRes.data || []);
       } else {
         const nRes = await apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>(
           "/teacher/notices"
@@ -81,7 +115,7 @@ export default function NoticesPage() {
     } finally {
       setBusy(false);
     }
-  }, [user, canDispatch]);
+  }, [user, canAdminView, canDispatch]);
 
   useEffect(() => {
     if (!user) return;
@@ -124,17 +158,42 @@ export default function NoticesPage() {
     }
   }
 
-  async function acknowledgeNotice(id: number) {
-    if (ackBusyId !== null) return;
-    setAckBusyId(id);
+  async function handleReviewNoticeReply(noticeId: number, decision: "APPROVE" | "REJECT") {
+    if (reviewBusyId !== null) return;
+    if (reviewNote.trim().length < 3) {
+      setBanner({
+        type: "err",
+        text: "Enter at least 3 characters of Academic Head review remarks.",
+      });
+      return;
+    }
+    setReviewBusyId(noticeId);
+    setBanner(null);
     try {
-      await apiRequest(`/teacher/notices/${id}/acknowledge`, { method: "POST" });
-      setBanner({ type: "ok", text: "Notice acknowledged cleanly." });
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/admin/notices/${noticeId}/review-reply`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            decision,
+            ah_review_note: reviewNote.trim(),
+          }),
+        }
+      );
+      setReviewingId(null);
+      setReviewNote("");
+      setBanner({
+        type: "ok",
+        text: res.message || "Notice objection decision saved cleanly.",
+      });
       await loadAll();
-    } catch {
-      setBanner({ type: "err", text: "Unable to acknowledge notice." });
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Unable to submit objection decision.",
+      });
     } finally {
-      setAckBusyId(null);
+      setReviewBusyId(null);
     }
   }
 
@@ -187,14 +246,19 @@ export default function NoticesPage() {
     return <LoadingState label="Loading Notices & PDFs..." />;
   }
 
+  const displayedNotices =
+    activeTab === "objections"
+      ? notices.filter((n) => n.reply_status === "OBJECTION_PENDING")
+      : notices;
+
   return (
     <AppShell
       user={user}
-      title={canDispatch ? "Formal Notices, Templates & PDF Center" : "My Notices & PDF Reports"}
+      title={canAdminView ? "Formal Notices, Templates & Objection Review" : "My Notices & PDF Reports"}
       subtitle={
-        canDispatch
-          ? "Edit official PCP formats, save custom templates, preview A4 PDF & dispatch via Email + Push"
-          : "View official notices, download letterhead PDFs, and acknowledge communications"
+        canAdminView
+          ? "Wing-scoped official notices, Academic Head objection review, custom templates & A4 PDFs"
+          : "View official notices, download letterhead PDFs, acknowledge, or submit an objection within the reply timeline"
       }
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
@@ -247,7 +311,7 @@ export default function NoticesPage() {
           </div>
         )}
 
-        {canDispatch && (
+        {canAdminView && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -263,35 +327,53 @@ export default function NoticesPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab("templates")}
+                onClick={() => setActiveTab("objections")}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
-                  activeTab === "templates"
+                  activeTab === "objections"
                     ? "bg-[#010440] text-white border-[#010440]"
-                    : "bg-white text-[#010440] border-slate-200"
+                    : pendingObjectionsCount > 0
+                      ? "bg-amber-50 text-amber-950 border-amber-300"
+                      : "bg-white text-[#010440] border-slate-200"
                 }`}
               >
-                <BookmarkCheck className="w-3.5 h-3.5" />
-                Saved Formats &amp; Templates ({templates.length})
+                <MessageSquareWarning className="w-3.5 h-3.5" />
+                Pending Objections ({pendingObjectionsCount})
               </button>
+              {canDispatch && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("templates")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                    activeTab === "templates"
+                      ? "bg-[#010440] text-white border-[#010440]"
+                      : "bg-white text-[#010440] border-slate-200"
+                  }`}
+                >
+                  <BookmarkCheck className="w-3.5 h-3.5" />
+                  Saved Formats &amp; Templates ({templates.length})
+                </button>
+              )}
             </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                ref={docxInputRef}
-                type="file"
-                accept=".docx"
-                onChange={(e) => void handleImportDocxTemplate(e)}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={importingDocx}
-                onClick={() => docxInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                {importingDocx ? "Importing .docx..." : "Import .docx as Saved Template"}
-              </button>
-            </div>
+            {canDispatch && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={docxInputRef}
+                  type="file"
+                  accept=".docx"
+                  onChange={(e) => void handleImportDocxTemplate(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={importingDocx}
+                  onClick={() => docxInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {importingDocx ? "Importing .docx..." : "Import .docx as Saved Template"}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -418,147 +500,280 @@ export default function NoticesPage() {
               </div>
             ))}
           </div>
+        ) : !canAdminView ? (
+          <TeacherNoticeInbox
+            externalNotices={notices}
+            loading={busy}
+            facultyCodeFallback={user.faculty?.faculty_code || "FACULTY"}
+            onChanged={loadAll}
+          />
         ) : busy && notices.length === 0 ? (
           <LoadingState label="Loading notices..." compact />
-        ) : notices.length === 0 ? (
+        ) : displayedNotices.length === 0 ? (
           <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
-            No official notices or complaints recorded yet.
+            {activeTab === "objections"
+              ? "No teacher notice objections are currently pending Academic Head review."
+              : "No official notices or complaints recorded yet."}
           </div>
         ) : (
           <div className="space-y-3">
-            {notices.map((n) => (
-              <div key={n.id} className="card-clean rounded-md p-4 bg-white space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {n.faculty?.faculty_code && (
-                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] bg-[#010440] text-white">
-                        {n.faculty.faculty_code}
+            {displayedNotices.map((n) => {
+              const wingCode = n.campus?.code || n.faculty?.home_campus?.code || "PCP";
+              const isReviewOpen = reviewingId === n.id;
+
+              return (
+                <div key={n.id} className="card-clean rounded-md p-4 bg-white space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF]">
+                        {wingCode}
                       </span>
-                    )}
-                    {n.reference_no && (
-                      <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#010440]">
-                        {n.reference_no}
+                      {n.faculty?.faculty_code && (
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-[4px] bg-[#010440] text-white">
+                          {n.faculty.faculty_code}
+                        </span>
+                      )}
+                      {n.reference_no && (
+                        <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#010440]">
+                          {n.reference_no}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                          n.severity === "URGENT" || n.category === "COMPLAINT"
+                            ? "bg-rose-50 border-rose-200 text-rose-800"
+                            : n.severity === "WARNING"
+                              ? "bg-amber-50 border-amber-200 text-amber-900"
+                              : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                        }`}
+                      >
+                        {n.custom_type_label || n.category} · {n.severity}
                       </span>
-                    )}
-                    <span
-                      className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
-                        n.severity === "URGENT" || n.category === "COMPLAINT"
-                          ? "bg-rose-50 border-rose-200 text-rose-800"
-                          : n.severity === "WARNING"
-                            ? "bg-amber-50 border-amber-200 text-amber-900"
-                            : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                      }`}
-                    >
-                      {n.custom_type_label || n.category} · {n.severity}
-                    </span>
-                    <span className="font-mono text-xs text-slate-500">{n.notice_date}</span>
+                      <span className="font-mono text-xs text-slate-500">{n.notice_date}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                      <span
+                        className={`px-2 py-0.5 rounded-[4px] border font-sans font-bold ${
+                          n.reply_status === "OBJECTION_PENDING"
+                            ? "bg-amber-50 border-amber-300 text-amber-950"
+                            : n.reply_status === "OBJECTION_APPROVED"
+                              ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
+                              : n.reply_status === "OBJECTION_REJECTED"
+                                ? "bg-rose-50 border-rose-300 text-rose-900"
+                                : "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#010440]"
+                        }`}
+                      >
+                        {n.final_validity_label || "Issued"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-slate-600">
+                        Email: {n.email_status}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-slate-600">
+                        Push: {n.push_status}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono">
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-slate-600">
-                      Email: {n.email_status}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-slate-600">
-                      Push: {n.push_status}
-                    </span>
-                  </div>
-                </div>
+                  <div className="text-sm font-bold text-[#010440]">{n.title}</div>
+                  {n.salutation && (
+                    <div className="text-xs font-semibold text-[#010440]">{n.salutation}</div>
+                  )}
 
-                <div className="text-sm font-bold text-[#010440]">{n.title}</div>
-                {n.salutation && (
-                  <div className="text-xs font-semibold text-[#010440]">{n.salutation}</div>
-                )}
+                  <SafeNoticeHtml html={n.body_html} fallbackText={n.message} />
 
-                <SafeNoticeHtml html={n.body_html} fallbackText={n.message} />
-
-                {n.structured_table_json &&
-                  n.structured_table_json.columns?.length > 0 &&
-                  n.structured_table_json.rows?.length > 0 && (
-                    <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
-                      <table className="w-full text-[11px] text-left border-collapse">
-                        <thead>
-                          <tr className="bg-[#010440] text-white">
-                            {n.structured_table_json.columns.map((col, idx) => (
-                              <th key={idx} className="px-2.5 py-1.5 border border-[#010440]">
-                                {col}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {n.structured_table_json.rows.map((row, ri) => (
-                            <tr key={ri} className="border-t border-slate-200">
-                              {row.map((cell, ci) => (
-                                <td key={ci} className="px-2.5 py-1.5 border-r border-slate-200 last:border-r-0">
-                                  {cell}
-                                </td>
+                  {n.structured_table_json &&
+                    n.structured_table_json.columns?.length > 0 &&
+                    n.structured_table_json.rows?.length > 0 && (
+                      <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                        <table className="w-full text-[11px] text-left border-collapse">
+                          <thead>
+                            <tr className="bg-[#010440] text-white">
+                              {n.structured_table_json.columns.map((col, idx) => (
+                                <th key={idx} className="px-2.5 py-1.5 border border-[#010440]">
+                                  {col}
+                                </th>
                               ))}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {n.structured_table_json.rows.map((row, ri) => (
+                              <tr key={ri} className="border-t border-slate-200">
+                                {row.map((cell, ci) => (
+                                  <td
+                                    key={ci}
+                                    className="px-2.5 py-1.5 border-r border-slate-200 last:border-r-0"
+                                  >
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                  {(n.action_required || n.effective_reply_deadline_slash) && (
+                    <div className="px-3 py-2 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-0.5">
+                      {n.action_required && (
+                        <div>
+                          <strong>Action Required:</strong> {n.action_required}
+                        </div>
+                      )}
+                      {n.effective_reply_deadline_slash && (
+                        <div className="flex items-center gap-1.5">
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>
+                            <strong>Reply Timeline:</strong> Due {n.effective_reply_deadline_slash} (auto-confirms if no objection arrives).
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
 
-                {(n.action_required || n.reply_due_date) && (
-                  <div className="px-3 py-2 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
-                    <strong>Action Required:</strong> {n.action_required || "Review & acknowledge."}
-                    {n.reply_due_date ? ` · Due: ${n.reply_due_date}` : ""}
-                  </div>
-                )}
+                  {n.teacher_reply_text && (
+                    <div className="px-3 py-2 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[11px] text-[#010440]">
+                      <div className="font-bold flex items-center gap-1.5">
+                        <MessageSquareWarning className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        <span>
+                          Teacher Objection / Reply ({n.faculty?.faculty_code || "TEACHER"} ·{" "}
+                          {n.faculty?.name || "Faculty"})
+                        </span>
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap">{n.teacher_reply_text}</p>
+                    </div>
+                  )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50 text-[11px] text-slate-500">
-                  <span>
-                    Signatory: {n.signatory_line || n.issuer?.name || n.issuer_name || "Academic Head"}
-                    {n.faculty?.name ? ` · Recipient: ${n.faculty.name}` : ""}
-                    {n.cc_line ? ` · CC: ${n.cc_line}` : ""}
-                  </span>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleNoticeLetterPdf(n)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-semibold btn-tactile"
+                  {n.ah_review_note && (
+                    <div
+                      className={`px-3 py-2 rounded-[4px] border text-[11px] ${
+                        n.reply_status === "OBJECTION_APPROVED"
+                          ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                          : "bg-rose-50 border-rose-200 text-rose-900"
+                      }`}
                     >
-                      <FileText className="w-3 h-3" />
-                      Notice PDF
-                    </button>
+                      <div className="font-bold flex items-center gap-1.5">
+                        {n.reply_status === "OBJECTION_APPROVED" ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#5D6B12]" />
+                        ) : (
+                          <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
+                        )}
+                        <span>
+                          Academic Head Decision ({n.ah_reviewer_name || "Academic Head"}):{" "}
+                          {n.reply_status === "OBJECTION_APPROVED"
+                            ? "OBJECTION APPROVED — NOTICE WAIVED"
+                            : "OBJECTION REJECTED — NOTICE CONFIRMED"}
+                        </span>
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap">{n.ah_review_note}</p>
+                    </div>
+                  )}
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handlePdfDownload(
-                          n.notice_date,
-                          n.faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
-                          canDispatch ? n.faculty_id : undefined
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
-                    >
-                      <Download className="w-3 h-3" />
-                      DPR Report PDF
-                    </button>
-
-                    {isTeacher &&
-                      user.faculty?.id === n.faculty_id &&
-                      (!n.acknowledged_at ? (
+                  {canReviewObjections && n.reply_status === "OBJECTION_PENDING" && isReviewOpen && (
+                    <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-[#3B4FBF]/40 space-y-2">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-bold text-[#010440]">
+                          Academic Head Review Remarks ({wingCode} Wing) *
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={reviewNote}
+                          onChange={(e) => setReviewNote(e.target.value)}
+                          placeholder="State whether teacher explanation is accepted (notice waived) or rejected (notice stands confirmed)..."
+                          className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs text-[#010440]"
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                         <button
                           type="button"
-                          disabled={ackBusyId === n.id}
-                          onClick={() => void acknowledgeNotice(n.id)}
-                          className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 font-semibold btn-tactile disabled:opacity-60"
+                          onClick={() => {
+                            setReviewingId(null);
+                            setReviewNote("");
+                          }}
+                          className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
                         >
-                          {ackBusyId === n.id ? "Saving..." : "Acknowledge"}
+                          Cancel
                         </button>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#010440] font-semibold">
-                          Acknowledged
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === n.id}
+                          onClick={() => void handleReviewNoticeReply(n.id, "REJECT")}
+                          className="px-3 py-1.5 rounded-[4px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                        >
+                          Reject Objection (Confirm Notice)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reviewBusyId === n.id}
+                          onClick={() => void handleReviewNoticeReply(n.id, "APPROVE")}
+                          className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                        >
+                          Approve Objection (Waive Notice)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50 text-[11px] text-slate-500">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>
+                        Signatory: {n.signatory_line || n.issuer?.name || n.issuer_name || "Academic Head"}
+                        {n.faculty?.name ? ` · Recipient: ${n.faculty.name}` : ""}
+                        {n.cc_line ? ` · CC: ${n.cc_line}` : ""}
+                      </span>
+                      {(n.ah_contact_name || n.ah_contact_phone) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] font-semibold">
+                          <Phone className="w-3 h-3 text-[#3B4FBF]" />
+                          AH ({wingCode}): {n.ah_contact_name || "Academic Head"}
+                          {n.ah_contact_phone ? ` · ${n.ah_contact_phone}` : ""}
                         </span>
-                      ))}
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canReviewObjections && n.reply_status === "OBJECTION_PENDING" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReviewingId(isReviewOpen ? null : n.id);
+                            setReviewNote("");
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-bold btn-tactile"
+                        >
+                          <MessageSquareWarning className="w-3 h-3" />
+                          {isReviewOpen ? "Close Review" : "Review Objection"}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => void handleNoticeLetterPdf(n)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-semibold btn-tactile"
+                      >
+                        <FileText className="w-3 h-3" />
+                        Notice PDF
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handlePdfDownload(
+                            n.notice_date,
+                            n.faculty?.faculty_code || user.faculty?.faculty_code || "REPORT",
+                            canAdminView ? n.faculty_id : undefined
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
+                      >
+                        <Download className="w-3 h-3" />
+                        DPR Report PDF
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
 use App\Models\Batch;
@@ -42,7 +43,15 @@ final class InfrastructureController extends Controller
         $roomCounts = Room::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
         $batchCounts = Batch::query()->selectRaw('campus_id, COUNT(*) as cnt')->groupBy('campus_id')->pluck('cnt', 'campus_id');
 
+        $wingManagers = User::query()
+            ->where('is_active', true)
+            ->whereIn('role', [UserRole::ADMIN_HEAD->value, UserRole::SCHEDULER->value])
+            ->whereNotNull('campus_id')
+            ->orderBy('id')
+            ->get(['id', 'name', 'phone', 'email', 'role', 'campus_id']);
+
         $campuses = Campus::query()
+            ->with('academicHeadUser:id,name,phone,email')
             ->when($wingCampusId !== null, fn ($q) => $q->where('id', $wingCampusId))
             ->orderByDesc('is_active')
             ->orderBy('sort_order')
@@ -58,22 +67,37 @@ final class InfrastructureController extends Controller
                     $search,
                 );
             })
-            ->map(fn (Campus $c): array => [
-                'id' => $c->id,
-                'code' => $c->code,
-                'name' => $c->name,
-                'short_name' => $c->short_name,
-                'is_active' => (bool) $c->is_active,
-                'sort_order' => (int) $c->sort_order,
-                'lunch_window_start' => $c->lunch_window_start,
-                'lunch_window_end' => $c->lunch_window_end,
-                'mid_break_max_minutes' => $c->mid_break_max_minutes,
-                'lunch_break_late_alert_minutes' => $c->lunch_break_late_alert_minutes,
-                'divisions_count' => (int) ($divisionCounts[$c->id] ?? 0),
-                'buildings_count' => (int) ($buildingCounts[$c->id] ?? 0),
-                'rooms_count' => (int) ($roomCounts[$c->id] ?? 0),
-                'batches_count' => (int) ($batchCounts[$c->id] ?? 0),
-            ])
+            ->map(function (Campus $c) use ($divisionCounts, $buildingCounts, $roomCounts, $batchCounts, $wingManagers): array {
+                $noticeProfile = $c->effectiveNoticeProfile($wingManagers);
+
+                return [
+                    'id' => $c->id,
+                    'code' => $c->code,
+                    'name' => $c->name,
+                    'short_name' => $c->short_name,
+                    'is_active' => (bool) $c->is_active,
+                    'sort_order' => (int) $c->sort_order,
+                    'academic_head_user_id' => $c->academic_head_user_id,
+                    'academic_head_name' => $c->academic_head_name,
+                    'academic_head_phone' => $c->academic_head_phone,
+                    'wing_address' => $c->wing_address,
+                    'wing_contact_email' => $c->wing_contact_email,
+                    'wing_website' => $c->wing_website,
+                    'effective_academic_head_name' => $noticeProfile['academic_head_name'],
+                    'effective_academic_head_phone' => $noticeProfile['academic_head_phone'],
+                    'effective_wing_address' => $noticeProfile['wing_address'],
+                    'effective_wing_contact_email' => $noticeProfile['wing_contact_email'],
+                    'effective_wing_website' => $noticeProfile['wing_website'],
+                    'lunch_window_start' => $c->lunch_window_start,
+                    'lunch_window_end' => $c->lunch_window_end,
+                    'mid_break_max_minutes' => $c->mid_break_max_minutes,
+                    'lunch_break_late_alert_minutes' => $c->lunch_break_late_alert_minutes,
+                    'divisions_count' => (int) ($divisionCounts[$c->id] ?? 0),
+                    'buildings_count' => (int) ($buildingCounts[$c->id] ?? 0),
+                    'rooms_count' => (int) ($roomCounts[$c->id] ?? 0),
+                    'batches_count' => (int) ($batchCounts[$c->id] ?? 0),
+                ];
+            })
             ->values()
             ->all();
 
@@ -105,6 +129,12 @@ final class InfrastructureController extends Controller
             'short_name' => ['nullable', 'string', 'max:32'],
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+            'academic_head_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'academic_head_name' => ['nullable', 'string', 'max:120'],
+            'academic_head_phone' => ['nullable', 'string', 'max:32'],
+            'wing_address' => ['nullable', 'string', 'max:220'],
+            'wing_contact_email' => ['nullable', 'string', 'max:120'],
+            'wing_website' => ['nullable', 'string', 'max:120'],
         ]);
 
         $shortName = trim((string) ($validated['short_name'] ?? ''));
@@ -119,6 +149,12 @@ final class InfrastructureController extends Controller
                 'short_name' => $shortName,
                 'is_active' => (bool) ($validated['is_active'] ?? true),
                 'sort_order' => (int) ($validated['sort_order'] ?? 20),
+                'academic_head_user_id' => $validated['academic_head_user_id'] ?? null,
+                'academic_head_name' => isset($validated['academic_head_name']) && trim((string) $validated['academic_head_name']) !== '' ? trim((string) $validated['academic_head_name']) : null,
+                'academic_head_phone' => isset($validated['academic_head_phone']) && trim((string) $validated['academic_head_phone']) !== '' ? trim((string) $validated['academic_head_phone']) : null,
+                'wing_address' => isset($validated['wing_address']) && trim((string) $validated['wing_address']) !== '' ? trim((string) $validated['wing_address']) : null,
+                'wing_contact_email' => isset($validated['wing_contact_email']) && trim((string) $validated['wing_contact_email']) !== '' ? trim((string) $validated['wing_contact_email']) : null,
+                'wing_website' => isset($validated['wing_website']) && trim((string) $validated['wing_website']) !== '' ? trim((string) $validated['wing_website']) : null,
             ]);
 
             $this->recordAudit($request->user()->id, 'Campus', $c->id, 'CREATE_CAMPUS', null, $c->toArray());
@@ -152,6 +188,12 @@ final class InfrastructureController extends Controller
             'short_name' => ['sometimes', 'nullable', 'string', 'max:32'],
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:999'],
+            'academic_head_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
+            'academic_head_name' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'academic_head_phone' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'wing_address' => ['sometimes', 'nullable', 'string', 'max:220'],
+            'wing_contact_email' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'wing_website' => ['sometimes', 'nullable', 'string', 'max:120'],
         ]);
 
         if ((bool) $campus->is_active && array_key_exists('is_active', $validated) && ! (bool) $validated['is_active']) {
@@ -167,12 +209,22 @@ final class InfrastructureController extends Controller
             ? (trim((string) ($validated['short_name'] ?? '')) ?: $nextCode)
             : $campus->short_name;
 
+        $nullableStr = static fn (string $k, ?string $fallback) => array_key_exists($k, $validated)
+            ? (trim((string) ($validated[$k] ?? '')) ?: null)
+            : $fallback;
+
         $campus->update([
             'code' => $nextCode,
             'name' => isset($validated['name']) ? trim($validated['name']) : $campus->name,
             'short_name' => $nextShort,
             'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $campus->is_active,
             'sort_order' => array_key_exists('sort_order', $validated) ? (int) ($validated['sort_order'] ?? $campus->sort_order) : $campus->sort_order,
+            'academic_head_user_id' => array_key_exists('academic_head_user_id', $validated) ? $validated['academic_head_user_id'] : $campus->academic_head_user_id,
+            'academic_head_name' => $nullableStr('academic_head_name', $campus->academic_head_name),
+            'academic_head_phone' => $nullableStr('academic_head_phone', $campus->academic_head_phone),
+            'wing_address' => $nullableStr('wing_address', $campus->wing_address),
+            'wing_contact_email' => $nullableStr('wing_contact_email', $campus->wing_contact_email),
+            'wing_website' => $nullableStr('wing_website', $campus->wing_website),
         ]);
 
         $this->recordAudit($request->user()->id, 'Campus', $campus->id, 'UPDATE_CAMPUS', $oldValues, $campus->fresh()->toArray());

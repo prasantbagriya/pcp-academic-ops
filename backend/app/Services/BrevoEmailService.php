@@ -250,11 +250,18 @@ final class BrevoEmailService
         }
 
         $frontendUrl = rtrim((string) config('app.url', 'https://scheduler.coachingsinsikar.com'), '/');
-        $portalUrl = $frontendUrl.'/notices';
+        $portalUrl = $frontendUrl.'/teacher';
+        $notice->loadMissing(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer']);
+        $campus = $notice->effectiveCampus();
+        $wingProfile = $campus?->effectiveNoticeProfile();
+        $timeline = $notice->timelineSummary();
 
         $html = view('emails.teacher_notice', [
             'faculty' => $faculty,
             'notice' => $notice,
+            'campus' => $campus,
+            'wingProfile' => $wingProfile,
+            'timeline' => $timeline,
             'portalUrl' => $portalUrl,
             'issuerName' => $issuerName,
         ])->render();

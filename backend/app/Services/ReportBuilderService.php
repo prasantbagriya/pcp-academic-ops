@@ -968,6 +968,10 @@ final class ReportBuilderService
         }
 
         foreach ($notices as $n) {
+            $timeline = $n->timelineSummary();
+            $statusOutcome = $n->ah_review_note
+                ? "AH Decision: {$n->ah_review_note}"
+                : ($n->teacher_reply_text ? "Teacher Reply: {$n->teacher_reply_text}" : "By {$n->issuer?->name} · Email: {$n->email_status} · Push: {$n->push_status}");
             $rows->push([
                 'record_key' => "not-{$n->id}",
                 'kind' => 'NOTICE',
@@ -977,8 +981,8 @@ final class ReportBuilderService
                 'category' => $n->category,
                 'severity' => $n->severity,
                 'title' => $n->title,
-                'status' => $n->acknowledged_at !== null ? 'ACKNOWLEDGED' : 'ISSUED',
-                'outcome_note' => "By {$n->issuer?->name} · Email: {$n->email_status} · Push: {$n->push_status}",
+                'status' => $timeline['final_validity_status'],
+                'outcome_note' => $statusOutcome,
             ]);
         }
 

@@ -244,14 +244,14 @@
                 </td>
                 <td>
                     <div class="brand-tag">
-                        Prince Eduhub · Sikar (Rajasthan)
+                        Prince Eduhub · {{ strtoupper($wingProfile['wing_code'] ?? ($campus?->code ?? 'PCP')) }} Wing
                     </div>
                     <div class="brand-title">PRINCE CAREER PIONEER (PCP)</div>
                     <div class="brand-dept">
-                        Office of Academic Operations &amp; Faculty Administration · {{ $campus?->name ?? 'All Campuses' }}
+                        Office of Academic Operations · {{ $wingProfile['wing_name'] ?? ($campus?->name ?? 'All Campuses') }} · {{ $wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)' }}
                     </div>
                     <div class="brand-sub">
-                        {{ $notice->contact_line ?: 'www.pcpsikar.com · pcpsikar@gmail.com' }}
+                        {{ $notice->contact_line ?: (($wingProfile['wing_website'] ?? 'www.pcpsikar.com') . ' · ' . ($wingProfile['wing_contact_email'] ?? 'pcpsikar@gmail.com')) }}
                     </div>
                 </td>
             </tr>
@@ -262,7 +262,7 @@
         <table class="doc-strip-table">
             <tr>
                 <td class="doc-strip-label">
-                    Official Faculty Notice / Memorandum
+                    Official Faculty Notice / Memorandum ({{ strtoupper($wingProfile['wing_code'] ?? ($campus?->code ?? 'PCP')) }})
                 </td>
                 <td style="text-align: right;">
                     <span class="badge {{ $notice->severity === 'URGENT' ? 'badge-urgent' : ($notice->severity === 'WARNING' ? 'badge-warning' : 'badge-info') }}">
@@ -292,7 +292,7 @@
         @endif
         <br />
         Educator, Department of {{ $faculty->department ?: ($faculty->subject ?: 'Academic') }}<br />
-        PCP, {{ $campus?->name ?? 'Sikar Campus' }}, Sikar, Rajasthan
+        PCP, {{ $wingProfile['wing_name'] ?? ($campus?->name ?? 'Academic Wing') }}, {{ $wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)' }}
     </div>
 
     <div class="subject-bar">
@@ -328,12 +328,23 @@
         </table>
     @endif
 
-    @if(!empty($notice->action_required) || $notice->reply_due_date !== null)
+    @php
+        $resolvedTimeline = $timeline ?? $notice->timelineSummary();
+        $pdfWingCode = $wingProfile['wing_code'] ?? ($campus?->code ?? 'PCP');
+        $pdfWingName = $wingProfile['wing_name'] ?? ($campus?->name ?? 'Academic Wing');
+        $pdfWingAddr = $wingProfile['wing_address'] ?? 'Prince Eduhub, Sikar (Rajasthan)';
+        $pdfAhName = $notice->ah_contact_name ?: ($wingProfile['academic_head_name'] ?? 'Academic Head');
+        $pdfAhPhone = $notice->ah_contact_phone ?: ($wingProfile['academic_head_phone'] ?? null);
+    @endphp
+
+    @if(!empty($notice->action_required) || !empty($resolvedTimeline['effective_reply_deadline_slash']))
         <div class="action-box">
-            <strong>Action Required:</strong> {{ $notice->action_required ?: 'Please review and submit response.' }}
-            @if($notice->reply_due_date !== null)
-                <br /><strong>Response Deadline:</strong> {{ $notice->reply_due_date->format('d/m/Y') }}
+            @if(!empty($notice->action_required))
+                <strong>Action Required:</strong> {{ $notice->action_required }}<br />
             @endif
+            <strong>Reply / Objection Timeline:</strong>
+            Submit acknowledgment or formal objection by <strong>{{ $resolvedTimeline['effective_reply_deadline_slash'] }}</strong>.
+            If no objection is filed within the timeline, this notice stands confirmed.
         </div>
     @endif
 
@@ -346,24 +357,34 @@
                     </div>
                 @endif
                 <div class="ack-box">
+                    <strong>Status:</strong> {{ $resolvedTimeline['final_validity_label'] }}
                     @if($notice->acknowledged_at !== null)
-                        <strong>Teacher Acknowledged:</strong> Yes ({{ $notice->acknowledged_at->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A') }} IST)
-                    @else
-                        <strong>Status:</strong> Issued digitally · Pending teacher acknowledgment in Portal
+                        <br /><strong>Acknowledged:</strong> {{ $notice->acknowledged_at->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A') }} IST
+                    @endif
+                    @if(!empty($notice->teacher_reply_text))
+                        <br /><strong>Teacher Objection / Reply:</strong> {{ $notice->teacher_reply_text }}
+                    @endif
+                    @if(!empty($notice->ah_review_note))
+                        <br /><strong>AH Review ({{ $notice->ahReviewer?->name ?? 'Academic Head' }}):</strong> {{ $notice->ah_review_note }}
                     @endif
                 </div>
             </td>
             <td style="width: 45%; text-align: right;">
                 <div style="margin-bottom: 4px;">Best regards,</div>
-                <strong style="font-size: 11px;">{{ $notice->signatory_line ?: ($notice->issuer?->name ?? 'Academic Head') }}</strong><br />
-                <span>{{ $notice->signatory_designation ?: ('Academic Head (' . ($campus?->code ?? 'PCP') . ') Campus') }}</span><br />
-                <span style="font-size: 8.5px; color: #475569;">PCP, {{ $campus?->name ?? 'Sikar Campus' }}, Sikar</span>
+                <strong style="font-size: 11px;">{{ $notice->signatory_line ?: $pdfAhName }}</strong><br />
+                <span>{{ $notice->signatory_designation ?: ('Academic Head (' . $pdfWingCode . ') Campus') }}</span><br />
+                <span style="font-size: 8.5px; color: #475569;">PCP, {{ $pdfWingName }} ({{ $pdfWingCode }})</span>
             </td>
         </tr>
     </table>
 
     <div class="bottom-strip">
-        PCP Academic Ops Official Record · Generated on {{ $generatedAtIst }} · {{ $notice->contact_line ?: 'www.pcpsikar.com' }}
+        <div style="font-weight: bold; color: #010440; font-size: 8.5px; margin-bottom: 3px;">
+            Academic Head ({{ $pdfWingCode }} Wing): {{ $pdfAhName }}@if(!empty($pdfAhPhone)) · Contact No: {{ $pdfAhPhone }}@endif
+        </div>
+        <div>
+            PCP Official Record ({{ $pdfWingName }}) · {{ $notice->contact_line ?: 'www.pcpsikar.com · pcpsikar@gmail.com' }} · Generated {{ $generatedAtIst }}
+        </div>
     </div>
 </body>
 </html>

@@ -369,18 +369,141 @@ final class ResolutionAndNoticeController extends Controller
     {
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         $facultyId = $request->query('faculty_id');
-        $query = TeacherNotice::query()
-            ->with(['faculty.homeCampus', 'issuer', 'template:id,name,slug'])
-            ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId))
+        $replyStatus = $request->query('reply_status');
+        $todayIst = now('Asia/Kolkata')->toDateString();
+
+        $baseQuery = TeacherNotice::query()
+            ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId));
+
+        $pendingObjectionsCount = (clone $baseQuery)
+            ->where('reply_status', 'OBJECTION_PENDING')
+            ->count();
+
+        $query = $baseQuery
+            ->with([
+                'campus.academicHeadUser',
+                'faculty.homeCampus.academicHeadUser',
+                'issuer',
+                'ahReviewer',
+                'template:id,name,slug',
+            ])
+            ->orderByRaw("CASE WHEN reply_status = 'OBJECTION_PENDING' THEN 0 ELSE 1 END")
             ->orderByDesc('id');
 
         if ($facultyId !== null && $facultyId !== '') {
             $query->where('faculty_id', (int) $facultyId);
         }
 
+        if (is_string($replyStatus) && $replyStatus !== '' && $replyStatus !== 'ALL') {
+            $query->where('reply_status', $replyStatus);
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $query->limit(100)->get(),
+            'pending_objections_count' => $pendingObjectionsCount,
+            'data' => $query->limit(100)->get()->map(fn (TeacherNotice $n): array => $n->serializeForApi($todayIst))->values()->all(),
+        ]);
+    }
+
+    public function reviewNoticeReply(Request $request, TeacherNotice $notice): JsonResponse
+    {
+        $admin = $request->user();
+        if (! $admin->isAdminHead() && ! $admin->hasPermission('resolutions_approval')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Academic Head or authorized approvers can review notice objections.',
+            ], 403);
+        }
+
+        $notice->loadMissing(['campus', 'faculty.homeCampus', 'issuer']);
+        $wingCampusId = $admin->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ! TeacherNotice::query()->whereKey($notice->id)->visibleInWing($wingCampusId)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Academic Head can review notice objections only within their assigned wing.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'decision' => ['required', 'in:APPROVE,REJECT'],
+            'ah_review_note' => ['required', 'string', 'min:3', 'max:1500'],
+        ]);
+
+        $isApprove = $data['decision'] === 'APPROVE';
+        $nextReplyStatus = $isApprove ? 'OBJECTION_APPROVED' : 'OBJECTION_REJECTED';
+        $note = trim((string) $data['ah_review_note']);
+        $alreadyReviewed = false;
+
+        DB::transaction(function () use ($notice, $admin, $isApprove, $nextReplyStatus, $note, &$alreadyReviewed): void {
+            $locked = TeacherNotice::query()->whereKey($notice->id)->lockForUpdate()->first();
+            if ($locked === null || $locked->reply_status !== 'OBJECTION_PENDING') {
+                $alreadyReviewed = true;
+
+                return;
+            }
+
+            $oldValues = [
+                'reply_status' => $locked->reply_status,
+                'ah_review_note' => $locked->ah_review_note,
+            ];
+
+            $locked->update([
+                'reply_status' => $nextReplyStatus,
+                'ah_reviewed_by_user_id' => $admin->id,
+                'ah_review_note' => $note,
+                'ah_reviewed_at' => now(),
+            ]);
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $admin->id,
+                'entity_type' => 'TeacherNotice',
+                'entity_id' => $locked->id,
+                'action' => $isApprove ? 'APPROVE_NOTICE_OBJECTION' : 'REJECT_NOTICE_OBJECTION',
+                'old_values' => $oldValues,
+                'new_values' => [
+                    'reply_status' => $nextReplyStatus,
+                    'ah_review_note' => $note,
+                ],
+                'reason' => $note,
+            ]);
+        });
+
+        if ($alreadyReviewed) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This notice objection has already been reviewed or no objection is pending.',
+            ], 409);
+        }
+
+        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.user.pushSubscriptions', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug']);
+        if ($fresh !== null && $fresh->faculty !== null) {
+            app(\App\Services\DualNotificationService::class)->notifyChange(
+                faculty: $fresh->faculty,
+                targetUser: $fresh->faculty->user,
+                scheduleDate: $fresh->notice_date?->toDateString() ?? now('Asia/Kolkata')->toDateString(),
+                eventType: 'NOTICE_OBJECTION_DECISION',
+                eventLabel: $isApprove ? 'Notice Objection Approved' : 'Notice Objection Rejected',
+                title: $isApprove
+                    ? "Objection Approved: {$fresh->title}"
+                    : "Notice Confirmed (Objection Rejected): {$fresh->title}",
+                reason: $note,
+                changes: [
+                    ['field' => 'Notice Outcome', 'old' => 'OBJECTION_PENDING', 'new' => $fresh->timelineSummary()['final_validity_label']],
+                    ['field' => 'AH Remarks', 'old' => '—', 'new' => $note],
+                ],
+                actor: $admin,
+                targetUrl: '/teacher',
+            );
+        }
+
+        $todayIst = now('Asia/Kolkata')->toDateString();
+
+        return response()->json([
+            'success' => true,
+            'message' => $isApprove
+                ? 'Teacher objection approved — notice waived & teacher notified.'
+                : 'Teacher objection rejected — notice confirmed & teacher notified.',
+            'data' => $fresh?->serializeForApi($todayIst),
         ]);
     }
 
@@ -702,8 +825,11 @@ final class ResolutionAndNoticeController extends Controller
             ], 422);
         }
 
+        $requestedCampusId = isset($data['campus_id']) && $data['campus_id'] !== null ? (int) $data['campus_id'] : null;
+
         $issued = [];
         foreach ($orderedFaculties as $faculty) {
+            $noticeWingId = $wingCampusId ?? $requestedCampusId ?? ($faculty->home_campus_id ? (int) $faculty->home_campus_id : null);
             $issued[] = $this->noticeDispatchService->issueNotice(
                 faculty: $faculty,
                 issuer: $request->user(),
@@ -728,18 +854,25 @@ final class ResolutionAndNoticeController extends Controller
                 sendPush: (bool) ($data['send_push'] ?? true),
                 includeDailyReportPdf: (bool) ($data['include_daily_report_pdf'] ?? false),
                 contextOverrides: is_array($data['context'] ?? null) ? $data['context'] : [],
+                campusId: $noticeWingId,
+                ahContactName: $data['ah_contact_name'] ?? null,
+                ahContactPhone: $data['ah_contact_phone'] ?? null,
             );
         }
 
         $count = count($issued);
+        $serialized = array_map(
+            static fn (TeacherNotice $n): array => $n->serializeForApi($todayIst),
+            $issued,
+        );
 
         return response()->json([
             'success' => true,
             'message' => $count === 1
                 ? 'Notice issued to teacher with Official Notice PDF, Email & Push Alert.'
                 : "{$count} personalized notices issued with Official Notice PDF, Email & Push Alert.",
-            'data' => $issued[0],
-            'notices' => $issued,
+            'data' => $serialized[0],
+            'notices' => $serialized,
             'dispatched_count' => $count,
         ], 201);
     }
@@ -759,6 +892,8 @@ final class ResolutionAndNoticeController extends Controller
         $faculty = Faculty::query()->with(['homeCampus'])->findOrFail($targetIds[0]);
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
         $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $requestedCampusId = isset($data['campus_id']) && $data['campus_id'] !== null ? (int) $data['campus_id'] : null;
+        $noticeWingId = $wingCampusId ?? $requestedCampusId ?? ($faculty->home_campus_id ? (int) $faculty->home_campus_id : null);
 
         if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
             abort(403, 'Forbidden: Wing Admin can preview notices only for faculty inside their wing.');
@@ -788,6 +923,9 @@ final class ResolutionAndNoticeController extends Controller
             contactLine: $data['contact_line'] ?? null,
             includeDailyReportPdf: (bool) ($data['include_daily_report_pdf'] ?? false),
             contextOverrides: is_array($data['context'] ?? null) ? $data['context'] : [],
+            campusId: $noticeWingId,
+            ahContactName: $data['ah_contact_name'] ?? null,
+            ahContactPhone: $data['ah_contact_phone'] ?? null,
         );
 
         $pdfBinary = $this->pdfService->renderFormalNoticePdfBinary($previewNotice);
@@ -802,9 +940,9 @@ final class ResolutionAndNoticeController extends Controller
     public function downloadFormalNoticePdf(Request $request, TeacherNotice $notice): Response
     {
         $user = $request->user()->loadMissing(['faculty']);
-        $canDispatch = $user->hasPermission('notices_dispatch');
+        $canReviewOrDispatch = $user->hasPermission('notices_dispatch', 'resolutions_approval');
 
-        if (! $canDispatch) {
+        if (! $canReviewOrDispatch) {
             if ($user->faculty === null || (int) $user->faculty->id !== (int) $notice->faculty_id) {
                 abort(403, 'Forbidden: You can download only your own official notices.');
             }
@@ -815,7 +953,7 @@ final class ResolutionAndNoticeController extends Controller
             }
         }
 
-        $notice->loadMissing(['faculty.homeCampus', 'issuer']);
+        $notice->loadMissing(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer']);
         $pdfBinary = $this->pdfService->renderFormalNoticePdfBinary($notice);
         $safeRef = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($notice->reference_no ?? $notice->id)) ?: (string) $notice->id;
         $facCode = $notice->faculty?->faculty_code ?: 'FACULTY';
@@ -860,6 +998,7 @@ final class ResolutionAndNoticeController extends Controller
             'faculty_id' => ['nullable', 'integer', 'exists:faculty,id', 'required_without:faculty_ids'],
             'faculty_ids' => ['nullable', 'array', 'min:1', 'max:50', 'required_without:faculty_id'],
             'faculty_ids.*' => ['integer', 'exists:faculty,id'],
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'notice_date' => ['nullable', 'date_format:Y-m-d'],
             'template_id' => ['nullable', 'integer', 'exists:notice_templates,id'],
             'reference_no' => ['nullable', 'string', 'max:64'],
@@ -877,6 +1016,8 @@ final class ResolutionAndNoticeController extends Controller
             'signatory_line' => ['nullable', 'string', 'max:160'],
             'signatory_designation' => ['nullable', 'string', 'max:160'],
             'contact_line' => ['nullable', 'string', 'max:220'],
+            'ah_contact_name' => ['nullable', 'string', 'max:120'],
+            'ah_contact_phone' => ['nullable', 'string', 'max:32'],
             'send_email' => ['nullable', 'boolean'],
             'send_push' => ['nullable', 'boolean'],
             'include_daily_report_pdf' => ['nullable', 'boolean'],

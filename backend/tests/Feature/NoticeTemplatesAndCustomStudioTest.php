@@ -345,4 +345,147 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             @unlink($tmpDocx);
         }
     }
+
+    public function test_wing_header_ah_contact_footer_teacher_reply_objection_and_ah_review_timeline(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $futureDue = now('Asia/Kolkata')->addDays(2)->toDateString();
+        $pastNoticeDate = now('Asia/Kolkata')->subDays(5)->toDateString();
+        $pastDueDate = now('Asia/Kolkata')->subDays(2)->toDateString();
+
+        // Configure Wing Academic Head contact details on PARC and PIRC
+        $this->parc->update([
+            'academic_head_name' => 'Mr. Neeraj Agrawal',
+            'academic_head_phone' => '9900523367',
+            'wing_address' => 'Palwas Road, Sikar (Raj.)',
+        ]);
+        $this->pirc->update([
+            'academic_head_name' => 'Mr. Archit Jakhar',
+            'academic_head_phone' => '9900911294',
+            'wing_address' => 'Piprali Road, Sikar (Raj.)',
+        ]);
+
+        // Add resolutions_approval permission on PARC/PIRC wing heads for AH objection review tests
+        $this->wingAdminParc->forceFill(['permissions' => ['notices_dispatch', 'resolutions_approval', 'faculty_dpr']])->save();
+        $this->wingAdminPirc->forceFill(['permissions' => ['notices_dispatch', 'resolutions_approval', 'faculty_dpr']])->save();
+
+        // 1. PARC Wing Admin issues Notice 1 to PARC Teacher 1 -> inherits PARC header, address & AH contact phone
+        Sanctum::actingAs($this->wingAdminParc);
+        $issue1 = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc1->id,
+            'notice_date' => $today,
+            'reply_due_date' => $futureDue,
+            'category' => 'NOTICE',
+            'severity' => 'WARNING',
+            'title' => 'Dress Code Verification Notice',
+            'body_html' => '<p>Notice issued for {{campus_name}}.</p>',
+        ])->assertCreated();
+
+        $notice1Id = (int) $issue1->json('data.id');
+        $this->assertSame($this->parc->id, (int) $issue1->json('data.campus_id'));
+        $this->assertSame('Mr. Neeraj Agrawal', $issue1->json('data.ah_contact_name'));
+        $this->assertSame('9900523367', $issue1->json('data.ah_contact_phone'));
+        $this->assertTrue((bool) $issue1->json('data.is_reply_window_open'));
+
+        // Verify formal notice Blade includes wing header, address & AH contact phone in footer
+        $n1Model = TeacherNotice::query()->with(['campus', 'faculty.homeCampus', 'issuer'])->findOrFail($notice1Id);
+        $renderedHtml = view('pdf.formal_notice', [
+            'notice' => $n1Model,
+            'faculty' => $n1Model->faculty,
+            'campus' => $n1Model->effectiveCampus(),
+            'wingProfile' => $n1Model->effectiveCampus()?->effectiveNoticeProfile(),
+            'timeline' => $n1Model->timelineSummary($today),
+            'showEmp' => false,
+            'logoDataUri' => null,
+            'bodyHtml' => $n1Model->effectiveBodyHtml(),
+            'structuredTable' => null,
+            'noticeDateFormatted' => now('Asia/Kolkata')->format('d/m/Y'),
+            'generatedAtIst' => '17 Dec 2026 IST',
+        ])->render();
+        $this->assertStringContainsString('PRINCE CAREER PIONEER (PCP)', $renderedHtml);
+        $this->assertStringContainsString('Palwas Road, Sikar (Raj.)', $renderedHtml);
+        $this->assertStringContainsString('9900523367', $renderedHtml);
+
+        // PIRC admin cannot list or review PARC wing's notice
+        Sanctum::actingAs($this->wingAdminPirc);
+        $pircNoticeIds = collect($this->getJson('/api/v1/admin/notices')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertNotContains($notice1Id, $pircNoticeIds);
+
+        // 2. PARC Teacher 1 sees notice in /teacher/notices & raises an Objection within reply timeline
+        Sanctum::actingAs($this->teacherUser1);
+        $teacherNotices = $this->getJson('/api/v1/teacher/notices')->assertOk()->json('data');
+        $this->assertCount(1, $teacherNotices);
+        $this->assertSame('OPEN_FOR_REPLY', $teacherNotices[0]['final_validity_status']);
+
+        $replyRes = $this->postJson("/api/v1/teacher/notices/{$notice1Id}/reply", [
+            'action' => 'OBJECTION',
+            'reply_text' => 'I wore the official PCP uniform; gate camera log confirms at 07:55 AM.',
+        ])->assertOk();
+        $this->assertSame('OBJECTION_PENDING', $replyRes->json('data.reply_status'));
+        $this->assertSame('OBJECTION_PENDING', $replyRes->json('data.final_validity_status'));
+
+        // Cross-wing admin PIRC blocked from reviewing PARC notice objection
+        Sanctum::actingAs($this->wingAdminPirc);
+        $this->postJson("/api/v1/admin/notices/{$notice1Id}/review-reply", [
+            'decision' => 'APPROVE',
+            'ah_review_note' => 'Cross wing attempt',
+        ])->assertForbidden();
+
+        // PARC AH approves the objection -> Notice waived cleanly
+        Sanctum::actingAs($this->wingAdminParc);
+        $approveRes = $this->postJson("/api/v1/admin/notices/{$notice1Id}/review-reply", [
+            'decision' => 'APPROVE',
+            'ah_review_note' => 'Verified gate CCTV entry; objection accepted and warning waived.',
+        ])->assertOk();
+        $this->assertSame('OBJECTION_APPROVED', $approveRes->json('data.reply_status'));
+        $this->assertSame('OBJECTION_APPROVED', $approveRes->json('data.final_validity_status'));
+
+        // 3. Second notice to Teacher 2: AH rejects Teacher 2's objection -> notice stands confirmed
+        Sanctum::actingAs($this->wingAdminParc);
+        $issue2 = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc2->id,
+            'notice_date' => $today,
+            'reply_due_date' => $futureDue,
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'ID Card Mandatory Notice',
+            'body_html' => '<p>Please wear ID card.</p>',
+        ])->assertCreated();
+        $notice2Id = (int) $issue2->json('data.id');
+
+        Sanctum::actingAs($this->teacherUser2);
+        $this->postJson("/api/v1/teacher/notices/{$notice2Id}/reply", [
+            'action' => 'OBJECTION',
+            'reply_text' => 'I forgot it in my cabin drawer temporarily.',
+        ])->assertOk();
+
+        Sanctum::actingAs($this->superAdmin);
+        $rejectRes = $this->postJson("/api/v1/admin/notices/{$notice2Id}/review-reply", [
+            'decision' => 'REJECT',
+            'ah_review_note' => 'ID card must be worn continuously on floor; notice stands confirmed.',
+        ])->assertOk();
+        $this->assertSame('OBJECTION_REJECTED', $rejectRes->json('data.reply_status'));
+        $this->assertSame('CONFIRMED_AFTER_REJECT', $rejectRes->json('data.final_validity_status'));
+
+        // 4. Notice with expired reply timeline and zero objection automatically stands confirmed & rejects late objection
+        Sanctum::actingAs($this->wingAdminParc);
+        $issue3 = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc1->id,
+            'notice_date' => $pastNoticeDate,
+            'reply_due_date' => $pastDueDate,
+            'category' => 'NOTICE',
+            'severity' => 'INFO',
+            'title' => 'Past Notice Window Test',
+            'body_html' => '<p>Timeline check.</p>',
+        ])->assertCreated();
+        $notice3Id = (int) $issue3->json('data.id');
+        $this->assertSame('CONFIRMED_NO_OBJECTION', $issue3->json('data.final_validity_status'));
+        $this->assertTrue((bool) $issue3->json('data.is_deadline_expired'));
+
+        Sanctum::actingAs($this->teacherUser1);
+        $this->postJson("/api/v1/teacher/notices/{$notice3Id}/reply", [
+            'action' => 'OBJECTION',
+            'reply_text' => 'Trying to object after deadline.',
+        ])->assertStatus(422);
+    }
 }
