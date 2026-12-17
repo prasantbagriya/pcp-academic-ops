@@ -293,15 +293,14 @@ final class TeacherNoticeDispatchService
         if ($tpl !== null && trim((string) $tpl->reference_prefix) !== '') {
             $templatePrefix = trim((string) $tpl->reference_prefix);
         }
-        $resolvedRef = $referenceNo !== null && trim($referenceNo) !== ''
-            ? mb_substr(trim($this->templateService->resolveTextTokens($referenceNo, $tokens, false)), 0, 64)
-            : $this->templateService->generateReferenceNo(
-                $templatePrefix,
-                $noticeDate,
-                $resolvedCampus?->id,
-                $resolvedCampus?->code,
-                $faculty->id,
-            );
+        // Notice Reference No. is strictly system-generated from saved DB sequence (tamper-proof; ignores client input).
+        $resolvedRef = $this->templateService->generateReferenceNo(
+            $templatePrefix,
+            $noticeDate,
+            $resolvedCampus?->id,
+            $resolvedCampus?->code,
+            $faculty->id,
+        );
 
         $shouldApplyFault = $applyFaultPoints
             ?? ($penaltyRuleId !== null
@@ -324,14 +323,31 @@ final class TeacherNoticeDispatchService
             }
 
             if ($resolvedRule !== null || trim((string) $customFaultName) !== '') {
-                $resolvedFaultRuleId = $resolvedRule?->id;
-                $resolvedFaultCode = $resolvedRule?->code ?: 'CUSTOM_NOTICE_FAULT';
-                $resolvedFaultName = $resolvedRule?->name ?: mb_substr(trim((string) $customFaultName), 0, 120);
                 $resolvedFaultQty = max(1, min(100, (int) ($faultQuantity ?? $tpl?->default_fault_quantity ?? 1)));
-                $resolvedFaultUnitPts = $faultPointsOverride !== null
-                    ? max(1, min(50, $faultPointsOverride))
-                    : max(1, (int) ($resolvedRule?->default_points ?? 2));
-                $resolvedFaultTotalPts = $resolvedFaultUnitPts * $resolvedFaultQty;
+                if (
+                    $resolvedRule !== null
+                    && PenaltyRule::isPaperCorrectionTierCode($resolvedRule->code)
+                    && $faultPointsOverride === null
+                ) {
+                    $tierRule = PenaltyRule::resolvePaperCorrectionTier($resolvedFaultQty) ?? $resolvedRule;
+                    $resolvedFaultRuleId = $tierRule->id;
+                    $resolvedFaultCode = $tierRule->code;
+                    $resolvedFaultName = $tierRule->name;
+                    $resolvedFaultUnitPts = max(1, (int) $tierRule->default_points);
+                    $resolvedFaultTotalPts = $resolvedFaultUnitPts;
+                } else {
+                    $resolvedFaultRuleId = $resolvedRule?->id;
+                    $resolvedFaultCode = $resolvedRule?->code ?: 'CUSTOM_NOTICE_FAULT';
+                    $resolvedFaultName = $resolvedRule?->name ?: mb_substr(trim((string) $customFaultName), 0, 120);
+                    $resolvedFaultUnitPts = $faultPointsOverride !== null
+                        ? max(1, min(50, $faultPointsOverride))
+                        : max(1, (int) ($resolvedRule?->default_points ?? 2));
+                    $resolvedFaultTotalPts = (
+                        $resolvedRule !== null && PenaltyRule::isPaperCorrectionTierCode($resolvedRule->code)
+                    )
+                        ? $resolvedFaultUnitPts
+                        : ($resolvedFaultUnitPts * $resolvedFaultQty);
+                }
             }
         }
 

@@ -48,18 +48,24 @@ final class PenaltyRule extends Model
 
         $hasRanges = self::hasMinuteRangeColumns();
         $defaults = [
-            ['code' => 'LATE_5M', 'name' => 'Late Arrival (5–9 min)', 'category' => 'PUNCTUALITY', 'default_points' => 2, 'is_automated' => true, 'min_late_minutes' => 5, 'max_late_minutes' => 9, 'description' => 'Auto-recorded when verified entry falls inside this late-minute range.', 'sort_order' => 10],
-            ['code' => 'LATE_10M', 'name' => 'Late Arrival (10–19 min)', 'category' => 'PUNCTUALITY', 'default_points' => 3, 'is_automated' => true, 'min_late_minutes' => 10, 'max_late_minutes' => 19, 'description' => 'Auto-recorded when verified entry falls inside this late-minute range.', 'sort_order' => 20],
-            ['code' => 'LATE_20M', 'name' => 'Late Arrival (20+ min)', 'category' => 'PUNCTUALITY', 'default_points' => 5, 'is_automated' => true, 'min_late_minutes' => 20, 'max_late_minutes' => null, 'description' => 'Auto-recorded when verified entry meets or exceeds min late minutes.', 'sort_order' => 30],
-            ['code' => 'DC_LATE', 'name' => 'Late in Allotted Doubt Counter', 'category' => 'PUNCTUALITY', 'default_points' => 2, 'is_automated' => false, 'description' => 'Late arrival to assigned Doubt Counter duty.', 'sort_order' => 35],
-            ['code' => 'UNIFORM_MISSING', 'name' => 'Uniform Not Worn', 'category' => 'DISCIPLINE', 'default_points' => 2, 'is_automated' => false, 'description' => 'Entered by Academic Head when dress code is missed.', 'sort_order' => 40],
-            ['code' => 'ID_CARD_MISSING', 'name' => 'ID Card Not Worn', 'category' => 'DISCIPLINE', 'default_points' => 2, 'is_automated' => false, 'description' => 'Campus ID card not worn during duty hours.', 'sort_order' => 45],
-            ['code' => 'PAPER_DELAY', 'name' => 'Paper Submission Delay', 'category' => 'ACADEMIC', 'default_points' => 2, 'is_automated' => false, 'description' => 'Entered by Academic Head on late paper/test submission.', 'sort_order' => 50],
-            ['code' => 'PAPER_CORRECTION', 'name' => 'Paper / Content Correction (per error)', 'category' => 'ACADEMIC', 'default_points' => 2, 'is_automated' => false, 'description' => 'Multiplied by error count (1=2, 2=4, 3=6 pts).', 'sort_order' => 60],
-            ['code' => 'DOUBT_COUNTER_MISS', 'name' => 'Doubt Counter Missed', 'category' => 'ACADEMIC', 'default_points' => 2, 'is_automated' => false, 'description' => 'Assigned doubt counter duty missed without cover.', 'sort_order' => 70],
-            ['code' => 'CLASS_MISSED', 'name' => 'Missed Allotted Class', 'category' => 'ACADEMIC', 'default_points' => 2, 'is_automated' => false, 'description' => 'Scheduled morning or regular class missed without cover.', 'sort_order' => 75],
-            ['code' => 'DPR_PENDING', 'name' => 'Daily Progress Report (DPR) Pending', 'category' => 'ACADEMIC', 'default_points' => 2, 'is_automated' => false, 'description' => 'Daily progress / EOD teaching report not submitted in time.', 'sort_order' => 80],
-            ['code' => 'MOBILE_DC_USAGE', 'name' => 'Mobile Phone Usage at Doubt Counter', 'category' => 'DISCIPLINE', 'default_points' => 2, 'is_automated' => false, 'description' => 'Using mobile phone during active Doubt Counter duty.', 'sort_order' => 85],
+            ['code' => 'LATE_5M', 'name' => 'Late Entry to Class - Tier A (05–10 min)', 'category' => 'PUNCTUALITY', 'default_points' => 3, 'is_automated' => true, 'min_late_minutes' => 5, 'max_late_minutes' => 10, 'description' => 'Faculty enters class 1–10 minutes after scheduled start. Small disruption, recoverable.', 'sort_order' => 10],
+            ['code' => 'LATE_10M', 'name' => 'Late Entry to Class - Tier B (11–30 min)', 'category' => 'PUNCTUALITY', 'default_points' => 4, 'is_automated' => true, 'min_late_minutes' => 11, 'max_late_minutes' => 30, 'description' => 'Faculty enters class 11–30 minutes late. Meaningful loss of teaching time.', 'sort_order' => 20],
+            ['code' => 'LATE_20M', 'name' => 'Late Entry to Class - Tier C (>30 min / class missed)', 'category' => 'PUNCTUALITY', 'default_points' => 5, 'is_automated' => true, 'min_late_minutes' => 31, 'max_late_minutes' => null, 'description' => 'Faculty over 30 min late or class effectively missed. Direct academic loss to students.', 'sort_order' => 30],
+            ['code' => 'DC_LATE', 'name' => 'Late in Allotted Doubt Counter', 'category' => 'PUNCTUALITY', 'default_points' => 3, 'is_automated' => false, 'description' => 'Late arrival to assigned Doubt Counter duty (Tier A punctuality).', 'sort_order' => 35],
+            ['code' => 'PAPER_CORRECTION', 'name' => 'Error/Correction in Question Paper (1 Correction)', 'category' => 'ACADEMIC', 'default_points' => 2, 'is_automated' => false, 'description' => '1 factual/typo/answer-key error needing correction. Tiered: 1→2, 2→3, 3→4, 4→5, 5+→10 pts.', 'sort_order' => 40],
+            ['code' => 'PAPER_CORRECTION_2', 'name' => 'Error/Correction in Question Paper (2 Corrections)', 'category' => 'ACADEMIC', 'default_points' => 3, 'is_automated' => false, 'description' => '2 errors in printed/circulated paper needing correction. Affects exam validity and student trust.', 'sort_order' => 42],
+            ['code' => 'PAPER_CORRECTION_3', 'name' => 'Error/Correction in Question Paper (3 Corrections)', 'category' => 'ACADEMIC', 'default_points' => 4, 'is_automated' => false, 'description' => '3 errors in printed/circulated paper needing correction. Affects exam validity and student trust.', 'sort_order' => 44],
+            ['code' => 'PAPER_CORRECTION_4', 'name' => 'Error/Correction in Question Paper (4 Corrections)', 'category' => 'ACADEMIC', 'default_points' => 5, 'is_automated' => false, 'description' => '4 errors in printed/circulated paper needing correction. Affects exam validity and student trust.', 'sort_order' => 46],
+            ['code' => 'PAPER_CORRECTION_5_PLUS', 'name' => 'Error/Correction in Question Paper (5 or more Corrections)', 'category' => 'ACADEMIC', 'default_points' => 10, 'is_automated' => false, 'description' => '5 or more errors in printed/circulated paper needing correction. Affects exam validity and student trust.', 'sort_order' => 48],
+            ['code' => 'DPR_PENDING', 'name' => 'DPR Not Filled', 'category' => 'ACADEMIC', 'default_points' => 1, 'is_automated' => false, 'description' => 'Daily Progress Report not filled for the day/class. Admin/tracking lapse.', 'sort_order' => 50],
+            ['code' => 'DOUBT_COUNTER_MISS', 'name' => 'Absent at Doubt Counter (DC) without prior approval', 'category' => 'ACADEMIC', 'default_points' => 3, 'is_automated' => false, 'description' => 'Faculty does not report for assigned Doubt Counter duty, no leave taken.', 'sort_order' => 55],
+            ['code' => 'CLASS_MISSED', 'name' => 'Missed Allotted Class (>30 min / class missed)', 'category' => 'ACADEMIC', 'default_points' => 5, 'is_automated' => false, 'description' => 'Scheduled class missed without prior approval. Direct academic loss to students.', 'sort_order' => 60],
+            ['code' => 'PAPER_DELAY', 'name' => 'Paper Submission Delay - Tier A (under 1 day late)', 'category' => 'ACADEMIC', 'default_points' => 1, 'is_automated' => false, 'description' => 'Question paper / evaluation submitted up to 1 day after deadline.', 'sort_order' => 65],
+            ['code' => 'PAPER_DELAY_OVER_1D', 'name' => 'Paper Submission Delay - Tier B (over 1 day late)', 'category' => 'ACADEMIC', 'default_points' => 3, 'is_automated' => false, 'description' => 'Question paper / evaluation submitted more than 1 day after deadline.', 'sort_order' => 68],
+            ['code' => 'MOBILE_DC_USAGE', 'name' => 'Mobile Phone Use in Class / Doubt Counter', 'category' => 'DISCIPLINE', 'default_points' => 1, 'is_automated' => false, 'description' => 'Personal phone used while teaching or during DC duty.', 'sort_order' => 75],
+            ['code' => 'UNIFORM_MISSING', 'name' => 'Uniform / Dress Code / I-Card Violation', 'category' => 'DISCIPLINE', 'default_points' => 1, 'is_automated' => false, 'description' => 'Faculty not in prescribed institute dress code.', 'sort_order' => 80],
+            ['code' => 'ID_CARD_MISSING', 'name' => 'ID Card Not Worn (Dress Code Violation)', 'category' => 'DISCIPLINE', 'default_points' => 1, 'is_automated' => false, 'description' => 'Campus ID card not worn during duty hours.', 'sort_order' => 82],
+            ['code' => 'OTHER_DISCRETION', 'name' => 'Other (Academic Head discretion, 1–10 pts)', 'category' => 'OTHER', 'default_points' => 1, 'is_automated' => false, 'description' => 'Any offense not listed above — points assigned manually (1–10 range) by Academic Head.', 'sort_order' => 95],
         ];
 
         foreach ($defaults as $row) {
@@ -75,6 +81,32 @@ final class PenaltyRule extends Model
                 ]);
             }
         }
+    }
+
+    /**
+     * Resolve the exact PDF tiered Question Paper Correction rule for $correctionCount (1→2, 2→3, 3→4, 4→5, 5+→10).
+     */
+    public static function resolvePaperCorrectionTier(int $correctionCount): ?self
+    {
+        if (! Schema::hasTable('penalty_rules')) {
+            return null;
+        }
+        self::ensureDefaults();
+
+        $code = match (true) {
+            $correctionCount >= 5 => 'PAPER_CORRECTION_5_PLUS',
+            $correctionCount === 4 => 'PAPER_CORRECTION_4',
+            $correctionCount === 3 => 'PAPER_CORRECTION_3',
+            $correctionCount === 2 => 'PAPER_CORRECTION_2',
+            default => 'PAPER_CORRECTION',
+        };
+
+        return self::query()->where('code', $code)->first();
+    }
+
+    public static function isPaperCorrectionTierCode(?string $code): bool
+    {
+        return is_string($code) && str_starts_with(strtoupper(trim($code)), 'PAPER_CORRECTION');
     }
 
     /**

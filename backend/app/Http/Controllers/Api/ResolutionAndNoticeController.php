@@ -940,7 +940,7 @@ final class ResolutionAndNoticeController extends Controller
                 title: trim((string) $data['title']),
                 message: trim($plainMsg),
                 templateId: isset($data['template_id']) ? (int) $data['template_id'] : null,
-                referenceNo: $data['reference_no'] ?? null,
+                referenceNo: null, // Strictly server-generated from saved DB sequence (tamper-proof)
                 customTypeLabel: $data['custom_type_label'] ?? null,
                 salutation: $data['salutation'] ?? null,
                 bodyHtml: $bodyHtml,
@@ -1016,7 +1016,7 @@ final class ResolutionAndNoticeController extends Controller
             title: trim((string) $data['title']),
             message: trim((string) ($data['message'] ?? '')),
             templateId: isset($data['template_id']) ? (int) $data['template_id'] : null,
-            referenceNo: $data['reference_no'] ?? null,
+            referenceNo: null, // Strictly server-generated from saved DB sequence (tamper-proof)
             customTypeLabel: $data['custom_type_label'] ?? null,
             salutation: $data['salutation'] ?? null,
             bodyHtml: $data['body_html'] ?? null,

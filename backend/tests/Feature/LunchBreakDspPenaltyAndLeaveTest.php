@@ -460,7 +460,7 @@ final class LunchBreakDspPenaltyAndLeaveTest extends TestCase
         // Super Admin records 17 pts -> 0.5 CL deducted + 8 pts carry-forward + CC: Accounts notice
         Sanctum::actingAs($this->superAdmin);
         $ruleLate20 = PenaltyRule::query()->where('code', 'LATE_20M')->firstOrFail(); // 5 pts
-        $ruleUniform = PenaltyRule::query()->where('code', 'UNIFORM_MISSING')->firstOrFail(); // 2 pts
+        $ruleUniform = PenaltyRule::query()->where('code', 'UNIFORM_MISSING')->firstOrFail(); // 1 pt (PDF policy)
 
         $this->postJson('/api/v1/governance/penalties', [
             'faculty_id' => $this->facultyA->id,
@@ -473,7 +473,7 @@ final class LunchBreakDspPenaltyAndLeaveTest extends TestCase
         $this->postJson('/api/v1/governance/penalties', [
             'faculty_id' => $this->facultyA->id,
             'penalty_rule_id' => $ruleUniform->id,
-            'quantity' => 1, // +2 pts = 17 pts total
+            'quantity' => 2, // +2 pts (2 × 1 pt) = 17 pts total
             'entry_date' => $entryDate,
             'reason' => 'Missing uniform',
         ])->assertCreated();

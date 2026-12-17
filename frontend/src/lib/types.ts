@@ -644,6 +644,7 @@ export interface SelectablePenaltyRuleItem {
   default_points: number;
   is_automated?: boolean;
   is_active?: boolean;
+  description?: string | null;
 }
 
 export interface NoticeTemplateItem {

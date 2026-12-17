@@ -1046,7 +1046,7 @@ final class GovernanceController extends Controller
                 ->where('is_active', true)
                 ->orderBy('sort_order')
                 ->orderBy('id')
-                ->get(['id', 'code', 'name', 'category', 'default_points', 'is_automated']),
+                ->get(['id', 'code', 'name', 'category', 'default_points', 'is_automated', 'description']),
         ]);
     }
 

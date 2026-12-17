@@ -183,8 +183,6 @@ function NoticeStudioDrawerBody({
   );
   const [customTypeLabel, setCustomTypeLabel] = useState("");
   const [severity, setSeverity] = useState<"INFO" | "WARNING" | "URGENT">("WARNING");
-  const [referenceNo, setReferenceNo] = useState("");
-  const [isRefManuallyEdited, setIsRefManuallyEdited] = useState(false);
   const [refMeta, setRefMeta] = useState<{
     reference_no: string;
     existing_active_count: number;
@@ -258,7 +256,6 @@ function NoticeStudioDrawerBody({
     setCategory("CUSTOM");
     setCustomTypeLabel("Custom Circular");
     setSeverity("INFO");
-    setIsRefManuallyEdited(false);
     setApplyFaultPoints(false);
     setPenaltyRuleId("");
     setFaultQuantity("1");
@@ -384,7 +381,6 @@ function NoticeStudioDrawerBody({
         if (cancelled) return;
         setRefMeta(null);
         setLoadingRefMeta(false);
-        if (!isRefManuallyEdited) setReferenceNo("");
       });
       return () => {
         cancelled = true;
@@ -414,9 +410,6 @@ function NoticeStudioDrawerBody({
       .then((res) => {
         if (cancelled) return;
         setRefMeta(res.data);
-        if (!isRefManuallyEdited) {
-          setReferenceNo(res.data.reference_no || "");
-        }
       })
       .catch(() => {
         if (!cancelled) setRefMeta(null);
@@ -428,7 +421,7 @@ function NoticeStudioDrawerBody({
     return () => {
       cancelled = true;
     };
-  }, [effectiveMultiMode, activeFaculty?.id, wingCampusId, selectedTemplateId, noticeDate, isRefManuallyEdited]);
+  }, [effectiveMultiMode, activeFaculty?.id, wingCampusId, selectedTemplateId, noticeDate]);
 
   const tokenMap = useMemo(
     () =>
@@ -504,13 +497,34 @@ function NoticeStudioDrawerBody({
     [penaltyRules, penaltyRuleId]
   );
   const safeFaultQty = Math.max(1, Math.min(100, Number(faultQuantity) || 1));
-  const resolvedFaultUnitPts =
-    faultPointsOverride.trim() !== ""
+  const isPaperCorrectionRule = Boolean(selectedPenaltyRule?.code?.startsWith("PAPER_CORRECTION"));
+  const resolvedPaperTierRule = useMemo(() => {
+    if (!isPaperCorrectionRule) return null;
+    const targetCode =
+      safeFaultQty >= 5
+        ? "PAPER_CORRECTION_5_PLUS"
+        : safeFaultQty === 4
+          ? "PAPER_CORRECTION_4"
+          : safeFaultQty === 3
+            ? "PAPER_CORRECTION_3"
+            : safeFaultQty === 2
+              ? "PAPER_CORRECTION_2"
+              : "PAPER_CORRECTION";
+    return penaltyRules.find((r) => r.code === targetCode) || selectedPenaltyRule;
+  }, [isPaperCorrectionRule, safeFaultQty, penaltyRules, selectedPenaltyRule]);
+  const effectiveFaultRule = resolvedPaperTierRule || selectedPenaltyRule;
+  const isManualOverrideActive =
+    !isPaperCorrectionRule && faultPointsOverride.trim() !== "";
+  const resolvedFaultUnitPts = isPaperCorrectionRule
+    ? resolvedPaperTierRule?.default_points || selectedPenaltyRule?.default_points || 2
+    : isManualOverrideActive
       ? Math.max(1, Math.min(50, Number(faultPointsOverride) || 1))
-      : selectedPenaltyRule?.default_points || 2;
+      : selectedPenaltyRule?.default_points || 1;
   const resolvedFaultTotalPts =
-    applyFaultPoints && (selectedPenaltyRule || customFaultName.trim() !== "")
-      ? resolvedFaultUnitPts * safeFaultQty
+    applyFaultPoints && (effectiveFaultRule || customFaultName.trim() !== "")
+      ? isPaperCorrectionRule
+        ? resolvedFaultUnitPts
+        : resolvedFaultUnitPts * safeFaultQty
       : 0;
 
   function buildSubmitPayload() {
@@ -526,7 +540,6 @@ function NoticeStudioDrawerBody({
       campus_id: wingCampusId ? Number(wingCampusId) : undefined,
       notice_date: noticeDate,
       template_id: selectedTemplateId ? Number(selectedTemplateId) : undefined,
-      reference_no: isRefManuallyEdited ? referenceNo.trim() || undefined : undefined,
       category,
       custom_type_label: customTypeLabel.trim() || undefined,
       severity,
@@ -543,11 +556,11 @@ function NoticeStudioDrawerBody({
       contact_line: contactLine.trim() || undefined,
       ah_contact_name: ahContactName.trim() || undefined,
       ah_contact_phone: ahContactPhone.trim() || undefined,
-      apply_fault_points: applyFaultPoints && Boolean(selectedPenaltyRule || customFaultName.trim()),
-      penalty_rule_id: applyFaultPoints && penaltyRuleId ? Number(penaltyRuleId) : null,
+      apply_fault_points: applyFaultPoints && Boolean(effectiveFaultRule || customFaultName.trim()),
+      penalty_rule_id: applyFaultPoints && effectiveFaultRule ? Number(effectiveFaultRule.id) : null,
       fault_quantity: applyFaultPoints ? safeFaultQty : undefined,
       fault_points_override:
-        applyFaultPoints && faultPointsOverride.trim() !== "" ? resolvedFaultUnitPts : undefined,
+        applyFaultPoints && isManualOverrideActive ? resolvedFaultUnitPts : undefined,
       custom_fault_name:
         applyFaultPoints && !penaltyRuleId && customFaultName.trim() !== ""
           ? customFaultName.trim()
@@ -1012,51 +1025,39 @@ function NoticeStudioDrawerBody({
               </label>
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-1">
-                  <label htmlFor="notice-ref-no-input" className="font-semibold text-[#010440]">
+                  <span className="font-semibold text-[#010440] inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-[#3B4FBF]" />
                     Ref. No.
-                  </label>
+                  </span>
                   {effectiveMultiMode ? (
-                    <span className="text-[10px] font-mono text-[#64748B]">Per-teacher auto</span>
+                    <span className="text-[10px] font-mono text-[#64748B]">Per-teacher</span>
                   ) : loadingRefMeta ? (
                     <span className="text-[10px] font-mono text-[#64748B]">Loading...</span>
                   ) : refMeta ? (
-                    <span className="inline-flex items-center gap-1">
-                      <span
-                        title="Saved active/approved notices count for this teacher"
-                        className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px] bg-[#EEF2FF] text-[#3B4FBF] font-bold"
-                      >
-                        Saved: {refMeta.existing_active_count} · #{refMeta.next_sequence}
-                      </span>
-                      {isRefManuallyEdited && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsRefManuallyEdited(false);
-                            setReferenceNo(refMeta.reference_no || "");
-                          }}
-                          className="text-[10px] font-semibold text-[#3B4FBF] hover:underline"
-                        >
-                          Auto
-                        </button>
-                      )}
+                    <span
+                      title="Saved active/approved notices count for this teacher"
+                      className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px] bg-[#EEF2FF] text-[#3B4FBF] font-bold"
+                    >
+                      Saved: {refMeta.existing_active_count} · #{refMeta.next_sequence}
                     </span>
                   ) : null}
                 </div>
-                <input
-                  id="notice-ref-no-input"
-                  type="text"
-                  value={referenceNo}
-                  onChange={(e) => {
-                    setIsRefManuallyEdited(true);
-                    setReferenceNo(e.target.value);
-                  }}
-                  placeholder={
-                    effectiveMultiMode
+                <div
+                  aria-readonly="true"
+                  title="System-generated from saved DB count and strictly locked to prevent manipulation"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] font-mono text-[11px] font-bold text-[#010440] flex items-center justify-between gap-1.5 select-all"
+                >
+                  <span className="truncate">
+                    {effectiveMultiMode
                       ? `Auto per teacher (No./AHO-${tokenMap["{{campus_code}}"]}/1, 2...)`
-                      : refMeta?.reference_no || `No./AHO-${tokenMap["{{campus_code}}"]}/1/`
-                  }
-                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
-                />
+                      : loadingRefMeta
+                        ? "Fetching from DB..."
+                        : refMeta?.reference_no || `No./AHO-${tokenMap["{{campus_code}}"]}/1/`}
+                  </span>
+                  <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-[3px] bg-white border border-slate-200 text-[#64748B] shrink-0">
+                    Locked
+                  </span>
+                </div>
               </div>
               <label className="space-y-1">
                 <span className="block font-semibold text-[#010440]">Severity</span>
@@ -1119,7 +1120,9 @@ function NoticeStudioDrawerBody({
                 </label>
                 {applyFaultPoints && resolvedFaultTotalPts > 0 && (
                   <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold text-rose-800">
-                    +{resolvedFaultTotalPts} pt ({safeFaultQty} × {resolvedFaultUnitPts} pt)
+                    {isPaperCorrectionRule
+                      ? `+${resolvedFaultTotalPts} pt (${safeFaultQty} correction${safeFaultQty === 1 ? "" : "s"} · PDF Tier)`
+                      : `+${resolvedFaultTotalPts} pt (${safeFaultQty} × ${resolvedFaultUnitPts} pt)`}
                   </span>
                 )}
               </div>
@@ -1136,7 +1139,11 @@ function NoticeStudioDrawerBody({
                           setPenaltyRuleId(val);
                           const found = penaltyRules.find((r) => String(r.id) === val);
                           if (found) {
-                            setFaultPointsOverride(String(found.default_points));
+                            setFaultPointsOverride(
+                              found.code.startsWith("PAPER_CORRECTION")
+                                ? ""
+                                : String(found.default_points)
+                            );
                             setCustomFaultName("");
                           }
                         }}
@@ -1151,7 +1158,9 @@ function NoticeStudioDrawerBody({
                       </select>
                     </label>
                     <label className="sm:col-span-3 space-y-1">
-                      <span className="block text-[10px] font-semibold text-[#010440]">Qty / Errors</span>
+                      <span className="block text-[10px] font-semibold text-[#010440]">
+                        {isPaperCorrectionRule ? "Corrections" : "Qty / Times"}
+                      </span>
                       <input
                         type="number"
                         min={1}
@@ -1162,18 +1171,26 @@ function NoticeStudioDrawerBody({
                       />
                     </label>
                     <label className="sm:col-span-3 space-y-1">
-                      <span className="block text-[10px] font-semibold text-[#010440]">Pts / Unit</span>
+                      <span className="block text-[10px] font-semibold text-[#010440]">
+                        {isPaperCorrectionRule ? "Tier Total" : "Pts / Unit"}
+                      </span>
                       <input
                         type="number"
                         min={1}
                         max={50}
-                        value={faultPointsOverride}
+                        disabled={isPaperCorrectionRule}
+                        value={isPaperCorrectionRule ? String(resolvedFaultUnitPts) : faultPointsOverride}
                         onChange={(e) => setFaultPointsOverride(e.target.value)}
-                        placeholder={String(selectedPenaltyRule?.default_points || 2)}
-                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                        placeholder={String(effectiveFaultRule?.default_points || 1)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px] disabled:bg-slate-100 disabled:text-[#010440]"
                       />
                     </label>
                   </div>
+                  {isPaperCorrectionRule && (
+                    <div className="text-[10px] font-mono text-[#3B4FBF] bg-white/80 border border-[#3B4FBF]/20 rounded-[4px] px-2 py-1">
+                      Official PDF Tier: 1→2 pt · 2→3 pt · 3→4 pt · 4→5 pt · 5+→10 pt (editable in Settings &amp; Policy)
+                    </div>
+                  )}
                   {!penaltyRuleId && (
                     <input
                       type="text"
@@ -1557,8 +1574,7 @@ function NoticeStudioDrawerBody({
               <div className="flex items-center justify-between text-[11px] font-mono border-b border-[#3B4FBF]/40 pb-1.5">
                 <span>
                   Ref:{" "}
-                  {referenceNo.trim() ||
-                    refMeta?.reference_no ||
+                  {refMeta?.reference_no ||
                     `No./AHO-${tokenMap["{{campus_code}}"]}/1/`}
                 </span>
                 <span>Date: {resolveClientNoticeTokens("{{notice_date_slash}}", tokenMap)}</span>
@@ -1613,9 +1629,12 @@ function NoticeStudioDrawerBody({
               {applyFaultPoints && resolvedFaultTotalPts > 0 && (
                 <div className="p-2 rounded-[4px] bg-rose-50 border border-rose-300 text-[11px] text-rose-900">
                   <strong>Linked Fault Credit Point:</strong>{" "}
-                  {selectedPenaltyRule?.name || customFaultName.trim() || "Discipline Fault"} —{" "}
+                  {effectiveFaultRule?.name || customFaultName.trim() || "Discipline Fault"} —{" "}
                   <strong className="font-mono">+{resolvedFaultTotalPts} pt</strong>{" "}
-                  ({safeFaultQty} × {resolvedFaultUnitPts} pt). Applied after notice approval / reply window completion (removed if rejected by Academic Head).
+                  {isPaperCorrectionRule
+                    ? `(${safeFaultQty} correction${safeFaultQty === 1 ? "" : "s"} · PDF Tier).`
+                    : `(${safeFaultQty} × ${resolvedFaultUnitPts} pt).`}{" "}
+                  Applied after notice approval / reply window completion (removed if rejected by Academic Head).
                 </div>
               )}
 

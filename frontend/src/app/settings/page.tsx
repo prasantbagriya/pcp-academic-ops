@@ -880,7 +880,7 @@ export default function SettingsPage() {
                   </label>
                   <label className="space-y-1 block">
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                      Fault Points per 0.5 CL
+                      Fault Points Threshold per CL Step (e.g. 9 = 0.5 CL)
                     </span>
                     <input
                       type="number"
@@ -891,6 +891,9 @@ export default function SettingsPage() {
                       required
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
                     />
+                    <span className="text-[10px] text-slate-500 block">
+                      Approved points from Notices, DPR &amp; Auto-Late trigger CL deduction at this total.
+                    </span>
                   </label>
                   <label className="space-y-1 block">
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
@@ -1066,6 +1069,11 @@ export default function SettingsPage() {
                                   }}
                                   className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-xs text-[#010440]"
                                 />
+                                {rule.description && (
+                                  <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                                    {rule.description}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3 py-2">
                                 <select

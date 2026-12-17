@@ -202,7 +202,7 @@ final class CaPayrollDspAndClNoticeWorkflowTest extends TestCase
             ->assertOk()
             ->streamedContent();
         $this->assertStringContainsString('FT-A', $csv);
-        $this->assertStringContainsString('Paper / Content Correction', $csv);
+        $this->assertStringContainsString('Error/Correction in Question Paper', $csv);
 
         // 7. Teacher cannot approve CA statements or view CA summary PDF
         Sanctum::actingAs($this->teacherUser);

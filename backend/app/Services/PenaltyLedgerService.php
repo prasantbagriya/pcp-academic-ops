@@ -330,6 +330,11 @@ final class PenaltyLedgerService
             'created_at' => now(),
         ]);
 
+        $isTieredPaper = PenaltyRule::isPaperCorrectionTierCode($ruleCode);
+        $changesText = $isTieredPaper
+            ? "+{$totalPoints} ({$qty} correction(s) · PDF tier)"
+            : "+{$totalPoints} ({$qty} × {$unitPts})";
+
         if (! $startsActive && ! $isAhIssuer) {
             $ahUsers = User::query()
                 ->where('is_active', true)
@@ -348,7 +353,7 @@ final class PenaltyLedgerService
                     reason: "Issued by {$issuer->name}: {$reasonText}",
                     changes: [
                         ['field' => 'Notice Ref', 'old' => '—', 'new' => $notice->reference_no ?: "#{$notice->id}"],
-                        ['field' => 'Points', 'old' => 'PENDING', 'new' => "+{$totalPoints} ({$qty} × {$unitPts})"],
+                        ['field' => 'Points', 'old' => 'PENDING', 'new' => $changesText],
                     ],
                     actor: $issuer,
                     targetUrl: '/governance',

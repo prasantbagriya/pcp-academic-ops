@@ -589,12 +589,14 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $uniformTpl = collect($tplRes)->firstWhere('slug', 'pcp-uniform-reminder');
         $idTpl = collect($tplRes)->firstWhere('slug', 'pcp-id-card-reminder');
 
-        // 2. Dispatch Paper Correction Notice (qty=2 errors × 2 pt = 4 pt) to Teacher 1 -> PENDING_APPROVAL while window is open
+        // 2. Dispatch Paper Correction Notice (qty=2 errors -> PDF tier PAPER_CORRECTION_2 = 3 pt)
+        // Also attempt to spoof reference_no -> server MUST ignore client override and keep No./AHO-PARC/1/
         $issuePaper = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc1->id,
             'notice_date' => $today,
             'reply_due_date' => $futureDue,
             'template_id' => $paperTpl['id'],
+            'reference_no' => 'FAKE/999/',
             'category' => 'COMPLAINT',
             'severity' => 'WARNING',
             'title' => 'Correction in question paper (Test 12)',
@@ -603,10 +605,28 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             'fault_quantity' => 2,
         ])->assertCreated();
         $paperNoticeId = (int) $issuePaper->json('data.id');
-        $this->assertSame('PAPER_CORRECTION', $issuePaper->json('data.fault_rule_code'));
-        $this->assertSame(4, (int) $issuePaper->json('data.fault_total_points'));
+        $this->assertSame('No./CORR-PARC/1/', $issuePaper->json('data.reference_no'));
+        $this->assertSame('PAPER_CORRECTION_2', $issuePaper->json('data.fault_rule_code'));
+        $this->assertSame(3, (int) $issuePaper->json('data.fault_total_points'));
         $this->assertSame('PENDING_APPROVAL', $issuePaper->json('data.linked_fault_status'));
         $paperEntryId = (int) $issuePaper->json('data.linked_fault_entry_id');
+
+        // Also check 5+ corrections PDF tier = 10 pts
+        $issuePaper5 = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc2->id,
+            'notice_date' => $pastDate,
+            'reply_due_date' => $pastDue,
+            'template_id' => $paperTpl['id'],
+            'category' => 'COMPLAINT',
+            'severity' => 'URGENT',
+            'title' => 'Correction in question paper (5+ errors)',
+            'body_html' => '<p>Five errors verified in test paper.</p>',
+            'apply_fault_points' => true,
+            'fault_quantity' => 6,
+        ])->assertCreated();
+        $this->assertSame('PAPER_CORRECTION_5_PLUS', $issuePaper5->json('data.fault_rule_code'));
+        $this->assertSame(10, (int) $issuePaper5->json('data.fault_total_points'));
+        $this->assertSame('ACTIVE', $issuePaper5->json('data.linked_fault_status'));
 
         // Hidden from Teacher 1 fault ledger before approval / window closure
         Sanctum::actingAs($this->teacherUser1);
@@ -631,7 +651,7 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             ->assertJsonPath('data.reply_status', 'NOTICE_REJECTED')
             ->assertJsonPath('data.linked_fault_status', 'REJECTED');
 
-        // 3. Dispatch Uniform Notice (2 pt) to Teacher 1, teacher objects, AH APPROVES Notice -> linked fault becomes ACTIVE (+2 pt)
+        // 3. Dispatch Uniform Notice (PDF policy: 1 pt) to Teacher 1, teacher objects, AH APPROVES Notice -> ACTIVE (+1 pt)
         $issueUniform = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc1->id,
             'notice_date' => $today,
@@ -660,7 +680,7 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             ->assertJsonPath('data.reply_status', 'NOTICE_APPROVED')
             ->assertJsonPath('data.linked_fault_status', 'ACTIVE');
 
-        // 4. Expired ID Card notice with NO objection -> auto-activates (+2 pt)
+        // 4. Expired ID Card notice with NO objection -> auto-activates (PDF policy: +1 pt)
         $issueId = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc1->id,
             'notice_date' => $pastDate,
@@ -675,10 +695,10 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $this->assertSame('ACTIVE', $issueId->json('data.linked_fault_status'));
         $this->assertSame('ID_CARD_MISSING', $issueId->json('data.fault_rule_code'));
 
-        // Teacher 1 fault ledger now totals 2 (Uniform) + 2 (ID Card) = 4 pt (Paper Correction rejected = 0 pt)
+        // Teacher 1 fault ledger now totals 1 (Uniform) + 1 (ID Card) = 2 pt (Paper Correction rejected = 0 pt)
         Sanctum::actingAs($this->teacherUser1);
         $this->getJson("/api/v1/teacher/penalties?month={$month}")
             ->assertOk()
-            ->assertJsonPath('data.month_fault_points', 4);
+            ->assertJsonPath('data.month_fault_points', 2);
     }
 }

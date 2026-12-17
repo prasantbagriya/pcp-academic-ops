@@ -13,6 +13,7 @@ interface SelectableRule {
   category: string;
   default_points: number;
   is_automated: boolean;
+  description?: string | null;
 }
 
 interface FaultPointDrawerProps {
@@ -86,11 +87,29 @@ function FaultPointDrawerBody({
 
   const selectedRule = rules.find((r) => String(r.id) === ruleId);
   const safeQty = Math.max(1, Math.min(100, Number(qty) || 1));
-  const unitPts =
-    pointsOverride.trim() !== ""
+  const isPaperCorrectionTier = Boolean(selectedRule?.code?.startsWith("PAPER_CORRECTION"));
+  const resolvedPaperTierRule = isPaperCorrectionTier
+    ? rules.find(
+        (r) =>
+          r.code ===
+          (safeQty >= 5
+            ? "PAPER_CORRECTION_5_PLUS"
+            : safeQty === 4
+              ? "PAPER_CORRECTION_4"
+              : safeQty === 3
+                ? "PAPER_CORRECTION_3"
+                : safeQty === 2
+                  ? "PAPER_CORRECTION_2"
+                  : "PAPER_CORRECTION")
+      ) || selectedRule
+    : null;
+  const effectiveRule = resolvedPaperTierRule || selectedRule;
+  const unitPts = isPaperCorrectionTier
+    ? resolvedPaperTierRule?.default_points || selectedRule?.default_points || 2
+    : pointsOverride.trim() !== ""
       ? Math.max(1, Math.min(50, Number(pointsOverride) || 1))
       : selectedRule?.default_points || 2;
-  const totalPts = unitPts * safeQty;
+  const totalPts = isPaperCorrectionTier ? unitPts : unitPts * safeQty;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,12 +130,18 @@ function FaultPointDrawerBody({
           method: "POST",
           body: JSON.stringify({
             faculty_id: facultyId,
-            penalty_rule_id: mode === "RULE" ? Number(ruleId) : null,
+            penalty_rule_id: mode === "RULE" ? Number(effectiveRule?.id || ruleId) : null,
             custom_rule_name: mode === "CUSTOM" ? customRuleName.trim() : null,
-            quantity: safeQty,
-            points_override: pointsOverride.trim() !== "" ? unitPts : undefined,
+            quantity: isPaperCorrectionTier ? 1 : safeQty,
+            points_override: isPaperCorrectionTier
+              ? unitPts
+              : pointsOverride.trim() !== ""
+                ? unitPts
+                : undefined,
             entry_date: entryDate || defaultDate,
-            reason: reason.trim() || null,
+            reason: isPaperCorrectionTier
+              ? `${safeQty} correction(s) in question paper${reason.trim() ? ` — ${reason.trim()}` : ""}`
+              : reason.trim() || null,
           }),
         }
       );
@@ -259,7 +284,9 @@ function FaultPointDrawerBody({
                 className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
               />
               <p className="text-[10px] text-slate-500 mt-1">
-                Count of errors or times (e.g., 3 errors).
+                {isPaperCorrectionTier
+                  ? "PDF Tier: 1→2, 2→3, 3→4, 4→5, 5+→10 pts total."
+                  : "Count of errors or times (e.g., 3 times)."}
               </p>
             </div>
             <div>

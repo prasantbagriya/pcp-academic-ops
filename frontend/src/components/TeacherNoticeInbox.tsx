@@ -295,7 +295,9 @@ export function TeacherNoticeInbox({
                       {n.fault_rule_name || n.fault_rule_code || "Discipline Fault"} —{" "}
                       <span className="font-mono font-bold">+{n.fault_total_points} pt</span>{" "}
                       <span className="text-rose-700">
-                        ({n.fault_quantity || 1} × {n.fault_points_per_unit || n.fault_total_points} pt)
+                        {n.fault_rule_code?.startsWith("PAPER_CORRECTION")
+                          ? `(${n.fault_quantity || 1} correction${(n.fault_quantity || 1) === 1 ? "" : "s"} · PDF Tier)`
+                          : `(${n.fault_quantity || 1} × ${n.fault_points_per_unit || n.fault_total_points} pt)`}
                       </span>
                     </div>
                     <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold">

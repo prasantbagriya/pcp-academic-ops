@@ -73,11 +73,20 @@
                             @endif
 
                             @if((int) ($notice->fault_total_points ?? 0) > 0)
+                                @php
+                                    $emPaperTier = \App\Models\PenaltyRule::isPaperCorrectionTierCode($notice->fault_rule_code);
+                                    $emQty = max(1, (int) ($notice->fault_quantity ?? 1));
+                                    $emUnit = max(1, (int) ($notice->fault_points_per_unit ?? $notice->fault_total_points));
+                                @endphp
                                 <div style="background-color:#fef2f2;border:1px solid #fca5a5;border-radius:6px;padding:10px 12px;font-size:12px;color:#7f1d1d;margin-bottom:12px;">
                                     <strong>Linked Fault Credit Point:</strong>
                                     {{ $notice->fault_rule_name ?: 'Discipline Fault' }}
                                     — <strong>+{{ (int) $notice->fault_total_points }} pt</strong>
-                                    ({{ max(1, (int) ($notice->fault_quantity ?? 1)) }} &times; {{ max(1, (int) ($notice->fault_points_per_unit ?? $notice->fault_total_points)) }} pt).
+                                    @if($emPaperTier)
+                                        ({{ $emQty }} correction{{ $emQty === 1 ? '' : 's' }} &middot; PDF Tier).
+                                    @else
+                                        ({{ $emQty }} &times; {{ $emUnit }} pt).
+                                    @endif
                                     Counts in Fault Point Ledger &amp; CL only after approval / timeline completion (removed if rejected by Academic Head).
                                 </div>
                             @endif
