@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   FilePenLine,
+  Lock,
   Plus,
   Save,
   Send,
@@ -136,6 +137,7 @@ function NoticeStudioDrawerBody({
   const [loadingTpl, setLoadingTpl] = useState(true);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
 
+  const isLockedRecipient = Boolean(presetFacultyId);
   const initialFacultyId = presetFacultyId
     ? String(presetFacultyId)
     : facultyList[0]
@@ -148,6 +150,9 @@ function NoticeStudioDrawerBody({
     initialFacultyId ? [Number(initialFacultyId)] : []
   );
   const [facSearch, setFacSearch] = useState("");
+
+  const effectiveMultiMode = !isLockedRecipient && multiMode;
+  const effectiveFacultyId = isLockedRecipient ? String(presetFacultyId) : facultyId;
 
   const [noticeDate, setNoticeDate] = useState(defaultDate);
   const [category, setCategory] = useState<"NOTICE" | "COMPLAINT" | "COMPLIANCE_WARNING" | "CUSTOM">(
@@ -298,9 +303,9 @@ function NoticeStudioDrawerBody({
   }, [initialTemplateId, applyTemplate]);
 
   const activeFaculty = useMemo(() => {
-    const idNum = multiMode ? facultyIds[0] : Number(facultyId);
-    return facultyList.find((f) => f.id === idNum) || facultyList[0] || null;
-  }, [facultyList, multiMode, facultyIds, facultyId]);
+    const idNum = effectiveMultiMode ? facultyIds[0] : Number(effectiveFacultyId);
+    return facultyList.find((f) => f.id === idNum) || (isLockedRecipient ? null : facultyList[0] || null);
+  }, [facultyList, effectiveMultiMode, effectiveFacultyId, facultyIds, isLockedRecipient]);
 
   const tokenMap = useMemo(
     () =>
@@ -359,10 +364,14 @@ function NoticeStudioDrawerBody({
 
   function buildSubmitPayload() {
     const plain = stripHtmlToText(bodyHtml);
-    const chosenIds = multiMode ? facultyIds : facultyId ? [Number(facultyId)] : [];
+    const chosenIds = effectiveMultiMode
+      ? facultyIds
+      : effectiveFacultyId
+        ? [Number(effectiveFacultyId)]
+        : [];
 
     return {
-      ...(multiMode ? { faculty_ids: chosenIds } : { faculty_id: chosenIds[0] }),
+      ...(effectiveMultiMode ? { faculty_ids: chosenIds } : { faculty_id: chosenIds[0] }),
       notice_date: noticeDate,
       template_id: selectedTemplateId ? Number(selectedTemplateId) : undefined,
       reference_no: referenceNo.trim() || undefined,
@@ -475,7 +484,11 @@ function NoticeStudioDrawerBody({
     e.preventDefault();
     setErrMsg(null);
     setOkMsg(null);
-    const chosenIds = multiMode ? facultyIds : facultyId ? [Number(facultyId)] : [];
+    const chosenIds = effectiveMultiMode
+      ? facultyIds
+      : effectiveFacultyId
+        ? [Number(effectiveFacultyId)]
+        : [];
     if (chosenIds.length === 0) {
       setErrMsg("Select at least one recipient faculty member.");
       return;
@@ -748,17 +761,41 @@ function NoticeStudioDrawerBody({
           <div className="card-clean rounded-[4px] p-3 bg-white space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[#010440]">Recipient &amp; Dispatch Details</span>
-              <button
-                type="button"
-                onClick={() => setMultiMode((v) => !v)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
-              >
-                <Users className="w-3 h-3 text-[#3B4FBF]" />
-                {multiMode ? `Batch Mode (${facultyIds.length} selected)` : "Switch to Multi-Teacher"}
-              </button>
+              {isLockedRecipient ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-semibold text-[#64748B]">
+                  <Lock className="w-3 h-3 text-[#3B4FBF]" />
+                  Locked to Selected Teacher
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMultiMode((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+                >
+                  <Users className="w-3 h-3 text-[#3B4FBF]" />
+                  {effectiveMultiMode
+                    ? `Batch Mode (${facultyIds.length} selected)`
+                    : "Switch to Multi-Teacher"}
+                </button>
+              )}
             </div>
 
-            {!multiMode ? (
+            {isLockedRecipient ? (
+              <div className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-[#F6F8FA] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#010440] truncate">
+                    {activeFaculty
+                      ? `${activeFaculty.faculty_code} — ${activeFaculty.name}`
+                      : `Faculty #${presetFacultyId}`}
+                  </div>
+                  <div className="text-[11px] text-[#64748B] truncate">
+                    {activeFaculty?.subject ? `${activeFaculty.subject} · ` : ""}
+                    Wing: {activeFaculty?.home_campus_code || "NA"}
+                  </div>
+                </div>
+                <Lock className="w-3.5 h-3.5 text-[#3B4FBF] shrink-0" aria-hidden="true" />
+              </div>
+            ) : !effectiveMultiMode ? (
               <select
                 required
                 value={facultyId}
@@ -1286,7 +1323,7 @@ function NoticeStudioDrawerBody({
             <Send className="w-3.5 h-3.5" />
             {sending
               ? "Dispatching..."
-              : multiMode && facultyIds.length > 1
+              : effectiveMultiMode && facultyIds.length > 1
                 ? `Send to ${facultyIds.length} Teachers`
                 : "Send Official Notice"}
           </button>
