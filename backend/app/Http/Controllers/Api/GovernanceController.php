@@ -1697,11 +1697,22 @@ final class GovernanceController extends Controller
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         if (! $isAdmin) {
             $wingId = $actor->wingRestrictedCampusId();
-            $matchesWing = ($leave->faculty !== null && $wingId !== null && $leave->faculty->isVisibleInCampus($wingId))
-                || ($leave->user !== null && $wingId !== null && (int) $leave->user->campus_id === $wingId);
+            $leaveDateStr = $leave->leave_date->toDateString();
+            $isPureBi = $actor->isBuildingIncharge() && ! $actor->hasPermission('ocs_scheduler', 'reports_all_faculty');
+            $allowedBiBuildings = $actor->isBuildingIncharge()
+                ? array_values(array_unique(array_merge(
+                    $actor->assignedBuildingIds(),
+                    $this->leaveService->coveringBuildingIdsForIncharge($actor, $leaveDateStr),
+                )))
+                : [];
+            $matchesWing = ! $isPureBi
+                && (
+                    ($leave->faculty !== null && $wingId !== null && $leave->faculty->isVisibleInCampus($wingId))
+                    || ($leave->user !== null && $wingId !== null && (int) $leave->user->campus_id === $wingId)
+                );
             $matchesBi = $actor->isBuildingIncharge()
                 && $leave->user?->assigned_building_id !== null
-                && in_array((int) $leave->user->assigned_building_id, $actor->assignedBuildingIds(), true);
+                && in_array((int) $leave->user->assigned_building_id, $allowedBiBuildings, true);
             $isOwnCancel = (int) $leave->user_id === $actor->id && strtoupper((string) $request->input('status')) === 'CANCELLED';
             if (! $matchesWing && ! $matchesBi && ! $isOwnCancel) {
                 return response()->json(['success' => false, 'message' => 'Forbidden: outside your assigned scope.'], 403);
@@ -1736,7 +1747,11 @@ final class GovernanceController extends Controller
                     reason: $data['decision_note'] ?? "Your {$fresh->leave_type} leave was marked {$data['status']} by {$actor->name}.",
                     changes: [['field' => 'Leave Status', 'old' => 'PENDING', 'new' => $data['status']]],
                     actor: $actor,
-                    targetUrl: $requester->role === UserRole::TEACHER ? '/teacher' : '/profile',
+                    targetUrl: $requester->role === UserRole::TEACHER
+                        ? '/teacher'
+                        : (in_array($requester->role, [UserRole::FLOOR_INCHARGE, UserRole::BUILDING_INCHARGE], true)
+                            ? '/floor'
+                            : '/profile'),
                 );
             }
         }
@@ -1757,7 +1772,12 @@ final class GovernanceController extends Controller
         }
         $wingCampusId = $actor->wingRestrictedCampusId();
         $isBuildingViewer = $actor->isBuildingIncharge() && ! $actor->isAdminHead() && ! $actor->isSuperAdmin();
-        $allowedBuildingIds = $isBuildingViewer ? $actor->assignedBuildingIds() : [];
+        $allowedBuildingIds = $isBuildingViewer
+            ? array_values(array_unique(array_merge(
+                $actor->assignedBuildingIds(),
+                $this->leaveService->coveringBuildingIdsForIncharge($actor, $date),
+            )))
+            : [];
 
         $overrides = DateFilter::eq(
             FloorCoverageOverride::query()
@@ -1881,7 +1901,13 @@ final class GovernanceController extends Controller
         $isAdmin = $actor->isSuperAdmin() || $actor->role === UserRole::ADMIN_HEAD;
         if (! $isAdmin) {
             $wingId = $actor->wingRestrictedCampusId();
-            $isBi = $actor->isBuildingIncharge() && in_array($building->id, $actor->assignedBuildingIds(), true);
+            $allowedBiBuildings = $actor->isBuildingIncharge()
+                ? array_values(array_unique(array_merge(
+                    $actor->assignedBuildingIds(),
+                    $this->leaveService->coveringBuildingIdsForIncharge($actor, $data['coverage_date']),
+                )))
+                : [];
+            $isBi = $actor->isBuildingIncharge() && in_array($building->id, $allowedBiBuildings, true);
             $isWingAdmin = $wingId !== null && (int) $building->campus_id === $wingId && $actor->hasPermission('ocs_scheduler');
             if (! $isBi && ! $isWingAdmin) {
                 return response()->json([

@@ -633,8 +633,9 @@ export default function FacultyDprPage() {
           ) : (
             <>
               <div className="card-clean rounded-xl p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
+                <div className="space-y-3">
+                  <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
+                    <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono font-bold text-sm px-2.5 py-1 rounded-lg bg-[#010440] text-white">
                         {dpr.faculty.faculty_code}
@@ -800,154 +801,10 @@ export default function FacultyDprPage() {
                         </div>
                       </div>
                     )}
-                  </div>
-
-                  <div className="flex flex-col items-start lg:items-end gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={downloadingPdf !== null}
-                        onClick={() => {
-                          setDownloadingPdf("daily");
-                          void downloadTeacherReportPdf(
-                            date,
-                            dpr.faculty.faculty_code,
-                            dpr.faculty.id,
-                            undefined,
-                            undefined,
-                            "timetable_daily"
-                          )
-                            .catch((err) =>
-                              setFormMsg(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Failed to download Rectangular Daily Timetable PDF."
-                              )
-                            )
-                            .finally(() => setDownloadingPdf(null));
-                        }}
-                        title="Download 1-page printable Rectangular Daily Timetable PDF"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {downloadingPdf === "daily" ? "Preparing..." : "Daily Rect PDF"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={downloadingPdf !== null}
-                        onClick={() => {
-                          setDownloadingPdf("weekly");
-                          void downloadTeacherReportPdf(
-                            date,
-                            dpr.faculty.faculty_code,
-                            dpr.faculty.id,
-                            undefined,
-                            undefined,
-                            "timetable_weekly"
-                          )
-                            .catch((err) =>
-                              setFormMsg(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Failed to download Rectangular Weekly Grid PDF."
-                              )
-                            )
-                            .finally(() => setDownloadingPdf(null));
-                        }}
-                        title="Download printable A4 Landscape Rectangular Weekly Timetable PDF"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {downloadingPdf === "weekly" ? "Preparing..." : "Weekly Rect PDF"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={downloadingPdf !== null}
-                        onClick={() => {
-                          setDownloadingPdf("full");
-                          void downloadTeacherReportPdf(
-                            date,
-                            dpr.faculty.faculty_code,
-                            dpr.faculty.id,
-                            undefined,
-                            undefined,
-                            "full"
-                          )
-                            .catch((err) =>
-                              setFormMsg(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Failed to download Full DPR PDF."
-                              )
-                            )
-                            .finally(() => setDownloadingPdf(null));
-                        }}
-                        title="Download Complete DPR, Notices & Compliance Audit PDF"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
-                      >
-                        {downloadingPdf === "full" ? "Preparing..." : "Full PDF"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLeaveToDate(date);
-                          setLeaveModalOpen((v) => !v);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
-                      >
-                        <CalendarOff className="w-3.5 h-3.5" />
-                        {leaveModalOpen ? "Close Leave Form" : "Mark On Leave"}
-                      </button>
-                      {(userHasPermission(user, "faculty_dpr") ||
-                        userHasPermission(user, "ocs_scheduler")) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNotifyNote("");
-                            setNotifyModalOpen(true);
-                          }}
-                          title="Manually notify this teacher about their schedule for the selected date (slot edits no longer auto-notify)"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
-                        >
-                          <BellRing className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                          Notify Schedule
-                        </button>
-                      )}
-                      {canViewNotices && (
-                        <button
-                          type="button"
-                          onClick={() => setNoticesListOpen(true)}
-                          title="View all official notices, objections, and removed notices for this teacher"
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
-                            facultyNoticeCounts.pendingObjections > 0
-                              ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950"
-                              : "border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440]"
-                          }`}
-                        >
-                          <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                          Notices ({facultyNoticeCounts.active})
-                          {facultyNoticeCounts.pendingObjections > 0 && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] leading-none font-mono">
-                              {facultyNoticeCounts.pendingObjections} Obj
-                            </span>
-                          )}
-                        </button>
-                      )}
-                      {userHasPermission(user, "notices_dispatch") && (
-                        <button
-                          type="button"
-                          onClick={() => setNoticeDrawerOpen(true)}
-                          title="Send editable formal notice, complaint, or saved PCP format directly from DPR"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          Send Notice
-                        </button>
-                      )}
                     </div>
 
                     {dpr.summary && (
-                      <div className="flex flex-wrap gap-2 text-xs tabular-nums">
+                      <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums shrink-0">
                         <div
                           className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200"
                           title={
@@ -957,7 +814,7 @@ export default function FacultyDprPage() {
                               : undefined
                           }
                         >
-                          <div className="text-[10px] font-semibold text-[#4B71BF] uppercase">
+                          <div className="text-[10px] font-semibold text-[#4B71BF] uppercase whitespace-nowrap">
                             Effective Duty
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
@@ -969,7 +826,7 @@ export default function FacultyDprPage() {
                           </div>
                         </div>
                         <div className="px-3 py-2 rounded-lg bg-[#F6F8FA] border border-slate-200">
-                          <div className="text-[10px] font-semibold text-slate-500 uppercase">
+                          <div className="text-[10px] font-semibold text-slate-500 uppercase whitespace-nowrap">
                             Overlap Cut
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
@@ -977,7 +834,7 @@ export default function FacultyDprPage() {
                           </div>
                         </div>
                         <div className="px-3 py-2 rounded-lg bg-[#99A637]/15 border border-[#99A637]/35">
-                          <div className="text-[10px] font-semibold text-[#495113] uppercase">
+                          <div className="text-[10px] font-semibold text-[#495113] uppercase whitespace-nowrap">
                             Gap Credit
                           </div>
                           <div className="font-bold text-[#010440] text-sm">
@@ -985,6 +842,149 @@ export default function FacultyDprPage() {
                           </div>
                         </div>
                       </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={downloadingPdf !== null}
+                      onClick={() => {
+                        setDownloadingPdf("daily");
+                        void downloadTeacherReportPdf(
+                          date,
+                          dpr.faculty.faculty_code,
+                          dpr.faculty.id,
+                          undefined,
+                          undefined,
+                          "timetable_daily"
+                        )
+                          .catch((err) =>
+                            setFormMsg(
+                              err instanceof Error
+                                ? err.message
+                                : "Failed to download Rectangular Daily Timetable PDF."
+                            )
+                          )
+                          .finally(() => setDownloadingPdf(null));
+                      }}
+                      title="Download 1-page printable Rectangular Daily Timetable PDF"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {downloadingPdf === "daily" ? "Preparing..." : "Daily Rect PDF"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={downloadingPdf !== null}
+                      onClick={() => {
+                        setDownloadingPdf("weekly");
+                        void downloadTeacherReportPdf(
+                          date,
+                          dpr.faculty.faculty_code,
+                          dpr.faculty.id,
+                          undefined,
+                          undefined,
+                          "timetable_weekly"
+                        )
+                          .catch((err) =>
+                            setFormMsg(
+                              err instanceof Error
+                                ? err.message
+                                : "Failed to download Rectangular Weekly Grid PDF."
+                            )
+                          )
+                          .finally(() => setDownloadingPdf(null));
+                      }}
+                      title="Download printable A4 Landscape Rectangular Weekly Timetable PDF"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {downloadingPdf === "weekly" ? "Preparing..." : "Weekly Rect PDF"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={downloadingPdf !== null}
+                      onClick={() => {
+                        setDownloadingPdf("full");
+                        void downloadTeacherReportPdf(
+                          date,
+                          dpr.faculty.faculty_code,
+                          dpr.faculty.id,
+                          undefined,
+                          undefined,
+                          "full"
+                        )
+                          .catch((err) =>
+                            setFormMsg(
+                              err instanceof Error
+                                ? err.message
+                                : "Failed to download Full DPR PDF."
+                            )
+                          )
+                          .finally(() => setDownloadingPdf(null));
+                      }}
+                      title="Download Complete DPR, Notices & Compliance Audit PDF"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-60"
+                    >
+                      {downloadingPdf === "full" ? "Preparing..." : "Full PDF"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLeaveToDate(date);
+                        setLeaveModalOpen((v) => !v);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
+                    >
+                      <CalendarOff className="w-3.5 h-3.5" />
+                      {leaveModalOpen ? "Close Leave Form" : "Mark On Leave"}
+                    </button>
+                    {(userHasPermission(user, "faculty_dpr") ||
+                      userHasPermission(user, "ocs_scheduler")) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotifyNote("");
+                          setNotifyModalOpen(true);
+                        }}
+                        title="Manually notify this teacher about their schedule for the selected date (slot edits no longer auto-notify)"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                      >
+                        <BellRing className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        Notify Schedule
+                      </button>
+                    )}
+                    {canViewNotices && (
+                      <button
+                        type="button"
+                        onClick={() => setNoticesListOpen(true)}
+                        title="View all official notices, objections, and removed notices for this teacher"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
+                          facultyNoticeCounts.pendingObjections > 0
+                            ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950"
+                            : "border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440]"
+                        }`}
+                      >
+                        <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        Notices ({facultyNoticeCounts.active})
+                        {facultyNoticeCounts.pendingObjections > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] leading-none font-mono">
+                            {facultyNoticeCounts.pendingObjections} Obj
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    {userHasPermission(user, "notices_dispatch") && (
+                      <button
+                        type="button"
+                        onClick={() => setNoticeDrawerOpen(true)}
+                        title="Send editable formal notice, complaint, or saved PCP format directly from DPR"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        Send Notice
+                      </button>
                     )}
                   </div>
                 </div>

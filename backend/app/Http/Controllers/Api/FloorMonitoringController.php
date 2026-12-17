@@ -1339,12 +1339,18 @@ final class FloorMonitoringController extends Controller
             }
         }
 
+        $warningDate = ! empty($validated['warning_date'])
+            ? Carbon::parse((string) $validated['warning_date'], 'Asia/Kolkata')
+            : ($task ? $task->schedule_date->copy() : now('Asia/Kolkata'));
+        $warningDateStr = $warningDate->toDateString();
+
         if (($actor->isBuildingIncharge() || $actor->hasPermission('building_incharge')) && ! $actor->isAdminHead()) {
-            $allowed = $actor->assignedBuildingIds();
+            $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge($actor, $warningDateStr);
+            $allowed = array_values(array_unique(array_merge($actor->assignedBuildingIds(), $coveringIds)));
             if ($allowed === [] || $buildingId === null || ! in_array((int) $buildingId, $allowed, true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Building Incharge can issue warnings only for buildings assigned to them.',
+                    'message' => 'Forbidden: Building Incharge can issue warnings only for buildings assigned or covered by them.',
                 ], 403);
             }
             $targetBlds = $targetFloorUser->assignedBuildingIds();
@@ -1365,9 +1371,6 @@ final class FloorMonitoringController extends Controller
             }
         }
 
-        $warningDate = ! empty($validated['warning_date'])
-            ? Carbon::parse((string) $validated['warning_date'], 'Asia/Kolkata')
-            : ($task ? $task->schedule_date->copy() : now('Asia/Kolkata'));
         $weekStart = $warningDate->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
 
         $warning = FloorInchargeWarning::query()->create([
@@ -1600,11 +1603,15 @@ final class FloorMonitoringController extends Controller
             ], 403);
         }
         if ($user->isBuildingIncharge() && ! $user->isAdminHead()) {
-            $allowedBuildings = $user->assignedBuildingIds();
+            $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge(
+                $user,
+                $task->schedule_date->toDateString(),
+            );
+            $allowedBuildings = array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringIds)));
             if (! in_array((int) $task->building_id, $allowedBuildings, true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Building Incharge can monitor only their assigned building(s).',
+                    'message' => 'Forbidden: Building Incharge can monitor only their assigned or covered building(s).',
                 ], 403);
             }
         }

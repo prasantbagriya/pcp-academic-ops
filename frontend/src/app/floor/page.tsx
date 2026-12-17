@@ -1049,7 +1049,7 @@ export default function FloorQueuePage() {
             {
               label: "Overdue Slots",
               value: `${queueSummary?.unsubmitted_overdue_count ?? 0}`,
-              sub: isStrictFloorMode ? "Strict 10m window" : "Direct log mode",
+              sub: isStrictFloorMode ? `Strict ${floorWindowMinutes}m window` : "Direct log mode",
               tone: (queueSummary?.unsubmitted_overdue_count ?? 0) > 0 ? "rose" : "default",
             },
           ]}
@@ -1205,7 +1205,7 @@ export default function FloorQueuePage() {
                     }`}
                   >
                     <Clock className="w-3.5 h-3.5" />
-                    10m Live Window
+                    {floorWindowMinutes}m Live Window
                   </button>
                 )}
 
@@ -1320,20 +1320,38 @@ export default function FloorQueuePage() {
             </div>
           )}
 
-          {activeWarnings.some((w) => w.status === "OPEN") && !isBuildingRole && !isSuperHead && (
-            <div className="mb-4 p-3 rounded-md bg-rose-50 border border-rose-300 text-xs space-y-2">
-              <div className="flex items-center gap-2 font-bold text-rose-900">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-700" />
-                <span>
-                  Open Floor Warning(s) from Building Incharge (
-                  {activeWarnings.filter((w) => w.status === "OPEN").length})
-                </span>
-              </div>
-              <div className="space-y-1.5">
-                {activeWarnings
-                  .filter((w) => w.status === "OPEN")
-                  .slice(0, 3)
-                  .map((w) => (
+          {(() => {
+            const openBannerWarnings = activeWarnings.filter((w) => {
+              if (w.status !== "OPEN" || isSuperHead) return false;
+              if (isBuildingRole) {
+                return w.floor_user_id === user.id && w.category === "UNCOVERED_FLOOR";
+              }
+              return true;
+            });
+            if (openBannerWarnings.length === 0) return null;
+            return (
+              <div className="mb-4 p-3 rounded-md bg-rose-50 border border-rose-300 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-rose-900">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-700" />
+                    <span>
+                      {isBuildingRole
+                        ? `Uncovered Floor Replacement Alert(s) (${openBannerWarnings.length})`
+                        : `Open Floor Warning(s) from Building Incharge (${openBannerWarnings.length})`}
+                    </span>
+                  </div>
+                  {isBuildingRole && canManageFloorCoverage && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("coverage")}
+                      className="px-2.5 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold whitespace-nowrap btn-tactile"
+                    >
+                      Assign Replacement
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  {openBannerWarnings.slice(0, 3).map((w) => (
                     <div
                       key={w.id}
                       className="p-2 rounded-[4px] bg-white border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
@@ -1346,7 +1364,7 @@ export default function FloorQueuePage() {
                           {w.reason}
                         </div>
                         <div className="text-[10px] text-slate-500">
-                          Issued by {w.issued_by_name || "Building Incharge"}
+                          Issued by {w.issued_by_name || (isBuildingRole ? "System Policy" : "Building Incharge")}
                           {w.building_code ? ` · ${w.building_code}` : ""}
                         </div>
                       </div>
@@ -1360,9 +1378,10 @@ export default function FloorQueuePage() {
                       </button>
                     </div>
                   ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {overdueExitTasks.length > 0 && (
             <div className="mb-4 p-3 rounded-md bg-amber-50 border border-amber-300 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
