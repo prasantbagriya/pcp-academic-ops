@@ -12,15 +12,18 @@ use App\Models\AuditTrail;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\MonitoringLog;
+use App\Models\NoticeTemplate;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
 use App\Services\ClashDetectionService;
 use App\Services\CrossWingBreakAnalysisService;
+use App\Services\NoticeTemplateService;
 use App\Services\PunctualityGovernanceService;
 use App\Services\ResolutionWindowService;
 use App\Services\TeacherNoticeDispatchService;
 use App\Services\TeacherReportPdfService;
 use App\Support\DateFilter;
+use App\Support\NoticeHtmlSanitizer;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +38,7 @@ final class ResolutionAndNoticeController extends Controller
         private readonly TeacherNoticeDispatchService $noticeDispatchService,
         private readonly TeacherReportPdfService $pdfService,
         private readonly PunctualityGovernanceService $governanceService,
+        private readonly NoticeTemplateService $templateService,
     ) {}
 
     public function indexResolutions(Request $request): JsonResponse
@@ -364,7 +368,7 @@ final class ResolutionAndNoticeController extends Controller
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         $facultyId = $request->query('faculty_id');
         $query = TeacherNotice::query()
-            ->with(['faculty', 'issuer'])
+            ->with(['faculty.homeCampus', 'issuer', 'template:id,name,slug'])
             ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId))
             ->orderByDesc('id');
 
@@ -378,32 +382,205 @@ final class ResolutionAndNoticeController extends Controller
         ]);
     }
 
-    public function storeNotice(Request $request): JsonResponse
+    public function indexTemplates(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'faculty_id' => ['required', 'integer', 'exists:faculty,id'],
-            'notice_date' => ['nullable', 'date_format:Y-m-d'],
-            'category' => ['required', 'in:NOTICE,COMPLAINT,COMPLIANCE_WARNING,RESOLUTION_UPDATE'],
-            'severity' => ['required', 'in:INFO,WARNING,URGENT'],
-            'title' => ['required', 'string', 'min:3', 'max:200'],
-            'message' => ['required', 'string', 'min:5', 'max:2000'],
+        $this->templateService->ensureSystemTemplates();
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+
+        $templates = NoticeTemplate::query()
+            ->with('campus:id,code,name')
+            ->visibleToWing($wingCampusId)
+            ->orderByDesc('is_system')
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $templates,
+        ]);
+    }
+
+    public function storeTemplate(Request $request): JsonResponse
+    {
+        $data = $this->validateTemplatePayload($request);
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        $resolvedCampusId = $wingCampusId ?? ($data['campus_id'] ?? null);
+
+        $template = NoticeTemplate::query()->create([
+            'campus_id' => $resolvedCampusId,
+            'name' => trim((string) $data['name']),
+            'category' => $data['category'],
+            'custom_type_label' => isset($data['custom_type_label']) && trim((string) $data['custom_type_label']) !== ''
+                ? trim((string) $data['custom_type_label'])
+                : null,
+            'severity' => $data['severity'],
+            'reference_prefix' => isset($data['reference_prefix']) && trim((string) $data['reference_prefix']) !== ''
+                ? trim((string) $data['reference_prefix'])
+                : 'No./AHO/',
+            'default_subject' => trim((string) $data['default_subject']),
+            'default_salutation' => isset($data['default_salutation']) && trim((string) $data['default_salutation']) !== ''
+                ? trim((string) $data['default_salutation'])
+                : 'Dear {{faculty_name}},',
+            'body_html' => NoticeHtmlSanitizer::sanitize((string) $data['body_html']),
+            'structured_table_json' => NoticeHtmlSanitizer::sanitizeStructuredTable($data['structured_table_json'] ?? null),
+            'default_action_note' => isset($data['default_action_note']) && trim((string) $data['default_action_note']) !== ''
+                ? trim((string) $data['default_action_note'])
+                : null,
+            'default_cc' => isset($data['default_cc']) && trim((string) $data['default_cc']) !== ''
+                ? trim((string) $data['default_cc'])
+                : null,
+            'default_signatory' => isset($data['default_signatory']) && trim((string) $data['default_signatory']) !== ''
+                ? trim((string) $data['default_signatory'])
+                : '{{issuer_name}}',
+            'default_designation' => isset($data['default_designation']) && trim((string) $data['default_designation']) !== ''
+                ? trim((string) $data['default_designation'])
+                : 'Academic Head ({{campus_code}}) Campus',
+            'default_contact_line' => isset($data['default_contact_line']) && trim((string) $data['default_contact_line']) !== ''
+                ? trim((string) $data['default_contact_line'])
+                : 'www.pcpsikar.com · pcpsikar@gmail.com',
+            'is_system' => false,
+            'is_active' => true,
+            'created_by_user_id' => $request->user()->id,
         ]);
 
-        /** @var Faculty $faculty */
-        $faculty = Faculty::query()->with(['user.pushSubscriptions', 'homeCampus'])->findOrFail((int) $data['faculty_id']);
+        return response()->json([
+            'success' => true,
+            'message' => 'Notice format saved as reusable template.',
+            'data' => $template->fresh('campus:id,code,name'),
+        ], 201);
+    }
+
+    public function updateTemplate(Request $request, NoticeTemplate $template): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && $template->campus_id !== null && (int) $template->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Cannot edit another wing notice template.',
+            ], 403);
+        }
+
+        $data = $this->validateTemplatePayload($request);
+        $attrs = [
+            'name' => trim((string) $data['name']),
+            'category' => $data['category'],
+            'custom_type_label' => isset($data['custom_type_label']) && trim((string) $data['custom_type_label']) !== ''
+                ? trim((string) $data['custom_type_label'])
+                : null,
+            'severity' => $data['severity'],
+            'reference_prefix' => isset($data['reference_prefix']) && trim((string) $data['reference_prefix']) !== ''
+                ? trim((string) $data['reference_prefix'])
+                : 'No./AHO/',
+            'default_subject' => trim((string) $data['default_subject']),
+            'default_salutation' => isset($data['default_salutation']) && trim((string) $data['default_salutation']) !== ''
+                ? trim((string) $data['default_salutation'])
+                : 'Dear {{faculty_name}},',
+            'body_html' => NoticeHtmlSanitizer::sanitize((string) $data['body_html']),
+            'structured_table_json' => NoticeHtmlSanitizer::sanitizeStructuredTable($data['structured_table_json'] ?? null),
+            'default_action_note' => isset($data['default_action_note']) && trim((string) $data['default_action_note']) !== ''
+                ? trim((string) $data['default_action_note'])
+                : null,
+            'default_cc' => isset($data['default_cc']) && trim((string) $data['default_cc']) !== ''
+                ? trim((string) $data['default_cc'])
+                : null,
+            'default_signatory' => isset($data['default_signatory']) && trim((string) $data['default_signatory']) !== ''
+                ? trim((string) $data['default_signatory'])
+                : '{{issuer_name}}',
+            'default_designation' => isset($data['default_designation']) && trim((string) $data['default_designation']) !== ''
+                ? trim((string) $data['default_designation'])
+                : 'Academic Head ({{campus_code}}) Campus',
+            'default_contact_line' => isset($data['default_contact_line']) && trim((string) $data['default_contact_line']) !== ''
+                ? trim((string) $data['default_contact_line'])
+                : 'www.pcpsikar.com · pcpsikar@gmail.com',
+        ];
+
+        // Wing Admin customizing a Global/System preset clones a dedicated Wing copy so other wings stay intact
+        if ($wingCampusId !== null && $template->campus_id === null) {
+            $cloned = NoticeTemplate::query()->create([
+                ...$attrs,
+                'campus_id' => $wingCampusId,
+                'slug' => null,
+                'is_system' => false,
+                'is_active' => true,
+                'created_by_user_id' => $request->user()->id,
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Saved a customizable copy of this format for your wing.',
+                'data' => $cloned->fresh('campus:id,code,name'),
+            ]);
+        }
+
+        if ($wingCampusId === null && array_key_exists('campus_id', $data)) {
+            $attrs['campus_id'] = $data['campus_id'];
+        }
+
+        $template->update($attrs);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Notice format updated cleanly.',
+            'data' => $template->fresh('campus:id,code,name'),
+        ]);
+    }
+
+    public function archiveTemplate(Request $request, NoticeTemplate $template): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $template->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can archive only templates belonging to their assigned wing.',
+            ], 403);
+        }
+
+        if ($template->is_system) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Core PCP starter formats cannot be archived. You can edit them directly.',
+            ], 422);
+        }
+
+        $template->update(['is_active' => false]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Notice template archived cleanly.',
+        ]);
+    }
+
+    public function storeNotice(Request $request): JsonResponse
+    {
+        $data = $this->validateNoticeComposePayload($request);
+        $targetIds = $this->resolveTargetFacultyIds($data);
+        if ($targetIds === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select at least one recipient faculty member.',
+            ], 422);
+        }
+
+        $faculties = Faculty::query()
+            ->with(['user.pushSubscriptions', 'homeCampus'])
+            ->whereIn('id', $targetIds)
+            ->get()
+            ->keyBy('id');
+
+        $orderedFaculties = collect($targetIds)
+            ->map(fn (int $id): ?Faculty => $faculties->get($id))
+            ->filter()
+            ->values();
+
+        if ($orderedFaculties->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No valid faculty recipients found.',
+            ], 404);
+        }
+
         $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
         $wingCampusId = $request->user()->wingRestrictedCampusId();
-        if ($wingCampusId !== null && (int) $faculty->home_campus_id !== $wingCampusId) {
-            $wingCheckQuery = FacultyDprTask::query()
-                ->where('faculty_id', $faculty->id)
-                ->where('campus_id', $wingCampusId);
-            if (! DateFilter::eq($wingCheckQuery, 'schedule_date', $noticeDate)->exists()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Forbidden: Wing Admin can issue notices only for faculty stationed in or scheduled inside their wing.',
-                ], 403);
-            }
-        }
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
 
@@ -414,51 +591,266 @@ final class ResolutionAndNoticeController extends Controller
             ], 422);
         }
 
-        if (in_array($data['category'], ['COMPLAINT', 'COMPLIANCE_WARNING'], true) && $noticeDate === $todayIst) {
-            $dayTasksQuery = FacultyDprTask::query()
-                ->with('monitoringLog')
-                ->where('faculty_id', $faculty->id)
-                ->where('task_type', '!=', 'LUNCH_BREAK');
-            $dayTasks = DateFilter::eq($dayTasksQuery, 'schedule_date', $noticeDate)->get();
+        foreach ($orderedFaculties as $faculty) {
+            if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can issue notices only for faculty stationed in or scheduled inside their wing.',
+                ], 403);
+            }
 
-            if ($dayTasks->isNotEmpty()) {
-                $anyCompletedOrMonitored = $dayTasks->contains(function (FacultyDprTask $t) use ($nowIst, $noticeDate): bool {
-                    if ($t->monitoringLog !== null) {
-                        return true;
+            if (in_array($data['category'], ['COMPLAINT', 'COMPLIANCE_WARNING'], true) && $noticeDate === $todayIst) {
+                $dayTasksQuery = FacultyDprTask::query()
+                    ->with('monitoringLog')
+                    ->where('faculty_id', $faculty->id)
+                    ->where('task_type', '!=', 'LUNCH_BREAK');
+                $dayTasks = DateFilter::eq($dayTasksQuery, 'schedule_date', $noticeDate)->get();
+
+                if ($dayTasks->isNotEmpty()) {
+                    $anyCompletedOrMonitored = $dayTasks->contains(function (FacultyDprTask $t) use ($nowIst, $noticeDate): bool {
+                        if ($t->monitoringLog !== null) {
+                            return true;
+                        }
+                        $endAt = Carbon::createFromFormat(
+                            'Y-m-d H:i:s',
+                            $noticeDate.' '.substr((string) $t->end_time, 0, 8),
+                            'Asia/Kolkata'
+                        );
+
+                        return $nowIst->greaterThanOrEqualTo($endAt);
+                    });
+
+                    if (! $anyCompletedOrMonitored) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => "Conditional lock: Cannot issue a complaint or warning for {$faculty->faculty_code} before any scheduled class or duty completes or is monitored on {$noticeDate}.",
+                        ], 422);
                     }
-                    $endAt = Carbon::createFromFormat(
-                        'Y-m-d H:i:s',
-                        $noticeDate.' '.substr((string) $t->end_time, 0, 8),
-                        'Asia/Kolkata'
-                    );
-
-                    return $nowIst->greaterThanOrEqualTo($endAt);
-                });
-
-                if (! $anyCompletedOrMonitored) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => "Conditional lock: Cannot issue a complaint or warning before any scheduled class or duty completes or is monitored on {$noticeDate}.",
-                    ], 422);
                 }
             }
         }
 
-        $notice = $this->noticeDispatchService->issueNotice(
-            faculty: $faculty,
-            issuer: $request->user(),
-            noticeDate: $noticeDate,
-            category: $data['category'],
-            severity: $data['severity'],
-            title: trim((string) $data['title']),
-            message: trim((string) $data['message']),
-        );
+        $bodyHtml = $data['body_html'] ?? null;
+        $plainMsg = (string) ($data['message'] ?? '');
+        if (NoticeHtmlSanitizer::toPlainText($bodyHtml ?: $plainMsg) === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Notice content cannot be empty.',
+            ], 422);
+        }
+
+        $issued = [];
+        foreach ($orderedFaculties as $faculty) {
+            $issued[] = $this->noticeDispatchService->issueNotice(
+                faculty: $faculty,
+                issuer: $request->user(),
+                noticeDate: $noticeDate,
+                category: $data['category'],
+                severity: $data['severity'],
+                title: trim((string) $data['title']),
+                message: trim($plainMsg),
+                templateId: isset($data['template_id']) ? (int) $data['template_id'] : null,
+                referenceNo: $data['reference_no'] ?? null,
+                customTypeLabel: $data['custom_type_label'] ?? null,
+                salutation: $data['salutation'] ?? null,
+                bodyHtml: $bodyHtml,
+                structuredTable: $data['structured_table_json'] ?? null,
+                actionRequired: $data['action_required'] ?? null,
+                replyDueDate: $data['reply_due_date'] ?? null,
+                ccLine: $data['cc_line'] ?? null,
+                signatoryLine: $data['signatory_line'] ?? null,
+                signatoryDesignation: $data['signatory_designation'] ?? null,
+                contactLine: $data['contact_line'] ?? null,
+                sendEmail: (bool) ($data['send_email'] ?? true),
+                sendPush: (bool) ($data['send_push'] ?? true),
+                includeDailyReportPdf: (bool) ($data['include_daily_report_pdf'] ?? false),
+                contextOverrides: is_array($data['context'] ?? null) ? $data['context'] : [],
+            );
+        }
+
+        $count = count($issued);
 
         return response()->json([
             'success' => true,
-            'message' => 'Notice issued to teacher with Push Notification, Brevo Email & attached PDF report.',
-            'data' => $notice,
+            'message' => $count === 1
+                ? 'Notice issued to teacher with Official Notice PDF, Email & Push Alert.'
+                : "{$count} personalized notices issued with Official Notice PDF, Email & Push Alert.",
+            'data' => $issued[0],
+            'notices' => $issued,
+            'dispatched_count' => $count,
         ], 201);
+    }
+
+    public function previewFormalNoticePdf(Request $request): Response|JsonResponse
+    {
+        $data = $this->validateNoticeComposePayload($request);
+        $targetIds = $this->resolveTargetFacultyIds($data);
+        if ($targetIds === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select a recipient faculty member to preview.',
+            ], 422);
+        }
+
+        /** @var Faculty $faculty */
+        $faculty = Faculty::query()->with(['homeCampus'])->findOrFail($targetIds[0]);
+        $noticeDate = (string) ($data['notice_date'] ?? now('Asia/Kolkata')->toDateString());
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+
+        if (! $this->isFacultyAllowedForWing($faculty, $wingCampusId, $noticeDate)) {
+            abort(403, 'Forbidden: Wing Admin can preview notices only for faculty inside their wing.');
+        }
+
+        $window = $this->windowService->windowForDate($noticeDate);
+        $previewNotice = $this->noticeDispatchService->hydrateUnsavedNotice(
+            faculty: $faculty,
+            issuer: $request->user(),
+            noticeDate: $noticeDate,
+            weekStartDate: $window['week_start'],
+            category: $data['category'],
+            severity: $data['severity'],
+            title: trim((string) $data['title']),
+            message: trim((string) ($data['message'] ?? '')),
+            templateId: isset($data['template_id']) ? (int) $data['template_id'] : null,
+            referenceNo: $data['reference_no'] ?? null,
+            customTypeLabel: $data['custom_type_label'] ?? null,
+            salutation: $data['salutation'] ?? null,
+            bodyHtml: $data['body_html'] ?? null,
+            structuredTable: $data['structured_table_json'] ?? null,
+            actionRequired: $data['action_required'] ?? null,
+            replyDueDate: $data['reply_due_date'] ?? null,
+            ccLine: $data['cc_line'] ?? null,
+            signatoryLine: $data['signatory_line'] ?? null,
+            signatoryDesignation: $data['signatory_designation'] ?? null,
+            contactLine: $data['contact_line'] ?? null,
+            includeDailyReportPdf: (bool) ($data['include_daily_report_pdf'] ?? false),
+            contextOverrides: is_array($data['context'] ?? null) ? $data['context'] : [],
+        );
+
+        $pdfBinary = $this->pdfService->renderFormalNoticePdfBinary($previewNotice);
+        $filename = "PCP_Notice_Preview_{$faculty->faculty_code}.pdf";
+
+        return response($pdfBinary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ]);
+    }
+
+    public function downloadFormalNoticePdf(Request $request, TeacherNotice $notice): Response
+    {
+        $user = $request->user()->loadMissing(['faculty']);
+        $canDispatch = $user->hasPermission('notices_dispatch');
+
+        if (! $canDispatch) {
+            if ($user->faculty === null || (int) $user->faculty->id !== (int) $notice->faculty_id) {
+                abort(403, 'Forbidden: You can download only your own official notices.');
+            }
+        } else {
+            $wingCampusId = $user->wingRestrictedCampusId();
+            if ($wingCampusId !== null && ! TeacherNotice::query()->whereKey($notice->id)->visibleInWing($wingCampusId)->exists()) {
+                abort(403, 'Forbidden: Wing Admin cannot download notices outside their assigned wing.');
+            }
+        }
+
+        $notice->loadMissing(['faculty.homeCampus', 'issuer']);
+        $pdfBinary = $this->pdfService->renderFormalNoticePdfBinary($notice);
+        $safeRef = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($notice->reference_no ?? $notice->id)) ?: (string) $notice->id;
+        $facCode = $notice->faculty?->faculty_code ?: 'FACULTY';
+        $filename = "PCP_Notice_{$facCode}_{$safeRef}.pdf";
+
+        return response($pdfBinary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateTemplatePayload(Request $request): array
+    {
+        return $request->validate([
+            'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
+            'name' => ['required', 'string', 'min:2', 'max:140'],
+            'category' => ['required', 'in:NOTICE,COMPLAINT,COMPLIANCE_WARNING,CUSTOM'],
+            'custom_type_label' => ['nullable', 'string', 'max:80'],
+            'severity' => ['required', 'in:INFO,WARNING,URGENT'],
+            'reference_prefix' => ['nullable', 'string', 'max:48'],
+            'default_subject' => ['required', 'string', 'min:2', 'max:200'],
+            'default_salutation' => ['nullable', 'string', 'max:160'],
+            'body_html' => ['required', 'string', 'min:3', 'max:15000'],
+            'structured_table_json' => ['nullable', 'array'],
+            'default_action_note' => ['nullable', 'string', 'max:1000'],
+            'default_cc' => ['nullable', 'string', 'max:200'],
+            'default_signatory' => ['nullable', 'string', 'max:160'],
+            'default_designation' => ['nullable', 'string', 'max:160'],
+            'default_contact_line' => ['nullable', 'string', 'max:220'],
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateNoticeComposePayload(Request $request): array
+    {
+        return $request->validate([
+            'faculty_id' => ['nullable', 'integer', 'exists:faculty,id', 'required_without:faculty_ids'],
+            'faculty_ids' => ['nullable', 'array', 'min:1', 'max:50', 'required_without:faculty_id'],
+            'faculty_ids.*' => ['integer', 'exists:faculty,id'],
+            'notice_date' => ['nullable', 'date_format:Y-m-d'],
+            'template_id' => ['nullable', 'integer', 'exists:notice_templates,id'],
+            'reference_no' => ['nullable', 'string', 'max:64'],
+            'category' => ['required', 'in:NOTICE,COMPLAINT,COMPLIANCE_WARNING,RESOLUTION_UPDATE,CUSTOM'],
+            'custom_type_label' => ['nullable', 'string', 'max:80'],
+            'severity' => ['required', 'in:INFO,WARNING,URGENT'],
+            'title' => ['required', 'string', 'min:2', 'max:200'],
+            'salutation' => ['nullable', 'string', 'max:160'],
+            'message' => ['nullable', 'string', 'max:8000', 'required_without:body_html'],
+            'body_html' => ['nullable', 'string', 'max:20000', 'required_without:message'],
+            'structured_table_json' => ['nullable', 'array'],
+            'action_required' => ['nullable', 'string', 'max:1500'],
+            'reply_due_date' => ['nullable', 'date_format:Y-m-d'],
+            'cc_line' => ['nullable', 'string', 'max:200'],
+            'signatory_line' => ['nullable', 'string', 'max:160'],
+            'signatory_designation' => ['nullable', 'string', 'max:160'],
+            'contact_line' => ['nullable', 'string', 'max:220'],
+            'send_email' => ['nullable', 'boolean'],
+            'send_push' => ['nullable', 'boolean'],
+            'include_daily_report_pdf' => ['nullable', 'boolean'],
+            'context' => ['nullable', 'array'],
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return list<int>
+     */
+    private function resolveTargetFacultyIds(array $data): array
+    {
+        $ids = [];
+        if (isset($data['faculty_ids']) && is_array($data['faculty_ids'])) {
+            foreach ($data['faculty_ids'] as $id) {
+                $ids[] = (int) $id;
+            }
+        }
+        if (isset($data['faculty_id'])) {
+            $ids[] = (int) $data['faculty_id'];
+        }
+
+        return array_values(array_unique(array_filter($ids, static fn (int $v): bool => $v > 0)));
+    }
+
+    private function isFacultyAllowedForWing(Faculty $faculty, ?int $wingCampusId, string $noticeDate): bool
+    {
+        if ($wingCampusId === null || (int) $faculty->home_campus_id === $wingCampusId) {
+            return true;
+        }
+
+        $wingCheckQuery = FacultyDprTask::query()
+            ->where('faculty_id', $faculty->id)
+            ->where('campus_id', $wingCampusId);
+
+        return DateFilter::eq($wingCheckQuery, 'schedule_date', $noticeDate)->exists();
     }
 
     public function facultyReportPdf(Request $request, Faculty $faculty): Response

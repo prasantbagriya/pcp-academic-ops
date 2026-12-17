@@ -10,6 +10,7 @@ import {
   Download,
   Plus,
   Search,
+  Send,
   ShieldAlert,
   Trash2,
   UserCheck,
@@ -18,12 +19,13 @@ import { AppShell } from "@/components/AppShell";
 import { FaultPointDrawer } from "@/components/FaultPointDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
 import { SlotFormDrawer } from "@/components/SlotFormDrawer";
 import { ApiError, apiRequest, downloadTeacherReportPdf } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
-import { useAuthGuard } from "@/lib/useAuthGuard";
+import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
   ActiveLeaveBanner,
   BootstrapData,
@@ -72,6 +74,7 @@ export default function FacultyDprPage() {
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
   const [faultDrawerOpen, setFaultDrawerOpen] = useState(false);
+  const [noticeDrawerOpen, setNoticeDrawerOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [formMsg, setFormMsg] = useState<string | null>(null);
   const [visEditing, setVisEditing] = useState(false);
@@ -715,6 +718,17 @@ export default function FacultyDprPage() {
                         <ShieldAlert className="w-3.5 h-3.5" />
                         Fault Point
                       </button>
+                      {userHasPermission(user, "notices_dispatch") && (
+                        <button
+                          type="button"
+                          onClick={() => setNoticeDrawerOpen(true)}
+                          title="Send editable formal notice, complaint, or saved PCP format directly from DPR"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          Send Notice
+                        </button>
+                      )}
                     </div>
 
                     {dpr.summary && (
@@ -1194,6 +1208,17 @@ export default function FacultyDprPage() {
                 defaultDate={date}
                 isAcademicHead={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
                 onSaved={(msg) => setFormMsg(msg)}
+              />
+
+              <NoticeStudioDrawer
+                open={noticeDrawerOpen}
+                onClose={() => setNoticeDrawerOpen(false)}
+                meta={meta}
+                user={user}
+                defaultDate={date}
+                presetFacultyId={dpr.faculty.id}
+                dprTasks={dpr.tasks}
+                onIssued={(msg) => setFormMsg(msg)}
               />
             </>
           )}

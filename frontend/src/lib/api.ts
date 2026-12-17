@@ -381,6 +381,51 @@ export async function downloadTeacherClNoticePdf(month: string): Promise<void> {
   );
 }
 
+export async function downloadFormalNoticePdf(noticeId: number, tag = "NOTICE"): Promise<void> {
+  const safeTag = tag.replace(/[^A-Za-z0-9_-]/g, "_");
+  return downloadAuthorizedFile(`/notices/${noticeId}/pdf`, `PCP_Notice_${safeTag}.pdf`);
+}
+
+export async function previewFormalNoticePdf(
+  payload: Record<string, unknown>,
+  fallbackFilename = "PCP_Notice_Preview.pdf"
+): Promise<void> {
+  const token = getStoredToken();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}/admin/notices/preview-pdf`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/pdf, application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => null);
+    throw new ApiError(errJson?.message || `PDF preview failed (${res.status})`, res.status, errJson);
+  }
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fallbackFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function downloadCaSummaryPdf(params: {
   billingMonth: string;
   campusId?: number;

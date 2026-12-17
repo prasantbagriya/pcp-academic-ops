@@ -1,14 +1,31 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, FileText, Plus, Send } from "lucide-react";
+import {
+  Archive,
+  BookmarkCheck,
+  Download,
+  FilePenLine,
+  FileText,
+  Plus,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
-import { SideDrawer } from "@/components/SideDrawer";
-import { apiRequest, downloadTeacherReportPdf } from "@/lib/api";
+import { stripHtmlToText } from "@/components/NoticeRichEditor";
+import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
+import {
+  apiRequest,
+  downloadFormalNoticePdf,
+  downloadTeacherReportPdf,
+} from "@/lib/api";
 import { clampMaxDateYmd, getTodayIstYmd } from "@/lib/dateIst";
+import { SafeNoticeHtml } from "@/lib/noticeRenderer";
 import { userHasPermission, useAuthGuard } from "@/lib/useAuthGuard";
-import type { BootstrapData, TeacherNoticeItem } from "@/lib/types";
+import type {
+  BootstrapData,
+  NoticeTemplateItem,
+  TeacherNoticeItem,
+} from "@/lib/types";
 
 export default function NoticesPage() {
   const { user, loading } = useAuthGuard({
@@ -20,35 +37,32 @@ export default function NoticesPage() {
   const todayIst = getTodayIstYmd();
 
   const [date, setDate] = useState(() => getTodayIstYmd());
+  const [activeTab, setActiveTab] = useState<"notices" | "templates">("notices");
   const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
+  const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [busy, setBusy] = useState(true);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // Side Drawer for Admin Notice Dispatch
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [facultyId, setFacultyId] = useState("");
-  const [category, setCategory] = useState<"NOTICE" | "COMPLAINT" | "COMPLIANCE_WARNING">("NOTICE");
-  const [severity, setSeverity] = useState<"INFO" | "WARNING" | "URGENT">("WARNING");
-  const [title, setTitle] = useState("");
-  const [message, setMessage] = useState("");
-  const [sending, setSending] = useState(false);
+  // Notice Studio Drawer state
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioTemplateId, setStudioTemplateId] = useState<number | null>(null);
   const [ackBusyId, setAckBusyId] = useState<number | null>(null);
+  const [archiveBusyId, setArchiveBusyId] = useState<number | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!user) return;
     setBusy(true);
     try {
       if (canDispatch) {
-        const [nRes, mRes] = await Promise.all([
+        const [nRes, mRes, tRes] = await Promise.all([
           apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>("/admin/notices"),
           apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap"),
+          apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates"),
         ]);
         setNotices(nRes.data || []);
         setMeta(mRes.data);
-        if (mRes.data.faculty?.[0]) {
-          setFacultyId((prev) => prev || String(mRes.data.faculty[0].id));
-        }
+        setTemplates(tRes.data || []);
       } else {
         const nRes = await apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>(
           "/teacher/notices"
@@ -76,38 +90,6 @@ export default function NoticesPage() {
     };
   }, [user, loadAll]);
 
-  async function handleIssueNotice(e: React.FormEvent) {
-    e.preventDefault();
-    if (!facultyId) return;
-    setSending(true);
-    setBanner(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>("/admin/notices", {
-        method: "POST",
-        body: JSON.stringify({
-          faculty_id: Number(facultyId),
-          notice_date: date,
-          category,
-          severity,
-          title,
-          message,
-        }),
-      });
-      setDrawerOpen(false);
-      setTitle("");
-      setMessage("");
-      setBanner({ type: "ok", text: res.message });
-      await loadAll();
-    } catch (err) {
-      setBanner({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to dispatch notice.",
-      });
-    } finally {
-      setSending(false);
-    }
-  }
-
   async function handlePdfDownload(
     targetDate: string,
     code: string,
@@ -120,6 +102,20 @@ export default function NoticesPage() {
       setBanner({
         type: "err",
         text: err instanceof Error ? err.message : "Failed to download PDF report.",
+      });
+    }
+  }
+
+  async function handleNoticeLetterPdf(notice: TeacherNoticeItem) {
+    try {
+      await downloadFormalNoticePdf(
+        notice.id,
+        notice.reference_no || notice.faculty?.faculty_code || String(notice.id)
+      );
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to download Official Notice PDF.",
       });
     }
   }
@@ -138,6 +134,26 @@ export default function NoticesPage() {
     }
   }
 
+  async function handleArchiveTemplate(tpl: NoticeTemplateItem) {
+    if (archiveBusyId !== null) return;
+    setArchiveBusyId(tpl.id);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/admin/notice-templates/${tpl.id}/archive`,
+        { method: "POST" }
+      );
+      setBanner({ type: "ok", text: res.message || "Template archived." });
+      await loadAll();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof Error ? err.message : "Unable to archive template.",
+      });
+    } finally {
+      setArchiveBusyId(null);
+    }
+  }
+
   if (loading || !user) {
     return <LoadingState label="Loading Notices & PDFs..." />;
   }
@@ -145,11 +161,11 @@ export default function NoticesPage() {
   return (
     <AppShell
       user={user}
-      title={canDispatch ? "Formal Notices, Complaints & PDF Center" : "My Notices & PDF Reports"}
+      title={canDispatch ? "Formal Notices, Templates & PDF Center" : "My Notices & PDF Reports"}
       subtitle={
         canDispatch
-          ? "Issue formal notices & complaints with automatic Push Diff, Brevo Email, and A4 PDF report"
-          : "View official notices, acknowledge complaints, and download your complete PDF report"
+          ? "Edit official PCP formats, save custom templates, preview A4 PDF & dispatch via Email + Push"
+          : "View official notices, download letterhead PDFs, and acknowledge communications"
       }
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
@@ -157,17 +173,22 @@ export default function NoticesPage() {
             type="date"
             max={!canDispatch ? todayIst : undefined}
             value={date}
-            onChange={(e) => setDate(canDispatch ? e.target.value : clampMaxDateYmd(e.target.value, todayIst))}
+            onChange={(e) =>
+              setDate(canDispatch ? e.target.value : clampMaxDateYmd(e.target.value, todayIst))
+            }
             className="flex-1 sm:flex-none sm:w-auto px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
           />
           {canDispatch ? (
             <button
               type="button"
-              onClick={() => setDrawerOpen(true)}
+              onClick={() => {
+                setStudioTemplateId(null);
+                setStudioOpen(true);
+              }}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
             >
               <Plus className="w-3.5 h-3.5" />
-              Issue Notice / Complaint
+              Compose Custom Notice
             </button>
           ) : (
             user.faculty && (
@@ -194,6 +215,36 @@ export default function NoticesPage() {
             }`}
           >
             {banner.text}
+          </div>
+        )}
+
+        {canDispatch && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab("notices")}
+                className={`px-3 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                  activeTab === "notices"
+                    ? "bg-[#010440] text-white border-[#010440]"
+                    : "bg-white text-[#010440] border-slate-200"
+                }`}
+              >
+                Issued Notices ({notices.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("templates")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                  activeTab === "templates"
+                    ? "bg-[#010440] text-white border-[#010440]"
+                    : "bg-white text-[#010440] border-slate-200"
+                }`}
+              >
+                <BookmarkCheck className="w-3.5 h-3.5" />
+                Saved Formats &amp; Templates ({templates.length})
+              </button>
+            </div>
           </div>
         )}
 
@@ -257,7 +308,70 @@ export default function NoticesPage() {
           </div>
         )}
 
-        {busy && notices.length === 0 ? (
+        {canDispatch && activeTab === "templates" ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {templates.map((tpl) => (
+              <div key={tpl.id} className="card-clean rounded-md p-4 bg-white space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span
+                        className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                          tpl.is_system
+                            ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                            : "bg-[#F3F5E4] border-[#99A637]/60 text-[#010440]"
+                        }`}
+                      >
+                        {tpl.is_system ? "PCP Standard" : "Saved Custom"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
+                        {tpl.custom_type_label || tpl.category} · {tpl.severity}
+                      </span>
+                      {tpl.campus?.code && (
+                        <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 text-[10px] font-mono text-slate-600">
+                          {tpl.campus.code}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-xs font-bold text-[#010440]">{tpl.name}</h3>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      Subject: {tpl.default_subject}
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-600 line-clamp-3 leading-relaxed">
+                  {stripHtmlToText(tpl.body_html)}
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudioTemplateId(tpl.id);
+                      setStudioOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
+                  >
+                    <FilePenLine className="w-3.5 h-3.5" />
+                    Use / Edit Format
+                  </button>
+                  {!tpl.is_system && (
+                    <button
+                      type="button"
+                      disabled={archiveBusyId === tpl.id}
+                      onClick={() => void handleArchiveTemplate(tpl)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 hover:border-rose-300 text-rose-700 bg-white text-[11px] font-semibold"
+                    >
+                      <Archive className="w-3 h-3" />
+                      {archiveBusyId === tpl.id ? "Archiving..." : "Archive"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : busy && notices.length === 0 ? (
           <LoadingState label="Loading notices..." compact />
         ) : notices.length === 0 ? (
           <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
@@ -266,7 +380,7 @@ export default function NoticesPage() {
         ) : (
           <div className="space-y-3">
             {notices.map((n) => (
-              <div key={n.id} className="card-clean rounded-md p-4 bg-white space-y-2">
+              <div key={n.id} className="card-clean rounded-md p-4 bg-white space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {n.faculty?.faculty_code && (
@@ -274,16 +388,21 @@ export default function NoticesPage() {
                         {n.faculty.faculty_code}
                       </span>
                     )}
+                    {n.reference_no && (
+                      <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/25 text-[#010440]">
+                        {n.reference_no}
+                      </span>
+                    )}
                     <span
                       className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold ${
                         n.severity === "URGENT" || n.category === "COMPLAINT"
                           ? "bg-rose-50 border-rose-200 text-rose-800"
                           : n.severity === "WARNING"
-                          ? "bg-amber-50 border-amber-200 text-amber-900"
-                          : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                            ? "bg-amber-50 border-amber-200 text-amber-900"
+                            : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
                       }`}
                     >
-                      {n.category} · {n.severity}
+                      {n.custom_type_label || n.category} · {n.severity}
                     </span>
                     <span className="font-mono text-xs text-slate-500">{n.notice_date}</span>
                   </div>
@@ -299,15 +418,65 @@ export default function NoticesPage() {
                 </div>
 
                 <div className="text-sm font-bold text-[#010440]">{n.title}</div>
-                <p className="text-xs text-slate-700 leading-relaxed">{n.message}</p>
+                {n.salutation && (
+                  <div className="text-xs font-semibold text-[#010440]">{n.salutation}</div>
+                )}
+
+                <SafeNoticeHtml html={n.body_html} fallbackText={n.message} />
+
+                {n.structured_table_json &&
+                  n.structured_table_json.columns?.length > 0 &&
+                  n.structured_table_json.rows?.length > 0 && (
+                    <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
+                      <table className="w-full text-[11px] text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#010440] text-white">
+                            {n.structured_table_json.columns.map((col, idx) => (
+                              <th key={idx} className="px-2.5 py-1.5 border border-[#010440]">
+                                {col}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {n.structured_table_json.rows.map((row, ri) => (
+                            <tr key={ri} className="border-t border-slate-200">
+                              {row.map((cell, ci) => (
+                                <td key={ci} className="px-2.5 py-1.5 border-r border-slate-200 last:border-r-0">
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                {(n.action_required || n.reply_due_date) && (
+                  <div className="px-3 py-2 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                    <strong>Action Required:</strong> {n.action_required || "Review & acknowledge."}
+                    {n.reply_due_date ? ` · Due: ${n.reply_due_date}` : ""}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/50 text-[11px] text-slate-500">
                   <span>
-                    Issued by: {n.issuer?.name || n.issuer_name || "Admin Head"}
+                    Signatory: {n.signatory_line || n.issuer?.name || n.issuer_name || "Academic Head"}
                     {n.faculty?.name ? ` · Recipient: ${n.faculty.name}` : ""}
+                    {n.cc_line ? ` · CC: ${n.cc_line}` : ""}
                   </span>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleNoticeLetterPdf(n)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-semibold btn-tactile"
+                    >
+                      <FileText className="w-3 h-3" />
+                      Notice PDF
+                    </button>
+
                     <button
                       type="button"
                       onClick={() =>
@@ -319,8 +488,8 @@ export default function NoticesPage() {
                       }
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold btn-tactile"
                     >
-                      <FileText className="w-3 h-3" />
-                      Download PDF
+                      <Download className="w-3 h-3" />
+                      DPR Report PDF
                     </button>
 
                     {isTeacher &&
@@ -347,126 +516,21 @@ export default function NoticesPage() {
         )}
       </div>
 
-      {/* Admin Right-Side Slide-Over Drawer for Issuing Notice / Complaint */}
-      <SideDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        title="Issue Formal Notice / Complaint"
-        subtitle="Automatically dispatches Push Diff Notification, Brevo Email & A4 PDF Report"
-      >
-        <form onSubmit={handleIssueNotice} className="card-clean rounded-md p-4 bg-white space-y-3.5 text-xs">
-          <label className="block space-y-1">
-            <span className="font-semibold text-[#010440] block">Recipient Faculty *</span>
-            <select
-              required
-              value={facultyId}
-              onChange={(e) => setFacultyId(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white"
-            >
-              {(meta?.faculty || []).map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className="block space-y-1">
-              <span className="font-semibold text-[#010440] block">Category</span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as typeof category)}
-                className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white"
-              >
-                <option value="NOTICE">Official Notice</option>
-                <option value="COMPLAINT">Complaint</option>
-                <option value="COMPLIANCE_WARNING">Compliance Warning</option>
-              </select>
-            </label>
-
-            <label className="block space-y-1">
-              <span className="font-semibold text-[#010440] block">Severity</span>
-              <select
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value as typeof severity)}
-                className="w-full px-3 py-2 border border-slate-200 rounded-[4px] bg-white"
-              >
-                <option value="INFO">INFO</option>
-                <option value="WARNING">WARNING</option>
-                <option value="URGENT">URGENT</option>
-              </select>
-            </label>
-          </div>
-
-          <label className="block space-y-1">
-            <span className="font-semibold text-[#010440] block">Notice Title *</span>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Class Reporting & Biometric Punctuality Notice"
-              className="w-full px-3 py-2 border border-slate-200 rounded-[4px]"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <span className="font-semibold text-[#010440] block">Message Body *</span>
-            <textarea
-              required
-              rows={4}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="Write official notice details. Teacher PDF report is attached automatically."
-              className="w-full px-3 py-2 border border-slate-200 rounded-[4px]"
-            />
-          </label>
-
-          <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
-            {facultyId && (
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const fac = meta?.faculty.find((f) => String(f.id) === facultyId);
-                    void downloadTeacherReportPdf(
-                      date,
-                      fac?.faculty_code || "FACULTY",
-                      Number(facultyId)
-                    );
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] font-semibold"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Preview PDF ({date})
-                </button>
-                <div className="text-[11px] text-slate-500">
-                  Shows the teacher&apos;s report for {date}; if no slots exist on this date, pick an active class date above.
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-2 ml-auto">
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="px-4 py-2 rounded-[4px] border border-slate-200 bg-white font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={sending}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 font-semibold disabled:opacity-60"
-              >
-                <Send className="w-3.5 h-3.5" />
-                {sending ? "Sending..." : "Send Email + PDF + Push"}
-              </button>
-            </div>
-          </div>
-        </form>
-      </SideDrawer>
+      {canDispatch && (
+        <NoticeStudioDrawer
+          open={studioOpen}
+          onClose={() => setStudioOpen(false)}
+          meta={meta}
+          user={user}
+          defaultDate={date}
+          initialTemplateId={studioTemplateId}
+          onIssued={async (msg) => {
+            setBanner({ type: "ok", text: msg });
+            await loadAll();
+          }}
+          onTemplatesChanged={loadAll}
+        />
+      )}
     </AppShell>
   );
 }

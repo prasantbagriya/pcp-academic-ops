@@ -344,6 +344,29 @@ final class TeacherReportPdfService
             ->output();
     }
 
+    public function renderFormalNoticePdfBinary(TeacherNotice $notice): string
+    {
+        $notice->loadMissing(['faculty.homeCampus', 'issuer']);
+        $faculty = $notice->faculty;
+        $campus = $faculty?->homeCampus;
+        $policy = OperationalPolicy::current();
+        $noticeDateStr = $notice->notice_date?->format('d/m/Y') ?? now('Asia/Kolkata')->format('d/m/Y');
+
+        return Pdf::loadView('pdf.formal_notice', [
+            'notice' => $notice,
+            'faculty' => $faculty,
+            'campus' => $campus,
+            'showEmp' => (bool) $policy->show_emp_in_pdf,
+            'logoDataUri' => $this->resolveInstitutionalLogoDataUri(),
+            'bodyHtml' => $notice->effectiveBodyHtml(),
+            'structuredTable' => $notice->structured_table_json,
+            'noticeDateFormatted' => $noticeDateStr,
+            'generatedAtIst' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+        ])
+            ->setPaper('a4', 'portrait')
+            ->output();
+    }
+
     /**
      * Build chronological daily timetable entries with Lunch Break and Free gap rows inserted cleanly.
      *

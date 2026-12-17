@@ -622,22 +622,70 @@ export interface TeacherResolutionItem {
   } | null;
 }
 
+export interface NoticeStructuredTable {
+  columns: string[];
+  rows: string[][];
+}
+
+export interface NoticeTemplateItem {
+  id: number;
+  campus_id: number | null;
+  slug: string | null;
+  name: string;
+  category: string;
+  custom_type_label: string | null;
+  severity: "INFO" | "WARNING" | "URGENT";
+  reference_prefix: string | null;
+  default_subject: string;
+  default_salutation: string | null;
+  body_html: string;
+  structured_table_json: NoticeStructuredTable | null;
+  default_action_note: string | null;
+  default_cc: string | null;
+  default_signatory: string | null;
+  default_designation: string | null;
+  default_contact_line: string | null;
+  is_system: boolean;
+  is_active: boolean;
+  campus?: { id: number; code: string; name: string } | null;
+}
+
 export interface TeacherNoticeItem {
   id: number;
   faculty_id: number;
+  template_id?: number | null;
   notice_date: string;
   week_start_date: string;
+  reference_no?: string | null;
   category: string;
+  custom_type_label?: string | null;
   severity: "INFO" | "WARNING" | "URGENT";
   title: string;
+  salutation?: string | null;
   message: string;
+  body_html?: string | null;
+  structured_table_json?: NoticeStructuredTable | null;
+  action_required?: string | null;
+  reply_due_date?: string | null;
+  cc_line?: string | null;
+  signatory_line?: string | null;
+  signatory_designation?: string | null;
+  contact_line?: string | null;
   email_status: string;
   push_status: string;
+  include_daily_report_pdf?: boolean;
   acknowledged_at: string | null;
   issuer_name?: string;
   related_objection_id?: number | null;
   created_at?: string | null;
-  faculty?: { id: number; faculty_code: string; name: string } | null;
+  faculty?: {
+    id: number;
+    faculty_code: string;
+    name: string;
+    department?: string | null;
+    subject?: string | null;
+    home_campus?: { id: number; code: string; name: string } | null;
+  } | null;
   issuer?: { id: number; name: string } | null;
 }
 

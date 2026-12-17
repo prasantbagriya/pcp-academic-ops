@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\Faculty;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use App\Support\NoticeHtmlSanitizer;
 
 final class TeacherNoticeDispatchService
 {
@@ -15,13 +16,16 @@ final class TeacherNoticeDispatchService
         private readonly TeacherReportPdfService $pdfService,
         private readonly BrevoEmailService $brevoEmailService,
         private readonly DualNotificationService $notificationService,
+        private readonly NoticeTemplateService $templateService,
     ) {}
 
     /**
-     * Persist a TeacherNotice, dispatch a Push notification with reason/diff,
-     * generate the Teacher's daily/weekly/complaints PDF report, and email it via Brevo.
+     * Persist a TeacherNotice, build its formatted A4 Formal Notice PDF,
+     * optionally attach the Daily Report PDF, and dispatch Email & Push channels.
      *
      * @param  array<int, array{field: string, old: string, new: string}>  $changes
+     * @param  array<string, mixed>|null  $structuredTable
+     * @param  array<string, mixed>  $contextOverrides
      */
     public function issueNotice(
         Faculty $faculty,
@@ -33,61 +37,223 @@ final class TeacherNoticeDispatchService
         string $message,
         ?int $relatedObjectionId = null,
         array $changes = [],
+        ?int $templateId = null,
+        ?string $referenceNo = null,
+        ?string $customTypeLabel = null,
+        ?string $salutation = null,
+        ?string $bodyHtml = null,
+        ?array $structuredTable = null,
+        ?string $actionRequired = null,
+        ?string $replyDueDate = null,
+        ?string $ccLine = null,
+        ?string $signatoryLine = null,
+        ?string $signatoryDesignation = null,
+        ?string $contactLine = null,
+        bool $sendEmail = true,
+        bool $sendPush = true,
+        bool $includeDailyReportPdf = false,
+        array $contextOverrides = [],
     ): TeacherNotice {
-        $faculty->loadMissing(['user.pushSubscriptions']);
+        $faculty->loadMissing(['user.pushSubscriptions', 'homeCampus']);
         $window = $this->windowService->windowForDate($noticeDate);
 
-        $notice = TeacherNotice::query()->create([
+        $hydrated = $this->hydrateUnsavedNotice(
+            faculty: $faculty,
+            issuer: $issuer,
+            noticeDate: $noticeDate,
+            weekStartDate: $window['week_start'],
+            category: $category,
+            severity: $severity,
+            title: $title,
+            message: $message,
+            relatedObjectionId: $relatedObjectionId,
+            templateId: $templateId,
+            referenceNo: $referenceNo,
+            customTypeLabel: $customTypeLabel,
+            salutation: $salutation,
+            bodyHtml: $bodyHtml,
+            structuredTable: $structuredTable,
+            actionRequired: $actionRequired,
+            replyDueDate: $replyDueDate,
+            ccLine: $ccLine,
+            signatoryLine: $signatoryLine,
+            signatoryDesignation: $signatoryDesignation,
+            contactLine: $contactLine,
+            includeDailyReportPdf: $includeDailyReportPdf || $category === 'RESOLUTION_UPDATE',
+            contextOverrides: $contextOverrides,
+        );
+
+        $hydrated->email_status = $sendEmail ? 'PENDING' : 'SKIPPED';
+        $hydrated->push_status = $sendPush ? 'QUEUED' : 'SKIPPED';
+        $hydrated->save();
+
+        $notice = $hydrated->fresh(['issuer', 'faculty.homeCampus']);
+
+        $safeRef = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($notice->reference_no ?? $notice->id)) ?: (string) $notice->id;
+        $noticePdfFilename = "PCP_Notice_{$faculty->faculty_code}_{$safeRef}.pdf";
+        $noticePdfBinary = $this->pdfService->renderFormalNoticePdfBinary($notice);
+
+        $extraAttachments = [];
+        if ($notice->include_daily_report_pdf) {
+            $extraAttachments[] = [
+                'name' => "PCP_Report_{$faculty->faculty_code}_{$noticeDate}.pdf",
+                'binary' => $this->pdfService->renderPdfBinary($faculty, $noticeDate),
+            ];
+        }
+
+        $emailResult = ['success' => false, 'message' => 'Skipped by issuer'];
+        if ($sendEmail) {
+            $emailResult = $this->brevoEmailService->sendTeacherNoticeEmail(
+                user: $faculty->user,
+                faculty: $faculty,
+                notice: $notice,
+                pdfBinary: $noticePdfBinary,
+                pdfFilename: $noticePdfFilename,
+                issuerName: $notice->signatory_line ?: $issuer->name,
+                extraAttachments: $extraAttachments,
+            );
+        }
+
+        $pushStatus = 'SKIPPED';
+        if ($sendPush) {
+            $categoryLabel = $notice->displayCategoryLabel();
+            $noticeChanges = $changes !== [] ? $changes : [
+                ['field' => 'Notice Type', 'old' => '—', 'new' => "{$categoryLabel} ({$severity})"],
+                ['field' => 'Ref / Date', 'old' => '—', 'new' => ($notice->reference_no ? "{$notice->reference_no} · " : '').$noticeDate],
+                ['field' => 'Formal Notice PDF', 'old' => '—', 'new' => $noticePdfFilename.' (Attached)'],
+            ];
+
+            $notifyResult = $this->notificationService->notifyChange(
+                faculty: $faculty,
+                targetUser: $faculty->user,
+                scheduleDate: $noticeDate,
+                eventType: 'TEACHER_NOTICE',
+                eventLabel: $category === 'COMPLAINT' ? 'Teacher Complaint' : $categoryLabel,
+                title: $notice->title,
+                reason: $notice->message,
+                changes: $noticeChanges,
+                actor: $issuer,
+                targetUrl: '/notices',
+            );
+            $pushStatus = ($notifyResult['web_push_logged'] ?? 0) > 0 ? 'SENT' : 'SKIPPED';
+        }
+
+        $notice->update([
+            'email_status' => $sendEmail ? ($emailResult['success'] ? 'SENT' : 'FAILED') : 'SKIPPED',
+            'email_error' => $sendEmail && ! $emailResult['success'] ? $emailResult['message'] : null,
+            'push_status' => $pushStatus,
+        ]);
+
+        return $notice->fresh(['issuer', 'faculty.homeCampus', 'template']);
+    }
+
+    /**
+     * Hydrate an in-memory TeacherNotice (resolved tokens + sanitized HTML + reference no)
+     * so live PDF previews match saved notices identically.
+     *
+     * @param  array<string, mixed>|null  $structuredTable
+     * @param  array<string, mixed>  $contextOverrides
+     */
+    public function hydrateUnsavedNotice(
+        Faculty $faculty,
+        User $issuer,
+        string $noticeDate,
+        string $weekStartDate,
+        string $category,
+        string $severity,
+        string $title,
+        string $message,
+        ?int $relatedObjectionId = null,
+        ?int $templateId = null,
+        ?string $referenceNo = null,
+        ?string $customTypeLabel = null,
+        ?string $salutation = null,
+        ?string $bodyHtml = null,
+        ?array $structuredTable = null,
+        ?string $actionRequired = null,
+        ?string $replyDueDate = null,
+        ?string $ccLine = null,
+        ?string $signatoryLine = null,
+        ?string $signatoryDesignation = null,
+        ?string $contactLine = null,
+        bool $includeDailyReportPdf = false,
+        array $contextOverrides = [],
+    ): TeacherNotice {
+        $tokens = $this->templateService->buildTokenContext($faculty, $issuer, $noticeDate, [
+            ...$contextOverrides,
+            'signatory_designation' => $signatoryDesignation,
+        ]);
+
+        $resolvedTitle = mb_substr(trim($this->templateService->resolveTextTokens($title, $tokens, false)), 0, 200);
+        $resolvedSalutation = $salutation !== null && trim($salutation) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($salutation, $tokens, false)), 0, 160)
+            : "Dear {$faculty->name},";
+
+        $sanitizedInputHtml = $bodyHtml !== null && trim($bodyHtml) !== ''
+            ? NoticeHtmlSanitizer::sanitize($bodyHtml)
+            : NoticeHtmlSanitizer::plainTextToHtml($message);
+        $resolvedBodyHtml = NoticeHtmlSanitizer::sanitize(
+            $this->templateService->resolveTextTokens($sanitizedInputHtml, $tokens, true)
+        );
+        $resolvedPlainMessage = trim($message) !== '' && ($bodyHtml === null || trim($bodyHtml) === '')
+            ? trim($this->templateService->resolveTextTokens($message, $tokens, false))
+            : NoticeHtmlSanitizer::toPlainText($resolvedBodyHtml);
+
+        if ($resolvedPlainMessage === '') {
+            $resolvedPlainMessage = $resolvedTitle;
+        }
+
+        $sanitizedTable = NoticeHtmlSanitizer::sanitizeStructuredTable($structuredTable);
+        $resolvedTable = $this->templateService->resolveTableTokens($sanitizedTable, $tokens);
+
+        $resolvedAction = $actionRequired !== null && trim($actionRequired) !== ''
+            ? trim($this->templateService->resolveTextTokens($actionRequired, $tokens, false))
+            : null;
+        $resolvedCc = $ccLine !== null && trim($ccLine) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($ccLine, $tokens, false)), 0, 200)
+            : null;
+        $resolvedSignatory = $signatoryLine !== null && trim($signatoryLine) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($signatoryLine, $tokens, false)), 0, 160)
+            : $issuer->name;
+        $resolvedDesignation = $signatoryDesignation !== null && trim($signatoryDesignation) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($signatoryDesignation, $tokens, false)), 0, 160)
+            : ($tokens['{{issuer_designation}}'] ?? 'Academic Head');
+        $resolvedContact = $contactLine !== null && trim($contactLine) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($contactLine, $tokens, false)), 0, 220)
+            : 'www.pcpsikar.com · pcpsikar@gmail.com';
+        $resolvedRef = $referenceNo !== null && trim($referenceNo) !== ''
+            ? mb_substr(trim($this->templateService->resolveTextTokens($referenceNo, $tokens, false)), 0, 64)
+            : $this->templateService->generateReferenceNo('No./AHO/', $noticeDate);
+
+        $notice = new TeacherNotice([
             'faculty_id' => $faculty->id,
             'issued_by_user_id' => $issuer->id,
             'related_objection_id' => $relatedObjectionId,
+            'template_id' => $templateId,
             'notice_date' => $noticeDate,
-            'week_start_date' => $window['week_start'],
+            'week_start_date' => $weekStartDate,
+            'reference_no' => $resolvedRef,
             'category' => $category,
+            'custom_type_label' => $customTypeLabel !== null && trim($customTypeLabel) !== ''
+                ? mb_substr(trim($customTypeLabel), 0, 80)
+                : null,
             'severity' => $severity,
-            'title' => $title,
-            'message' => $message,
-            'email_status' => 'PENDING',
-            'push_status' => 'QUEUED',
+            'title' => $resolvedTitle,
+            'salutation' => $resolvedSalutation,
+            'message' => mb_substr($resolvedPlainMessage, 0, 8000),
+            'body_html' => $resolvedBodyHtml,
+            'structured_table_json' => $resolvedTable,
+            'action_required' => $resolvedAction,
+            'reply_due_date' => $replyDueDate ?: null,
+            'cc_line' => $resolvedCc,
+            'signatory_line' => $resolvedSignatory,
+            'signatory_designation' => $resolvedDesignation,
+            'contact_line' => $resolvedContact,
+            'include_daily_report_pdf' => $includeDailyReportPdf,
         ]);
+        $notice->setRelation('faculty', $faculty);
+        $notice->setRelation('issuer', $issuer);
 
-        $pdfFilename = "PCP_Report_{$faculty->faculty_code}_{$noticeDate}.pdf";
-        $pdfBinary = $this->pdfService->renderPdfBinary($faculty, $noticeDate);
-
-        $emailResult = $this->brevoEmailService->sendTeacherNoticeEmail(
-            user: $faculty->user,
-            faculty: $faculty,
-            notice: $notice,
-            pdfBinary: $pdfBinary,
-            pdfFilename: $pdfFilename,
-            issuerName: $issuer->name,
-        );
-
-        $noticeChanges = $changes !== [] ? $changes : [
-            ['field' => 'Notice Category', 'old' => '—', 'new' => "{$category} ({$severity})"],
-            ['field' => 'Report Date', 'old' => '—', 'new' => $noticeDate],
-            ['field' => 'PDF Report', 'old' => '—', 'new' => $pdfFilename.' (Attached)'],
-        ];
-
-        $notifyResult = $this->notificationService->notifyChange(
-            faculty: $faculty,
-            targetUser: $faculty->user,
-            scheduleDate: $noticeDate,
-            eventType: 'TEACHER_NOTICE',
-            eventLabel: $category === 'COMPLAINT' ? 'Teacher Complaint' : 'Teacher Notice',
-            title: $title,
-            reason: $message,
-            changes: $noticeChanges,
-            actor: $issuer,
-            targetUrl: '/notices',
-        );
-
-        $notice->update([
-            'email_status' => $emailResult['success'] ? 'SENT' : 'FAILED',
-            'email_error' => $emailResult['success'] ? null : $emailResult['message'],
-            'push_status' => ($notifyResult['web_push_logged'] ?? 0) > 0 ? 'SENT' : 'SKIPPED',
-        ]);
-
-        return $notice->fresh(['issuer', 'faculty']);
+        return $notice;
     }
 }

@@ -178,10 +178,15 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/admin/resolutions/{objection}/resolve', [ResolutionAndNoticeController::class, 'resolve']);
         });
 
-        // Admin Formal Notices & Complaints Dispatch Center
+        // Admin Formal Notices, Reusable Templates & Complaints Dispatch Center
         Route::middleware('perm:notices_dispatch')->group(function (): void {
             Route::get('/admin/notices', [ResolutionAndNoticeController::class, 'indexNotices']);
             Route::post('/admin/notices', [ResolutionAndNoticeController::class, 'storeNotice']);
+            Route::post('/admin/notices/preview-pdf', [ResolutionAndNoticeController::class, 'previewFormalNoticePdf']);
+            Route::get('/admin/notice-templates', [ResolutionAndNoticeController::class, 'indexTemplates']);
+            Route::post('/admin/notice-templates', [ResolutionAndNoticeController::class, 'storeTemplate']);
+            Route::put('/admin/notice-templates/{template}', [ResolutionAndNoticeController::class, 'updateTemplate']);
+            Route::post('/admin/notice-templates/{template}/archive', [ResolutionAndNoticeController::class, 'archiveTemplate']);
 
             // Custom Firebase & Web Push Broadcast Console (Wing-scoped & Scheduled)
             Route::get('/broadcasts', [PushBroadcastController::class, 'index']);
@@ -190,6 +195,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/broadcasts/{broadcast}/send-now', [PushBroadcastController::class, 'sendNow']);
             Route::post('/broadcasts/{broadcast}/cancel', [PushBroadcastController::class, 'cancel']);
         });
+        Route::get('/notices/{notice}/pdf', [ResolutionAndNoticeController::class, 'downloadFormalNoticePdf'])
+            ->middleware('perm:notices_self,notices_dispatch,teacher_portal,resolutions_approval,reports_self,reports_all_faculty');
 
         // Super Admin User, Role, Module Permission & Operational Policy Settings
         Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {

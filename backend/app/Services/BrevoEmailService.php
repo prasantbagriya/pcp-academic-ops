@@ -226,8 +226,9 @@ final class BrevoEmailService
 
     /**
      * Dispatch a formal Teacher Notice / Complaint / Resolution decision email via Brevo API
-     * (or Laravel Mail fallback) with the Teacher's PDF Daily+Weekly+Complaints report attached.
+     * (or Laravel Mail fallback) with the formatted Formal Notice PDF (and optional Daily Report PDF) attached.
      *
+     * @param  list<array{name: string, binary: string}>  $extraAttachments
      * @return array{success: bool, provider: string, message: string}
      */
     public function sendTeacherNoticeEmail(
@@ -237,6 +238,7 @@ final class BrevoEmailService
         string $pdfBinary,
         string $pdfFilename,
         string $issuerName,
+        array $extraAttachments = [],
     ): array {
         $toEmail = trim((string) ($user?->email ?? $faculty->email ?? ''));
         if ($toEmail === '') {
@@ -248,7 +250,7 @@ final class BrevoEmailService
         }
 
         $frontendUrl = rtrim((string) config('app.url', 'https://scheduler.coachingsinsikar.com'), '/');
-        $portalUrl = $frontendUrl.'/teacher?date='.urlencode($notice->notice_date?->toDateString() ?? now()->toDateString());
+        $portalUrl = $frontendUrl.'/notices';
 
         $html = view('emails.teacher_notice', [
             'faculty' => $faculty,
@@ -257,7 +259,11 @@ final class BrevoEmailService
             'issuerName' => $issuerName,
         ])->render();
 
-        $subject = "[PCP {$notice->category}] {$notice->title}";
+        $subject = "[PCP {$notice->displayCategoryLabel()}] {$notice->title}";
+        $allAttachments = [
+            ['name' => $pdfFilename, 'binary' => $pdfBinary],
+            ...$extraAttachments,
+        ];
         $brevoApiKey = trim((string) config('services.brevo.api_key', ''));
 
         if ($brevoApiKey !== '' && ! app()->environment('testing')) {
@@ -283,12 +289,10 @@ final class BrevoEmailService
                     'subject' => $subject,
                     'htmlContent' => $html,
                     'textContent' => "{$notice->title}\n\n{$notice->message}\n\nIssued by: {$issuerName}\nPortal: {$portalUrl}",
-                    'attachment' => [
-                        [
-                            'name' => $pdfFilename,
-                            'content' => base64_encode($pdfBinary),
-                        ],
-                    ],
+                    'attachment' => array_map(static fn (array $att): array => [
+                        'name' => $att['name'],
+                        'content' => base64_encode($att['binary']),
+                    ], $allAttachments),
                 ]);
 
                 if ($response->successful()) {
@@ -311,10 +315,12 @@ final class BrevoEmailService
                 'notice' => $notice,
                 'portalUrl' => $portalUrl,
                 'issuerName' => $issuerName,
-            ], function ($msg) use ($faculty, $toEmail, $subject, $pdfBinary, $pdfFilename): void {
+            ], function ($msg) use ($faculty, $toEmail, $subject, $allAttachments): void {
                 $msg->to($toEmail, $faculty->name)
-                    ->subject($subject)
-                    ->attachData($pdfBinary, $pdfFilename, ['mime' => 'application/pdf']);
+                    ->subject($subject);
+                foreach ($allAttachments as $att) {
+                    $msg->attachData($att['binary'], $att['name'], ['mime' => 'application/pdf']);
+                }
             });
 
             return [

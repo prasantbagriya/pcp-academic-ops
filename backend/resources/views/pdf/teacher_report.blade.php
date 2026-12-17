@@ -356,11 +356,14 @@
                     <td>{{ $notice->notice_date?->toDateString() }}</td>
                     <td>
                         <span class="badge {{ $notice->severity === 'URGENT' ? 'badge-warn' : 'badge-ok' }}">
-                            {{ $notice->category }} · {{ $notice->severity }}
+                            {{ $notice->displayCategoryLabel() }} · {{ $notice->severity }}
                         </span>
+                        @if(!empty($notice->reference_no))
+                            <br /><span style="font-size: 8px; color: #475569;">{{ $notice->reference_no }}</span>
+                        @endif
                     </td>
                     <td><strong>{{ $notice->title }}</strong><br />{{ $notice->message }}</td>
-                    <td>{{ $notice->issuer?->name ?? 'Admin Head' }}</td>
+                    <td>{{ $notice->signatory_line ?: ($notice->issuer?->name ?? 'Admin Head') }}</td>
                 </tr>
             @empty
                 <tr><td colspan="4">No formal notices or complaints on record.</td></tr>

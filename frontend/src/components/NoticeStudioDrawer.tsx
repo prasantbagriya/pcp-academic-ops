@@ -1,0 +1,1183 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  BookmarkPlus,
+  Check,
+  Download,
+  Eye,
+  FilePenLine,
+  Plus,
+  Save,
+  Send,
+  Table2,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { NoticeRichEditor, stripHtmlToText } from "@/components/NoticeRichEditor";
+import { SideDrawer } from "@/components/SideDrawer";
+import { apiRequest, previewFormalNoticePdf } from "@/lib/api";
+import {
+  buildClientNoticeTokens,
+  resolveClientNoticeTokens,
+  resolveTableTokensClient,
+  SafeNoticeHtml,
+} from "@/lib/noticeRenderer";
+import type {
+  AuthUser,
+  BootstrapData,
+  DprTaskItem,
+  NoticeStructuredTable,
+  NoticeTemplateItem,
+} from "@/lib/types";
+
+export interface DprNoticeSeedContext {
+  batch_name?: string;
+  slot_window?: string;
+  start_time_12h?: string;
+  end_time_12h?: string;
+  late_minutes?: string;
+}
+
+function to12Hour(hhmm: string): string {
+  const [hStr, mStr] = hhmm.slice(0, 5).split(":");
+  const h = Number(hStr || 0);
+  const m = mStr || "00";
+  const ampm = h >= 12 ? "PM" : "AM";
+  const hr12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hr12}:${m} ${ampm}`;
+}
+
+function computeLateMinutes(startTime: string, actualIn: string | null | undefined): number {
+  if (!actualIn) return 0;
+  const [sh, sm] = startTime.slice(0, 5).split(":").map(Number);
+  const [ah, am] = actualIn.slice(0, 5).split(":").map(Number);
+  if (Number.isNaN(sh) || Number.isNaN(sm) || Number.isNaN(ah) || Number.isNaN(am)) return 0;
+  return Math.max(0, ah * 60 + am - (sh * 60 + sm));
+}
+
+export function NoticeStudioDrawer({
+  open,
+  onClose,
+  meta,
+  user,
+  defaultDate,
+  presetFacultyId,
+  initialTemplateId,
+  dprTasks = [],
+  onIssued,
+  onTemplatesChanged,
+}: {
+  open: boolean;
+  onClose: () => void;
+  meta: BootstrapData | null;
+  user: AuthUser;
+  defaultDate: string;
+  presetFacultyId?: number;
+  initialTemplateId?: number | null;
+  dprTasks?: DprTaskItem[];
+  onIssued: (message: string) => Promise<void> | void;
+  onTemplatesChanged?: () => Promise<void> | void;
+}) {
+  return (
+    <SideDrawer
+      open={open}
+      onClose={onClose}
+      title="Official Custom Notice & Template Studio"
+      subtitle="Choose or edit an exact PCP format, optimize text, save reusable templates, preview A4 PDF & dispatch"
+      widthClass="max-w-6xl"
+    >
+      {open ? (
+        <NoticeStudioDrawerBody
+          key={`${presetFacultyId || "any"}-${initialTemplateId || "blank"}-${defaultDate}`}
+          onClose={onClose}
+          meta={meta}
+          user={user}
+          defaultDate={defaultDate}
+          presetFacultyId={presetFacultyId}
+          initialTemplateId={initialTemplateId}
+          dprTasks={dprTasks}
+          onIssued={onIssued}
+          onTemplatesChanged={onTemplatesChanged}
+        />
+      ) : null}
+    </SideDrawer>
+  );
+}
+
+function NoticeStudioDrawerBody({
+  onClose,
+  meta,
+  user,
+  defaultDate,
+  presetFacultyId,
+  initialTemplateId,
+  dprTasks = [],
+  onIssued,
+  onTemplatesChanged,
+}: {
+  onClose: () => void;
+  meta: BootstrapData | null;
+  user: AuthUser;
+  defaultDate: string;
+  presetFacultyId?: number;
+  initialTemplateId?: number | null;
+  dprTasks?: DprTaskItem[];
+  onIssued: (message: string) => Promise<void> | void;
+  onTemplatesChanged?: () => Promise<void> | void;
+}) {
+  const facultyList = useMemo(() => meta?.faculty || [], [meta?.faculty]);
+  const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
+  const [loadingTpl, setLoadingTpl] = useState(true);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+
+  const initialFacultyId = presetFacultyId
+    ? String(presetFacultyId)
+    : facultyList[0]
+      ? String(facultyList[0].id)
+      : "";
+
+  const [multiMode, setMultiMode] = useState(false);
+  const [facultyId, setFacultyId] = useState(initialFacultyId);
+  const [facultyIds, setFacultyIds] = useState<number[]>(() =>
+    initialFacultyId ? [Number(initialFacultyId)] : []
+  );
+  const [facSearch, setFacSearch] = useState("");
+
+  const [noticeDate, setNoticeDate] = useState(defaultDate);
+  const [category, setCategory] = useState<"NOTICE" | "COMPLAINT" | "COMPLIANCE_WARNING" | "CUSTOM">(
+    "NOTICE"
+  );
+  const [customTypeLabel, setCustomTypeLabel] = useState("");
+  const [severity, setSeverity] = useState<"INFO" | "WARNING" | "URGENT">("WARNING");
+  const [referenceNo, setReferenceNo] = useState("");
+  const [title, setTitle] = useState("");
+  const [salutation, setSalutation] = useState("Dear {{faculty_name}},");
+  const [bodyHtml, setBodyHtml] = useState("<p></p>");
+  const [hasTable, setHasTable] = useState(false);
+  const [tableData, setTableData] = useState<NoticeStructuredTable>({
+    columns: ["S.No.", "Subject", "Class", "Exam Date", "Q.Number", "In Answer key", "Final Decision"],
+    rows: [["1.", "{{subject}}", "{{batch_name}}", "{{notice_date_slash}}", "120", "1", "2"]],
+  });
+  const [actionRequired, setActionRequired] = useState("");
+  const [replyDueDate, setReplyDueDate] = useState("");
+  const [ccLine, setCcLine] = useState("Academic Head / HOD");
+  const [signatoryLine, setSignatoryLine] = useState("{{issuer_name}}");
+  const [signatoryDesignation, setSignatoryDesignation] = useState("Academic Head ({{campus_code}}) Campus");
+  const [contactLine, setContactLine] = useState("www.pcpsikar.com · pcpsikar@gmail.com");
+
+  const [sendEmail, setSendEmail] = useState(true);
+  const [sendPush, setSendPush] = useState(true);
+  const [includeDailyReportPdf, setIncludeDailyReportPdf] = useState(false);
+
+  const [ctxBatchName, setCtxBatchName] = useState(() => {
+    const firstClass = dprTasks.find((t) => t.batch_display);
+    return firstClass?.batch_display || "";
+  });
+  const [ctxSlotWindow, setCtxSlotWindow] = useState(() => {
+    const dcTask = dprTasks.find((t) => t.task_type === "DOUBT_CLEARING") || dprTasks[0];
+    return dcTask ? `${to12Hour(dcTask.start_time)} - ${to12Hour(dcTask.end_time)}` : "09:00 AM - 11:00 AM";
+  });
+  const [ctxStart12h, setCtxStart12h] = useState(() => {
+    const dcTask = dprTasks.find((t) => t.task_type === "DOUBT_CLEARING") || dprTasks[0];
+    return dcTask ? to12Hour(dcTask.start_time) : "1:00 PM";
+  });
+  const [ctxEnd12h, setCtxEnd12h] = useState(() => {
+    const dcTask = dprTasks.find((t) => t.task_type === "DOUBT_CLEARING") || dprTasks[0];
+    return dcTask ? to12Hour(dcTask.end_time) : "3:00 PM";
+  });
+  const [ctxLateMinutes, setCtxLateMinutes] = useState(() => {
+    const lateTask = dprTasks.find(
+      (t) => computeLateMinutes(t.start_time, t.monitoring_log?.actual_in_time) > 0
+    );
+    return lateTask
+      ? String(computeLateMinutes(lateTask.start_time, lateTask.monitoring_log?.actual_in_time))
+      : "15";
+  });
+
+  // Save Format mini-panel
+  const [saveFmtOpen, setSaveFmtOpen] = useState(false);
+  const [fmtName, setFmtName] = useState("");
+  const [fmtGlobal, setFmtGlobal] = useState(Boolean(user.is_super_admin));
+  const [savingFmt, setSavingFmt] = useState(false);
+
+  const [mobileTab, setMobileTab] = useState<"compose" | "preview">("compose");
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
+
+  const applyTemplate = useCallback((tpl: NoticeTemplateItem) => {
+    setSelectedTemplateId(String(tpl.id));
+    const catUpper = (tpl.category || "NOTICE").toUpperCase();
+    setCategory(
+      catUpper === "COMPLAINT" || catUpper === "COMPLIANCE_WARNING" || catUpper === "CUSTOM"
+        ? (catUpper as "COMPLAINT" | "COMPLIANCE_WARNING" | "CUSTOM")
+        : "NOTICE"
+    );
+    setCustomTypeLabel(tpl.custom_type_label || "");
+    setSeverity(tpl.severity || "INFO");
+    setTitle(tpl.default_subject || "");
+    setSalutation(tpl.default_salutation || "Dear {{faculty_name}},");
+    setBodyHtml(tpl.body_html || "<p></p>");
+    if (tpl.structured_table_json && tpl.structured_table_json.columns?.length) {
+      setHasTable(true);
+      setTableData({
+        columns: [...tpl.structured_table_json.columns],
+        rows: (tpl.structured_table_json.rows || []).map((r) => [...r]),
+      });
+    } else {
+      setHasTable(false);
+    }
+    setActionRequired(tpl.default_action_note || "");
+    setCcLine(tpl.default_cc || "");
+    setSignatoryLine(tpl.default_signatory || "{{issuer_name}}");
+    setSignatoryDesignation(tpl.default_designation || "Academic Head ({{campus_code}}) Campus");
+    setContactLine(tpl.default_contact_line || "www.pcpsikar.com · pcpsikar@gmail.com");
+    setOkMsg(`Loaded format: ${tpl.name}`);
+    setErrMsg(null);
+  }, []);
+
+  const loadTemplates = useCallback(async () => {
+    setLoadingTpl(true);
+    try {
+      const res = await apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>(
+        "/admin/notice-templates"
+      );
+      setTemplates(res.data || []);
+    } catch {
+      setTemplates([]);
+    } finally {
+      setLoadingTpl(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates")
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.data || [];
+        setTemplates(list);
+        if (initialTemplateId) {
+          const match = list.find((t) => t.id === initialTemplateId);
+          if (match) applyTemplate(match);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTpl(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialTemplateId, applyTemplate]);
+
+  const activeFaculty = useMemo(() => {
+    const idNum = multiMode ? facultyIds[0] : Number(facultyId);
+    return facultyList.find((f) => f.id === idNum) || facultyList[0] || null;
+  }, [facultyList, multiMode, facultyIds, facultyId]);
+
+  const tokenMap = useMemo(
+    () =>
+      buildClientNoticeTokens({
+        faculty: activeFaculty,
+        campuses: meta?.campuses,
+        issuer: user,
+        noticeDate,
+        signatoryDesignation,
+        batchName: ctxBatchName,
+        slotWindow: ctxSlotWindow,
+        startTime12h: ctxStart12h,
+        endTime12h: ctxEnd12h,
+        lateMinutes: ctxLateMinutes,
+      }),
+    [
+      activeFaculty,
+      meta?.campuses,
+      user,
+      noticeDate,
+      signatoryDesignation,
+      ctxBatchName,
+      ctxSlotWindow,
+      ctxStart12h,
+      ctxEnd12h,
+      ctxLateMinutes,
+    ]
+  );
+
+  const previewTitle = useMemo(() => resolveClientNoticeTokens(title, tokenMap), [title, tokenMap]);
+  const previewSalutation = useMemo(
+    () => resolveClientNoticeTokens(salutation, tokenMap),
+    [salutation, tokenMap]
+  );
+  const previewBodyHtml = useMemo(
+    () => resolveClientNoticeTokens(bodyHtml, tokenMap),
+    [bodyHtml, tokenMap]
+  );
+  const previewTable = useMemo(
+    () => (hasTable ? resolveTableTokensClient(tableData, tokenMap) : null),
+    [hasTable, tableData, tokenMap]
+  );
+  const previewAction = useMemo(
+    () => resolveClientNoticeTokens(actionRequired, tokenMap),
+    [actionRequired, tokenMap]
+  );
+  const previewCc = useMemo(() => resolveClientNoticeTokens(ccLine, tokenMap), [ccLine, tokenMap]);
+  const previewSignatory = useMemo(
+    () => resolveClientNoticeTokens(signatoryLine, tokenMap),
+    [signatoryLine, tokenMap]
+  );
+  const previewDesig = useMemo(
+    () => resolveClientNoticeTokens(signatoryDesignation, tokenMap),
+    [signatoryDesignation, tokenMap]
+  );
+
+  function buildSubmitPayload() {
+    const plain = stripHtmlToText(bodyHtml);
+    const chosenIds = multiMode ? facultyIds : facultyId ? [Number(facultyId)] : [];
+
+    return {
+      ...(multiMode ? { faculty_ids: chosenIds } : { faculty_id: chosenIds[0] }),
+      notice_date: noticeDate,
+      template_id: selectedTemplateId ? Number(selectedTemplateId) : undefined,
+      reference_no: referenceNo.trim() || undefined,
+      category,
+      custom_type_label: customTypeLabel.trim() || undefined,
+      severity,
+      title: title.trim(),
+      salutation: salutation.trim() || undefined,
+      message: plain,
+      body_html: bodyHtml,
+      structured_table_json: hasTable ? tableData : null,
+      action_required: actionRequired.trim() || undefined,
+      reply_due_date: replyDueDate || undefined,
+      cc_line: ccLine.trim() || undefined,
+      signatory_line: signatoryLine.trim() || undefined,
+      signatory_designation: signatoryDesignation.trim() || undefined,
+      contact_line: contactLine.trim() || undefined,
+      send_email: sendEmail,
+      send_push: sendPush,
+      include_daily_report_pdf: includeDailyReportPdf,
+      context: {
+        batch_name: ctxBatchName.trim() || undefined,
+        slot_window: ctxSlotWindow.trim() || undefined,
+        start_time_12h: ctxStart12h.trim() || undefined,
+        end_time_12h: ctxEnd12h.trim() || undefined,
+        late_minutes: ctxLateMinutes.trim() || undefined,
+      },
+    };
+  }
+
+  async function handleSaveTemplate(mode: "create" | "update") {
+    setErrMsg(null);
+    setOkMsg(null);
+    const plain = stripHtmlToText(bodyHtml);
+    if (!title.trim() || !plain) {
+      setErrMsg("Subject and Notice Body are required before saving a format.");
+      return;
+    }
+    const tplName =
+      mode === "create"
+        ? fmtName.trim()
+        : templates.find((t) => String(t.id) === selectedTemplateId)?.name || fmtName.trim();
+    if (!tplName) {
+      setErrMsg("Enter a template format name.");
+      return;
+    }
+
+    setSavingFmt(true);
+    try {
+      const tplPayload = {
+        name: tplName,
+        category: category === "NOTICE" || category === "COMPLAINT" || category === "COMPLIANCE_WARNING" ? category : "CUSTOM",
+        custom_type_label: customTypeLabel.trim() || null,
+        severity,
+        reference_prefix: "No./AHO/",
+        default_subject: title.trim(),
+        default_salutation: salutation.trim() || "Dear {{faculty_name}},",
+        body_html: bodyHtml,
+        structured_table_json: hasTable ? tableData : null,
+        default_action_note: actionRequired.trim() || null,
+        default_cc: ccLine.trim() || null,
+        default_signatory: signatoryLine.trim() || "{{issuer_name}}",
+        default_designation: signatoryDesignation.trim() || "Academic Head ({{campus_code}}) Campus",
+        default_contact_line: contactLine.trim() || null,
+        campus_id:
+          user.wing_restricted_campus_id ?? (fmtGlobal ? null : activeFaculty?.home_campus_id ?? null),
+      };
+
+      const res =
+        mode === "update" && selectedTemplateId
+          ? await apiRequest<{ success: boolean; message?: string; data: NoticeTemplateItem }>(
+              `/admin/notice-templates/${selectedTemplateId}`,
+              { method: "PUT", body: JSON.stringify(tplPayload) }
+            )
+          : await apiRequest<{ success: boolean; message?: string; data: NoticeTemplateItem }>(
+              "/admin/notice-templates",
+              { method: "POST", body: JSON.stringify(tplPayload) }
+            );
+
+      setSaveFmtOpen(false);
+      setFmtName("");
+      if (res.data?.id) setSelectedTemplateId(String(res.data.id));
+      setOkMsg(res.message || "Notice format saved.");
+      await loadTemplates();
+      if (onTemplatesChanged) await onTemplatesChanged();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Failed to save template.");
+    } finally {
+      setSavingFmt(false);
+    }
+  }
+
+  async function handlePreviewPdf() {
+    setErrMsg(null);
+    setPreviewBusy(true);
+    try {
+      const payload = buildSubmitPayload();
+      await previewFormalNoticePdf(
+        payload,
+        `PCP_Notice_Preview_${activeFaculty?.faculty_code || "FACULTY"}.pdf`
+      );
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Failed to render PDF preview.");
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
+  async function handleDispatch(e: React.FormEvent) {
+    e.preventDefault();
+    setErrMsg(null);
+    setOkMsg(null);
+    const chosenIds = multiMode ? facultyIds : facultyId ? [Number(facultyId)] : [];
+    if (chosenIds.length === 0) {
+      setErrMsg("Select at least one recipient faculty member.");
+      return;
+    }
+    if (!title.trim() || !stripHtmlToText(bodyHtml)) {
+      setErrMsg("Notice Subject and formatted message body are required.");
+      return;
+    }
+
+    setSending(true);
+    try {
+      const res = await apiRequest<{ success: boolean; message: string }>("/admin/notices", {
+        method: "POST",
+        body: JSON.stringify(buildSubmitPayload()),
+      });
+      await onIssued(res.message || "Official notice dispatched cleanly.");
+      onClose();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : "Failed to dispatch notice.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const filteredRecipients = useMemo(() => {
+    const q = facSearch.trim().toLowerCase();
+    if (!q) return facultyList;
+    return facultyList.filter((f) =>
+      `${f.faculty_code} ${f.name} ${f.subject || ""} ${f.home_campus_code || ""}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [facultyList, facSearch]);
+
+  return (
+    <form onSubmit={handleDispatch} className="space-y-3 text-xs">
+      {/* Top Format / Template Bar */}
+      <div className="card-clean rounded-[4px] p-3 bg-[#F6F8FA] space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex-1 min-w-0">
+            <label className="block text-[10px] font-bold uppercase text-[#4B71BF] mb-1">
+              Load Official PCP Format or Saved Custom Template ({templates.length})
+            </label>
+            <select
+              disabled={loadingTpl}
+              value={selectedTemplateId}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) {
+                  setSelectedTemplateId("");
+                  setCategory("CUSTOM");
+                  setCustomTypeLabel("Custom Circular");
+                  setHasTable(false);
+                  setOkMsg("Blank Custom Notice mode ready.");
+                  return;
+                }
+                const found = templates.find((t) => String(t.id) === val);
+                if (found) applyTemplate(found);
+              }}
+              className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs font-semibold text-[#010440]"
+            >
+              <option value="">-- Blank Custom Notice / Create New Format --</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.is_system ? "[PCP Standard] " : "[Saved] "}
+                  {t.name}
+                  {t.campus?.code ? ` (${t.campus.code})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0 sm:pt-4">
+            {selectedTemplateId && (
+              <button
+                type="button"
+                disabled={savingFmt}
+                onClick={() => void handleSaveTemplate("update")}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-[11px] font-semibold btn-tactile"
+              >
+                <Save className="w-3 h-3" />
+                Update Format
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setFmtName(title.trim() ? `${title.trim()} (Custom)` : "");
+                setSaveFmtOpen((v) => !v);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-[#99A637] bg-[#F3F5E4] hover:bg-[#99A637] text-[#010440] text-[11px] font-bold btn-tactile"
+            >
+              <BookmarkPlus className="w-3 h-3" />
+              Save as Template
+            </button>
+          </div>
+        </div>
+
+        {saveFmtOpen && (
+          <div className="p-2.5 rounded-[4px] bg-white border border-[#99A637]/60 flex flex-col sm:flex-row sm:items-end gap-2">
+            <label className="flex-1 space-y-1">
+              <span className="block text-[10px] font-bold text-[#010440]">New Template Name *</span>
+              <input
+                type="text"
+                value={fmtName}
+                onChange={(e) => setFmtName(e.target.value)}
+                placeholder="e.g. Monthly Exam Invigilation Notice"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] text-xs"
+              />
+            </label>
+            {user.is_super_admin && !user.wing_restricted_campus_id && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#010440] pb-1.5">
+                <input
+                  type="checkbox"
+                  checked={fmtGlobal}
+                  onChange={(e) => setFmtGlobal(e.target.checked)}
+                />
+                <span>Available to all wings</span>
+              </label>
+            )}
+            <button
+              type="button"
+              disabled={savingFmt}
+              onClick={() => void handleSaveTemplate("create")}
+              className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-[4px] bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+            >
+              <Check className="w-3.5 h-3.5" />
+              {savingFmt ? "Saving..." : "Save Format"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {errMsg && (
+        <div className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
+          {errMsg}
+        </div>
+      )}
+      {okMsg && (
+        <div className="px-3 py-2 rounded-[4px] border border-[#99A637]/60 bg-[#F3F5E4] text-xs font-semibold text-[#010440]">
+          {okMsg}
+        </div>
+      )}
+
+      {/* Mobile Tab Switcher: Write | Letterhead Preview */}
+      <div className="lg:hidden grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          onClick={() => setMobileTab("compose")}
+          className={`px-3 py-2 rounded-[4px] border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+            mobileTab === "compose"
+              ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+              : "bg-white text-[#010440] border-slate-200"
+          }`}
+        >
+          <FilePenLine className="w-3.5 h-3.5" />
+          Edit Notice
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab("preview")}
+          className={`px-3 py-2 rounded-[4px] border text-xs font-bold inline-flex items-center justify-center gap-1.5 ${
+            mobileTab === "preview"
+              ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+              : "bg-white text-[#010440] border-slate-200"
+          }`}
+        >
+          <Eye className="w-3.5 h-3.5" />
+          Letterhead Preview
+        </button>
+      </div>
+
+      {/* Main Split Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left: Compose Form */}
+        <div className={`lg:col-span-7 space-y-3 ${mobileTab === "preview" ? "hidden lg:block" : ""}`}>
+          {/* Recipients + Date + Reference */}
+          <div className="card-clean rounded-[4px] p-3 bg-white space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-[#010440]">Recipient &amp; Dispatch Details</span>
+              <button
+                type="button"
+                onClick={() => setMultiMode((v) => !v)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[11px] font-semibold text-[#010440]"
+              >
+                <Users className="w-3 h-3 text-[#3B4FBF]" />
+                {multiMode ? `Batch Mode (${facultyIds.length} selected)` : "Switch to Multi-Teacher"}
+              </button>
+            </div>
+
+            {!multiMode ? (
+              <select
+                required
+                value={facultyId}
+                onChange={(e) => setFacultyId(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-xs font-medium"
+              >
+                {facultyList.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="space-y-1.5 border border-slate-200 rounded-[4px] p-2 bg-[#F6F8FA]">
+                <input
+                  type="text"
+                  value={facSearch}
+                  onChange={(e) => setFacSearch(e.target.value)}
+                  placeholder="Search faculty code, name or campus..."
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-xs"
+                />
+                <div className="max-h-32 overflow-y-auto ocs-scroll grid grid-cols-1 sm:grid-cols-2 gap-1">
+                  {filteredRecipients.map((f) => {
+                    const checked = facultyIds.includes(f.id);
+                    return (
+                      <label
+                        key={f.id}
+                        className={`flex items-center gap-1.5 px-2 py-1 rounded-[4px] border text-[11px] cursor-pointer ${
+                          checked ? "bg-white border-[#3B4FBF] font-semibold" : "bg-white/70 border-slate-200"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setFacultyIds((prev) =>
+                              e.target.checked ? [...prev, f.id] : prev.filter((id) => id !== f.id)
+                            )
+                          }
+                        />
+                        <span className="truncate">
+                          {f.faculty_code} · {f.name}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Notice Date *</span>
+                <input
+                  type="date"
+                  required
+                  value={noticeDate}
+                  onChange={(e) => setNoticeDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Ref. No. (Auto if blank)</span>
+                <input
+                  type="text"
+                  value={referenceNo}
+                  onChange={(e) => setReferenceNo(e.target.value)}
+                  placeholder="No./AHO/124/2026-27"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Severity</span>
+                <select
+                  value={severity}
+                  onChange={(e) => setSeverity(e.target.value as typeof severity)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                >
+                  <option value="INFO">INFO</option>
+                  <option value="WARNING">WARNING</option>
+                  <option value="URGENT">URGENT</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Base Category</span>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as typeof category)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
+                >
+                  <option value="NOTICE">Official Notice / Reminder</option>
+                  <option value="COMPLIANCE_WARNING">Compliance Warning</option>
+                  <option value="COMPLAINT">Formal Complaint</option>
+                  <option value="CUSTOM">Custom Notice Type</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Custom Type Label (Badge)</span>
+                <input
+                  type="text"
+                  value={customTypeLabel}
+                  onChange={(e) => setCustomTypeLabel(e.target.value)}
+                  placeholder="e.g. Show Cause, Appreciation, Circular"
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+            </div>
+
+            {/* Optional Context Values (used by Late/Missed/Correction templates) */}
+            <details className="border border-slate-200 rounded-[4px] bg-[#F6F8FA] px-2.5 py-1.5">
+              <summary className="cursor-pointer text-[11px] font-semibold text-[#3B4FBF]">
+                Dynamic Context Values (Batch, Slot Window, Late Minutes)
+              </summary>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2">
+                {dprTasks.length > 0 && (
+                  <div className="col-span-2 sm:col-span-3 flex flex-wrap gap-1">
+                    {dprTasks
+                      .filter((t) => t.task_type !== "LUNCH_BREAK")
+                      .map((t) => {
+                        const lateMin = computeLateMinutes(
+                          t.start_time,
+                          t.monitoring_log?.actual_in_time
+                        );
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              if (t.batch_display) setCtxBatchName(t.batch_display);
+                              const s12 = to12Hour(t.start_time);
+                              const e12 = to12Hour(t.end_time);
+                              setCtxStart12h(s12);
+                              setCtxEnd12h(e12);
+                              setCtxSlotWindow(`${s12} - ${e12}`);
+                              if (lateMin > 0) {
+                                setCtxLateMinutes(String(lateMin));
+                              }
+                            }}
+                            className="px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 hover:border-[#3B4FBF] text-[10px] font-medium"
+                          >
+                            Use {t.start_time} {t.batch_display || t.task_label}
+                            {lateMin > 0 ? ` (${lateMin}m late)` : ""}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+                <label className="space-y-0.5">
+                  <span className="text-[10px] font-semibold text-slate-600">Batch / Class</span>
+                  <input
+                    type="text"
+                    value={ctxBatchName}
+                    onChange={(e) => setCtxBatchName(e.target.value)}
+                    placeholder="e.g. N-Igniters DELTA-II (EM)"
+                    className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] font-semibold text-slate-600">Slot Window</span>
+                  <input
+                    type="text"
+                    value={ctxSlotWindow}
+                    onChange={(e) => setCtxSlotWindow(e.target.value)}
+                    className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] font-semibold text-slate-600">Late Minutes</span>
+                  <input
+                    type="text"
+                    value={ctxLateMinutes}
+                    onChange={(e) => setCtxLateMinutes(e.target.value)}
+                    className="w-full px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[11px] font-mono"
+                  />
+                </label>
+              </div>
+            </details>
+          </div>
+
+          {/* Subject, Salutation & Editable Rich Body */}
+          <div className="card-clean rounded-[4px] p-3 bg-white space-y-2.5">
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#010440] block">Subject / Notice Title *</span>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Reminder: Late Entry in the Class."
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-medium"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="font-semibold text-[#010440] block">Salutation</span>
+              <input
+                type="text"
+                value={salutation}
+                onChange={(e) => setSalutation(e.target.value)}
+                placeholder="Dear {{faculty_name}},"
+                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+              />
+            </label>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#010440]">Notice Body (Editable &amp; Formatted) *</span>
+                <button
+                  type="button"
+                  onClick={() => setHasTable((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold ${
+                    hasTable
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                      : "bg-[#F6F8FA] text-[#010440] border-slate-200"
+                  }`}
+                >
+                  <Table2 className="w-3 h-3" />
+                  {hasTable ? "Hide Structured Table" : "+ Add Structured Table"}
+                </button>
+              </div>
+              <NoticeRichEditor value={bodyHtml} onChange={setBodyHtml} />
+            </div>
+
+            {/* Editable Structured Table Builder (for Question Paper Corrections or Custom Tables) */}
+            {hasTable && (
+              <div className="p-2.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#F6F8FA] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#010440] text-[11px]">
+                    Embedded Notice Table (e.g., Question Paper Corrections)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTableData((prev) => ({
+                        ...prev,
+                        rows: [
+                          ...prev.rows,
+                          prev.columns.map((_, idx) =>
+                            idx === 0 ? `${prev.rows.length + 1}.` : ""
+                          ),
+                        ],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#3B4FBF] text-white text-[11px] font-semibold"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add Row
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto ocs-scroll">
+                  <table className="w-full text-[11px] border-collapse">
+                    <thead>
+                      <tr>
+                        {tableData.columns.map((col, ci) => (
+                          <th key={ci} className="p-1 border border-slate-200 bg-white">
+                            <input
+                              type="text"
+                              value={col}
+                              onChange={(e) =>
+                                setTableData((prev) => ({
+                                  ...prev,
+                                  columns: prev.columns.map((c, i) => (i === ci ? e.target.value : c)),
+                                }))
+                              }
+                              className="w-full min-w-[75px] px-1.5 py-0.5 border border-slate-200 rounded-[4px] font-bold text-[#010440]"
+                            />
+                          </th>
+                        ))}
+                        <th className="p-1 border border-slate-200 bg-white w-8" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tableData.rows.map((row, ri) => (
+                        <tr key={ri}>
+                          {tableData.columns.map((_, ci) => (
+                            <td key={ci} className="p-1 border border-slate-200 bg-white">
+                              <input
+                                type="text"
+                                value={row[ci] ?? ""}
+                                onChange={(e) =>
+                                  setTableData((prev) => ({
+                                    ...prev,
+                                    rows: prev.rows.map((r, rIdx) =>
+                                      rIdx === ri
+                                        ? prev.columns.map((__, cIdx) =>
+                                            cIdx === ci ? e.target.value : r[cIdx] ?? ""
+                                          )
+                                        : r
+                                    ),
+                                  }))
+                                }
+                                className="w-full min-w-[75px] px-1.5 py-0.5 border border-slate-200 rounded-[4px]"
+                              />
+                            </td>
+                          ))}
+                          <td className="p-1 border border-slate-200 bg-white text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTableData((prev) => ({
+                                  ...prev,
+                                  rows: prev.rows.filter((_, rIdx) => rIdx !== ri),
+                                }))
+                              }
+                              className="p-1 text-rose-600 hover:bg-rose-50 rounded-[4px]"
+                              title="Remove row"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Action Required, CC, Signatory & Channels */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label className="sm:col-span-2 space-y-1">
+                <span className="block font-semibold text-[#010440]">Action / Instruction Box (Optional)</span>
+                <input
+                  type="text"
+                  value={actionRequired}
+                  onChange={(e) => setActionRequired(e.target.value)}
+                  placeholder="e.g. Acknowledge notice & meet Academic Head before 05:00 PM."
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Reply Due Date</span>
+                <input
+                  type="date"
+                  value={replyDueDate}
+                  onChange={(e) => setReplyDueDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] font-mono"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Signatory Name</span>
+                <input
+                  type="text"
+                  value={signatoryLine}
+                  onChange={(e) => setSignatoryLine(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Signatory Designation</span>
+                <input
+                  type="text"
+                  value={signatoryDesignation}
+                  onChange={(e) => setSignatoryDesignation(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">CC Line</span>
+                <input
+                  type="text"
+                  value={ccLine}
+                  onChange={(e) => setCcLine(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="block font-semibold text-[#010440]">Footer Contact / Website</span>
+                <input
+                  type="text"
+                  value={contactLine}
+                  onChange={(e) => setContactLine(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] font-medium text-[#010440]">
+              <label className="inline-flex items-center gap-1.5">
+                <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} />
+                <span>Send Brevo Email (+ Notice PDF)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input type="checkbox" checked={sendPush} onChange={(e) => setSendPush(e.target.checked)} />
+                <span>Send Push Notification</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={includeDailyReportPdf}
+                  onChange={(e) => setIncludeDailyReportPdf(e.target.checked)}
+                />
+                <span>Also attach Daily DPR Report PDF</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Live A4 PCP Letterhead Preview */}
+        <div className={`lg:col-span-5 ${mobileTab === "compose" ? "hidden lg:block" : ""}`}>
+          <div className="card-clean rounded-[4px] overflow-hidden bg-white sticky top-2">
+            <div className="px-3.5 py-2.5 bg-[#010440] text-white flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#99A637]">
+                  PCP – Prince Eduhub, Sikar · Live Letterhead Preview
+                </div>
+                <div className="text-xs font-bold mt-0.5">Official Faculty Communication</div>
+                <div className="text-[10px] text-slate-300">{contactLine || "www.pcpsikar.com"}</div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold shrink-0 ${
+                  severity === "URGENT"
+                    ? "bg-rose-100 text-rose-800"
+                    : severity === "WARNING"
+                      ? "bg-amber-100 text-amber-900"
+                      : "bg-[#EEF2FF] text-[#010440]"
+                }`}
+              >
+                {customTypeLabel.trim() || category}
+              </span>
+            </div>
+
+            <div className="p-3.5 space-y-2.5 text-xs text-[#010440] max-h-[68vh] overflow-y-auto ocs-scroll">
+              <div className="flex items-center justify-between text-[11px] font-mono border-b border-[#3B4FBF]/40 pb-1.5">
+                <span>Ref: {referenceNo.trim() || "No./AHO/Auto"}</span>
+                <span>Date: {resolveClientNoticeTokens("{{notice_date_slash}}", tokenMap)}</span>
+              </div>
+
+              <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border-l-2 border-[#3B4FBF] text-[11px] leading-snug">
+                <div className="font-bold">To,</div>
+                <div className="font-semibold">
+                  {activeFaculty?.name || "Faculty Name"} ({activeFaculty?.faculty_code || "CODE"})
+                </div>
+                <div>Educator, Department of {tokenMap["{{department}}"]}</div>
+                <div>PCP, {tokenMap["{{campus_name}}"]}, Sikar, Rajasthan</div>
+              </div>
+
+              <div className="px-2.5 py-1.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/20 font-bold text-xs">
+                Subject: {previewTitle || "Notice Subject"}
+              </div>
+
+              {previewSalutation && <div className="font-semibold">{previewSalutation}</div>}
+
+              <SafeNoticeHtml html={previewBodyHtml} fallbackText="Start typing notice content..." />
+
+              {previewTable && previewTable.rows.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[10px] border-collapse">
+                    <thead>
+                      <tr className="bg-[#010440] text-white">
+                        {previewTable.columns.map((col, idx) => (
+                          <th key={idx} className="px-2 py-1 text-left border border-[#010440]">
+                            {col}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {previewTable.rows.map((row, ri) => (
+                        <tr key={ri}>
+                          {row.map((cell, ci) => (
+                            <td key={ci} className="px-2 py-1 border border-slate-200">
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {(previewAction || replyDueDate) && (
+                <div className="p-2 rounded-[4px] bg-amber-50 border border-amber-300 text-[11px] text-amber-950">
+                  <strong>Action Required:</strong> {previewAction || "Please review and acknowledge."}
+                  {replyDueDate ? ` · Due: ${replyDueDate}` : ""}
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-200 flex items-end justify-between gap-2 text-[11px]">
+                <div className="text-slate-600">{previewCc ? `CC: ${previewCc}` : ""}</div>
+                <div className="text-right">
+                  <div>Best regards,</div>
+                  <div className="font-bold">{previewSignatory}</div>
+                  <div className="text-[10px] text-slate-600">{previewDesig}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Action Footer */}
+      <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          disabled={previewBusy || !activeFaculty || !title.trim()}
+          onClick={() => void handlePreviewPdf()}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-50"
+        >
+          <Download className="w-3.5 h-3.5 text-[#3B4FBF]" />
+          {previewBusy ? "Generating Preview..." : "Preview Formal A4 PDF"}
+        </button>
+
+        <div className="flex items-center gap-2 ml-auto">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-xs font-semibold"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={sending}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold btn-tactile disabled:opacity-60"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {sending
+              ? "Dispatching..."
+              : multiMode && facultyIds.length > 1
+                ? `Send to ${facultyIds.length} Teachers`
+                : "Send Official Notice"}
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}

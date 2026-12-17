@@ -9,38 +9,84 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f6f8fa;padding:24px 12px;">
         <tr>
             <td align="center">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background-color:#ffffff;border:1px solid #ccd3d9;border-radius:12px;overflow:hidden;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#ffffff;border:1px solid #ccd3d9;border-radius:10px;overflow:hidden;">
                     <tr>
-                        <td style="background-color:#010440;padding:20px 24px;color:#ffffff;">
-                            <div style="font-size:11px;font-weight:700;letter-spacing:1.2px;color:#99a637;text-transform:uppercase;">
-                                PCP Academic Ops · {{ $notice->category }} ({{ $notice->severity }})
+                        <td style="background-color:#010440;padding:18px 22px;color:#ffffff;">
+                            <div style="font-size:11px;font-weight:700;letter-spacing:1px;color:#99a637;text-transform:uppercase;">
+                                PCP Academic Ops · {{ $notice->displayCategoryLabel() }} ({{ $notice->severity }})
                             </div>
-                            <h1 style="margin:6px 0 0 0;font-size:18px;font-weight:700;color:#ffffff;">
+                            <h1 style="margin:6px 0 2px 0;font-size:17px;font-weight:700;color:#ffffff;">
                                 {{ $notice->title }}
                             </h1>
+                            @if(!empty($notice->reference_no))
+                                <div style="font-size:11px;color:#ccd3d9;margin-top:4px;">
+                                    Ref: {{ $notice->reference_no }} · Date: {{ $notice->notice_date?->format('d/m/Y') }}
+                                </div>
+                            @endif
                         </td>
                     </tr>
                     <tr>
-                        <td style="padding:24px;">
-                            <p style="margin:0 0 12px 0;font-size:14px;font-weight:600;color:#010440;">
-                                Dear {{ $faculty->name }} ({{ $faculty->faculty_code }}),
+                        <td style="padding:22px;">
+                            <p style="margin:0 0 12px 0;font-size:13.5px;font-weight:600;color:#010440;">
+                                {{ $notice->salutation ?: ('Dear ' . $faculty->name . ' (' . $faculty->faculty_code . '),') }}
                             </p>
-                            <div style="background-color:#f6f8fa;border:1px solid #ccd3d9;border-radius:10px;padding:16px;font-size:13.5px;line-height:1.6;color:#1e293b;margin-bottom:18px;">
-                                {{ $notice->message }}
+
+                            <div style="background-color:#f6f8fa;border:1px solid #ccd3d9;border-radius:8px;padding:14px 16px;font-size:13px;line-height:1.6;color:#1e293b;margin-bottom:16px;">
+                                {!! $notice->effectiveBodyHtml() !!}
                             </div>
 
-                            <p style="margin:0 0 16px 0;font-size:12.5px;line-height:1.5;color:#334155;">
-                                <strong>Attached PDF Report:</strong> Your complete Daily Report ({{ $notice->notice_date?->toDateString() }}), Weekly Summary, Complaints, and Resolution history is attached as a PDF and also available inside the Teacher portal.
+                            @if(!empty($notice->structured_table_json['columns']) && !empty($notice->structured_table_json['rows']))
+                                <table role="presentation" width="100%" cellpadding="6" cellspacing="0" style="border-collapse:collapse;margin-bottom:16px;font-size:12px;border:1px solid #ccd3d9;">
+                                    <thead>
+                                        <tr>
+                                            @foreach($notice->structured_table_json['columns'] as $col)
+                                                <th style="background-color:#010440;color:#ffffff;text-align:left;border:1px solid #010440;font-size:11px;">{{ $col }}</th>
+                                            @endforeach
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach($notice->structured_table_json['rows'] as $row)
+                                            <tr>
+                                                @foreach($row as $cell)
+                                                    <td style="border:1px solid #ccd3d9;color:#010440;">{{ $cell }}</td>
+                                                @endforeach
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            @endif
+
+                            @if(!empty($notice->action_required) || $notice->reply_due_date !== null)
+                                <div style="background-color:#fffbeb;border:1px solid #f59e0b;border-radius:6px;padding:10px 12px;font-size:12.5px;color:#78350f;margin-bottom:16px;">
+                                    <strong>Action Required:</strong> {{ $notice->action_required ?: 'Please review and acknowledge.' }}
+                                    @if($notice->reply_due_date !== null)
+                                        <br /><strong>Due Date:</strong> {{ $notice->reply_due_date->format('d/m/Y') }}
+                                    @endif
+                                </div>
+                            @endif
+
+                            <p style="margin:0 0 16px 0;font-size:12px;line-height:1.5;color:#334155;">
+                                <strong>Attached PDF:</strong> Your formal PCP Official Notice Letterhead PDF{{ $notice->include_daily_report_pdf ? ' and Complete Daily Report PDF' : '' }} is attached to this email and saved in your Teacher Portal.
                             </p>
 
                             <div style="text-align:center;margin-bottom:16px;">
-                                <a href="{{ $portalUrl }}" target="_blank" style="display:inline-block;background-color:#3b4fbf;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 22px;border-radius:8px;">
-                                    Open Teacher Portal &amp; Notices
+                                <a href="{{ $portalUrl }}" target="_blank" style="display:inline-block;background-color:#3b4fbf;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;padding:10px 22px;border-radius:6px;">
+                                    Open Teacher Portal &amp; Acknowledge
                                 </a>
                             </div>
 
-                            <p style="margin:0;font-size:11px;color:#64748b;">
-                                Issued by: {{ $issuerName }} · Date: {{ $notice->notice_date?->toDateString() }}
+                            <p style="margin:0;font-size:11.5px;color:#475569;border-top:1px solid #e2e8f0;padding-top:10px;">
+                                Best regards, <strong>{{ $notice->signatory_line ?: $issuerName }}</strong>
+                                @if(!empty($notice->signatory_designation))
+                                    · {{ $notice->signatory_designation }}
+                                @endif
+                                @if(!empty($notice->cc_line))
+                                    <br />CC: {{ $notice->cc_line }}
+                                @endif
+                                <br />Issued Date: {{ $notice->notice_date?->toDateString() }}
+                                @if(!empty($notice->contact_line))
+                                    · {{ $notice->contact_line }}
+                                @endif
                             </p>
                         </td>
                     </tr>
