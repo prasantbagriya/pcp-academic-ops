@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -13,11 +13,12 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { FlatSelect, type FlatSelectOption } from "@/components/FlatSelect";
 import type { QuestionPaperNoticePrefill } from "@/components/NoticeStudioDrawer";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
-import type { QuestionPaperSummary, QuestionPaperTaskItem } from "@/lib/types";
+import type { BootstrapData, QuestionPaperSummary, QuestionPaperTaskItem } from "@/lib/types";
 
 function escapeHtmlBasic(str: string): string {
   return str
@@ -46,6 +47,8 @@ function statusChip(eff: string): string {
 export function QuestionPaperTaskDrawer({
   open,
   onClose,
+  meta = null,
+  restrictedCampusId = null,
   facultyId,
   facultyCode,
   facultyName,
@@ -57,6 +60,8 @@ export function QuestionPaperTaskDrawer({
 }: {
   open: boolean;
   onClose: () => void;
+  meta?: BootstrapData | null;
+  restrictedCampusId?: number | null;
   facultyId: number;
   facultyCode: string;
   facultyName: string;
@@ -81,6 +86,9 @@ export function QuestionPaperTaskDrawer({
   // Assign / Edit form
   const [formOpen, setFormOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
+  const [selectedCampusId, setSelectedCampusId] = useState<number>(
+    () => restrictedCampusId || homeCampusId || meta?.campuses?.[0]?.id || 0
+  );
   const [title, setTitle] = useState("");
   const [examType, setExamType] = useState("Minor Test");
   const [batchLabel, setBatchLabel] = useState("");
@@ -89,6 +97,59 @@ export function QuestionPaperTaskDrawer({
   const [dueAt, setDueAt] = useState(() => `${getTodayIstYmd()}T18:00`);
   const [instructions, setInstructions] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const effectiveCampusId = restrictedCampusId || selectedCampusId || homeCampusId || meta?.campuses?.[0]?.id || 0;
+
+  const { campusOptions, selectedCampusObj, batchOptions, subjectOptions } = useMemo(() => {
+    const campuses = meta?.campuses || [];
+    const allowedCampuses = campuses.filter((c) => !restrictedCampusId || c.id === restrictedCampusId);
+    const campusById = new Map(campuses.map((c) => [c.id, c]));
+
+    const cOpts: FlatSelectOption[] = allowedCampuses.map((c) => ({
+      value: String(c.id),
+      code: c.code,
+      label: c.academic_head_name ? `${c.name} — AH: ${c.academic_head_name}` : c.name,
+      sublabel: c.short_name || undefined,
+    }));
+
+    const curCampus = campusById.get(effectiveCampusId) || allowedCampuses[0] || null;
+
+    const batches = (meta?.batches || []).filter(
+      (b) => !restrictedCampusId || b.campus_id === restrictedCampusId
+    );
+    const sortedBatches = [...batches].sort((a, b) => {
+      const aPri = effectiveCampusId && a.campus_id === effectiveCampusId ? 0 : 1;
+      const bPri = effectiveCampusId && b.campus_id === effectiveCampusId ? 0 : 1;
+      if (aPri !== bPri) return aPri - bPri;
+      return a.name.localeCompare(b.name);
+    });
+    const bOpts: FlatSelectOption[] = sortedBatches.map((b) => {
+      const cCode = campusById.get(b.campus_id)?.code;
+      return {
+        value: b.name,
+        code: cCode,
+        label: b.name,
+        sublabel: b.short_class_label || undefined,
+      };
+    });
+
+    const subSet = new Set<string>(["Physics", "Chemistry", "Botany", "Zoology", "Mathematics"]);
+    if (defaultSubject?.trim()) subSet.add(defaultSubject.trim());
+    for (const f of meta?.faculty || []) {
+      const s = f.subject?.trim();
+      if (s) subSet.add(s);
+    }
+    const sOpts: FlatSelectOption[] = Array.from(subSet)
+      .sort((a, b) => a.localeCompare(b))
+      .map((s) => ({ value: s, label: s }));
+
+    return {
+      campusOptions: cOpts,
+      selectedCampusObj: curCampus,
+      batchOptions: bOpts,
+      subjectOptions: sOpts,
+    };
+  }, [meta, restrictedCampusId, effectiveCampusId, defaultSubject]);
 
   // Correction inline panel
   const [corrTaskId, setCorrTaskId] = useState<number | null>(null);
@@ -136,6 +197,7 @@ export function QuestionPaperTaskDrawer({
 
   function openNewForm() {
     setEditingTaskId(null);
+    setSelectedCampusId(restrictedCampusId || homeCampusId || meta?.campuses?.[0]?.id || 0);
     setTitle("");
     setExamType("Minor Test");
     setBatchLabel("");
@@ -148,6 +210,7 @@ export function QuestionPaperTaskDrawer({
 
   function openEditForm(t: QuestionPaperTaskItem) {
     setEditingTaskId(t.id);
+    setSelectedCampusId(restrictedCampusId || t.campus_id || homeCampusId || meta?.campuses?.[0]?.id || 0);
     setTitle(t.title);
     setExamType(t.exam_type || "Minor Test");
     setBatchLabel(t.batch_label || "");
@@ -169,7 +232,7 @@ export function QuestionPaperTaskDrawer({
     try {
       const payload = {
         faculty_id: facultyId,
-        campus_id: homeCampusId || undefined,
+        campus_id: effectiveCampusId > 0 ? effectiveCampusId : undefined,
         title: title.trim(),
         exam_type: examType.trim() || "Minor Test",
         batch_label: batchLabel.trim() || null,
@@ -407,27 +470,63 @@ export function QuestionPaperTaskDrawer({
                   className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white font-mono"
                 />
               </label>
-              <label className="block space-y-0.5">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF]">Batch / Target Group</span>
-                <input
-                  type="text"
-                  value={batchLabel}
-                  onChange={(e) => setBatchLabel(e.target.value)}
-                  placeholder="e.g. ENTHU-A / 12th NEET"
-                  className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
-                />
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block space-y-0.5">
-                  <span className="text-[10px] font-bold uppercase text-[#4B71BF]">Subject</span>
-                  <input
-                    type="text"
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Subject"
-                    className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
+              <div className="block space-y-0.5">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                  Wing / Academic Head
+                </span>
+                {campusOptions.length > 0 ? (
+                  <FlatSelect
+                    value={String(effectiveCampusId || "")}
+                    disabled={Boolean(restrictedCampusId) || campusOptions.length === 1}
+                    options={campusOptions}
+                    placeholder="Select Wing / Academic Head..."
+                    searchPlaceholder="Search wing or AH..."
+                    searchable={campusOptions.length > 5}
+                    onChange={(val) => setSelectedCampusId(Number(val))}
                   />
-                </label>
+                ) : (
+                  <div className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-slate-600">
+                    Home Wing
+                  </div>
+                )}
+                {selectedCampusObj?.academic_head_name && (
+                  <div className="text-[10px] text-slate-600">
+                    AH: <strong className="text-[#010440]">{selectedCampusObj.academic_head_name}</strong>
+                    {selectedCampusObj.academic_head_phone ? ` (${selectedCampusObj.academic_head_phone})` : ""}
+                  </div>
+                )}
+              </div>
+              <div className="block space-y-0.5">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                  Batch / Target Group
+                </span>
+                <FlatSelect
+                  value={batchLabel}
+                  options={batchOptions}
+                  placeholder="Select batch or type target..."
+                  searchPlaceholder="Search batch or type custom..."
+                  allowCustom
+                  searchable
+                  clearable
+                  emptyText="Type custom batch / target group"
+                  onChange={(val) => setBatchLabel(val)}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+                <div className="block space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Subject</span>
+                  <FlatSelect
+                    value={subject}
+                    options={subjectOptions}
+                    placeholder="Select or type subject..."
+                    searchPlaceholder="Search subject or type custom..."
+                    allowCustom
+                    searchable
+                    clearable
+                    emptyText="Type subject name above"
+                    onChange={(val) => setSubject(val)}
+                  />
+                </div>
                 <label className="block space-y-0.5">
                   <span className="text-[10px] font-bold uppercase text-[#4B71BF]">Questions</span>
                   <input

@@ -181,6 +181,7 @@ final class QuestionPaperTaskController extends Controller
         }
 
         $data = $request->validate([
+            'campus_id' => ['sometimes', 'nullable', 'integer', 'exists:campuses,id'],
             'title' => ['sometimes', 'string', 'min:3', 'max:180'],
             'exam_type' => ['sometimes', 'string', 'max:60'],
             'batch_label' => ['nullable', 'string', 'max:120'],
@@ -191,6 +192,9 @@ final class QuestionPaperTaskController extends Controller
         ]);
 
         $updates = [];
+        if ($wingCampusId === null && array_key_exists('campus_id', $data) && $data['campus_id'] !== null) {
+            $updates['campus_id'] = (int) $data['campus_id'];
+        }
         foreach (['title', 'exam_type', 'batch_label', 'subject', 'instructions'] as $f) {
             if (array_key_exists($f, $data)) {
                 $updates[$f] = is_string($data[$f]) ? (trim($data[$f]) !== '' ? trim($data[$f]) : null) : $data[$f];

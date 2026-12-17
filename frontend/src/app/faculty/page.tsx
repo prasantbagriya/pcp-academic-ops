@@ -1626,6 +1626,8 @@ export default function FacultyDprPage() {
               <QuestionPaperTaskDrawer
                 open={paperDrawerOpen}
                 onClose={() => setPaperDrawerOpen(false)}
+                meta={meta}
+                restrictedCampusId={user.wing_restricted_campus_id ?? null}
                 facultyId={dpr.faculty.id}
                 facultyCode={dpr.faculty.faculty_code}
                 facultyName={dpr.faculty.name}
