@@ -7,20 +7,42 @@ namespace App\Services;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\NoticeTemplate;
+use App\Models\PenaltyRule;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Support\NoticeHtmlSanitizer;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 final class NoticeTemplateService
 {
     /**
      * Idempotently ensure the 9 official PCP Academic Head notice templates exist
-     * without overwriting any edits made by administrators.
+     * and stay linked to their matching Fault Point Rules without overwriting admin edits.
      */
     public function ensureSystemTemplates(): void
     {
+        PenaltyRule::ensureDefaults();
+        $rulesByCode = Schema::hasTable('penalty_rules')
+            ? PenaltyRule::query()->pluck('id', 'code')
+            : collect();
+        $hasFaultCols = Schema::hasColumn('notice_templates', 'penalty_rule_id');
+
         foreach ($this->systemPresets() as $preset) {
+            $faultCode = (string) ($preset['_fault_rule_code'] ?? '');
+            $defaultQty = max(1, (int) ($preset['_default_fault_quantity'] ?? 1));
+            unset($preset['_fault_rule_code'], $preset['_default_fault_quantity']);
+
+            $ruleId = $faultCode !== '' && $rulesByCode->has($faultCode)
+                ? (int) $rulesByCode->get($faultCode)
+                : null;
+
+            if ($hasFaultCols) {
+                $preset['penalty_rule_id'] = $ruleId;
+                $preset['apply_fault_points'] = $ruleId !== null;
+                $preset['default_fault_quantity'] = $defaultQty;
+            }
+
             $existing = NoticeTemplate::query()->where('slug', $preset['slug'])->first();
             if ($existing === null) {
                 NoticeTemplate::query()->create($preset);
@@ -29,16 +51,31 @@ final class NoticeTemplateService
 
             // Keep unmodified system presets synced with latest wording refinements while preserving manual edits
             if ($existing->is_system && $existing->created_at?->equalTo($existing->updated_at)) {
-                $existing->forceFill([
+                $updates = [
                     'reference_prefix' => $preset['reference_prefix'],
                     'body_html' => $preset['body_html'],
                     'structured_table_json' => $preset['structured_table_json'],
                     'default_contact_line' => $preset['default_contact_line'],
-                ])->saveQuietly();
-            } elseif ($existing->is_system && $existing->default_contact_line === 'www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938') {
-                $existing->forceFill([
-                    'default_contact_line' => $preset['default_contact_line'],
-                ])->saveQuietly();
+                ];
+                if ($hasFaultCols && $existing->penalty_rule_id === null && $ruleId !== null) {
+                    $updates['penalty_rule_id'] = $ruleId;
+                    $updates['apply_fault_points'] = true;
+                    $updates['default_fault_quantity'] = $defaultQty;
+                }
+                $existing->forceFill($updates)->saveQuietly();
+            } else {
+                $updates = [];
+                if ($existing->is_system && $existing->default_contact_line === 'www.pcpsikar.com · pcpsikar@gmail.com · 9610-44-7938') {
+                    $updates['default_contact_line'] = $preset['default_contact_line'];
+                }
+                if ($hasFaultCols && $existing->is_system && $existing->penalty_rule_id === null && $ruleId !== null) {
+                    $updates['penalty_rule_id'] = $ruleId;
+                    $updates['apply_fault_points'] = true;
+                    $updates['default_fault_quantity'] = $defaultQty;
+                }
+                if ($updates !== []) {
+                    $existing->forceFill($updates)->saveQuietly();
+                }
             }
         }
     }
@@ -240,6 +277,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLIANCE_WARNING',
                 'custom_type_label' => 'Uniform Policy',
                 'severity' => 'WARNING',
+                '_fault_rule_code' => 'UNIFORM_MISSING',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Not wearing designated uniform',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -265,6 +303,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLIANCE_WARNING',
                 'custom_type_label' => 'ID Card Policy',
                 'severity' => 'WARNING',
+                '_fault_rule_code' => 'ID_CARD_MISSING',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Wearing of ID Card',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -289,6 +328,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLAINT',
                 'custom_type_label' => 'Paper Correction',
                 'severity' => 'WARNING',
+                '_fault_rule_code' => 'PAPER_CORRECTION',
                 'reference_prefix' => 'No./CORR./',
                 'default_subject' => 'Correction in question paper',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -319,6 +359,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLIANCE_WARNING',
                 'custom_type_label' => 'Late in DC',
                 'severity' => 'WARNING',
+                '_fault_rule_code' => 'DC_LATE',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Late in Allotted DC',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -343,6 +384,7 @@ final class NoticeTemplateService
                 'category' => 'NOTICE',
                 'custom_type_label' => 'DPR Reminder',
                 'severity' => 'WARNING',
+                '_fault_rule_code' => 'DPR_PENDING',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Daily Progress Report.',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -367,6 +409,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLAINT',
                 'custom_type_label' => 'Missed Class',
                 'severity' => 'URGENT',
+                '_fault_rule_code' => 'CLASS_MISSED',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Missed the morning class',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -391,6 +434,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLAINT',
                 'custom_type_label' => 'Missed DC',
                 'severity' => 'URGENT',
+                '_fault_rule_code' => 'DOUBT_COUNTER_MISS',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Missed Allotted DC',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -415,6 +459,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLIANCE_WARNING',
                 'custom_type_label' => 'Late Entry',
                 'severity' => 'WARNING',
+                '_fault_rule_code' => 'LATE_5M',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Late Entry in the Class.',
                 'default_salutation' => 'Dear {{faculty_name}},',
@@ -439,6 +484,7 @@ final class NoticeTemplateService
                 'category' => 'COMPLIANCE_WARNING',
                 'custom_type_label' => 'DC Discipline',
                 'severity' => 'URGENT',
+                '_fault_rule_code' => 'MOBILE_DC_USAGE',
                 'reference_prefix' => 'No./AHO/',
                 'default_subject' => 'Reminder: Instruction Regarding Mobile Phone Usage at Doubt Counter',
                 'default_salutation' => 'Dear {{faculty_name}},',

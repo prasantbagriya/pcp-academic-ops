@@ -6,6 +6,8 @@ namespace App\Services;
 
 use App\Models\Campus;
 use App\Models\Faculty;
+use App\Models\NoticeTemplate;
+use App\Models\PenaltyRule;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Support\NoticeHtmlSanitizer;
@@ -19,6 +21,7 @@ final class TeacherNoticeDispatchService
         private readonly BrevoEmailService $brevoEmailService,
         private readonly DualNotificationService $notificationService,
         private readonly NoticeTemplateService $templateService,
+        private readonly PenaltyLedgerService $penaltyLedgerService,
     ) {}
 
     /**
@@ -58,6 +61,11 @@ final class TeacherNoticeDispatchService
         ?int $campusId = null,
         ?string $ahContactName = null,
         ?string $ahContactPhone = null,
+        ?int $penaltyRuleId = null,
+        ?bool $applyFaultPoints = null,
+        ?int $faultQuantity = null,
+        ?int $faultPointsOverride = null,
+        ?string $customFaultName = null,
     ): TeacherNotice {
         $faculty->loadMissing(['user.pushSubscriptions', 'homeCampus']);
         $window = $this->windowService->windowForDate($noticeDate);
@@ -89,6 +97,11 @@ final class TeacherNoticeDispatchService
             campusId: $campusId,
             ahContactName: $ahContactName,
             ahContactPhone: $ahContactPhone,
+            penaltyRuleId: $penaltyRuleId,
+            applyFaultPoints: $applyFaultPoints,
+            faultQuantity: $faultQuantity,
+            faultPointsOverride: $faultPointsOverride,
+            customFaultName: $customFaultName,
         );
 
         $hydrated->email_status = $sendEmail ? 'PENDING' : 'SKIPPED';
@@ -96,7 +109,9 @@ final class TeacherNoticeDispatchService
         $hydrated->reply_status = 'NONE';
         $hydrated->save();
 
-        $notice = $hydrated->fresh(['campus.academicHeadUser', 'issuer', 'ahReviewer', 'faculty.homeCampus', 'template']);
+        $linkedFault = $this->penaltyLedgerService->createFromNotice($hydrated, $issuer);
+
+        $notice = $hydrated->fresh(['campus.academicHeadUser', 'issuer', 'ahReviewer', 'faculty.homeCampus', 'template', 'penaltyRule', 'penaltyEntries']);
 
         $safeRef = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($notice->reference_no ?? $notice->id)) ?: (string) $notice->id;
         $noticePdfFilename = "PCP_Notice_{$faculty->faculty_code}_{$safeRef}.pdf";
@@ -126,11 +141,20 @@ final class TeacherNoticeDispatchService
         $pushStatus = 'SKIPPED';
         if ($sendPush) {
             $categoryLabel = $notice->displayCategoryLabel();
-            $noticeChanges = $changes !== [] ? $changes : [
+            $defaultChanges = [
                 ['field' => 'Notice Type', 'old' => '—', 'new' => "{$categoryLabel} ({$severity})"],
                 ['field' => 'Ref / Date', 'old' => '—', 'new' => ($notice->reference_no ? "{$notice->reference_no} · " : '').$noticeDate],
                 ['field' => 'Formal Notice PDF', 'old' => '—', 'new' => $noticePdfFilename.' (Attached)'],
             ];
+            if ((int) ($notice->fault_total_points ?? 0) > 0) {
+                $faultState = $linkedFault?->status === 'ACTIVE' ? 'Active in Fault Ledger' : 'Pending Notice / AH Approval';
+                $defaultChanges[] = [
+                    'field' => 'Linked Fault Point',
+                    'old' => '—',
+                    'new' => "{$notice->fault_rule_name} (+{$notice->fault_total_points} pt · {$faultState})",
+                ];
+            }
+            $noticeChanges = $changes !== [] ? $changes : $defaultChanges;
 
             $notifyResult = $this->notificationService->notifyChange(
                 faculty: $faculty,
@@ -153,7 +177,7 @@ final class TeacherNoticeDispatchService
             'push_status' => $pushStatus,
         ]);
 
-        return $notice->fresh(['campus.academicHeadUser', 'issuer', 'ahReviewer', 'faculty.homeCampus', 'template']);
+        return $notice->fresh(['campus.academicHeadUser', 'issuer', 'ahReviewer', 'faculty.homeCampus', 'template', 'penaltyRule', 'penaltyEntries']);
     }
 
     /**
@@ -190,6 +214,11 @@ final class TeacherNoticeDispatchService
         ?int $campusId = null,
         ?string $ahContactName = null,
         ?string $ahContactPhone = null,
+        ?int $penaltyRuleId = null,
+        ?bool $applyFaultPoints = null,
+        ?int $faultQuantity = null,
+        ?int $faultPointsOverride = null,
+        ?string $customFaultName = null,
     ): TeacherNotice {
         $resolvedCampus = $campusId !== null
             ? Campus::query()->with('academicHeadUser')->find($campusId)
@@ -256,12 +285,13 @@ final class TeacherNoticeDispatchService
                     : now('Asia/Kolkata')->addDays(2)->toDateString())
                 : null);
 
+        $tpl = $templateId !== null
+            ? NoticeTemplate::query()->with('penaltyRule')->find($templateId)
+            : null;
+
         $templatePrefix = 'No./AHO/';
-        if ($templateId !== null) {
-            $tpl = \App\Models\NoticeTemplate::query()->find($templateId);
-            if ($tpl !== null && trim((string) $tpl->reference_prefix) !== '') {
-                $templatePrefix = trim((string) $tpl->reference_prefix);
-            }
+        if ($tpl !== null && trim((string) $tpl->reference_prefix) !== '') {
+            $templatePrefix = trim((string) $tpl->reference_prefix);
         }
         $resolvedRef = $referenceNo !== null && trim($referenceNo) !== ''
             ? mb_substr(trim($this->templateService->resolveTextTokens($referenceNo, $tokens, false)), 0, 64)
@@ -273,12 +303,50 @@ final class TeacherNoticeDispatchService
                 $faculty->id,
             );
 
+        $shouldApplyFault = $applyFaultPoints
+            ?? ($penaltyRuleId !== null
+                || trim((string) $customFaultName) !== ''
+                || ($tpl !== null && $tpl->apply_fault_points && $tpl->penalty_rule_id !== null));
+
+        $resolvedFaultRuleId = null;
+        $resolvedFaultCode = null;
+        $resolvedFaultName = null;
+        $resolvedFaultUnitPts = 0;
+        $resolvedFaultQty = 1;
+        $resolvedFaultTotalPts = 0;
+
+        if ($shouldApplyFault) {
+            $resolvedRule = null;
+            if ($penaltyRuleId !== null) {
+                $resolvedRule = PenaltyRule::query()->find($penaltyRuleId);
+            } elseif (trim((string) $customFaultName) === '' && $tpl !== null && $tpl->penalty_rule_id !== null) {
+                $resolvedRule = $tpl->penaltyRule ?? PenaltyRule::query()->find($tpl->penalty_rule_id);
+            }
+
+            if ($resolvedRule !== null || trim((string) $customFaultName) !== '') {
+                $resolvedFaultRuleId = $resolvedRule?->id;
+                $resolvedFaultCode = $resolvedRule?->code ?: 'CUSTOM_NOTICE_FAULT';
+                $resolvedFaultName = $resolvedRule?->name ?: mb_substr(trim((string) $customFaultName), 0, 120);
+                $resolvedFaultQty = max(1, min(100, (int) ($faultQuantity ?? $tpl?->default_fault_quantity ?? 1)));
+                $resolvedFaultUnitPts = $faultPointsOverride !== null
+                    ? max(1, min(50, $faultPointsOverride))
+                    : max(1, (int) ($resolvedRule?->default_points ?? 2));
+                $resolvedFaultTotalPts = $resolvedFaultUnitPts * $resolvedFaultQty;
+            }
+        }
+
         $notice = new TeacherNotice([
             'faculty_id' => $faculty->id,
             'campus_id' => $resolvedCampus?->id,
             'issued_by_user_id' => $issuer->id,
             'related_objection_id' => $relatedObjectionId,
             'template_id' => $templateId,
+            'penalty_rule_id' => $resolvedFaultRuleId,
+            'fault_rule_code' => $resolvedFaultCode,
+            'fault_rule_name' => $resolvedFaultName,
+            'fault_points_per_unit' => $resolvedFaultUnitPts,
+            'fault_quantity' => $resolvedFaultQty,
+            'fault_total_points' => $resolvedFaultTotalPts,
             'notice_date' => $noticeDate,
             'week_start_date' => $weekStartDate,
             'reference_no' => $resolvedRef,

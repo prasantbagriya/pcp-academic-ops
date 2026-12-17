@@ -133,7 +133,7 @@ final class ReportBuilderService
 
         $noticesQuery = TeacherNotice::query()
             ->activeForProfileAndReports()
-            ->with(['faculty.homeCampus', 'issuer'])
+            ->with(['faculty.homeCampus', 'issuer', 'penaltyEntries:id,teacher_notice_id,status,total_points'])
             ->orderByDesc('id');
         DateFilter::range($noticesQuery, 'notice_date', $dateFrom, $dateTo);
 
@@ -970,9 +970,14 @@ final class ReportBuilderService
 
         foreach ($notices as $n) {
             $timeline = $n->timelineSummary();
-            $statusOutcome = $n->ah_review_note
+            $linkedEntry = $n->relationLoaded('penaltyEntries') ? $n->penaltyEntries->sortByDesc('id')->first() : null;
+            $faultSuffix = (int) ($n->fault_total_points ?? 0) > 0
+                ? " · Fault: {$n->fault_rule_name} (+{$n->fault_total_points} pt · ".($linkedEntry?->status ?? 'LINKED').')'
+                : '';
+            $statusOutcome = ($n->ah_review_note
                 ? "AH Decision: {$n->ah_review_note}"
-                : ($n->teacher_reply_text ? "Teacher Reply: {$n->teacher_reply_text}" : "By {$n->issuer?->name} · Email: {$n->email_status} · Push: {$n->push_status}");
+                : ($n->teacher_reply_text ? "Teacher Reply: {$n->teacher_reply_text}" : "By {$n->issuer?->name} · Email: {$n->email_status} · Push: {$n->push_status}"))
+                .$faultSuffix;
             $rows->push([
                 'record_key' => "not-{$n->id}",
                 'kind' => 'NOTICE',
@@ -983,6 +988,8 @@ final class ReportBuilderService
                 'severity' => $n->severity,
                 'title' => $n->title,
                 'status' => $timeline['final_validity_status'],
+                'fault_points' => (int) ($n->fault_total_points ?? 0),
+                'fault_status' => $linkedEntry?->status,
                 'outcome_note' => $statusOutcome,
             ]);
         }

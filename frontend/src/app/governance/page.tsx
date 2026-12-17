@@ -1092,18 +1092,35 @@ export default function GovernancePage() {
                             {pe.rule_name}
                             {pe.reason ? ` — ${pe.reason}` : ""}
                           </div>
+                          {pe.notice_reference_no && (
+                            <div className="text-[10px] text-[#3B4FBF] font-mono font-semibold">
+                              Linked Notice: {pe.notice_reference_no}
+                              {pe.notice_reply_status === "OBJECTION_PENDING"
+                                ? " · OBJECTION PENDING (Review in /notices)"
+                                : ""}
+                            </div>
+                          )}
                           <div className="text-[10px] text-slate-500">
                             Submitted by: <strong>{pe.recorded_by_name || "System Auto"}</strong>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void handleApprovePenalty(pe.id)}
-                            className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
-                          >
-                            Approve &amp; Link
-                          </button>
+                          {pe.notice_reply_status === "OBJECTION_PENDING" ? (
+                            <Link
+                              href="/notices"
+                              className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                            >
+                              Decide in Notices
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleApprovePenalty(pe.id)}
+                              className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
+                            >
+                              Approve &amp; Link
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => void handleRejectPenalty(pe.id)}
@@ -1144,6 +1161,12 @@ export default function GovernancePage() {
                         <td className="px-3 py-2">
                           <div className="font-medium">{pe.rule_name} ({pe.source})</div>
                           {pe.reason && <div className="text-[11px] text-slate-500">{pe.reason}</div>}
+                          {pe.notice_reference_no && (
+                            <div className="text-[10px] font-mono font-semibold text-[#3B4FBF]">
+                              Notice: {pe.notice_reference_no}
+                              {pe.notice_reply_status ? ` · ${pe.notice_reply_status}` : ""}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2 text-[10px] text-slate-600 whitespace-nowrap">
                           <div>By: <strong>{pe.recorded_by_name || "System"}</strong></div>
@@ -1168,13 +1191,22 @@ export default function GovernancePage() {
                         <td className="px-3 py-2 text-right whitespace-nowrap">
                           {pe.status === "PENDING_APPROVAL" && (
                             <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => void handleApprovePenalty(pe.id)}
-                                className="px-2 py-1 rounded bg-[#99A637] text-white text-[10px] font-semibold"
-                              >
-                                Approve
-                              </button>
+                              {pe.notice_reply_status === "OBJECTION_PENDING" ? (
+                                <Link
+                                  href="/notices"
+                                  className="px-2 py-1 rounded bg-[#3B4FBF] text-white text-[10px] font-semibold"
+                                >
+                                  Review Notice
+                                </Link>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleApprovePenalty(pe.id)}
+                                  className="px-2 py-1 rounded bg-[#99A637] text-white text-[10px] font-semibold"
+                                >
+                                  Approve
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => void handleRejectPenalty(pe.id)}

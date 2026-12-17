@@ -37,6 +37,7 @@ import type {
   DprTaskItem,
   NoticeStructuredTable,
   NoticeTemplateItem,
+  SelectablePenaltyRuleItem,
 } from "@/lib/types";
 
 export interface DprNoticeSeedContext {
@@ -136,8 +137,15 @@ function NoticeStudioDrawerBody({
 }) {
   const facultyList = useMemo(() => meta?.faculty || [], [meta?.faculty]);
   const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
+  const [penaltyRules, setPenaltyRules] = useState<SelectablePenaltyRuleItem[]>([]);
   const [loadingTpl, setLoadingTpl] = useState(true);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+
+  const [applyFaultPoints, setApplyFaultPoints] = useState(false);
+  const [penaltyRuleId, setPenaltyRuleId] = useState<string>("");
+  const [faultQuantity, setFaultQuantity] = useState<string>("1");
+  const [faultPointsOverride, setFaultPointsOverride] = useState<string>("");
+  const [customFaultName, setCustomFaultName] = useState<string>("");
 
   const isLockedRecipient = Boolean(presetFacultyId);
   const initialFacultyId = presetFacultyId
@@ -251,6 +259,11 @@ function NoticeStudioDrawerBody({
     setCustomTypeLabel("Custom Circular");
     setSeverity("INFO");
     setIsRefManuallyEdited(false);
+    setApplyFaultPoints(false);
+    setPenaltyRuleId("");
+    setFaultQuantity("1");
+    setFaultPointsOverride("");
+    setCustomFaultName("");
     setTitle("");
     setSalutation("Dear {{faculty_name}},");
     setBodyHtml("<p></p>");
@@ -273,6 +286,21 @@ function NoticeStudioDrawerBody({
     setTitle(tpl.default_subject || "");
     setSalutation(tpl.default_salutation || "Dear {{faculty_name}},");
     setBodyHtml(tpl.body_html || "<p></p>");
+    if (tpl.penalty_rule_id && tpl.apply_fault_points !== false) {
+      setApplyFaultPoints(true);
+      setPenaltyRuleId(String(tpl.penalty_rule_id));
+      setFaultQuantity(String(tpl.default_fault_quantity || 1));
+      setFaultPointsOverride(
+        tpl.penalty_rule?.default_points ? String(tpl.penalty_rule.default_points) : ""
+      );
+      setCustomFaultName("");
+    } else {
+      setApplyFaultPoints(false);
+      setPenaltyRuleId(tpl.penalty_rule_id ? String(tpl.penalty_rule_id) : "");
+      setFaultQuantity(String(tpl.default_fault_quantity || 1));
+      setFaultPointsOverride("");
+      setCustomFaultName("");
+    }
     if (tpl.structured_table_json && tpl.structured_table_json.columns?.length) {
       setHasTable(true);
       setTableData({
@@ -299,10 +327,14 @@ function NoticeStudioDrawerBody({
   const loadTemplates = useCallback(async () => {
     setLoadingTpl(true);
     try {
-      const res = await apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>(
-        "/admin/notice-templates"
-      );
+      const [res, rulesRes] = await Promise.all([
+        apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates"),
+        apiRequest<{ success: boolean; data: SelectablePenaltyRuleItem[] }>(
+          "/governance/penalty-rules/selectable"
+        ).catch(() => ({ success: false, data: [] as SelectablePenaltyRuleItem[] })),
+      ]);
       setTemplates(res.data || []);
+      setPenaltyRules(rulesRes.data || []);
     } catch {
       setTemplates([]);
     } finally {
@@ -312,11 +344,17 @@ function NoticeStudioDrawerBody({
 
   useEffect(() => {
     let cancelled = false;
-    void apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates")
-      .then((res) => {
+    void Promise.all([
+      apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates"),
+      apiRequest<{ success: boolean; data: SelectablePenaltyRuleItem[] }>(
+        "/governance/penalty-rules/selectable"
+      ).catch(() => ({ success: false, data: [] as SelectablePenaltyRuleItem[] })),
+    ])
+      .then(([res, rulesRes]) => {
         if (cancelled) return;
         const list = res.data || [];
         setTemplates(list);
+        setPenaltyRules(rulesRes.data || []);
         if (initialTemplateId) {
           const match = list.find((t) => t.id === initialTemplateId);
           if (match) applyTemplate(match);
@@ -461,6 +499,20 @@ function NoticeStudioDrawerBody({
     [ahContactPhone, tokenMap]
   );
 
+  const selectedPenaltyRule = useMemo(
+    () => penaltyRules.find((r) => String(r.id) === penaltyRuleId) || null,
+    [penaltyRules, penaltyRuleId]
+  );
+  const safeFaultQty = Math.max(1, Math.min(100, Number(faultQuantity) || 1));
+  const resolvedFaultUnitPts =
+    faultPointsOverride.trim() !== ""
+      ? Math.max(1, Math.min(50, Number(faultPointsOverride) || 1))
+      : selectedPenaltyRule?.default_points || 2;
+  const resolvedFaultTotalPts =
+    applyFaultPoints && (selectedPenaltyRule || customFaultName.trim() !== "")
+      ? resolvedFaultUnitPts * safeFaultQty
+      : 0;
+
   function buildSubmitPayload() {
     const plain = stripHtmlToText(bodyHtml);
     const chosenIds = effectiveMultiMode
@@ -491,6 +543,15 @@ function NoticeStudioDrawerBody({
       contact_line: contactLine.trim() || undefined,
       ah_contact_name: ahContactName.trim() || undefined,
       ah_contact_phone: ahContactPhone.trim() || undefined,
+      apply_fault_points: applyFaultPoints && Boolean(selectedPenaltyRule || customFaultName.trim()),
+      penalty_rule_id: applyFaultPoints && penaltyRuleId ? Number(penaltyRuleId) : null,
+      fault_quantity: applyFaultPoints ? safeFaultQty : undefined,
+      fault_points_override:
+        applyFaultPoints && faultPointsOverride.trim() !== "" ? resolvedFaultUnitPts : undefined,
+      custom_fault_name:
+        applyFaultPoints && !penaltyRuleId && customFaultName.trim() !== ""
+          ? customFaultName.trim()
+          : undefined,
       send_email: sendEmail,
       send_push: sendPush,
       include_daily_report_pdf: includeDailyReportPdf,
@@ -528,6 +589,9 @@ function NoticeStudioDrawerBody({
         category: category === "NOTICE" || category === "COMPLAINT" || category === "COMPLIANCE_WARNING" ? category : "CUSTOM",
         custom_type_label: customTypeLabel.trim() || null,
         severity,
+        penalty_rule_id: penaltyRuleId ? Number(penaltyRuleId) : null,
+        apply_fault_points: applyFaultPoints && Boolean(penaltyRuleId),
+        default_fault_quantity: safeFaultQty,
         reference_prefix: "No./AHO/",
         default_subject: title.trim(),
         default_salutation: salutation.trim() || "Dear {{faculty_name}},",
@@ -696,6 +760,9 @@ function NoticeStudioDrawerBody({
                 <option key={t.id} value={t.id}>
                   {t.is_system ? "[PCP Standard] " : "[Saved] "}
                   {t.name}
+                  {t.penalty_rule && t.apply_fault_points !== false
+                    ? ` [+${t.penalty_rule.default_points}pt ${t.penalty_rule.code}]`
+                    : ""}
                   {t.campus?.code ? ` (${t.campus.code})` : ""}
                 </option>
               ))}
@@ -1029,6 +1096,98 @@ function NoticeStudioDrawerBody({
                   className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px]"
                 />
               </label>
+            </div>
+
+            {/* Linked Fault Point Rule (Auto-syncs with Fault Point Ledger & CL on approval) */}
+            <div className="p-2.5 rounded-[4px] border border-rose-200 bg-rose-50/40 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[#010440] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applyFaultPoints}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setApplyFaultPoints(checked);
+                      if (checked && !penaltyRuleId && penaltyRules.length > 0) {
+                        const firstManual = penaltyRules.find((r) => !r.is_automated) || penaltyRules[0];
+                        setPenaltyRuleId(String(firstManual.id));
+                        setFaultPointsOverride(String(firstManual.default_points));
+                      }
+                    }}
+                  />
+                  <span>Link Fault Point Rule (Auto-queue with Notice)</span>
+                </label>
+                {applyFaultPoints && resolvedFaultTotalPts > 0 && (
+                  <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold text-rose-800">
+                    +{resolvedFaultTotalPts} pt ({safeFaultQty} × {resolvedFaultUnitPts} pt)
+                  </span>
+                )}
+              </div>
+
+              {applyFaultPoints && (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <label className="sm:col-span-6 space-y-1">
+                      <span className="block text-[10px] font-semibold text-[#010440]">Fault Rule</span>
+                      <select
+                        value={penaltyRuleId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPenaltyRuleId(val);
+                          const found = penaltyRules.find((r) => String(r.id) === val);
+                          if (found) {
+                            setFaultPointsOverride(String(found.default_points));
+                            setCustomFaultName("");
+                          }
+                        }}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-medium"
+                      >
+                        <option value="">-- Custom Discipline Fault --</option>
+                        {penaltyRules.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            [{r.code}] {r.name} (+{r.default_points}pt)
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="sm:col-span-3 space-y-1">
+                      <span className="block text-[10px] font-semibold text-[#010440]">Qty / Errors</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={faultQuantity}
+                        onChange={(e) => setFaultQuantity(e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                      />
+                    </label>
+                    <label className="sm:col-span-3 space-y-1">
+                      <span className="block text-[10px] font-semibold text-[#010440]">Pts / Unit</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={faultPointsOverride}
+                        onChange={(e) => setFaultPointsOverride(e.target.value)}
+                        placeholder={String(selectedPenaltyRule?.default_points || 2)}
+                        className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono text-[11px]"
+                      />
+                    </label>
+                  </div>
+                  {!penaltyRuleId && (
+                    <input
+                      type="text"
+                      value={customFaultName}
+                      onChange={(e) => setCustomFaultName(e.target.value)}
+                      placeholder="Custom fault name (e.g. Unannounced class exit)"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
+                    />
+                  )}
+                  <p className="text-[10px] text-rose-900/90 leading-snug">
+                    Queued as <strong>PENDING_APPROVAL</strong> while the reply timeline is open. Activates in the teacher&apos;s Fault Ledger &amp; CL once acknowledged, timeline expires without objection, or Academic Head approves the notice — automatically removed if AH rejects the notice.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Optional Context Values (used by Late/Missed/Correction templates) */}
@@ -1448,6 +1607,15 @@ function NoticeStudioDrawerBody({
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+
+              {applyFaultPoints && resolvedFaultTotalPts > 0 && (
+                <div className="p-2 rounded-[4px] bg-rose-50 border border-rose-300 text-[11px] text-rose-900">
+                  <strong>Linked Fault Credit Point:</strong>{" "}
+                  {selectedPenaltyRule?.name || customFaultName.trim() || "Discipline Fault"} —{" "}
+                  <strong className="font-mono">+{resolvedFaultTotalPts} pt</strong>{" "}
+                  ({safeFaultQty} × {resolvedFaultUnitPts} pt). Applied after notice approval / reply window completion (removed if rejected by Academic Head).
                 </div>
               )}
 

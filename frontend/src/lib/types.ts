@@ -517,10 +517,13 @@ export interface PenaltyEntryItem {
   points: number;
   quantity: number;
   total_points: number;
-  source: "AUTO_LATE" | "MANUAL_AH" | "SCHEDULER_DPR" | string;
+  source: "AUTO_LATE" | "MANUAL_AH" | "SCHEDULER_DPR" | "NOTICE_LINKED" | string;
   status: "PENDING_APPROVAL" | "ACTIVE" | "REJECTED" | "WAIVED" | string;
   reason?: string | null;
   waived_reason?: string | null;
+  teacher_notice_id?: number | null;
+  notice_reference_no?: string | null;
+  notice_reply_status?: string | null;
   recorded_by_name?: string | null;
   approved_by_name?: string | null;
   approved_at?: string | null;
@@ -633,6 +636,16 @@ export interface NoticeStructuredTable {
   rows: string[][];
 }
 
+export interface SelectablePenaltyRuleItem {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  default_points: number;
+  is_automated?: boolean;
+  is_active?: boolean;
+}
+
 export interface NoticeTemplateItem {
   id: number;
   campus_id: number | null;
@@ -641,6 +654,9 @@ export interface NoticeTemplateItem {
   category: string;
   custom_type_label: string | null;
   severity: "INFO" | "WARNING" | "URGENT";
+  penalty_rule_id?: number | null;
+  apply_fault_points?: boolean;
+  default_fault_quantity?: number;
   reference_prefix: string | null;
   default_subject: string;
   default_salutation: string | null;
@@ -654,12 +670,21 @@ export interface NoticeTemplateItem {
   is_system: boolean;
   is_active: boolean;
   campus?: { id: number; code: string; name: string } | null;
+  penalty_rule?: SelectablePenaltyRuleItem | null;
 }
 
 export interface TeacherNoticeItem {
   id: number;
   faculty_id: number;
   template_id?: number | null;
+  penalty_rule_id?: number | null;
+  fault_rule_code?: string | null;
+  fault_rule_name?: string | null;
+  fault_points_per_unit?: number;
+  fault_quantity?: number;
+  fault_total_points?: number;
+  linked_fault_entry_id?: number | null;
+  linked_fault_status?: string | null;
   notice_date: string;
   week_start_date: string;
   reference_no?: string | null;

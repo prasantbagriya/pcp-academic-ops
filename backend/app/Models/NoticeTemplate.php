@@ -17,6 +17,9 @@ final class NoticeTemplate extends Model
         'category',
         'custom_type_label',
         'severity',
+        'penalty_rule_id',
+        'apply_fault_points',
+        'default_fault_quantity',
         'reference_prefix',
         'default_subject',
         'default_salutation',
@@ -35,10 +38,18 @@ final class NoticeTemplate extends Model
     protected function casts(): array
     {
         return [
+            'penalty_rule_id' => 'integer',
+            'apply_fault_points' => 'boolean',
+            'default_fault_quantity' => 'integer',
             'structured_table_json' => 'array',
             'is_system' => 'boolean',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function penaltyRule(): BelongsTo
+    {
+        return $this->belongsTo(PenaltyRule::class, 'penalty_rule_id');
     }
 
     public function campus(): BelongsTo

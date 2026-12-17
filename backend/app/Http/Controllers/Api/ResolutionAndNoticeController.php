@@ -373,6 +373,11 @@ final class ResolutionAndNoticeController extends Controller
         $replyStatus = $request->query('reply_status');
         $todayIst = now('Asia/Kolkata')->toDateString();
 
+        app(\App\Services\PenaltyLedgerService::class)->activateExpiredNoticeLinkedEntries(
+            is_numeric($facultyId) ? (int) $facultyId : null,
+            $wingCampusId,
+        );
+
         $baseQuery = TeacherNotice::query()
             ->when($wingCampusId !== null, fn ($q) => $q->visibleInWing($wingCampusId));
 
@@ -391,6 +396,8 @@ final class ResolutionAndNoticeController extends Controller
                 'issuer',
                 'ahReviewer',
                 'template:id,name,slug',
+                'penaltyRule:id,code,name,category,default_points',
+                'penaltyEntries:id,teacher_notice_id,status,total_points',
             ])
             ->orderByRaw("CASE WHEN reply_status = 'OBJECTION_PENDING' THEN 0 ELSE 1 END")
             ->orderByDesc('id');
@@ -487,7 +494,11 @@ final class ResolutionAndNoticeController extends Controller
             ], 409);
         }
 
-        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.user.pushSubscriptions', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug']);
+        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.user.pushSubscriptions', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug', 'penaltyRule:id,code,name,category,default_points', 'penaltyEntries:id,teacher_notice_id,status,total_points']);
+        if ($fresh !== null) {
+            app(\App\Services\PenaltyLedgerService::class)->syncNoticeOutcomeToPenalty($fresh, $admin, $note);
+            $fresh->load(['penaltyEntries:id,teacher_notice_id,status,total_points']);
+        }
         if ($fresh !== null && $fresh->faculty !== null) {
             app(\App\Services\DualNotificationService::class)->notifyChange(
                 faculty: $fresh->faculty,
@@ -525,7 +536,7 @@ final class ResolutionAndNoticeController extends Controller
         $wingCampusId = $request->user()->wingRestrictedCampusId();
 
         $templates = NoticeTemplate::query()
-            ->with('campus:id,code,name')
+            ->with(['campus:id,code,name', 'penaltyRule:id,code,name,category,default_points,is_active'])
             ->visibleToWing($wingCampusId)
             ->orderByDesc('is_system')
             ->orderBy('id')
@@ -542,6 +553,12 @@ final class ResolutionAndNoticeController extends Controller
         $data = $this->validateTemplatePayload($request);
         $wingCampusId = $request->user()->wingRestrictedCampusId();
         $resolvedCampusId = $wingCampusId ?? ($data['campus_id'] ?? null);
+        $ruleId = isset($data['penalty_rule_id']) && $data['penalty_rule_id'] !== null
+            ? (int) $data['penalty_rule_id']
+            : null;
+        $applyFault = array_key_exists('apply_fault_points', $data)
+            ? (bool) $data['apply_fault_points']
+            : ($ruleId !== null);
 
         $template = NoticeTemplate::query()->create([
             'campus_id' => $resolvedCampusId,
@@ -551,6 +568,9 @@ final class ResolutionAndNoticeController extends Controller
                 ? trim((string) $data['custom_type_label'])
                 : null,
             'severity' => $data['severity'],
+            'penalty_rule_id' => $ruleId,
+            'apply_fault_points' => $applyFault && $ruleId !== null,
+            'default_fault_quantity' => max(1, min(100, (int) ($data['default_fault_quantity'] ?? 1))),
             'reference_prefix' => isset($data['reference_prefix']) && trim((string) $data['reference_prefix']) !== ''
                 ? trim((string) $data['reference_prefix'])
                 : 'No./AHO/',
@@ -583,7 +603,7 @@ final class ResolutionAndNoticeController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Notice format saved as reusable template.',
-            'data' => $template->fresh('campus:id,code,name'),
+            'data' => $template->fresh(['campus:id,code,name', 'penaltyRule:id,code,name,category,default_points,is_active']),
         ], 201);
     }
 
@@ -598,6 +618,13 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $data = $this->validateTemplatePayload($request);
+        $ruleId = array_key_exists('penalty_rule_id', $data)
+            ? ($data['penalty_rule_id'] !== null ? (int) $data['penalty_rule_id'] : null)
+            : $template->penalty_rule_id;
+        $applyFault = array_key_exists('apply_fault_points', $data)
+            ? (bool) $data['apply_fault_points']
+            : ($ruleId !== null);
+
         $attrs = [
             'name' => trim((string) $data['name']),
             'category' => $data['category'],
@@ -605,6 +632,9 @@ final class ResolutionAndNoticeController extends Controller
                 ? trim((string) $data['custom_type_label'])
                 : null,
             'severity' => $data['severity'],
+            'penalty_rule_id' => $ruleId,
+            'apply_fault_points' => $applyFault && $ruleId !== null,
+            'default_fault_quantity' => max(1, min(100, (int) ($data['default_fault_quantity'] ?? $template->default_fault_quantity ?? 1))),
             'reference_prefix' => isset($data['reference_prefix']) && trim((string) $data['reference_prefix']) !== ''
                 ? trim((string) $data['reference_prefix'])
                 : 'No./AHO/',
@@ -645,7 +675,7 @@ final class ResolutionAndNoticeController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Saved a customizable copy of this format for your wing.',
-                'data' => $cloned->fresh('campus:id,code,name'),
+                'data' => $cloned->fresh(['campus:id,code,name', 'penaltyRule:id,code,name,category,default_points,is_active']),
             ]);
         }
 
@@ -658,7 +688,7 @@ final class ResolutionAndNoticeController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Notice format updated cleanly.',
-            'data' => $template->fresh('campus:id,code,name'),
+            'data' => $template->fresh(['campus:id,code,name', 'penaltyRule:id,code,name,category,default_points,is_active']),
         ]);
     }
 
@@ -928,6 +958,11 @@ final class ResolutionAndNoticeController extends Controller
                 campusId: $noticeWingId,
                 ahContactName: $data['ah_contact_name'] ?? null,
                 ahContactPhone: $data['ah_contact_phone'] ?? null,
+                penaltyRuleId: isset($data['penalty_rule_id']) && $data['penalty_rule_id'] !== null ? (int) $data['penalty_rule_id'] : null,
+                applyFaultPoints: array_key_exists('apply_fault_points', $data) && $data['apply_fault_points'] !== null ? (bool) $data['apply_fault_points'] : null,
+                faultQuantity: isset($data['fault_quantity']) && $data['fault_quantity'] !== null ? (int) $data['fault_quantity'] : null,
+                faultPointsOverride: isset($data['fault_points_override']) && $data['fault_points_override'] !== null ? (int) $data['fault_points_override'] : null,
+                customFaultName: $data['custom_fault_name'] ?? null,
             );
         }
 
@@ -997,6 +1032,11 @@ final class ResolutionAndNoticeController extends Controller
             campusId: $noticeWingId,
             ahContactName: $data['ah_contact_name'] ?? null,
             ahContactPhone: $data['ah_contact_phone'] ?? null,
+            penaltyRuleId: isset($data['penalty_rule_id']) && $data['penalty_rule_id'] !== null ? (int) $data['penalty_rule_id'] : null,
+            applyFaultPoints: array_key_exists('apply_fault_points', $data) && $data['apply_fault_points'] !== null ? (bool) $data['apply_fault_points'] : null,
+            faultQuantity: isset($data['fault_quantity']) && $data['fault_quantity'] !== null ? (int) $data['fault_quantity'] : null,
+            faultPointsOverride: isset($data['fault_points_override']) && $data['fault_points_override'] !== null ? (int) $data['fault_points_override'] : null,
+            customFaultName: $data['custom_fault_name'] ?? null,
         );
 
         $pdfBinary = $this->pdfService->renderFormalNoticePdfBinary($previewNotice);
@@ -1047,6 +1087,9 @@ final class ResolutionAndNoticeController extends Controller
             'category' => ['required', 'in:NOTICE,COMPLAINT,COMPLIANCE_WARNING,CUSTOM'],
             'custom_type_label' => ['nullable', 'string', 'max:80'],
             'severity' => ['required', 'in:INFO,WARNING,URGENT'],
+            'penalty_rule_id' => ['nullable', 'integer', 'exists:penalty_rules,id'],
+            'apply_fault_points' => ['nullable', 'boolean'],
+            'default_fault_quantity' => ['nullable', 'integer', 'min:1', 'max:100'],
             'reference_prefix' => ['nullable', 'string', 'max:48'],
             'default_subject' => ['required', 'string', 'min:2', 'max:200'],
             'default_salutation' => ['nullable', 'string', 'max:160'],
@@ -1089,6 +1132,11 @@ final class ResolutionAndNoticeController extends Controller
             'contact_line' => ['nullable', 'string', 'max:220'],
             'ah_contact_name' => ['nullable', 'string', 'max:120'],
             'ah_contact_phone' => ['nullable', 'string', 'max:32'],
+            'penalty_rule_id' => ['nullable', 'integer', 'exists:penalty_rules,id'],
+            'apply_fault_points' => ['nullable', 'boolean'],
+            'fault_quantity' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'fault_points_override' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'custom_fault_name' => ['nullable', 'string', 'max:120'],
             'send_email' => ['nullable', 'boolean'],
             'send_push' => ['nullable', 'boolean'],
             'include_daily_report_pdf' => ['nullable', 'boolean'],

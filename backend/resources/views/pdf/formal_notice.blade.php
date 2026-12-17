@@ -337,6 +337,16 @@
         $pdfAhPhone = $notice->ah_contact_phone ?: ($wingProfile['academic_head_phone'] ?? null);
     @endphp
 
+    @if((int) ($notice->fault_total_points ?? 0) > 0)
+        <div class="action-box" style="background: #fef2f2; border-color: #fca5a5; color: #7f1d1d; margin-top: 8px;">
+            <strong>Linked Fault Credit Point:</strong>
+            {{ $notice->fault_rule_name ?: 'Discipline Fault' }}
+            — <strong>+{{ (int) $notice->fault_total_points }} pt</strong>
+            ({{ max(1, (int) ($notice->fault_quantity ?? 1)) }} × {{ max(1, (int) ($notice->fault_points_per_unit ?? $notice->fault_total_points)) }} pt)
+            <span style="font-size: 9px;"> · Applied to Fault Point Ledger &amp; monthly CL only after notice approval / reply window completion (removed if rejected by Academic Head).</span>
+        </div>
+    @endif
+
     @if(!empty($notice->action_required) || !empty($resolvedTimeline['effective_reply_deadline_slash']))
         <div class="action-box">
             @if(!empty($notice->action_required))

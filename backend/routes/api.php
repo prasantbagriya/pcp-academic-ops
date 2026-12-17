@@ -306,7 +306,7 @@ Route::prefix('v1')->group(function (): void {
                 Route::delete('/calendar-days/{calendarDay}', [GovernanceController::class, 'destroyCalendarDay']);
             });
 
-            Route::middleware('perm:faculty_dpr,ocs_scheduler,resolutions_approval,user_access_management')->group(function (): void {
+            Route::middleware('perm:faculty_dpr,ocs_scheduler,resolutions_approval,user_access_management,notices_dispatch')->group(function (): void {
                 Route::get('/penalty-rules/selectable', [GovernanceController::class, 'selectablePenaltyRules']);
                 Route::post('/penalties/submit-from-dpr', [GovernanceController::class, 'submitPenaltyFromDpr']);
             });

@@ -251,6 +251,228 @@ final class PenaltyLedgerService
         return $entry->fresh();
     }
 
+    /**
+     * Create a linked Fault Point Ledger entry when a Notice with an attached Fault Rule is dispatched.
+     * Starts as PENDING_APPROVAL while the notice reply/objection timeline is open or when issued by non-AH staff.
+     */
+    public function createFromNotice(TeacherNotice $notice, User $issuer): ?FacultyPenaltyEntry
+    {
+        if (
+            ! Schema::hasTable('faculty_penalty_entries')
+            || ! Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id')
+        ) {
+            return null;
+        }
+
+        $totalPoints = (int) ($notice->fault_total_points ?? 0);
+        if ($totalPoints <= 0) {
+            return null;
+        }
+
+        $existing = FacultyPenaltyEntry::query()
+            ->where('teacher_notice_id', $notice->id)
+            ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+            ->first();
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $notice->loadMissing(['faculty']);
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $entryDate = $notice->notice_date?->toDateString() ?? $todayIst;
+        $billingMonth = substr($entryDate, 0, 7);
+        $timeline = $notice->timelineSummary($todayIst);
+
+        $isAhIssuer = self::canManagePenalties($issuer);
+        $startsActive = $isAhIssuer
+            && ! $timeline['is_reply_window_open']
+            && in_array($timeline['final_validity_status'], ['APPROVED_BY_AH', 'APPROVED_NO_OBJECTION', 'APPROVED_ACKNOWLEDGED'], true);
+
+        $unitPts = max(1, (int) ($notice->fault_points_per_unit ?? $totalPoints));
+        $qty = max(1, (int) ($notice->fault_quantity ?? 1));
+        $ruleCode = trim((string) ($notice->fault_rule_code ?? '')) ?: 'NOTICE_CUSTOM';
+        $ruleName = trim((string) ($notice->fault_rule_name ?? '')) ?: $notice->title;
+        $reasonText = trim(($notice->reference_no ? "{$notice->reference_no} — " : '').$notice->title);
+
+        $hasApprovalCols = Schema::hasColumn('faculty_penalty_entries', 'approved_by_user_id');
+        $attrs = [
+            'faculty_id' => $notice->faculty_id,
+            'campus_id' => $notice->campus_id ?? $notice->faculty?->home_campus_id,
+            'penalty_rule_id' => $notice->penalty_rule_id,
+            'teacher_notice_id' => $notice->id,
+            'entry_date' => $entryDate,
+            'billing_month' => $billingMonth,
+            'rule_code' => $ruleCode,
+            'rule_name' => $ruleName,
+            'points' => $unitPts,
+            'quantity' => $qty,
+            'total_points' => $totalPoints,
+            'source' => 'NOTICE_LINKED',
+            'status' => $startsActive ? 'ACTIVE' : 'PENDING_APPROVAL',
+            'reason' => $reasonText,
+            'recorded_by_user_id' => $issuer->id,
+        ];
+        if ($hasApprovalCols && $startsActive) {
+            $attrs['approved_by_user_id'] = $issuer->id;
+            $attrs['approved_at'] = now();
+            $attrs['approval_note'] = 'Auto-activated upon notice dispatch (reply window closed without objection).';
+        }
+
+        $entry = FacultyPenaltyEntry::query()->create($attrs);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $issuer->id,
+            'entity_type' => 'FacultyPenaltyEntry',
+            'entity_id' => $entry->id,
+            'action' => $startsActive ? 'RECORD_NOTICE_LINKED_PENALTY' : 'QUEUE_NOTICE_LINKED_PENALTY',
+            'new_values' => $entry->toArray(),
+            'reason' => $reasonText,
+            'created_at' => now(),
+        ]);
+
+        if (! $startsActive && ! $isAhIssuer) {
+            $ahUsers = User::query()
+                ->where('is_active', true)
+                ->where(function ($q): void {
+                    $q->where('role', UserRole::ADMIN_HEAD->value)->orWhere('is_super_admin', true);
+                })
+                ->get();
+            foreach ($ahUsers as $ah) {
+                $this->notificationService->notifyChange(
+                    faculty: $notice->faculty,
+                    targetUser: $ah,
+                    scheduleDate: $entryDate,
+                    eventType: 'PENALTY_PENDING_APPROVAL',
+                    eventLabel: 'Notice Fault Point Pending Approval',
+                    title: "Approval Needed: +{$totalPoints} pt via {$notice->reference_no} — {$ruleName}",
+                    reason: "Issued by {$issuer->name}: {$reasonText}",
+                    changes: [
+                        ['field' => 'Notice Ref', 'old' => '—', 'new' => $notice->reference_no ?: "#{$notice->id}"],
+                        ['field' => 'Points', 'old' => 'PENDING', 'new' => "+{$totalPoints} ({$qty} × {$unitPts})"],
+                    ],
+                    actor: $issuer,
+                    targetUrl: '/governance',
+                );
+            }
+        }
+
+        return $entry;
+    }
+
+    /**
+     * Keep linked Fault Point Ledger entries aligned whenever a Notice is acknowledged, objected, approved, or rejected.
+     */
+    public function syncNoticeOutcomeToPenalty(TeacherNotice $notice, User $actor, ?string $note = null): void
+    {
+        if (
+            ! Schema::hasTable('faculty_penalty_entries')
+            || ! Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id')
+        ) {
+            return;
+        }
+
+        $entries = FacultyPenaltyEntry::query()
+            ->where('teacher_notice_id', $notice->id)
+            ->whereIn('status', ['PENDING_APPROVAL', 'ACTIVE'])
+            ->get();
+        if ($entries->isEmpty()) {
+            return;
+        }
+
+        $notice->loadMissing('issuer');
+        $timeline = $notice->timelineSummary(now('Asia/Kolkata')->toDateString());
+        $validity = $timeline['final_validity_status'];
+
+        if ($validity === 'REJECTED_REMOVED') {
+            $reason = $note !== null && trim($note) !== ''
+                ? trim($note)
+                : 'Linked notice rejected & removed by Academic Head.';
+            foreach ($entries as $entry) {
+                $this->rejectEntry($entry, $reason, $actor);
+            }
+
+            return;
+        }
+
+        $shouldActivate = $validity === 'APPROVED_BY_AH'
+            || (in_array($validity, ['APPROVED_NO_OBJECTION', 'APPROVED_ACKNOWLEDGED'], true)
+                && $notice->issuer !== null
+                && self::canManagePenalties($notice->issuer));
+
+        if (! $shouldActivate) {
+            return;
+        }
+
+        $approver = $validity === 'APPROVED_BY_AH' ? $actor : ($notice->issuer ?? $actor);
+        $approvalNote = $note !== null && trim($note) !== ''
+            ? trim($note)
+            : match ($validity) {
+                'APPROVED_ACKNOWLEDGED' => 'Activated on teacher acknowledgment of Academic Head notice.',
+                'APPROVED_NO_OBJECTION' => 'Auto-activated after reply timeline ended with no objection.',
+                default => 'Approved by Academic Head.',
+            };
+
+        foreach ($entries as $entry) {
+            if ($entry->status === 'PENDING_APPROVAL') {
+                $this->approveEntry($entry, $approver, $approvalNote);
+            }
+        }
+    }
+
+    /**
+     * Transition any pending notice-linked fault points whose reply timeline has closed without objection (or AH approved).
+     */
+    public function activateExpiredNoticeLinkedEntries(?int $facultyId = null, ?int $campusId = null): void
+    {
+        if (
+            ! Schema::hasTable('faculty_penalty_entries')
+            || ! Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id')
+        ) {
+            return;
+        }
+
+        $pending = FacultyPenaltyEntry::query()
+            ->with(['notice.issuer', 'faculty.user.pushSubscriptions'])
+            ->where('status', 'PENDING_APPROVAL')
+            ->whereNotNull('teacher_notice_id')
+            ->when($facultyId !== null && $facultyId > 0, fn ($q) => $q->where('faculty_id', $facultyId))
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->get();
+
+        if ($pending->isEmpty()) {
+            return;
+        }
+
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        foreach ($pending as $entry) {
+            $notice = $entry->notice;
+            if ($notice === null) {
+                continue;
+            }
+            $timeline = $notice->timelineSummary($todayIst);
+            $validity = $timeline['final_validity_status'];
+
+            if ($validity === 'REJECTED_REMOVED') {
+                $actor = $notice->ahReviewer ?? $notice->issuer;
+                if ($actor !== null) {
+                    $this->rejectEntry($entry, $notice->ah_review_note ?: 'Linked notice rejected & removed.', $actor);
+                }
+                continue;
+            }
+
+            if (
+                in_array($validity, ['APPROVED_NO_OBJECTION', 'APPROVED_ACKNOWLEDGED'], true)
+                && $notice->issuer !== null
+                && self::canManagePenalties($notice->issuer)
+            ) {
+                $note = $validity === 'APPROVED_ACKNOWLEDGED'
+                    ? 'Activated on teacher acknowledgment of Academic Head notice.'
+                    : 'Auto-activated after reply timeline ended with no objection.';
+                $this->approveEntry($entry, $notice->issuer, $note);
+            }
+        }
+    }
+
     public function rejectEntry(FacultyPenaltyEntry $entry, string $reason, User $actor): FacultyPenaltyEntry
     {
         $old = $entry->toArray();
@@ -311,6 +533,7 @@ final class PenaltyLedgerService
         bool $dispatchNotices = false,
         bool $preserveApproved = true,
     ): array {
+        $this->activateExpiredNoticeLinkedEntries(null, $campusId);
         $policy = OperationalPolicy::current();
         $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
         $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
@@ -540,6 +763,7 @@ final class PenaltyLedgerService
         ?string $caStatus = null,
         ?int $facultyId = null,
     ): array {
+        $this->activateExpiredNoticeLinkedEntries($facultyId, $campusId);
         if (! Schema::hasTable('faculty_penalty_monthly_ledgers')) {
             return [
                 'billing_month' => $billingMonth,
@@ -828,6 +1052,7 @@ final class PenaltyLedgerService
      */
     public function summaryForFaculty(int $facultyId, ?string $billingMonth = null): array
     {
+        $this->activateExpiredNoticeLinkedEntries($facultyId);
         $month = $billingMonth ?: now('Asia/Kolkata')->format('Y-m');
         $prevMonth = Carbon::createFromFormat('Y-m-d', "{$month}-01", 'Asia/Kolkata')->subMonth()->format('Y-m');
         $policy = OperationalPolicy::current();

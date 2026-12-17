@@ -650,6 +650,7 @@ final class TeacherPortalController extends Controller
         }
 
         $todayIst = now('Asia/Kolkata')->toDateString();
+        app(\App\Services\PenaltyLedgerService::class)->activateExpiredNoticeLinkedEntries($faculty->id);
 
         $notices = TeacherNotice::query()
             ->activeForProfileAndReports()
@@ -660,6 +661,8 @@ final class TeacherPortalController extends Controller
                 'ahReviewer',
                 'objection',
                 'template:id,name,slug',
+                'penaltyRule:id,code,name,category,default_points',
+                'penaltyEntries:id,teacher_notice_id,status,total_points',
             ])
             ->where('faculty_id', $faculty->id)
             ->orderByDesc('id')
@@ -694,7 +697,11 @@ final class TeacherPortalController extends Controller
             $notice->update($updates);
         }
 
-        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug']);
+        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug', 'penaltyRule:id,code,name,category,default_points', 'penaltyEntries:id,teacher_notice_id,status,total_points']);
+        if ($fresh !== null) {
+            app(\App\Services\PenaltyLedgerService::class)->syncNoticeOutcomeToPenalty($fresh, $user);
+            $fresh->load(['penaltyEntries:id,teacher_notice_id,status,total_points']);
+        }
 
         return response()->json([
             'success' => true,
@@ -805,7 +812,12 @@ final class TeacherPortalController extends Controller
             return response()->json(['success' => false, 'message' => $deadlineMessage], 422);
         }
 
-        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug']);
+        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug', 'penaltyRule:id,code,name,category,default_points', 'penaltyEntries:id,teacher_notice_id,status,total_points']);
+
+        if ($action === 'ACKNOWLEDGE' && $fresh !== null) {
+            app(\App\Services\PenaltyLedgerService::class)->syncNoticeOutcomeToPenalty($fresh, $user);
+            $fresh->load(['penaltyEntries:id,teacher_notice_id,status,total_points']);
+        }
 
         if ($action === 'OBJECTION' && $fresh !== null) {
             $wingId = $fresh->campus_id ?? $fresh->faculty?->home_campus_id;

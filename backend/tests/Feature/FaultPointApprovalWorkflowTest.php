@@ -66,11 +66,11 @@ final class FaultPointApprovalWorkflowTest extends TestCase
             'min_daily_duty_minutes' => 480,
         ]);
 
-        // 1. Scheduler fetches selectable catalog rules
+        // 1. Scheduler fetches selectable catalog rules (original 7 + 5 aligned notice-policy rules = 12)
         Sanctum::actingAs($schedA);
         $this->getJson('/api/v1/governance/penalty-rules/selectable')
             ->assertOk()
-            ->assertJsonCount(7, 'data');
+            ->assertJsonCount(12, 'data');
 
         // 2. Scheduler cannot submit for out-of-wing teacher
         $this->postJson('/api/v1/governance/penalties/submit-from-dpr', [

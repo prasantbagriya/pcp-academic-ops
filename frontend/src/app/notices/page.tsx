@@ -494,6 +494,11 @@ export default function NoticesPage() {
                       <span className="px-2 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-semibold text-[#010440]">
                         {tpl.custom_type_label || tpl.category} · {tpl.severity}
                       </span>
+                      {tpl.penalty_rule && tpl.apply_fault_points !== false && (
+                        <span className="px-2 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-[10px] font-mono font-bold text-rose-800">
+                          +{tpl.penalty_rule.default_points}pt · {tpl.penalty_rule.code}
+                        </span>
+                      )}
                       {tpl.campus?.code && (
                         <span className="px-2 py-0.5 rounded-[4px] bg-slate-100 text-[10px] font-mono text-slate-600">
                           {tpl.campus.code}
@@ -653,6 +658,26 @@ export default function NoticesPage() {
                         </table>
                       </div>
                     )}
+
+                  {(n.fault_total_points ?? 0) > 0 && (
+                    <div className="px-3 py-2 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] text-rose-900 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong>Linked Fault Point:</strong>{" "}
+                        {n.fault_rule_name || n.fault_rule_code || "Discipline Fault"} —{" "}
+                        <span className="font-mono font-bold">+{n.fault_total_points} pt</span>{" "}
+                        <span className="text-rose-700">
+                          ({n.fault_quantity || 1} × {n.fault_points_per_unit || n.fault_total_points} pt)
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-[4px] bg-white border border-rose-300 font-mono text-[10px] font-bold">
+                        {n.linked_fault_status === "ACTIVE"
+                          ? "ACTIVE IN LEDGER"
+                          : n.linked_fault_status === "REJECTED"
+                            ? "REMOVED"
+                            : "PENDING APPROVAL / TIMELINE"}
+                      </span>
+                    </div>
+                  )}
 
                   {(n.action_required || n.effective_reply_deadline_slash) && (
                     <div className="px-3 py-2 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-0.5">

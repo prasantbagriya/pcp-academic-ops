@@ -15,6 +15,7 @@ final class FacultyPenaltyEntry extends Model
         'penalty_rule_id',
         'dpr_task_id',
         'objection_id',
+        'teacher_notice_id',
         'entry_date',
         'billing_month',
         'rule_code',
@@ -59,6 +60,11 @@ final class FacultyPenaltyEntry extends Model
     public function rule(): BelongsTo
     {
         return $this->belongsTo(PenaltyRule::class, 'penalty_rule_id');
+    }
+
+    public function notice(): BelongsTo
+    {
+        return $this->belongsTo(TeacherNotice::class, 'teacher_notice_id');
     }
 
     public function recordedBy(): BelongsTo

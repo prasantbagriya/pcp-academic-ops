@@ -566,4 +566,119 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
             'reply_text' => 'Trying to object after deadline.',
         ])->assertStatus(422);
     }
+
+    public function test_notice_templates_and_dispatched_notices_link_to_fault_points_and_sync_on_ah_decision(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+        $futureDue = now('Asia/Kolkata')->addDays(2)->toDateString();
+        $pastDate = now('Asia/Kolkata')->subDays(4)->toDateString();
+        $pastDue = now('Asia/Kolkata')->subDays(1)->toDateString();
+        $month = substr($today, 0, 7);
+
+        // 1. All 9 official system templates are automatically linked to their matching Fault Point Rule
+        Sanctum::actingAs($this->superAdmin);
+        $tplRes = $this->getJson('/api/v1/admin/notice-templates')->assertOk()->json('data');
+        $this->assertCount(9, $tplRes);
+        foreach ($tplRes as $tpl) {
+            $this->assertTrue((bool) ($tpl['apply_fault_points'] ?? false), "Template {$tpl['slug']} should auto-enable fault points");
+            $this->assertNotNull($tpl['penalty_rule_id'] ?? null, "Template {$tpl['slug']} should link to a penalty_rule_id");
+            $this->assertNotNull($tpl['penalty_rule']['code'] ?? null);
+        }
+
+        $paperTpl = collect($tplRes)->firstWhere('slug', 'pcp-question-paper-correction');
+        $uniformTpl = collect($tplRes)->firstWhere('slug', 'pcp-uniform-reminder');
+        $idTpl = collect($tplRes)->firstWhere('slug', 'pcp-id-card-reminder');
+
+        // 2. Dispatch Paper Correction Notice (qty=2 errors × 2 pt = 4 pt) to Teacher 1 -> PENDING_APPROVAL while window is open
+        $issuePaper = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc1->id,
+            'notice_date' => $today,
+            'reply_due_date' => $futureDue,
+            'template_id' => $paperTpl['id'],
+            'category' => 'COMPLAINT',
+            'severity' => 'WARNING',
+            'title' => 'Correction in question paper (Test 12)',
+            'body_html' => '<p>Two errors verified in test paper.</p>',
+            'apply_fault_points' => true,
+            'fault_quantity' => 2,
+        ])->assertCreated();
+        $paperNoticeId = (int) $issuePaper->json('data.id');
+        $this->assertSame('PAPER_CORRECTION', $issuePaper->json('data.fault_rule_code'));
+        $this->assertSame(4, (int) $issuePaper->json('data.fault_total_points'));
+        $this->assertSame('PENDING_APPROVAL', $issuePaper->json('data.linked_fault_status'));
+        $paperEntryId = (int) $issuePaper->json('data.linked_fault_entry_id');
+
+        // Hidden from Teacher 1 fault ledger before approval / window closure
+        Sanctum::actingAs($this->teacherUser1);
+        $this->getJson("/api/v1/teacher/penalties?month={$month}")
+            ->assertOk()
+            ->assertJsonPath('data.month_fault_points', 0);
+
+        // Teacher 1 raises objection -> Governance direct approve blocked (422) so AH decides on the notice itself
+        $this->postJson("/api/v1/teacher/notices/{$paperNoticeId}/reply", [
+            'action' => 'OBJECTION',
+            'reply_text' => 'Both answer key changes were approved by HOD earlier.',
+        ])->assertOk();
+
+        Sanctum::actingAs($this->superAdmin);
+        $this->postJson("/api/v1/governance/penalties/{$paperEntryId}/approve")->assertStatus(422);
+
+        // AH rejects/removes Paper Correction notice -> linked fault point is REJECTED automatically
+        $this->postJson("/api/v1/admin/notices/{$paperNoticeId}/review-reply", [
+            'decision' => 'REJECT_NOTICE',
+            'ah_review_note' => 'Verified with HOD; notice and fault points removed.',
+        ])->assertOk()
+            ->assertJsonPath('data.reply_status', 'NOTICE_REJECTED')
+            ->assertJsonPath('data.linked_fault_status', 'REJECTED');
+
+        // 3. Dispatch Uniform Notice (2 pt) to Teacher 1, teacher objects, AH APPROVES Notice -> linked fault becomes ACTIVE (+2 pt)
+        $issueUniform = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc1->id,
+            'notice_date' => $today,
+            'reply_due_date' => $futureDue,
+            'template_id' => $uniformTpl['id'],
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Reminder: Not wearing designated uniform',
+            'body_html' => '<p>Uniform missed on campus duty.</p>',
+            'apply_fault_points' => true,
+            'fault_quantity' => 1,
+        ])->assertCreated();
+        $uniformNoticeId = (int) $issueUniform->json('data.id');
+
+        Sanctum::actingAs($this->teacherUser1);
+        $this->postJson("/api/v1/teacher/notices/{$uniformNoticeId}/reply", [
+            'action' => 'OBJECTION',
+            'reply_text' => 'Shirt was delayed from laundry.',
+        ])->assertOk();
+
+        Sanctum::actingAs($this->superAdmin);
+        $this->postJson("/api/v1/admin/notices/{$uniformNoticeId}/review-reply", [
+            'decision' => 'APPROVE_NOTICE',
+            'ah_review_note' => 'Dress code mandatory; notice & fault points stand approved.',
+        ])->assertOk()
+            ->assertJsonPath('data.reply_status', 'NOTICE_APPROVED')
+            ->assertJsonPath('data.linked_fault_status', 'ACTIVE');
+
+        // 4. Expired ID Card notice with NO objection -> auto-activates (+2 pt)
+        $issueId = $this->postJson('/api/v1/admin/notices', [
+            'faculty_id' => $this->facParc1->id,
+            'notice_date' => $pastDate,
+            'reply_due_date' => $pastDue,
+            'template_id' => $idTpl['id'],
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Reminder: Wearing of ID Card',
+            'body_html' => '<p>ID card missing on duty.</p>',
+            'apply_fault_points' => true,
+        ])->assertCreated();
+        $this->assertSame('ACTIVE', $issueId->json('data.linked_fault_status'));
+        $this->assertSame('ID_CARD_MISSING', $issueId->json('data.fault_rule_code'));
+
+        // Teacher 1 fault ledger now totals 2 (Uniform) + 2 (ID Card) = 4 pt (Paper Correction rejected = 0 pt)
+        Sanctum::actingAs($this->teacherUser1);
+        $this->getJson("/api/v1/teacher/penalties?month={$month}")
+            ->assertOk()
+            ->assertJsonPath('data.month_fault_points', 4);
+    }
 }

@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class TeacherNotice extends Model
 {
@@ -19,6 +20,12 @@ final class TeacherNotice extends Model
         'issued_by_user_id',
         'related_objection_id',
         'template_id',
+        'penalty_rule_id',
+        'fault_rule_code',
+        'fault_rule_name',
+        'fault_points_per_unit',
+        'fault_quantity',
+        'fault_total_points',
         'notice_date',
         'week_start_date',
         'reference_no',
@@ -55,6 +62,10 @@ final class TeacherNotice extends Model
     {
         return [
             'campus_id' => 'integer',
+            'penalty_rule_id' => 'integer',
+            'fault_points_per_unit' => 'integer',
+            'fault_quantity' => 'integer',
+            'fault_total_points' => 'integer',
             'notice_date' => 'date',
             'week_start_date' => 'date',
             'reply_due_date' => 'date',
@@ -166,11 +177,24 @@ final class TeacherNotice extends Model
         $ahName = trim((string) ($this->ah_contact_name ?: ($wingProfile['academic_head_name'] ?? '')));
         $ahPhone = trim((string) ($this->ah_contact_phone ?: ($wingProfile['academic_head_phone'] ?? '')));
 
+        $linkedEntry = null;
+        if ($this->relationLoaded('penaltyEntries')) {
+            $linkedEntry = $this->penaltyEntries->sortByDesc('id')->first();
+        }
+
         return [
             'id' => $this->id,
             'faculty_id' => $this->faculty_id,
             'campus_id' => $this->campus_id ?? $wing?->id,
             'template_id' => $this->template_id,
+            'penalty_rule_id' => $this->penalty_rule_id,
+            'fault_rule_code' => $this->fault_rule_code,
+            'fault_rule_name' => $this->fault_rule_name,
+            'fault_points_per_unit' => (int) ($this->fault_points_per_unit ?? 0),
+            'fault_quantity' => max(1, (int) ($this->fault_quantity ?? 1)),
+            'fault_total_points' => (int) ($this->fault_total_points ?? 0),
+            'linked_fault_entry_id' => $linkedEntry?->id,
+            'linked_fault_status' => $linkedEntry?->status,
             'notice_date' => $this->notice_date?->toDateString() ?? now('Asia/Kolkata')->toDateString(),
             'week_start_date' => $this->week_start_date?->toDateString() ?? now('Asia/Kolkata')->toDateString(),
             'reference_no' => $this->reference_no,
@@ -243,6 +267,16 @@ final class TeacherNotice extends Model
     public function template(): BelongsTo
     {
         return $this->belongsTo(NoticeTemplate::class, 'template_id');
+    }
+
+    public function penaltyRule(): BelongsTo
+    {
+        return $this->belongsTo(PenaltyRule::class, 'penalty_rule_id');
+    }
+
+    public function penaltyEntries(): HasMany
+    {
+        return $this->hasMany(FacultyPenaltyEntry::class, 'teacher_notice_id');
     }
 
     public function displayCategoryLabel(): string

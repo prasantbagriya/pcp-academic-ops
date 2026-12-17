@@ -18,6 +18,7 @@ use App\Models\FloorCoverageOverride;
 use App\Models\PenaltyRule;
 use App\Models\SchedulerComplianceLog;
 use App\Models\StaffCoverageOverride;
+use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Services\AcademicCalendarService;
 use App\Services\DspService;
@@ -946,10 +947,16 @@ final class GovernanceController extends Controller
         $facultyId = $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null;
         $campusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
 
+        $this->penaltyService->activateExpiredNoticeLinkedEntries($facultyId, $campusId);
+
         $hasApprovalCols = Schema::hasColumn('faculty_penalty_entries', 'approved_by_user_id');
+        $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
         $withRels = ['faculty:id,faculty_code,name,home_campus_id', 'faculty.homeCampus:id,code', 'recordedBy:id,name', 'waivedBy:id,name'];
         if ($hasApprovalCols) {
             $withRels[] = 'approvedBy:id,name';
+        }
+        if ($hasNoticeCol) {
+            $withRels[] = 'notice:id,reference_no,reply_status,title';
         }
 
         $entries = FacultyPenaltyEntry::query()
@@ -999,6 +1006,9 @@ final class GovernanceController extends Controller
                     'status' => $e->status,
                     'reason' => $e->reason,
                     'waived_reason' => $e->waived_reason,
+                    'teacher_notice_id' => $hasNoticeCol ? $e->teacher_notice_id : null,
+                    'notice_reference_no' => $hasNoticeCol ? $e->notice?->reference_no : null,
+                    'notice_reply_status' => $hasNoticeCol ? $e->notice?->reply_status : null,
                     'recorded_by_name' => $e->recordedBy?->name,
                     'approved_by_name' => $hasApprovalCols ? $e->approvedBy?->name : null,
                     'approved_at' => $hasApprovalCols ? $e->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($e->approved_at ? ' IST' : '') : null,
@@ -1132,6 +1142,27 @@ final class GovernanceController extends Controller
             ], 422);
         }
 
+        if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $entry->teacher_notice_id !== null) {
+            $linkedNotice = TeacherNotice::query()->find($entry->teacher_notice_id);
+            if ($linkedNotice !== null) {
+                $rStatus = strtoupper((string) ($linkedNotice->reply_status ?: 'NONE'));
+                if ($rStatus === 'OBJECTION_PENDING') {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Teacher raised an objection on this notice ('
+                            .($linkedNotice->reference_no ?: "#{$linkedNotice->id}")
+                            .'). Please decide Approve/Reject Notice in Notices & Objections so notice and fault points stay in sync.',
+                    ], 422);
+                }
+                if (in_array($rStatus, ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Cannot approve fault points for a notice that was already rejected & removed.',
+                    ], 422);
+                }
+            }
+        }
+
         $data = $request->validate([
             'note' => ['nullable', 'string', 'max:500'],
         ]);
@@ -1167,9 +1198,23 @@ final class GovernanceController extends Controller
 
         $fresh = $this->penaltyService->rejectEntry($entry, $data['reason'], $user);
 
+        if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $entry->teacher_notice_id !== null) {
+            $linkedNotice = TeacherNotice::query()->find($entry->teacher_notice_id);
+            if ($linkedNotice !== null && ! in_array((string) $linkedNotice->reply_status, ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
+                $linkedNotice->update([
+                    'reply_status' => 'NOTICE_REJECTED',
+                    'ah_reviewed_by_user_id' => $user->id,
+                    'ah_review_note' => trim((string) $data['reason']),
+                    'ah_reviewed_at' => now(),
+                ]);
+            }
+        }
+
         return response()->json([
             'success' => true,
-            'message' => 'Pending fault point rejected and kept in audit trail.',
+            'message' => $entry->teacher_notice_id !== null
+                ? 'Pending fault point rejected and linked notice removed from teacher profile & reports.'
+                : 'Pending fault point rejected and kept in audit trail.',
             'data' => $fresh,
         ]);
     }
