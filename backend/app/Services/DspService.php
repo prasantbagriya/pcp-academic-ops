@@ -221,21 +221,8 @@ final class DspService
         if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
             return null;
         }
-        $batchDisplay = trim((string) ($task->batch_display ?? ''));
-        $subject = trim((string) ($task->subject ?? ''));
-        if ($batchDisplay === '' || $subject === '') {
-            return null;
-        }
 
-        $plan = DspPlan::query()
-            ->with('lectures')
-            ->where('campus_id', $task->campus_id)
-            ->where('status', 'ACTIVE')
-            ->whereRaw('LOWER(batch_display) = ?', [strtolower($batchDisplay)])
-            ->whereRaw('LOWER(subject) = ?', [strtolower($subject)])
-            ->orderByDesc('id')
-            ->first();
-
+        $plan = app(DspTrackingEngineService::class)->findActivePlanForTask($task);
         if ($plan === null || $plan->lectures->isEmpty()) {
             return null;
         }

@@ -77,6 +77,16 @@ interface TeacherScheduleResponse {
   is_tomorrow_preview?: boolean;
   future_locked?: boolean;
   is_teacher_owner: boolean;
+  teacher_dsp_plans?: Array<{
+    id: number;
+    campus_id: number;
+    campus_code?: string | null;
+    batch_id: number | null;
+    batch_display: string;
+    subject: string;
+    title: string;
+    total_lectures: number;
+  }>;
   window: ResolutionWindowMeta;
   eod_window?: EodWindowMeta;
   daily_eod_report?: TeacherDailyEodReport | null;
@@ -803,7 +813,21 @@ export default function TeacherPortalPage() {
 
   function renderDailyDspPicker(t: DprTaskItem, draft: DraftEodEntry) {
     const selectable = t.dsp_progress?.selectable_lectures || [];
-    if (!t.dsp_progress || selectable.length === 0) return null;
+    if (!t.dsp_progress || selectable.length === 0) {
+      if ((schedule?.teacher_dsp_plans?.length || 0) > 0 && t.task_type !== "LUNCH_BREAK") {
+        return (
+          <div className="px-2 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] text-slate-600">
+            No DSP weekly plan linked for{" "}
+            <strong className="text-[#010440]">{t.batch_display || "unassigned batch"}</strong> ·
+            Active DSP batch(es):{" "}
+            {(schedule?.teacher_dsp_plans || [])
+              .map((p) => `${p.batch_display} (${p.subject})`)
+              .join(", ")}
+          </div>
+        );
+      }
+      return null;
+    }
 
     const chosen = selectable.filter((l) => draft.dsp_lecture_ids.includes(l.id));
     const totalAllotted = chosen.reduce((a, l) => a + (l.planned_minutes || 80), 0);
@@ -2320,9 +2344,12 @@ export default function TeacherPortalPage() {
                                 : "Res Rejected"}
                             </span>
                           )}
-                          {!isBreak && t.dsp_progress && (
-                            <span
-                              className={`px-2 py-0.5 rounded-[4px] border font-semibold ${
+                          {!isBreak && t.dsp_progress ? (
+                            <button
+                              type="button"
+                              disabled={!canEditEod}
+                              onClick={() => openEodDrawer(t)}
+                              className={`px-2 py-0.5 rounded-[4px] border font-semibold text-left ${
                                 t.dsp_progress.adherence_status === "BEHIND"
                                   ? "bg-rose-50 border-rose-200 text-rose-800"
                                   : t.dsp_progress.adherence_status === "SLIGHT_LAG"
@@ -2335,7 +2362,17 @@ export default function TeacherPortalPage() {
                               {t.dsp_progress.leaves_shifted_days > 0
                                 ? ` (+${t.dsp_progress.leaves_shifted_days}d shift)`
                                 : ""}
-                            </span>
+                              {(t.dsp_progress.selectable_lectures?.length || 0) > 0 && canEditEod
+                                ? " · Select Topic →"
+                                : ""}
+                            </button>
+                          ) : (
+                            !isBreak &&
+                            (schedule.teacher_dsp_plans?.length || 0) > 0 && (
+                              <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] text-slate-600">
+                                No DSP for {t.batch_display || "blank batch"}
+                              </span>
+                            )
                           )}
                         </div>
 
@@ -2454,12 +2491,35 @@ export default function TeacherPortalPage() {
                                     <AlertTriangle className="w-2.5 h-2.5" /> Clash
                                   </span>
                                 )}
-                                {!isBreak && t.dsp_progress && (
-                                  <div className="mt-1 text-[10px] font-semibold text-[#3B4FBF] truncate">
-                                    Target L{t.dsp_progress.target_lecture_no}:{" "}
-                                    {t.dsp_progress.target_topic || "DSP"} (Done{" "}
-                                    {t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures})
+                                {!isBreak && t.dsp_progress ? (
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[10px] font-semibold text-[#3B4FBF] truncate">
+                                      Target L{t.dsp_progress.target_lecture_no}:{" "}
+                                      {t.dsp_progress.target_topic || "DSP"} (Done{" "}
+                                      {t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures})
+                                    </span>
+                                    {(t.dsp_progress.selectable_lectures?.length || 0) > 0 && canEditEod && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openEodDrawer(t)}
+                                        className="px-1.5 py-0.5 rounded-[4px] bg-[#EEF2FF] hover:bg-[#3B4FBF] text-[#3B4FBF] hover:text-white border border-[#3B4FBF]/30 text-[10px] font-bold whitespace-nowrap btn-tactile"
+                                      >
+                                        Select Lecture / Topic
+                                      </button>
+                                    )}
                                   </div>
+                                ) : (
+                                  !isBreak &&
+                                  (schedule.teacher_dsp_plans?.length || 0) > 0 && (
+                                    <div className="mt-0.5 text-[10px] text-slate-500">
+                                      No DSP plan for{" "}
+                                      {t.batch_display || "unassigned batch"} (DSP active:{" "}
+                                      {(schedule.teacher_dsp_plans || [])
+                                        .map((p) => p.batch_display)
+                                        .join(", ")}
+                                      )
+                                    </div>
+                                  )
                                 )}
                               </div>
                             </td>

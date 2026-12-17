@@ -198,6 +198,24 @@ final class QuestionPaperTaskWorkflowTest extends TestCase
         $this->assertSame('PAPER_DELAY', $delayEntry->rule_code);
         $this->assertSame('PENDING_APPROVAL', $delayEntry->status);
 
+        // 4b. Day 2 (>24h overdue, still unsubmitted) upgrades penalty to PAPER_DELAY_OVER_1D & logs daily note once/day + DPR daily note
+        Carbon::setTestNow(Carbon::create(2026, 12, 18, 20, 0, 0, 'Asia/Kolkata'));
+        $this->artisan('papers:flag-overdue')->assertExitCode(0);
+        $this->artisan('papers:flag-overdue')->assertExitCode(0);
+        $this->assertSame('PAPER_DELAY_OVER_1D', $delayEntry->fresh()->rule_code);
+        $this->assertSame(
+            1,
+            NotificationLog::query()
+                ->where('faculty_id', $this->facParc->id)
+                ->where('event_type', 'QUESTION_PAPER_DAILY_OVERDUE')
+                ->count()
+        );
+        Sanctum::actingAs($this->ahParc);
+        $this->getJson("/api/v1/faculty/{$this->facParc->id}/dpr?date=2026-12-18")
+            ->assertOk()
+            ->assertJsonPath('data.question_paper_daily_notes.0.id', $paper2Id)
+            ->assertJsonPath('data.question_paper_daily_notes.0.effective_status', 'OVERDUE');
+
         // 5. Teacher submits Paper 2 more than 1 day late -> SUBMITTED_LATE & upgrades PENDING rule to PAPER_DELAY_OVER_1D
         Carbon::setTestNow(Carbon::create(2026, 12, 19, 10, 0, 0, 'Asia/Kolkata'));
         Sanctum::actingAs($this->teacherParcUser);

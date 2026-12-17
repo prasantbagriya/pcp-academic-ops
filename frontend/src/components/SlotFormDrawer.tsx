@@ -325,6 +325,48 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
       });
   }, [meta, activeCampusId, activeDrawerDivision]);
 
+  const { teacherDspPlans, matchedSlotDspPlan } = useMemo(() => {
+    const allPlans = (meta.active_dsp_plans || []).filter(
+      (p) => !activeCampusId || p.campus_id === activeCampusId
+    );
+    const facIdNum = formFacultyId ? Number(formFacultyId) : null;
+    const forTeacher = facIdNum
+      ? allPlans.filter((p) => p.owner_faculty_id === facIdNum)
+      : [];
+
+    const norm = (s: string | null | undefined) =>
+      String(s || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "");
+    const baseSub = (s: string | null | undefined) =>
+      String(s || "")
+        .toLowerCase()
+        .replace(/\([^)]*\)/g, "")
+        .trim();
+
+    const curBatchNorm = norm(formBatch);
+    const curSubBase = baseSub(formSubject);
+    const matched =
+      (formBatchId > 0 || curBatchNorm)
+        ? allPlans.find((p) => {
+            const batchHit =
+              (formBatchId > 0 && p.batch_id === formBatchId) ||
+              (curBatchNorm !== "" && norm(p.batch_display) === curBatchNorm);
+            if (!batchHit) return false;
+            if (!formSubject.trim()) {
+              return facIdNum !== null && p.owner_faculty_id === facIdNum;
+            }
+            const pSubBase = baseSub(p.subject);
+            return (
+              p.subject.trim().toLowerCase() === formSubject.trim().toLowerCase() ||
+              (curSubBase !== "" && curSubBase === pSubBase)
+            );
+          }) || null
+        : null;
+
+    return { teacherDspPlans: forTeacher, matchedSlotDspPlan: matched };
+  }, [meta.active_dsp_plans, activeCampusId, formFacultyId, formBatchId, formBatch, formSubject]);
+
   const roomTypeNameByCode = useMemo(() => {
     const m = new Map<string, string>();
     for (const rt of meta.room_types || []) {
@@ -1141,6 +1183,71 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   placeholder="Enter batch or duty label (e.g. N-Striker Beta EM / Doubt Clearing)"
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px]"
                 />
+              )}
+
+              {!isBreakSlot && (teacherDspPlans.length > 0 || matchedSlotDspPlan) && (
+                <div className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-1.5 text-[11px]">
+                  {matchedSlotDspPlan ? (
+                    <div className="text-[#010440] font-semibold flex flex-wrap items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
+                        DSP Linked
+                      </span>
+                      <span>
+                        {matchedSlotDspPlan.title} ({matchedSlotDspPlan.batch_display} · {matchedSlotDspPlan.subject} · {matchedSlotDspPlan.total_lectures} lec)
+                      </span>
+                      <span className="text-[10px] text-slate-600 font-normal">
+                        — Teacher gets Lecture/Topic Select automatically in Schedule &amp; EOD.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-amber-900 text-[10px] font-semibold">
+                      {formBatch.trim()
+                        ? `Batch "${formBatch.trim()}" has no active Weekly DSP Plan — DSP Lecture Select only appears for matched batch plans.`
+                        : "Select a Batch matching this teacher's Weekly DSP Plan so Lecture/Topic Select unlocks for them in EOD."}
+                    </div>
+                  )}
+
+                  {teacherDspPlans.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                        Teacher Weekly DSP Batches:
+                      </span>
+                      {teacherDspPlans.map((dp) => {
+                        const isCurrent = matchedSlotDspPlan?.id === dp.id;
+                        return (
+                          <button
+                            key={dp.id}
+                            type="button"
+                            onClick={() => {
+                              const picked = divisionBatches.find(
+                                (b) =>
+                                  (dp.batch_id && b.id === dp.batch_id) ||
+                                  b.name.trim().toLowerCase() === dp.batch_display.trim().toLowerCase()
+                              );
+                              if (picked) {
+                                setFormBatchId(picked.id);
+                                setFormBatch(picked.name);
+                                setFormShortLabel(picked.short_class_label);
+                              } else {
+                                setFormBatchId(-1);
+                                setFormBatch(dp.batch_display);
+                              }
+                              if (dp.subject) setFormSubject(dp.subject);
+                            }}
+                            className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-semibold btn-tactile ${
+                              isCurrent
+                                ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                                : "bg-white text-[#010440] border-slate-300 hover:border-[#3B4FBF]"
+                            }`}
+                            title={`${dp.title} (${dp.total_lectures} lec)`}
+                          >
+                            {dp.batch_display} · {dp.subject}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </>

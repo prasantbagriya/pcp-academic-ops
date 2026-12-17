@@ -228,9 +228,22 @@ final class GovernanceController extends Controller
             ], 422);
         }
 
+        $resolvedBatchId = isset($data['batch_id']) && (int) $data['batch_id'] > 0 ? (int) $data['batch_id'] : null;
+        if ($resolvedBatchId === null) {
+            $normTarget = \App\Services\DspTrackingEngineService::normalizeBatchKey($data['batch_display']);
+            if ($normTarget !== '') {
+                $matchedBatch = \App\Models\Batch::query()
+                    ->where('campus_id', (int) $data['campus_id'])
+                    ->where('is_active', true)
+                    ->get(['id', 'name'])
+                    ->first(static fn ($b): bool => \App\Services\DspTrackingEngineService::normalizeBatchKey($b->name) === $normTarget);
+                $resolvedBatchId = $matchedBatch?->id;
+            }
+        }
+
         $plan = $this->dspService->createPlan(
             campusId: (int) $data['campus_id'],
-            batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+            batchId: $resolvedBatchId,
             batchDisplay: $data['batch_display'],
             subject: $data['subject'],
             title: $data['title'],

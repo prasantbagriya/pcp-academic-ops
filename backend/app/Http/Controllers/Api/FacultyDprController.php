@@ -212,12 +212,15 @@ final class FacultyDprController extends Controller
             )->first()
             : null;
 
+        $paperDailyNotes = app(\App\Services\QuestionPaperTaskService::class)->dailyNotesForFaculty((int) $faculty->id, $date);
+
         return response()->json([
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
                 'faculty' => $facultyPayload,
                 'daily_eod_report' => $dailyEodReport,
+                'question_paper_daily_notes' => $paperDailyNotes,
                 'profile' => $this->profileService->serializeFacultyProfile($faculty, $user, true),
                 'active_leave' => $activeLeave ? [
                     'id' => $activeLeave->id,

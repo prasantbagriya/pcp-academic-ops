@@ -218,6 +218,31 @@ final class TeacherPortalController extends Controller
             ->where('faculty_id', $faculty->id);
         $dailyEodReport = DateFilter::eq($dailyEodQuery, 'schedule_date', $date)->first();
 
+        $teacherDspPlans = [];
+        if (Schema::hasTable('dsp_plans')) {
+            $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+            if ($hasOwnerCol) {
+                $teacherDspPlans = \App\Models\DspPlan::query()
+                    ->with('campus:id,code')
+                    ->where('status', 'ACTIVE')
+                    ->where('owner_faculty_id', $faculty->id)
+                    ->orderByDesc('id')
+                    ->get(['id', 'campus_id', 'batch_id', 'batch_display', 'subject', 'title', 'total_lectures'])
+                    ->map(static fn ($p): array => [
+                        'id' => (int) $p->id,
+                        'campus_id' => (int) $p->campus_id,
+                        'campus_code' => $p->campus?->code,
+                        'batch_id' => $p->batch_id ? (int) $p->batch_id : null,
+                        'batch_display' => $p->batch_display,
+                        'subject' => $p->subject,
+                        'title' => $p->title,
+                        'total_lectures' => (int) $p->total_lectures,
+                    ])
+                    ->values()
+                    ->all();
+            }
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -228,6 +253,7 @@ final class TeacherPortalController extends Controller
                 'is_tomorrow_preview' => $isTomorrowPreview,
                 'future_locked' => false,
                 'is_teacher_owner' => $isOwnerTeacher,
+                'teacher_dsp_plans' => $teacherDspPlans,
                 'active_leave' => $activeLeave ? [
                     'id' => $activeLeave->id,
                     'leave_date' => $activeLeave->leave_date->toDateString(),

@@ -43,6 +43,7 @@ import type {
   FullProfile,
   LeaveScopeType,
   QuestionPaperSummary,
+  QuestionPaperTaskItem,
   TeacherDailyEodReport,
   TeacherNoticeItem,
 } from "@/lib/types";
@@ -52,6 +53,7 @@ interface FacultyDprResponse {
   faculty: FacultySummary & { legacy_name_variants?: string[] };
   profile?: FullProfile;
   daily_eod_report?: TeacherDailyEodReport | null;
+  question_paper_daily_notes?: QuestionPaperTaskItem[];
   active_leave?: ActiveLeaveBanner | null;
   summary: {
     effective_duty_minutes?: number;
@@ -1236,6 +1238,63 @@ export default function FacultyDprPage() {
                 </div>
               )}
 
+              {/* Question Paper Daily Note (Due / Submitted / Overdue as of selected DPR date) */}
+              {(dpr.question_paper_daily_notes?.length || 0) > 0 && (
+                <div className="card-clean rounded-xl overflow-hidden border border-slate-200 bg-white">
+                  <div className="px-4 py-2 bg-[#F6F8FA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-[#010440]">
+                      <FileText className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                      Question Paper Daily Note ({dpr.question_paper_daily_notes?.length || 0} on {dpr.schedule_date})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPaperDrawerOpen(true)}
+                      className="text-[11px] font-bold text-[#3B4FBF] hover:underline"
+                    >
+                      Manage Q. Papers
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {(dpr.question_paper_daily_notes || []).map((qp) => (
+                      <div key={`qp-dn-${qp.id}`} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                qp.effective_status === "OVERDUE"
+                                  ? "bg-rose-50 border-rose-300 text-rose-800"
+                                  : qp.effective_status === "SUBMITTED_LATE"
+                                    ? "bg-amber-50 border-amber-300 text-amber-900"
+                                    : qp.effective_status === "VERIFIED" || qp.effective_status === "SUBMITTED_ON_TIME"
+                                      ? "bg-[#99A637]/20 border-[#99A637]/60 text-[#010440]"
+                                      : "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                              }`}
+                            >
+                              {qp.effective_status_label}
+                              {qp.late_by_label ? ` (+${qp.late_by_label})` : ""}
+                            </span>
+                            <span className="font-semibold text-[#010440]">{qp.title}</span>
+                            {qp.batch_label && (
+                              <span className="text-[11px] text-slate-600">· {qp.batch_label}</span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Deadline (AH/Scheduler): <strong className="text-[#010440]">{qp.due_at_label}</strong>
+                            {qp.submitted_at_label ? ` · Submitted: ${qp.submitted_at_label}` : ""}
+                            {qp.correction_count > 0 ? ` · ${qp.correction_count} Correction(s)` : ""}
+                          </div>
+                        </div>
+                        {qp.delay_penalty && (
+                          <span className="px-2 py-0.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-900 font-mono text-[10px] font-bold">
+                            {qp.delay_penalty.rule_code} ({qp.delay_penalty.total_points}pt · {qp.delay_penalty.status})
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Merged Entries List */}
               <div className="card-clean rounded-xl overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#010440]">
@@ -1536,7 +1595,7 @@ export default function FacultyDprPage() {
                 user={user}
                 presetFacultyId={dpr.faculty.id}
                 presetCampusId={dpr.faculty.home_campus_id}
-                presetTaskType="DOUBT_CLEARING"
+                presetTaskType="OFFLINE_CLASS"
                 wingTimeSlots={meta?.wing_time_slots || []}
                 onSaved={async (msg) => {
                   setFormMsg(msg);

@@ -355,28 +355,102 @@ final class DspTrackingEngineService
         ];
     }
 
+    public static function normalizeBatchKey(?string $value): string
+    {
+        return preg_replace('/[^a-z0-9]+/', '', strtolower(trim((string) $value))) ?? '';
+    }
+
+    public static function subjectsMatch(?string $taskSubject, ?string $planSubject): bool
+    {
+        $tSub = strtolower(trim((string) $taskSubject));
+        $pSub = strtolower(trim((string) $planSubject));
+        if ($tSub === '' || $pSub === '') {
+            return false;
+        }
+        if ($tSub === $pSub) {
+            return true;
+        }
+
+        // Match specialization strings like "Chemistry" <-> "Chemistry (Physical)" cleanly without false cross-subject matches.
+        $base = static fn (string $s): string => trim((string) preg_replace('/\([^)]*\)/', '', $s));
+        $tBase = $base($tSub);
+        $pBase = $base($pSub);
+
+        if ($tBase !== '' && $tBase === $pBase) {
+            return str_starts_with($tSub, $pBase) || str_starts_with($pSub, $tBase);
+        }
+
+        return false;
+    }
+
     /**
-     * Find matching active DSP plan for a FacultyDprTask.
+     * Find matching active DSP plan for a FacultyDprTask (strictly scoped to the task's campus & batch).
      */
     public function findActivePlanForTask(FacultyDprTask $task): ?DspPlan
     {
         if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
             return null;
         }
+
         $batch = trim((string) ($task->batch_display ?? ''));
-        $subject = trim((string) ($task->subject ?? ''));
-        if ($batch === '' || $subject === '') {
+        $normBatch = self::normalizeBatchKey($batch);
+        $taskBatchId = $task->batch_id !== null ? (int) $task->batch_id : null;
+        if ($normBatch === '' && $taskBatchId === null) {
             return null;
         }
 
-        return DspPlan::query()
+        $candidates = DspPlan::query()
             ->with('lectures')
             ->where('campus_id', $task->campus_id)
             ->where('status', 'ACTIVE')
-            ->whereRaw('LOWER(batch_display) = ?', [strtolower($batch)])
-            ->whereRaw('LOWER(subject) = ?', [strtolower($subject)])
             ->orderByDesc('id')
-            ->first();
+            ->get();
+
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+
+        $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $taskSub = trim((string) ($task->subject ?? ''));
+        $scored = [];
+
+        foreach ($candidates as $plan) {
+            if ($plan->lectures->isEmpty()) {
+                continue;
+            }
+
+            $planBatch = trim((string) ($plan->batch_display ?? ''));
+            $planNormBatch = self::normalizeBatchKey($planBatch);
+            $sameBatchId = $taskBatchId !== null && $plan->batch_id !== null && $taskBatchId === (int) $plan->batch_id;
+            $exactBatch = $batch !== '' && $planBatch !== '' && strcasecmp($batch, $planBatch) === 0;
+            $normBatchMatch = $normBatch !== '' && $planNormBatch !== '' && $normBatch === $planNormBatch;
+
+            if (! $sameBatchId && ! $exactBatch && ! $normBatchMatch) {
+                continue;
+            }
+
+            $isOwner = $hasOwnerCol && $plan->owner_faculty_id !== null && (int) $plan->owner_faculty_id === (int) $task->faculty_id;
+            $exactSub = $taskSub !== '' && strcasecmp($taskSub, trim((string) ($plan->subject ?? ''))) === 0;
+            $compatSub = $taskSub !== '' && self::subjectsMatch($taskSub, $plan->subject);
+            $blankOwnerSub = $taskSub === '' && $isOwner;
+
+            if (! $exactSub && ! $compatSub && ! $blankOwnerSub) {
+                continue;
+            }
+
+            $score = ($isOwner ? 100 : 0)
+                + ($exactSub ? 40 : ($compatSub ? 20 : 10))
+                + ($sameBatchId ? 15 : ($exactBatch ? 10 : 5));
+            $scored[] = ['score' => $score, 'id' => (int) $plan->id, 'plan' => $plan];
+        }
+
+        if ($scored === []) {
+            return null;
+        }
+
+        usort($scored, static fn (array $a, array $b): int => ($b['score'] <=> $a['score']) ?: ($b['id'] <=> $a['id']));
+
+        return $scored[0]['plan'];
     }
 
     /**

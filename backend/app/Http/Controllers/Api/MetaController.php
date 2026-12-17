@@ -270,6 +270,27 @@ final class MetaController extends Controller
                 ->all()
             : [];
 
+        $activeDspPlans = ($canViewDirectoryData && Schema::hasTable('dsp_plans'))
+            ? \App\Models\DspPlan::query()
+                ->where('status', 'ACTIVE')
+                ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
+                ->orderByDesc('id')
+                ->limit(250)
+                ->get(['id', 'campus_id', 'owner_faculty_id', 'batch_id', 'batch_display', 'subject', 'title', 'total_lectures'])
+                ->map(static fn ($p): array => [
+                    'id' => (int) $p->id,
+                    'campus_id' => (int) $p->campus_id,
+                    'owner_faculty_id' => $p->owner_faculty_id ? (int) $p->owner_faculty_id : null,
+                    'batch_id' => $p->batch_id ? (int) $p->batch_id : null,
+                    'batch_display' => $p->batch_display,
+                    'subject' => $p->subject,
+                    'title' => $p->title,
+                    'total_lectures' => (int) $p->total_lectures,
+                ])
+                ->values()
+                ->all()
+            : [];
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -284,6 +305,7 @@ final class MetaController extends Controller
                 'ocs_divisions' => $divisions,
                 'batches' => $batches,
                 'faculty' => $faculty,
+                'active_dsp_plans' => $activeDspPlans,
                 'available_dates' => $availableDates,
             ],
         ]);

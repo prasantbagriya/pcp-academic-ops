@@ -372,12 +372,19 @@ export function DspPlanDrawer({
       return;
     }
 
+    const matchedBatchRow = (meta?.batches || []).find(
+      (b) =>
+        b.campus_id === effectiveCampusId &&
+        b.name.trim().toLowerCase() === batchDisplay.trim().toLowerCase()
+    );
+
     setSaving(true);
     try {
       const res = await apiRequest<{ message?: string }>("/governance/dsp", {
         method: "POST",
         body: JSON.stringify({
           campus_id: effectiveCampusId,
+          batch_id: matchedBatchRow?.id ?? null,
           owner_faculty_id: Number(ownerFacultyId),
           batch_display: batchDisplay.trim(),
           subject: subject.trim(),

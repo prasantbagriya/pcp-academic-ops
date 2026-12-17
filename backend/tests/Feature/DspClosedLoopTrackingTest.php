@@ -311,4 +311,74 @@ final class DspClosedLoopTrackingTest extends TestCase
             ->assertJsonPath('data.sample_dates.0.time', '09:00–10:30')
             ->assertJsonPath('data.sample_dates.0.minutes', 90);
     }
+
+    public function test_canonical_batch_and_subject_matching_keeps_batches_strictly_scoped(): void
+    {
+        $today = now('Asia/Kolkata')->toDateString();
+
+        Sanctum::actingAs($this->ah);
+        $this->postJson('/api/v1/governance/dsp', [
+            'campus_id' => $this->parc->id,
+            'owner_faculty_id' => $this->facPrimary->id,
+            'batch_display' => 'J-Igniters Phase-Alpha (HM)',
+            'subject' => 'Chemistry (Physical)',
+            'title' => 'Atomic Structure Plan',
+            'start_date' => $today,
+            'lectures' => [
+                [
+                    'lecture_no' => 1,
+                    'week_no' => 1,
+                    'lecture_name' => 'Quantum Numbers',
+                    'topic_name' => 'Quantum Numbers',
+                    'topics' => [['topic' => 'Orbitals', 'subtopics' => ['s-orbital', 'p-orbital']]],
+                    'topic_planned_days' => 1,
+                    'planned_sessions' => 1,
+                    'planned_minutes' => 80,
+                ],
+            ],
+        ])->assertCreated();
+
+        // Task 1: Slight hyphen/space variation + parent subject "Chemistry" -> MUST match DSP Plan
+        FacultyDprTask::query()->create([
+            'schedule_date' => $today,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'J - Igniters Phase-Alpha (HM)',
+            'subject' => 'Chemistry',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+            'source' => 'MANUAL_DPR',
+        ]);
+
+        // Task 2: Different batch -> MUST stay strictly scoped (dsp_progress = null)
+        FacultyDprTask::query()->create([
+            'schedule_date' => $today,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'J- Adv. Spartan (EM)',
+            'subject' => 'Chemistry (Physical)',
+            'task_type' => TaskType::DOUBT_CLEARING->value,
+            'start_time' => '10:00:00',
+            'end_time' => '11:20:00',
+            'duration_minutes' => 80,
+            'status' => 'DRAFT',
+            'source' => 'OCS_GRID',
+        ]);
+
+        $this->getJson('/api/v1/meta/bootstrap')
+            ->assertOk()
+            ->assertJsonPath('data.active_dsp_plans.0.batch_display', 'J-Igniters Phase-Alpha (HM)');
+
+        Sanctum::actingAs($this->teacherUser);
+        $this->getJson("/api/v1/teacher/schedule?date={$today}")
+            ->assertOk()
+            ->assertJsonPath('data.teacher_dsp_plans.0.batch_display', 'J-Igniters Phase-Alpha (HM)')
+            ->assertJsonPath('data.tasks.0.dsp_progress.selectable_lectures.0.lecture_no', 1)
+            ->assertJsonPath('data.tasks.1.dsp_progress', null);
+    }
 }

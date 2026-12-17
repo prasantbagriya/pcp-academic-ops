@@ -245,6 +245,17 @@ export interface WingTimeSlotItem {
   is_active: boolean;
 }
 
+export interface BootstrapDspPlanRef {
+  id: number;
+  campus_id: number;
+  owner_faculty_id: number | null;
+  batch_id: number | null;
+  batch_display: string;
+  subject: string;
+  title: string;
+  total_lectures: number;
+}
+
 export interface BootstrapData {
   campuses: Campus[];
   shareable_campuses?: Array<{
@@ -258,6 +269,7 @@ export interface BootstrapData {
   ocs_divisions: OcsDivision[];
   batches: Batch[];
   faculty: FacultySummary[];
+  active_dsp_plans?: BootstrapDspPlanRef[];
   wing_time_slots?: WingTimeSlotItem[];
   room_types?: RoomTypeItem[];
   task_types?: TaskTypeItem[];

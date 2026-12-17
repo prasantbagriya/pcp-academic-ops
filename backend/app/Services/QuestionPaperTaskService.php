@@ -31,6 +31,7 @@ final class QuestionPaperTaskService
     {
         return $user->isSuperAdmin()
             || $user->role === UserRole::ADMIN_HEAD
+            || $user->role === UserRole::SCHEDULER
             || $user->hasPermission('faculty_dpr', 'notices_dispatch', 'ocs_scheduler');
     }
 
@@ -348,7 +349,8 @@ final class QuestionPaperTaskService
     }
 
     /**
-     * Find all ASSIGNED tasks past due_at that haven't been flagged yet, queue PAPER_DELAY drafts & alert teacher + AH.
+     * Find all ASSIGNED tasks past due_at, escalate pending PAPER_DELAY -> PAPER_DELAY_OVER_1D >24h,
+     * and record an idempotent once-per-IST-day overdue daily note + alert for teacher & Academic Head.
      */
     public function flagOverdueTasks(?Carbon $referenceNow = null): int
     {
@@ -356,14 +358,15 @@ final class QuestionPaperTaskService
             return 0;
         }
         $now = ($referenceNow ? $referenceNow->copy() : Carbon::now(self::TZ))->setTimezone(self::TZ);
+        $todayStr = $now->toDateString();
 
         /** @var Collection<int, QuestionPaperTask> $overdue */
         $overdue = QuestionPaperTask::query()
             ->with(['faculty.user', 'campus', 'assignedBy'])
             ->where('status', 'ASSIGNED')
             ->where('due_at', '<', self::toStorageTz($now))
-            ->whereNull('overdue_flagged_at')
-            ->limit(200)
+            ->orderBy('due_at')
+            ->limit(250)
             ->get();
 
         if ($overdue->isEmpty()) {
@@ -384,41 +387,118 @@ final class QuestionPaperTaskService
                 ->orderBy('id')
                 ->first();
 
+        $hasNotifTable = Schema::hasTable('notification_logs');
         $flagged = 0;
+
         foreach ($overdue as $task) {
             $dueIst = $task->due_at->copy()->setTimezone(self::TZ);
             $lateMins = max(1, (int) ceil($dueIst->diffInSeconds($now) / 60));
             $delayLabel = self::formatDelay($lateMins);
             $actor = $systemActor ?? $task->assignedBy;
+            $isFirstFlag = $task->overdue_flagged_at === null;
 
             if ($actor !== null) {
                 $this->queueDelayPenaltyIfNeeded($task, $lateMins, $actor, true);
-            } else {
+            } elseif ($isFirstFlag) {
                 $task->update(['overdue_flagged_at' => now()]);
             }
 
-            if ($task->faculty !== null) {
-                $this->notificationService->notifyChange(
-                    faculty: $task->faculty,
-                    targetUser: $task->faculty->user,
-                    scheduleDate: $now->toDateString(),
-                    eventType: 'QUESTION_PAPER_OVERDUE',
-                    eventLabel: 'Question Paper Overdue',
-                    title: "Overdue Paper: {$task->title} (+{$delayLabel})",
-                    reason: "Deadline passed ({$dueIst->format('d M Y, h:i A')} IST). Please submit immediately — marked late.",
-                    changes: [
-                        ['field' => 'Paper', 'old' => '—', 'new' => $task->title],
-                        ['field' => 'Deadline', 'old' => '—', 'new' => $dueIst->format('d M Y, h:i A').' IST'],
-                    ],
-                    actor: $actor,
-                    targetUrl: '/teacher',
-                );
+            $alreadyNotedToday = false;
+            if ($hasNotifTable && $task->faculty_id !== null) {
+                $alreadyNotedToday = \App\Models\NotificationLog::query()
+                    ->where('faculty_id', $task->faculty_id)
+                    ->whereIn('event_type', ['QUESTION_PAPER_OVERDUE', 'QUESTION_PAPER_DAILY_OVERDUE'])
+                    ->tap(fn ($q) => \App\Support\DateFilter::eq($q, 'schedule_date', $todayStr))
+                    ->where('title', 'like', "%[QP#{$task->id}]%")
+                    ->exists();
             }
 
-            $flagged++;
+            if ($isFirstFlag || ! $alreadyNotedToday) {
+                $eventType = $isFirstFlag ? 'QUESTION_PAPER_OVERDUE' : 'QUESTION_PAPER_DAILY_OVERDUE';
+                $eventLabel = $isFirstFlag ? 'Question Paper Overdue' : 'Question Paper Daily Overdue Note';
+
+                if ($task->faculty !== null) {
+                    $this->notificationService->notifyChange(
+                        faculty: $task->faculty,
+                        targetUser: $task->faculty->user,
+                        scheduleDate: $todayStr,
+                        eventType: $eventType,
+                        eventLabel: $eventLabel,
+                        title: "[QP#{$task->id}] Overdue Paper: {$task->title} (+{$delayLabel})",
+                        reason: "Deadline passed ({$dueIst->format('d M Y, h:i A')} IST). Daily note recorded until submitted.",
+                        changes: [
+                            ['field' => 'Paper', 'old' => '—', 'new' => $task->title],
+                            ['field' => 'Deadline', 'old' => '—', 'new' => $dueIst->format('d M Y, h:i A').' IST'],
+                            ['field' => 'Delay', 'old' => '—', 'new' => "+{$delayLabel}"],
+                        ],
+                        actor: $actor,
+                        targetUrl: '/teacher',
+                    );
+                }
+
+                if (! $isFirstFlag && $actor !== null) {
+                    $this->notifyAcademicHeads(
+                        campusId: (int) ($task->campus_id ?? $task->faculty?->home_campus_id ?? 0),
+                        excludeUserId: (int) $actor->id,
+                        scheduleDate: $todayStr,
+                        eventType: 'QUESTION_PAPER_DAILY_OVERDUE',
+                        eventLabel: 'QP Daily Overdue Note',
+                        title: "[QP#{$task->id}] Daily Overdue: {$task->faculty?->faculty_code} — {$task->title} (+{$delayLabel})",
+                        reason: "Pending Question Paper past deadline ({$dueIst->format('d M Y, h:i A')} IST).",
+                        changes: [
+                            ['field' => 'Teacher', 'old' => '—', 'new' => $task->faculty?->faculty_code ?? 'Faculty'],
+                            ['field' => 'Delay', 'old' => '—', 'new' => "+{$delayLabel}"],
+                        ],
+                        actor: $actor,
+                        targetUrl: '/faculty',
+                    );
+                }
+
+                $flagged++;
+            }
         }
 
         return $flagged;
+    }
+
+    /**
+     * Daily Question Paper note entries for a teacher DPR date (due that date, submitted that date, or actively overdue as of that date).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function dailyNotesForFaculty(int $facultyId, string $dateYmd): array
+    {
+        if (! Schema::hasTable('question_paper_tasks') || $facultyId <= 0) {
+            return [];
+        }
+
+        $nowIst = Carbon::now(self::TZ);
+        $todayIst = $nowIst->toDateString();
+        $dayStartStorage = self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateYmd} 00:00:00", self::TZ));
+        $dayEndStorage = self::toStorageTz(Carbon::createFromFormat('Y-m-d H:i:s', "{$dateYmd} 23:59:59", self::TZ));
+        $evalIst = $dateYmd === $todayIst
+            ? $nowIst
+            : Carbon::createFromFormat('Y-m-d H:i:s', "{$dateYmd} 23:59:59", self::TZ);
+
+        $rows = QuestionPaperTask::query()
+            ->with(['campus:id,code,name', 'faculty:id,faculty_code,name,subject,home_campus_id', 'assignedBy:id,name', 'verifiedBy:id,name', 'delayPenaltyEntry:id,rule_code,status,total_points', 'correctionPenaltyEntry:id,rule_code,status,total_points', 'linkedNotice:id,reference_no,title,reply_status'])
+            ->where('faculty_id', $facultyId)
+            ->where('status', '!=', 'CANCELLED')
+            ->where(function ($q) use ($dayStartStorage, $dayEndStorage, $dateYmd, $todayIst): void {
+                $q->whereBetween('due_at', [$dayStartStorage, $dayEndStorage])
+                    ->orWhereBetween('submitted_at', [$dayStartStorage, $dayEndStorage]);
+                if ($dateYmd <= $todayIst) {
+                    $q->orWhere(function ($oq) use ($dayEndStorage): void {
+                        $oq->where('status', 'ASSIGNED')
+                            ->where('due_at', '<', $dayEndStorage);
+                    });
+                }
+            })
+            ->orderBy('due_at')
+            ->limit(25)
+            ->get();
+
+        return $rows->map(fn (QuestionPaperTask $t): array => $this->serializeTask($t, $evalIst))->values()->all();
     }
 
     /**
