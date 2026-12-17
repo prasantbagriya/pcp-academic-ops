@@ -895,7 +895,7 @@ export default function SettingsPage() {
                       className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
                     />
                     <span className="text-[10px] text-slate-500 block">
-                      Approved points from Notices, DPR &amp; Auto-Late trigger CL deduction at this total.
+                      Approved points from Notices &amp; Auto-Late trigger CL deduction at this total.
                     </span>
                   </label>
                   <label className="space-y-1 block">

@@ -1093,7 +1093,7 @@ export default function GovernancePage() {
                 <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
                   <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                     <span>
-                      Pending Academic Head Approval Queue ({pendingEntries.length}) — Auto-Late &amp; Scheduler Submissions
+                      Pending Academic Head Approval Queue ({pendingEntries.length}) — Auto-Late &amp; Notice-Linked Entries
                     </span>
                     <span className="text-[10px] font-normal">
                       Hidden from teacher ledger &amp; CL until approved
