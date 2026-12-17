@@ -19,15 +19,18 @@ import type { TeacherNoticeItem } from "@/lib/types";
 
 function validityBadgeStyle(status?: string): string {
   switch (status) {
+    case "REJECTED_REMOVED":
     case "OBJECTION_APPROVED":
-      return "bg-[#99A637]/20 border-[#99A637] text-[#010440]";
-    case "CONFIRMED_AFTER_REJECT":
       return "bg-rose-50 border-rose-300 text-rose-900";
-    case "OBJECTION_PENDING":
-      return "bg-amber-50 border-amber-300 text-amber-950";
+    case "APPROVED_BY_AH":
+    case "APPROVED_ACKNOWLEDGED":
+    case "APPROVED_NO_OBJECTION":
+    case "CONFIRMED_AFTER_REJECT":
     case "CONFIRMED_ACKNOWLEDGED":
     case "CONFIRMED_NO_OBJECTION":
-      return "bg-emerald-50 border-emerald-300 text-emerald-900";
+      return "bg-[#99A637]/20 border-[#99A637] text-[#010440]";
+    case "OBJECTION_PENDING":
+      return "bg-amber-50 border-amber-300 text-amber-950";
     default:
       return "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#010440]";
   }
@@ -38,7 +41,7 @@ export function TeacherNoticeInbox({
   loading: externalLoading = false,
   allowReplyActions = true,
   heading = "Official Notices, Replies & Academic Head Decisions",
-  subtitle = "Acknowledge notices or submit an objection within the reply timeline. Notices without an objection before the deadline stand confirmed.",
+  subtitle = "Acknowledge notices or submit an objection within the reply timeline. Notices without an objection stay Approved in profile & reports; AH-rejected notices are removed.",
   facultyCodeFallback = "FACULTY",
   onChanged,
 }: {
@@ -242,7 +245,7 @@ export function TeacherNoticeInbox({
                     )}`}
                   >
                     {n.final_validity_label ||
-                      (n.acknowledged_at ? "Confirmed (Acknowledged)" : "Issued")}
+                      (n.acknowledged_at ? "Approved (Acknowledged)" : "Issued")}
                   </span>
                 </div>
 
@@ -297,7 +300,7 @@ export function TeacherNoticeInbox({
                         <Clock className="w-3 h-3 shrink-0" />
                         <span>
                           <strong>Reply / Objection Timeline:</strong> By{" "}
-                          {n.effective_reply_deadline_slash}. If no objection is submitted within timeline, this notice stands confirmed.
+                          {n.effective_reply_deadline_slash}. If no objection is submitted within timeline, this notice stays Approved in your profile &amp; reports.
                         </span>
                       </div>
                     )}
@@ -322,22 +325,22 @@ export function TeacherNoticeInbox({
                 {n.ah_review_note && (
                   <div
                     className={`px-3 py-2 rounded-[4px] border text-[11px] ${
-                      n.reply_status === "OBJECTION_APPROVED"
-                        ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
-                        : "bg-rose-50 border-rose-200 text-rose-900"
+                      n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED"
+                        ? "bg-rose-50 border-rose-200 text-rose-900"
+                        : "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                     }`}
                   >
                     <div className="font-bold flex items-center gap-1.5">
-                      {n.reply_status === "OBJECTION_APPROVED" ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#5D6B12]" />
-                      ) : (
+                      {n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED" ? (
                         <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#5D6B12]" />
                       )}
                       <span>
                         Academic Head Decision ({n.ah_reviewer_name || "Academic Head"}):{" "}
-                        {n.reply_status === "OBJECTION_APPROVED"
-                          ? "OBJECTION APPROVED — NOTICE WAIVED"
-                          : "OBJECTION REJECTED — NOTICE CONFIRMED"}
+                        {n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED"
+                          ? "NOTICE REJECTED & REMOVED"
+                          : "NOTICE APPROVED — REMAINS IN PROFILE & REPORTS"}
                       </span>
                     </div>
                     <p className="mt-1 whitespace-pre-wrap">{n.ah_review_note}</p>

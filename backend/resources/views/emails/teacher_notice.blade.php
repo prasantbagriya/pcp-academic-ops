@@ -77,7 +77,7 @@
                                     @if(!empty($notice->action_required))
                                         <strong>Action Required:</strong> {{ $notice->action_required }}<br />
                                     @endif
-                                    <strong>Reply / Objection Timeline:</strong> Submit acknowledgment or objection by <strong>{{ $emTimeline['effective_reply_deadline_slash'] }}</strong>. If no objection is submitted within timeline, this notice stands confirmed.
+                                    <strong>Reply / Objection Timeline:</strong> Submit acknowledgment or objection by <strong>{{ $emTimeline['effective_reply_deadline_slash'] }}</strong>. If no objection is submitted within timeline, this notice stays Approved in your profile &amp; reports.
                                 </div>
                             @endif
 

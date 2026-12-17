@@ -344,7 +344,7 @@
             @endif
             <strong>Reply / Objection Timeline:</strong>
             Submit acknowledgment or formal objection by <strong>{{ $resolvedTimeline['effective_reply_deadline_slash'] }}</strong>.
-            If no objection is filed within the timeline, this notice stands confirmed.
+            If no objection is filed within the timeline, this notice stays Approved in your profile and reports.
         </div>
     @endif
 

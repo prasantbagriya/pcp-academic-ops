@@ -133,12 +133,12 @@ final class TeacherNotice extends Model
         $isWindowOpen = $status === 'NONE' && ! $isExpired;
 
         [$validityStatus, $validityLabel] = match ($status) {
-            'OBJECTION_APPROVED' => ['OBJECTION_APPROVED', 'Objection Approved (Notice Waived)'],
-            'OBJECTION_REJECTED' => ['CONFIRMED_AFTER_REJECT', 'Confirmed (Objection Rejected by AH)'],
-            'OBJECTION_PENDING' => ['OBJECTION_PENDING', 'Objection Submitted (Pending AH Review)'],
-            'ACKNOWLEDGED' => ['CONFIRMED_ACKNOWLEDGED', 'Confirmed (Acknowledged by Teacher)'],
+            'NOTICE_REJECTED', 'OBJECTION_APPROVED' => ['REJECTED_REMOVED', 'Rejected & Removed by Academic Head'],
+            'NOTICE_APPROVED', 'OBJECTION_REJECTED' => ['APPROVED_BY_AH', 'Approved by Academic Head (Valid)'],
+            'OBJECTION_PENDING' => ['OBJECTION_PENDING', 'Objection Raised (Pending AH Decision)'],
+            'ACKNOWLEDGED' => ['APPROVED_ACKNOWLEDGED', 'Approved (Acknowledged by Teacher)'],
             default => $isExpired
-                ? ['CONFIRMED_NO_OBJECTION', 'Confirmed (No Objection Within Timeline)']
+                ? ['APPROVED_NO_OBJECTION', 'Approved (No Objection Within Timeline)']
                 : ['OPEN_FOR_REPLY', "Open for Reply / Objection (Due {$deadlineSlash})"],
         };
 
@@ -270,6 +270,17 @@ final class TeacherNotice extends Model
         }
 
         return NoticeHtmlSanitizer::plainTextToHtml((string) ($this->message ?? ''));
+    }
+
+    /**
+     * Exclude notices that were rejected/cancelled by Academic Head after teacher objection.
+     */
+    public function scopeActiveForProfileAndReports(Builder $query): Builder
+    {
+        return $query->where(static function (Builder $sub): void {
+            $sub->whereNull('reply_status')
+                ->orWhereNotIn('reply_status', ['NOTICE_REJECTED', 'OBJECTION_APPROVED']);
+        });
     }
 
     /**

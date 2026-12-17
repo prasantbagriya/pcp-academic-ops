@@ -49,9 +49,11 @@ export default function NoticesPage() {
   const todayIst = getTodayIstYmd();
 
   const [date, setDate] = useState(() => getTodayIstYmd());
-  const [activeTab, setActiveTab] = useState<"notices" | "objections" | "templates">("notices");
+  const [activeTab, setActiveTab] = useState<"notices" | "objections" | "rejected" | "templates">("notices");
   const [notices, setNotices] = useState<TeacherNoticeItem[]>([]);
+  const [rejectedNotices, setRejectedNotices] = useState<TeacherNoticeItem[]>([]);
   const [pendingObjectionsCount, setPendingObjectionsCount] = useState(0);
+  const [rejectedCount, setRejectedCount] = useState(0);
   const [templates, setTemplates] = useState<NoticeTemplateItem[]>([]);
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [busy, setBusy] = useState(true);
@@ -75,29 +77,48 @@ export default function NoticesPage() {
     try {
       if (canAdminView) {
         const requests: [
-          Promise<{ success: boolean; pending_objections_count?: number; data: TeacherNoticeItem[] }>,
+          Promise<{
+            success: boolean;
+            pending_objections_count?: number;
+            rejected_count?: number;
+            data: TeacherNoticeItem[];
+          }>,
+          Promise<{ success: boolean; data: TeacherNoticeItem[] }>,
           Promise<{ success: boolean; data: BootstrapData }> | null,
           Promise<{ success: boolean; data: NoticeTemplateItem[] }> | null,
         ] = [
-          apiRequest<{ success: boolean; pending_objections_count?: number; data: TeacherNoticeItem[] }>(
-            "/admin/notices"
+          apiRequest<{
+            success: boolean;
+            pending_objections_count?: number;
+            rejected_count?: number;
+            data: TeacherNoticeItem[];
+          }>("/admin/notices"),
+          apiRequest<{ success: boolean; data: TeacherNoticeItem[] }>(
+            "/admin/notices?reply_status=NOTICE_REJECTED"
           ),
           canDispatch ? apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap") : null,
           canDispatch
             ? apiRequest<{ success: boolean; data: NoticeTemplateItem[] }>("/admin/notice-templates")
             : null,
         ];
-        const [nRes, mRes, tRes] = await Promise.all([
+        const [nRes, rejRes, mRes, tRes] = await Promise.all([
           requests[0],
-          requests[1] || Promise.resolve(null),
+          requests[1],
           requests[2] || Promise.resolve(null),
+          requests[3] || Promise.resolve(null),
         ]);
         const loaded = nRes.data || [];
         setNotices(loaded);
+        setRejectedNotices(rejRes.data || []);
         setPendingObjectionsCount(
           typeof nRes.pending_objections_count === "number"
             ? nRes.pending_objections_count
             : loaded.filter((x) => x.reply_status === "OBJECTION_PENDING").length
+        );
+        setRejectedCount(
+          typeof nRes.rejected_count === "number"
+            ? nRes.rejected_count
+            : (rejRes.data || []).length
         );
         if (mRes) setMeta(mRes.data);
         if (tRes) setTemplates(tRes.data || []);
@@ -158,7 +179,10 @@ export default function NoticesPage() {
     }
   }
 
-  async function handleReviewNoticeReply(noticeId: number, decision: "APPROVE" | "REJECT") {
+  async function handleReviewNoticeReply(
+    noticeId: number,
+    decision: "APPROVE_NOTICE" | "REJECT_NOTICE"
+  ) {
     if (reviewBusyId !== null) return;
     if (reviewNote.trim().length < 3) {
       setBanner({
@@ -184,13 +208,13 @@ export default function NoticesPage() {
       setReviewNote("");
       setBanner({
         type: "ok",
-        text: res.message || "Notice objection decision saved cleanly.",
+        text: res.message || "Notice decision saved cleanly.",
       });
       await loadAll();
     } catch (err) {
       setBanner({
         type: "err",
-        text: err instanceof Error ? err.message : "Unable to submit objection decision.",
+        text: err instanceof Error ? err.message : "Unable to submit notice decision.",
       });
     } finally {
       setReviewBusyId(null);
@@ -249,7 +273,9 @@ export default function NoticesPage() {
   const displayedNotices =
     activeTab === "objections"
       ? notices.filter((n) => n.reply_status === "OBJECTION_PENDING")
-      : notices;
+      : activeTab === "rejected"
+        ? rejectedNotices
+        : notices;
 
   return (
     <AppShell
@@ -257,7 +283,7 @@ export default function NoticesPage() {
       title={canAdminView ? "Formal Notices, Templates & Objection Review" : "My Notices & PDF Reports"}
       subtitle={
         canAdminView
-          ? "Wing-scoped official notices, Academic Head objection review, custom templates & A4 PDFs"
+          ? "Wing-scoped official notices, Academic Head Approve/Reject decisions, templates & A4 PDFs"
           : "View official notices, download letterhead PDFs, acknowledge, or submit an objection within the reply timeline"
       }
       headerActions={
@@ -323,7 +349,7 @@ export default function NoticesPage() {
                     : "bg-white text-[#010440] border-slate-200"
                 }`}
               >
-                Issued Notices ({notices.length})
+                Active &amp; Approved Notices ({notices.length})
               </button>
               <button
                 type="button"
@@ -338,6 +364,18 @@ export default function NoticesPage() {
               >
                 <MessageSquareWarning className="w-3.5 h-3.5" />
                 Pending Objections ({pendingObjectionsCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("rejected")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border btn-tactile ${
+                  activeTab === "rejected"
+                    ? "bg-[#010440] text-white border-[#010440]"
+                    : "bg-white text-slate-600 border-slate-200"
+                }`}
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Rejected / Removed ({rejectedCount})
               </button>
               {canDispatch && (
                 <button
@@ -513,7 +551,9 @@ export default function NoticesPage() {
           <div className="card-clean rounded-md p-8 text-center text-xs text-slate-500">
             {activeTab === "objections"
               ? "No teacher notice objections are currently pending Academic Head review."
-              : "No official notices or complaints recorded yet."}
+              : activeTab === "rejected"
+                ? "No notices have been rejected or removed from teacher profiles."
+                : "No active official notices or complaints recorded yet."}
           </div>
         ) : (
           <div className="space-y-3">
@@ -557,10 +597,10 @@ export default function NoticesPage() {
                         className={`px-2 py-0.5 rounded-[4px] border font-sans font-bold ${
                           n.reply_status === "OBJECTION_PENDING"
                             ? "bg-amber-50 border-amber-300 text-amber-950"
-                            : n.reply_status === "OBJECTION_APPROVED"
-                              ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                              : n.reply_status === "OBJECTION_REJECTED"
-                                ? "bg-rose-50 border-rose-300 text-rose-900"
+                            : n.reply_status === "NOTICE_REJECTED" || n.reply_status === "OBJECTION_APPROVED"
+                              ? "bg-rose-50 border-rose-300 text-rose-900"
+                              : n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED"
+                                ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
                                 : "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#010440]"
                         }`}
                       >
@@ -625,7 +665,7 @@ export default function NoticesPage() {
                         <div className="flex items-center gap-1.5">
                           <Clock className="w-3 h-3 shrink-0" />
                           <span>
-                            <strong>Reply Timeline:</strong> Due {n.effective_reply_deadline_slash} (auto-confirms if no objection arrives).
+                            <strong>Reply Timeline:</strong> Due {n.effective_reply_deadline_slash} (stays Approved in profile &amp; reports if no objection arrives).
                           </span>
                         </div>
                       )}
@@ -648,22 +688,22 @@ export default function NoticesPage() {
                   {n.ah_review_note && (
                     <div
                       className={`px-3 py-2 rounded-[4px] border text-[11px] ${
-                        n.reply_status === "OBJECTION_APPROVED"
+                        n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED"
                           ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                           : "bg-rose-50 border-rose-200 text-rose-900"
                       }`}
                     >
                       <div className="font-bold flex items-center gap-1.5">
-                        {n.reply_status === "OBJECTION_APPROVED" ? (
+                        {n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED" ? (
                           <CheckCircle2 className="w-3.5 h-3.5 text-[#5D6B12]" />
                         ) : (
                           <ShieldAlert className="w-3.5 h-3.5 text-rose-700" />
                         )}
                         <span>
                           Academic Head Decision ({n.ah_reviewer_name || "Academic Head"}):{" "}
-                          {n.reply_status === "OBJECTION_APPROVED"
-                            ? "OBJECTION APPROVED — NOTICE WAIVED"
-                            : "OBJECTION REJECTED — NOTICE CONFIRMED"}
+                          {n.reply_status === "NOTICE_APPROVED" || n.reply_status === "OBJECTION_REJECTED"
+                            ? "NOTICE APPROVED — STAYS ACTIVE IN PROFILE & REPORTS"
+                            : "NOTICE REJECTED & REMOVED FROM PROFILE & REPORTS"}
                         </span>
                       </div>
                       <p className="mt-1 whitespace-pre-wrap">{n.ah_review_note}</p>
@@ -680,7 +720,7 @@ export default function NoticesPage() {
                           rows={2}
                           value={reviewNote}
                           onChange={(e) => setReviewNote(e.target.value)}
-                          placeholder="State whether teacher explanation is accepted (notice waived) or rejected (notice stands confirmed)..."
+                          placeholder="Explain why this notice stands approved or is rejected & removed from the teacher's profile & reports..."
                           className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white text-xs text-[#010440]"
                         />
                       </label>
@@ -698,18 +738,18 @@ export default function NoticesPage() {
                         <button
                           type="button"
                           disabled={reviewBusyId === n.id}
-                          onClick={() => void handleReviewNoticeReply(n.id, "REJECT")}
+                          onClick={() => void handleReviewNoticeReply(n.id, "REJECT_NOTICE")}
                           className="px-3 py-1.5 rounded-[4px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                         >
-                          Reject Objection (Confirm Notice)
+                          Reject Notice (Remove from Profile &amp; Report)
                         </button>
                         <button
                           type="button"
                           disabled={reviewBusyId === n.id}
-                          onClick={() => void handleReviewNoticeReply(n.id, "APPROVE")}
+                          onClick={() => void handleReviewNoticeReply(n.id, "APPROVE_NOTICE")}
                           className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                         >
-                          Approve Objection (Waive Notice)
+                          Approve Notice (Keep in Profile &amp; Report)
                         </button>
                       </div>
                     </div>

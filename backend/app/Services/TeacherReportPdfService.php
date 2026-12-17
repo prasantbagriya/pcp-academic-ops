@@ -265,6 +265,7 @@ final class TeacherReportPdfService
             ->get();
 
         $notices = TeacherNotice::query()
+            ->activeForProfileAndReports()
             ->with(['issuer'])
             ->where('faculty_id', $faculty->id)
             ->when($restrictCampusId !== null, fn ($q) => $q->visibleInWing($restrictCampusId))

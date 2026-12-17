@@ -132,6 +132,7 @@ final class ReportBuilderService
             ->orderByDesc('id');
 
         $noticesQuery = TeacherNotice::query()
+            ->activeForProfileAndReports()
             ->with(['faculty.homeCampus', 'issuer'])
             ->orderByDesc('id');
         DateFilter::range($noticesQuery, 'notice_date', $dateFrom, $dateTo);

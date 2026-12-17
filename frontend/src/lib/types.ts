@@ -684,7 +684,7 @@ export interface TeacherNoticeItem {
   push_status: string;
   include_daily_report_pdf?: boolean;
   acknowledged_at: string | null;
-  reply_status?: "NONE" | "ACKNOWLEDGED" | "OBJECTION_PENDING" | "OBJECTION_APPROVED" | "OBJECTION_REJECTED" | string;
+  reply_status?: "NONE" | "ACKNOWLEDGED" | "OBJECTION_PENDING" | "NOTICE_APPROVED" | "NOTICE_REJECTED" | "OBJECTION_APPROVED" | "OBJECTION_REJECTED" | string;
   teacher_reply_text?: string | null;
   teacher_replied_at?: string | null;
   ah_review_note?: string | null;

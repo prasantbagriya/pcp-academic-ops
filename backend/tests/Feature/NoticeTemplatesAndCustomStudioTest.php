@@ -427,20 +427,25 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         // Cross-wing admin PIRC blocked from reviewing PARC notice objection
         Sanctum::actingAs($this->wingAdminPirc);
         $this->postJson("/api/v1/admin/notices/{$notice1Id}/review-reply", [
-            'decision' => 'APPROVE',
+            'decision' => 'REJECT_NOTICE',
             'ah_review_note' => 'Cross wing attempt',
         ])->assertForbidden();
 
-        // PARC AH approves the objection -> Notice waived cleanly
+        // PARC AH REJECTS/REMOVES Notice 1 after valid objection -> excluded from teacher's profile & reports!
         Sanctum::actingAs($this->wingAdminParc);
-        $approveRes = $this->postJson("/api/v1/admin/notices/{$notice1Id}/review-reply", [
-            'decision' => 'APPROVE',
-            'ah_review_note' => 'Verified gate CCTV entry; objection accepted and warning waived.',
+        $rejectNoticeRes = $this->postJson("/api/v1/admin/notices/{$notice1Id}/review-reply", [
+            'decision' => 'REJECT_NOTICE',
+            'ah_review_note' => 'Verified gate CCTV entry; notice rejected and removed from profile/reports.',
         ])->assertOk();
-        $this->assertSame('OBJECTION_APPROVED', $approveRes->json('data.reply_status'));
-        $this->assertSame('OBJECTION_APPROVED', $approveRes->json('data.final_validity_status'));
+        $this->assertSame('NOTICE_REJECTED', $rejectNoticeRes->json('data.reply_status'));
+        $this->assertSame('REJECTED_REMOVED', $rejectNoticeRes->json('data.final_validity_status'));
 
-        // 3. Second notice to Teacher 2: AH rejects Teacher 2's objection -> notice stands confirmed
+        // Notice 1 no longer appears in PARC Teacher 1's active profile notices!
+        Sanctum::actingAs($this->teacherUser1);
+        $t1ActiveIds = collect($this->getJson('/api/v1/teacher/notices')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertNotContains($notice1Id, $t1ActiveIds);
+
+        // 3. Second notice to Teacher 2: AH APPROVES Notice 2 -> stays Approved in teacher's profile & reports
         Sanctum::actingAs($this->wingAdminParc);
         $issue2 = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc2->id,
@@ -460,14 +465,18 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         ])->assertOk();
 
         Sanctum::actingAs($this->superAdmin);
-        $rejectRes = $this->postJson("/api/v1/admin/notices/{$notice2Id}/review-reply", [
-            'decision' => 'REJECT',
-            'ah_review_note' => 'ID card must be worn continuously on floor; notice stands confirmed.',
+        $approveNoticeRes = $this->postJson("/api/v1/admin/notices/{$notice2Id}/review-reply", [
+            'decision' => 'APPROVE_NOTICE',
+            'ah_review_note' => 'ID card must be worn continuously on floor; notice stands approved.',
         ])->assertOk();
-        $this->assertSame('OBJECTION_REJECTED', $rejectRes->json('data.reply_status'));
-        $this->assertSame('CONFIRMED_AFTER_REJECT', $rejectRes->json('data.final_validity_status'));
+        $this->assertSame('NOTICE_APPROVED', $approveNoticeRes->json('data.reply_status'));
+        $this->assertSame('APPROVED_BY_AH', $approveNoticeRes->json('data.final_validity_status'));
 
-        // 4. Notice with expired reply timeline and zero objection automatically stands confirmed & rejects late objection
+        Sanctum::actingAs($this->teacherUser2);
+        $t2ActiveIds = collect($this->getJson('/api/v1/teacher/notices')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertContains($notice2Id, $t2ActiveIds);
+
+        // 4. Notice with expired reply timeline and zero objection stays Approved in profile & reports & rejects late objection
         Sanctum::actingAs($this->wingAdminParc);
         $issue3 = $this->postJson('/api/v1/admin/notices', [
             'faculty_id' => $this->facParc1->id,
@@ -482,8 +491,28 @@ final class NoticeTemplatesAndCustomStudioTest extends TestCase
         $this->assertSame('No./AHO-PARC/101/', $issue1->json('data.reference_no'));
         $this->assertSame('No./AHO-PARC/102/', $issue2->json('data.reference_no'));
         $this->assertSame('No./AHO-PARC/103/', $issue3->json('data.reference_no'));
-        $this->assertSame('CONFIRMED_NO_OBJECTION', $issue3->json('data.final_validity_status'));
+        $this->assertSame('APPROVED_NO_OBJECTION', $issue3->json('data.final_validity_status'));
         $this->assertTrue((bool) $issue3->json('data.is_deadline_expired'));
+
+        // Teacher 1 sees Notice 3 (Approved - no objection) in profile, and NOT Notice 1 (Rejected)
+        Sanctum::actingAs($this->teacherUser1);
+        $t1AfterIds = collect($this->getJson('/api/v1/teacher/notices')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertContains($notice3Id, $t1AfterIds);
+        $this->assertNotContains($notice1Id, $t1AfterIds);
+
+        // Reports exclude Notice 1 (Rejected) and keep Notice 2 & Notice 3 (Approved)
+        $reportService = app(\App\Services\ReportBuilderService::class);
+        $rep = $reportService->buildOverview($this->superAdmin, [
+            'mode' => 'custom',
+            'date_from' => $pastNoticeDate,
+            'date_to' => $today,
+            'campus_id' => $this->parc->id,
+        ]);
+        $repTitles = collect($rep['tables']['governance_log'] ?? [])->pluck('title')->all();
+        $this->assertNotContains('Dress Code Verification Notice', $repTitles);
+        $this->assertContains('ID Card Mandatory Notice', $repTitles);
+        $this->assertContains('Past Notice Window Test', $repTitles);
+        $this->assertSame(2, $rep['headline_kpis']['notices_total'] ?? null);
 
         // PIRC wing starts its own independent sequence No./AHO-PIRC/101/ without year suffix
         Sanctum::actingAs($this->wingAdminPirc);

@@ -92,6 +92,7 @@ final class TeacherPortalController extends Controller
         $alerts = $alertsQuery->limit(15)->get();
 
         $facultyNotices = TeacherNotice::query()
+            ->activeForProfileAndReports()
             ->where('faculty_id', $faculty->id)
             ->get(['id', 'notice_date', 'reply_due_date', 'acknowledged_at', 'reply_status']);
         $noticesCount = $facultyNotices->count();
@@ -362,6 +363,7 @@ final class TeacherPortalController extends Controller
             ->when($isTeacherViewer, fn ($c) => $c->filter(fn ($_, string $d): bool => $d <= $todayIst));
 
         $noticesByDate = TeacherNotice::query()
+            ->activeForProfileAndReports()
             ->where('faculty_id', $faculty->id)
             ->get()
             ->groupBy(fn (TeacherNotice $n): string => $n->notice_date->toDateString())
@@ -650,6 +652,7 @@ final class TeacherPortalController extends Controller
         $todayIst = now('Asia/Kolkata')->toDateString();
 
         $notices = TeacherNotice::query()
+            ->activeForProfileAndReports()
             ->with([
                 'campus.academicHeadUser',
                 'faculty.homeCampus.academicHeadUser',

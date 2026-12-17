@@ -379,6 +379,10 @@ final class ResolutionAndNoticeController extends Controller
             ->where('reply_status', 'OBJECTION_PENDING')
             ->count();
 
+        $rejectedCount = (clone $baseQuery)
+            ->whereIn('reply_status', ['NOTICE_REJECTED', 'OBJECTION_APPROVED'])
+            ->count();
+
         $query = $baseQuery
             ->with([
                 'campus.academicHeadUser',
@@ -394,13 +398,18 @@ final class ResolutionAndNoticeController extends Controller
             $query->where('faculty_id', (int) $facultyId);
         }
 
-        if (is_string($replyStatus) && $replyStatus !== '' && $replyStatus !== 'ALL') {
+        if ($replyStatus === 'NOTICE_REJECTED') {
+            $query->whereIn('reply_status', ['NOTICE_REJECTED', 'OBJECTION_APPROVED']);
+        } elseif (is_string($replyStatus) && $replyStatus !== '' && $replyStatus !== 'ALL') {
             $query->where('reply_status', $replyStatus);
+        } else {
+            $query->activeForProfileAndReports();
         }
 
         return response()->json([
             'success' => true,
             'pending_objections_count' => $pendingObjectionsCount,
+            'rejected_count' => $rejectedCount,
             'data' => $query->limit(100)->get()->map(fn (TeacherNotice $n): array => $n->serializeForApi($todayIst))->values()->all(),
         ]);
     }
@@ -411,7 +420,7 @@ final class ResolutionAndNoticeController extends Controller
         if (! $admin->isAdminHead() && ! $admin->hasPermission('resolutions_approval')) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: only Academic Head or authorized approvers can review notice objections.',
+                'message' => 'Forbidden: only Academic Head or authorized approvers can decide notice objections.',
             ], 403);
         }
 
@@ -425,16 +434,18 @@ final class ResolutionAndNoticeController extends Controller
         }
 
         $data = $request->validate([
-            'decision' => ['required', 'in:APPROVE,REJECT'],
+            'decision' => ['required', 'in:APPROVE_NOTICE,REJECT_NOTICE'],
             'ah_review_note' => ['required', 'string', 'min:3', 'max:1500'],
         ]);
 
-        $isApprove = $data['decision'] === 'APPROVE';
-        $nextReplyStatus = $isApprove ? 'OBJECTION_APPROVED' : 'OBJECTION_REJECTED';
+        // APPROVE_NOTICE -> AH keeps/approves the notice (stays in teacher's profile & reports)
+        // REJECT_NOTICE  -> AH rejects/removes the notice (removed from teacher's profile & reports)
+        $isNoticeApproved = $data['decision'] === 'APPROVE_NOTICE';
+        $nextReplyStatus = $isNoticeApproved ? 'NOTICE_APPROVED' : 'NOTICE_REJECTED';
         $note = trim((string) $data['ah_review_note']);
         $alreadyReviewed = false;
 
-        DB::transaction(function () use ($notice, $admin, $isApprove, $nextReplyStatus, $note, &$alreadyReviewed): void {
+        DB::transaction(function () use ($notice, $admin, $isNoticeApproved, $nextReplyStatus, $note, &$alreadyReviewed): void {
             $locked = TeacherNotice::query()->whereKey($notice->id)->lockForUpdate()->first();
             if ($locked === null || $locked->reply_status !== 'OBJECTION_PENDING') {
                 $alreadyReviewed = true;
@@ -458,7 +469,7 @@ final class ResolutionAndNoticeController extends Controller
                 'actor_user_id' => $admin->id,
                 'entity_type' => 'TeacherNotice',
                 'entity_id' => $locked->id,
-                'action' => $isApprove ? 'APPROVE_NOTICE_OBJECTION' : 'REJECT_NOTICE_OBJECTION',
+                'action' => $isNoticeApproved ? 'AH_APPROVE_NOTICE' : 'AH_REJECT_REMOVE_NOTICE',
                 'old_values' => $oldValues,
                 'new_values' => [
                     'reply_status' => $nextReplyStatus,
@@ -482,10 +493,10 @@ final class ResolutionAndNoticeController extends Controller
                 targetUser: $fresh->faculty->user,
                 scheduleDate: $fresh->notice_date?->toDateString() ?? now('Asia/Kolkata')->toDateString(),
                 eventType: 'NOTICE_OBJECTION_DECISION',
-                eventLabel: $isApprove ? 'Notice Objection Approved' : 'Notice Objection Rejected',
-                title: $isApprove
-                    ? "Objection Approved: {$fresh->title}"
-                    : "Notice Confirmed (Objection Rejected): {$fresh->title}",
+                eventLabel: $isNoticeApproved ? 'Notice Approved (Stands Valid)' : 'Notice Rejected & Removed',
+                title: $isNoticeApproved
+                    ? "Notice Approved (Kept in Profile & Reports): {$fresh->title}"
+                    : "Notice Rejected & Removed: {$fresh->title}",
                 reason: $note,
                 changes: [
                     ['field' => 'Notice Outcome', 'old' => 'OBJECTION_PENDING', 'new' => $fresh->timelineSummary()['final_validity_label']],
@@ -500,9 +511,9 @@ final class ResolutionAndNoticeController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $isApprove
-                ? 'Teacher objection approved — notice waived & teacher notified.'
-                : 'Teacher objection rejected — notice confirmed & teacher notified.',
+            'message' => $isNoticeApproved
+                ? 'Notice approved by Academic Head — remains active in teacher profile & reports.'
+                : 'Notice rejected & removed — excluded from teacher profile & reports.',
             'data' => $fresh?->serializeForApi($todayIst),
         ]);
     }

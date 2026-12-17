@@ -449,6 +449,7 @@ final class ProfileDirectoryService
             ->count();
 
         $noticesCount = TeacherNotice::query()
+            ->activeForProfileAndReports()
             ->where('faculty_id', $faculty->id)
             ->when($viewerWingCampusId !== null, fn ($q) => $q->visibleInWing($viewerWingCampusId))
             ->count();

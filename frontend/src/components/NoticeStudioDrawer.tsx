@@ -1354,7 +1354,7 @@ function NoticeStudioDrawerBody({
                   )}
                   {replyDueDate && (
                     <div>
-                      <strong>Reply / Objection Timeline:</strong> By {replyDueDate} (confirms if no objection arrives).
+                      <strong>Reply / Objection Timeline:</strong> By {replyDueDate} (stays Approved in profile &amp; reports if no objection arrives).
                     </div>
                   )}
                 </div>
