@@ -541,6 +541,7 @@ final class DspTrackingEngineService
             ? substr(trim((string) $checkin['remaining_subtopic']), 0, 255)
             : null;
         $hasCoveredPathsCol = Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+        $hasTopicProgressCol = Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
         $coveredTopicPathsProvided = array_key_exists('covered_topic_paths', $checkin) && is_array($checkin['covered_topic_paths']);
         $coveredTopicPaths = $coveredTopicPathsProvided
             ? array_values(array_unique(array_filter(array_map(
@@ -548,6 +549,8 @@ final class DspTrackingEngineService
                 $checkin['covered_topic_paths'],
             ), static fn (string $p): bool => $p !== '')))
             : null;
+        $topicProgressProvided = array_key_exists('topic_progress', $checkin) && is_array($checkin['topic_progress']);
+        $rawTopicProgress = $topicProgressProvided ? $checkin['topic_progress'] : [];
 
         $targetNo = (int) ($eodLog->dsp_target_lecture_no ?? $plan->lectures->first()->lecture_no);
         $savedSessions = [];
@@ -566,7 +569,10 @@ final class DspTrackingEngineService
             $pctDelta,
             $remainingSubtopic,
             $hasCoveredPathsCol,
+            $hasTopicProgressCol,
             $coveredTopicPaths,
+            $topicProgressProvided,
+            $rawTopicProgress,
             $dprStatus,
             $mismatch,
             $ownerOnUnsortedLeave,
@@ -624,15 +630,28 @@ final class DspTrackingEngineService
                     'delay_reason_code' => $delayReasonCode,
                     'remarks' => $eodLog->remarks ? substr((string) $eodLog->remarks, 0, 255) : null,
                 ];
-                if ($hasCoveredPathsCol && $coveredTopicPaths !== null) {
+                $scopedTopicProgress = $topicProgressProvided
+                    ? $this->normalizeTopicProgressForLecture($rawTopicProgress, (int) $lecId)
+                    : [];
+                if ($hasTopicProgressCol && $topicProgressProvided) {
+                    $sessionPayload['topic_progress_json'] = $scopedTopicProgress;
+                }
+                if ($hasCoveredPathsCol && ($coveredTopicPaths !== null || ($topicProgressProvided && $scopedTopicProgress !== []))) {
                     $lecPrefix = "L{$lecId}::";
-                    $scopedPaths = array_values(array_map(
-                        static fn (string $p): string => str_starts_with($p, $lecPrefix) ? substr($p, strlen($lecPrefix)) : $p,
-                        array_filter(
-                            $coveredTopicPaths,
-                            static fn (string $p): bool => ! preg_match('/^L\d+::/', $p) || str_starts_with($p, $lecPrefix),
-                        ),
-                    ));
+                    $scopedPaths = $coveredTopicPaths !== null
+                        ? array_values(array_map(
+                            static fn (string $p): string => str_starts_with($p, $lecPrefix) ? substr($p, strlen($lecPrefix)) : $p,
+                            array_filter(
+                                $coveredTopicPaths,
+                                static fn (string $p): bool => ! preg_match('/^L\d+::/', $p) || str_starts_with($p, $lecPrefix),
+                            ),
+                        ))
+                        : [];
+                    foreach ($scopedTopicProgress as $tPath => $tPct) {
+                        if ($tPct >= 100) {
+                            $scopedPaths[] = $tPath;
+                        }
+                    }
                     $sessionPayload['covered_topic_paths_json'] = array_values(array_unique(array_filter($scopedPaths)));
                 }
 
@@ -722,6 +741,10 @@ final class DspTrackingEngineService
         }
 
         $todayStr = now('Asia/Kolkata')->toDateString();
+        $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
+        $hasSessTopicProgCol = Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
+        $hasSessCoveredCol = Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+
         $lectures = DspLecture::query()
             ->where('dsp_plan_id', $planId)
             ->whereIn('id', $lectureIds)
@@ -735,7 +758,7 @@ final class DspTrackingEngineService
                 ->get();
 
             if ($sess->isEmpty()) {
-                $lec->update([
+                $emptyUpdate = [
                     'status' => 'PENDING',
                     'actual_start_date' => null,
                     'actual_end_date' => null,
@@ -743,20 +766,86 @@ final class DspTrackingEngineService
                     'actual_minutes_spent' => 0,
                     'completion_pct' => 0,
                     'delay_days' => 0,
-                ]);
+                ];
+                if ($hasLecTopicProgCol) {
+                    $emptyUpdate['topic_progress_json'] = null;
+                }
+                $lec->update($emptyUpdate);
                 continue;
             }
 
             $validSessions = $sess->reject(static fn (DspLectureSession $s): bool => $s->mismatch_flag && $s->dpr_status_snapshot !== 'HELD');
             $actualStart = $sess->min(static fn (DspLectureSession $s): string => $s->schedule_date->toDateString());
             $completedSess = $validSessions->where('session_outcome', 'COMPLETED');
-            $isCompleted = $completedSess->isNotEmpty() || (int) $validSessions->sum('progress_pct_delta') >= 100;
+
+            $hasExplicitTopicProgress = false;
+            $hasPlainCompletedAfterTree = false;
+            $accumulatedNodeSums = [];
+            $lecPrefix = "L{$lec->id}::";
+            foreach ($validSessions as $s) {
+                $sessTree = ($hasSessTopicProgCol && is_array($s->topic_progress_json ?? null))
+                    ? $s->topic_progress_json
+                    : [];
+                if ($sessTree !== []) {
+                    $hasExplicitTopicProgress = true;
+                    $hasPlainCompletedAfterTree = false;
+                    foreach ($sessTree as $rawPath => $rawPct) {
+                        $cleanPath = str_starts_with((string) $rawPath, $lecPrefix)
+                            ? substr((string) $rawPath, strlen($lecPrefix))
+                            : (string) $rawPath;
+                        if ($cleanPath !== '') {
+                            $accumulatedNodeSums[$cleanPath] = ($accumulatedNodeSums[$cleanPath] ?? 0) + max(0, min(100, (int) $rawPct));
+                        }
+                    }
+                } elseif ($s->session_outcome === 'COMPLETED' && $hasExplicitTopicProgress) {
+                    $hasPlainCompletedAfterTree = true;
+                }
+
+                if ($hasSessCoveredCol && is_array($s->covered_topic_paths_json ?? null)) {
+                    foreach ($s->covered_topic_paths_json as $cp) {
+                        $cleanCp = str_starts_with((string) $cp, $lecPrefix)
+                            ? substr((string) $cp, strlen($lecPrefix))
+                            : trim((string) $cp);
+                        if ($cleanCp !== '' && ! array_key_exists($cleanCp, $sessTree)) {
+                            $accumulatedNodeSums[$cleanCp] = ($accumulatedNodeSums[$cleanCp] ?? 0) + 100;
+                        }
+                    }
+                }
+            }
+
+            $topicsArr = is_array($lec->topics_json ?? null) ? $lec->topics_json : [];
+            $lecTopicProgressMap = null;
+            $autoRemainingNote = null;
+
+            if ($hasExplicitTopicProgress && ! $hasPlainCompletedAfterTree && $topicsArr !== []) {
+                $treeStats = $this->computeHierarchicalTopicProgress($topicsArr, $accumulatedNodeSums);
+                $totalPct = $treeStats['root_avg'];
+                $isCompleted = $totalPct >= 100;
+                $lecTopicProgressMap = $treeStats['map'];
+                if (! $isCompleted && $treeStats['remaining'] !== []) {
+                    $autoRemainingNote = mb_substr(implode(', ', array_slice($treeStats['remaining'], 0, 5)), 0, 255);
+                }
+            } else {
+                $isCompleted = $completedSess->isNotEmpty() || (int) $validSessions->sum('progress_pct_delta') >= 100;
+                $totalPct = $isCompleted ? 100 : min(95, (int) $validSessions->sum('progress_pct_delta'));
+                if ($topicsArr !== []) {
+                    if ($isCompleted) {
+                        $lecTopicProgressMap = $this->computeHierarchicalTopicProgress($topicsArr, [], '', true)['map'];
+                    } elseif ($accumulatedNodeSums !== []) {
+                        $lecTopicProgressMap = $this->computeHierarchicalTopicProgress($topicsArr, $accumulatedNodeSums)['map'];
+                    } else {
+                        $lecTopicProgressMap = [];
+                    }
+                } elseif ($hasExplicitTopicProgress) {
+                    $lecTopicProgressMap = array_map(static fn (int $v): int => max(0, min(100, $v)), $accumulatedNodeSums);
+                }
+            }
+
             $actualEnd = $isCompleted
                 ? ($completedSess->max(static fn (DspLectureSession $s): string => $s->schedule_date->toDateString())
                     ?? $sess->max(static fn (DspLectureSession $s): string => $s->schedule_date->toDateString()))
                 : null;
 
-            $totalPct = $isCompleted ? 100 : min(95, (int) $validSessions->sum('progress_pct_delta'));
             $actualSessCount = $sess->whereIn('session_outcome', ['COMPLETED', 'PARTIAL', 'CONTINUED'])->count();
             $actualMinutes = (int) $sess->sum('actual_minutes');
 
@@ -774,7 +863,7 @@ final class DspTrackingEngineService
             $latestWithReason = $sess->sortByDesc('id')->first(static fn (DspLectureSession $s): bool => ! empty($s->delay_reason_code));
             $latestWithRemaining = $sess->sortByDesc('id')->first(static fn (DspLectureSession $s): bool => trim((string) ($s->remaining_subtopic ?? '')) !== '');
 
-            $lec->update([
+            $updatePayload = [
                 'status' => $isCompleted ? 'COMPLETED' : ($actualSessCount > 0 ? 'IN_PROGRESS' : 'PENDING'),
                 'actual_start_date' => $actualStart,
                 'actual_end_date' => $actualEnd,
@@ -785,8 +874,12 @@ final class DspTrackingEngineService
                 'delay_reason_code' => $latestWithReason?->delay_reason_code,
                 'delay_note' => $isCompleted
                     ? $latestWithReason?->remarks
-                    : ($latestWithRemaining?->remaining_subtopic ?? $latestWithReason?->remarks),
-            ]);
+                    : ($latestWithRemaining?->remaining_subtopic ?? $autoRemainingNote ?? $latestWithReason?->remarks),
+            ];
+            if ($hasLecTopicProgCol) {
+                $updatePayload['topic_progress_json'] = $lecTopicProgressMap;
+            }
+            $lec->update($updatePayload);
         }
     }
 
@@ -838,6 +931,7 @@ final class DspTrackingEngineService
 
         $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
         $hasNewCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
 
         $plans = DspPlan::query()
@@ -997,6 +1091,9 @@ final class DspTrackingEngineService
                     'topic_name' => $lec->topic_name,
                     'subtopic' => $lec->subtopic,
                     'topics' => is_array($lec->topics_json ?? null) ? $lec->topics_json : [],
+                    'topic_progress' => ($hasLecTopicProgCol && is_array($lec->topic_progress_json ?? null))
+                        ? $lec->topic_progress_json
+                        : [],
                     'planned_days' => $plannedDays,
                     'actual_days' => $actualDays,
                     'days_variance' => $daysVariance,
@@ -1277,6 +1374,150 @@ final class DspTrackingEngineService
             ->tap(fn ($q) => DateFilter::range($q, 'leave_date', $dStr, $dStr))
             ->get()
             ->contains(fn (FacultyLeave $lv): bool => $lv->overlapsTimeWindow((string) $task->start_time, (string) $task->end_time));
+    }
+
+    /**
+     * Normalize and lecture-scope per-node topic progress input (delta 0..100).
+     *
+     * @param  array<mixed, mixed>  $rawTopicProgress
+     * @return array<string, int>
+     */
+    private function normalizeTopicProgressForLecture(array $rawTopicProgress, int $lecId): array
+    {
+        $lecPrefix = "L{$lecId}::";
+        $normalized = [];
+
+        foreach ($rawTopicProgress as $rawKey => $rawVal) {
+            if (is_int($rawKey) && is_array($rawVal)) {
+                $path = trim((string) ($rawVal['path'] ?? $rawVal['key'] ?? ''));
+                $pctRaw = $rawVal['pct_delta'] ?? $rawVal['pct'] ?? 0;
+            } else {
+                $path = trim((string) $rawKey);
+                $pctRaw = $rawVal;
+            }
+
+            if ($path === '' || ! is_numeric($pctRaw)) {
+                continue;
+            }
+
+            if (preg_match('/^L(\d+)::/', $path, $matches) === 1) {
+                if ((int) $matches[1] !== $lecId) {
+                    continue;
+                }
+                $path = substr($path, strlen($lecPrefix));
+            }
+
+            $cleanPath = mb_substr(trim($path), 0, 255);
+            if ($cleanPath === '') {
+                continue;
+            }
+
+            $pct = max(0, min(100, (int) round((float) $pctRaw)));
+            if ($pct > 0) {
+                $normalized[$cleanPath] = $pct;
+            }
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * Compute bottom-up equal-average hierarchical topic progress (0..100) from accumulated node deltas.
+     *
+     * @param  array<int, array<string, mixed>>  $nodes
+     * @param  array<string, int>  $accumulatedSums
+     * @return array{map: array<string, int>, root_avg: int, direct_avg: int, has_any_child_sum: bool, remaining: list<string>}
+     */
+    public static function computeTreeProgressFromSums(
+        array $nodes,
+        array $accumulatedSums,
+        string $prefix = '',
+        bool $forceComplete = false,
+    ): array {
+        $map = [];
+        $directPcts = [];
+        $remaining = [];
+        $hasAnySum = false;
+
+        foreach ($nodes as $node) {
+            if (! is_array($node)) {
+                continue;
+            }
+            $label = trim((string) ($node['topic'] ?? $node['label'] ?? ''));
+            if ($label === '') {
+                continue;
+            }
+            $path = $prefix === '' ? $label : "{$prefix} → {$label}";
+            $childrenRaw = $node['children'] ?? ($node['subtopics'] ?? []);
+            $children = is_array($childrenRaw) ? $childrenRaw : [];
+            $ownAccum = max(0, min(100, (int) ($accumulatedSums[$path] ?? 0)));
+            if ($ownAccum > 0) {
+                $hasAnySum = true;
+            }
+
+            if ($children === []) {
+                $pct = $forceComplete ? 100 : $ownAccum;
+                $map[$path] = $pct;
+                $directPcts[] = $pct;
+                if ($pct < 100) {
+                    $remaining[] = $pct > 0 ? "{$path} ({$pct}%)" : $path;
+                }
+                continue;
+            }
+
+            $childForceComplete = $forceComplete || $ownAccum >= 100;
+            $childStats = self::computeTreeProgressFromSums($children, $accumulatedSums, $path, $childForceComplete);
+            if ($childStats['has_any_child_sum']) {
+                $hasAnySum = true;
+            }
+
+            if (! $childForceComplete && ! $childStats['has_any_child_sum'] && $ownAccum > 0) {
+                $pct = $ownAccum;
+                foreach (array_keys($childStats['map']) as $cPath) {
+                    $childStats['map'][$cPath] = $ownAccum;
+                }
+                if ($pct < 100) {
+                    $remaining[] = "{$path} ({$pct}%)";
+                }
+            } else {
+                $pct = $childStats['direct_avg'];
+                array_push($remaining, ...$childStats['remaining']);
+            }
+
+            foreach ($childStats['map'] as $cPath => $cPct) {
+                $map[$cPath] = $cPct;
+            }
+            $map[$path] = $pct;
+            $directPcts[] = $pct;
+        }
+
+        $avg = $directPcts !== []
+            ? max(0, min(100, (int) round(array_sum($directPcts) / count($directPcts))))
+            : 0;
+
+        return [
+            'map' => $map,
+            'root_avg' => $avg,
+            'direct_avg' => $avg,
+            'has_any_child_sum' => $hasAnySum,
+            'remaining' => $remaining,
+        ];
+    }
+
+    /**
+     * Instance proxy to compute hierarchical topic progress.
+     *
+     * @param  array<int, array<string, mixed>>  $nodes
+     * @param  array<string, int>  $accumulatedSums
+     * @return array{map: array<string, int>, root_avg: int, direct_avg: int, has_any_child_sum: bool, remaining: list<string>}
+     */
+    private function computeHierarchicalTopicProgress(
+        array $nodes,
+        array $accumulatedSums,
+        string $prefix = '',
+        bool $forceComplete = false,
+    ): array {
+        return self::computeTreeProgressFromSums($nodes, $accumulatedSums, $prefix, $forceComplete);
     }
 
     private function notifyAdminsOfMismatch(

@@ -37,6 +37,7 @@ final class StoreEodLogRequest extends FormRequest
             'remaining_subtopic' => ['nullable', 'string', 'max:255'],
             'covered_topic_paths' => ['nullable', 'array', 'max:100'],
             'covered_topic_paths.*' => ['string', 'max:255'],
+            'topic_progress' => ['nullable', 'array', 'max:200'],
             'delay_reason_code' => ['nullable', 'string', 'max:32'],
             'test_name' => ['nullable', 'string', 'max:180'],
             'students_count' => ['nullable', 'integer', 'min:0', 'max:5000'],

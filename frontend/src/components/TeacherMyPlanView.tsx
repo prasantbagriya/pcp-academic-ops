@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, BookOpenCheck, Check, Clock, Plus, Search } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import {
+  flattenTopicTreeIndented,
   getLectureLeafPaths,
   type DspTopicNode,
 } from "@/lib/dspTopics";
@@ -16,6 +17,7 @@ export interface TeacherPlanLectureRow {
   topic_name: string;
   subtopic?: string | null;
   topics?: DspTopicNode[];
+  topic_progress?: Record<string, number>;
   covered_topic_paths?: string[];
   remaining_subtopic?: string | null;
   planned_sessions?: number;
@@ -66,6 +68,111 @@ export interface TeacherPlanRequestItem {
   status: string;
   review_note?: string | null;
   created_at?: string;
+}
+
+function LectureTopicBreakdown({ lecture }: { lecture: TeacherPlanLectureRow }) {
+  const pct = lecture.completion_pct ?? (lecture.status === "COMPLETED" ? 100 : 0);
+  const isDone = lecture.status === "COMPLETED" || pct >= 100;
+  const coveredSet = new Set(lecture.covered_topic_paths || []);
+  const progMap = lecture.topic_progress || {};
+  const indented = flattenTopicTreeIndented(lecture.topics);
+
+  if (indented.length > 0) {
+    return (
+      <div className="space-y-1 mt-1.5">
+        {indented.map((nd) => {
+          const nodePct = isDone
+            ? 100
+            : typeof progMap[nd.path] === "number"
+              ? progMap[nd.path]
+              : coveredSet.has(nd.path)
+                ? 100
+                : 0;
+          const nodeDone = nodePct >= 100;
+          return (
+            <div
+              key={nd.path}
+              style={{ paddingLeft: `${nd.depth * 12}px` }}
+              className="flex items-center justify-between gap-2 text-[10px]"
+            >
+              <span
+                className={`min-w-0 truncate ${
+                  nd.depth === 0 ? "font-semibold text-[#010440]" : "text-slate-600"
+                }`}
+                title={nd.path}
+              >
+                {nd.depth > 0 ? "↳ " : ""}
+                {nd.label}
+              </span>
+              <span
+                className={`shrink-0 px-1.5 py-0.5 rounded-[4px] border font-mono text-[9px] font-bold ${
+                  nodeDone
+                    ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                    : nodePct > 0
+                      ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
+                      : "bg-slate-50 border-slate-200 text-slate-400"
+                }`}
+              >
+                {nodeDone ? "100% ✓" : `${nodePct}%`}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const leaves = getLectureLeafPaths({
+    id: lecture.id,
+    lecture_no: lecture.lecture_no,
+    lecture_name: lecture.lecture_name,
+    topic_name: lecture.topic_name,
+    subtopic: lecture.subtopic,
+    topics: lecture.topics,
+  });
+
+  if (leaves.length > 0) {
+    return (
+      <div className="flex flex-wrap gap-1 mt-1.5">
+        {leaves.map((leaf) => {
+          const leafPct = isDone
+            ? 100
+            : typeof progMap[leaf] === "number"
+              ? progMap[leaf]
+              : coveredSet.has(leaf)
+                ? 100
+                : 0;
+          const leafDone = leafPct >= 100;
+          const short = leaf.split(" → ").pop() || leaf;
+          return (
+            <span
+              key={leaf}
+              title={leaf}
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-medium ${
+                leafDone
+                  ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                  : leafPct > 0
+                    ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
+                    : "bg-white border-slate-200 text-slate-600"
+              }`}
+            >
+              {leafDone ? (
+                <Check className="w-2.5 h-2.5 shrink-0" />
+              ) : (
+                <Clock className="w-2.5 h-2.5 shrink-0 text-slate-400" />
+              )}
+              {short}
+              {!leafDone && leafPct > 0 ? ` (${leafPct}%)` : ""}
+            </span>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return lecture.subtopic ? (
+    <div className="text-[11px] text-slate-500 mt-0.5">{lecture.subtopic}</div>
+  ) : null;
 }
 
 export function TeacherMyPlanView({
@@ -341,15 +448,6 @@ export function TeacherMyPlanView({
                       const pct = l.completion_pct ?? (l.status === "COMPLETED" ? 100 : 0);
                       const isDone = l.status === "COMPLETED" || pct >= 100;
                       const isRunning = !isDone && (l.status === "IN_PROGRESS" || pct > 0);
-                      const leaves = getLectureLeafPaths({
-                        id: l.id,
-                        lecture_no: l.lecture_no,
-                        lecture_name: l.lecture_name,
-                        topic_name: l.topic_name,
-                        subtopic: l.subtopic,
-                        topics: l.topics,
-                      });
-                      const coveredSet = new Set(l.covered_topic_paths || []);
 
                       return (
                         <tr
@@ -392,38 +490,7 @@ export function TeacherMyPlanView({
                             {l.lecture_name && l.topic_name && l.lecture_name !== l.topic_name && (
                               <div className="text-[11px] text-slate-600">{l.topic_name}</div>
                             )}
-                            {leaves.length > 0 ? (
-                              <div className="flex flex-wrap gap-1 mt-1.5">
-                                {leaves.map((leaf) => {
-                                  const leafDone = isDone || coveredSet.has(leaf);
-                                  const short = leaf.split(" → ").pop() || leaf;
-                                  return (
-                                    <span
-                                      key={leaf}
-                                      title={leaf}
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-medium ${
-                                        leafDone
-                                          ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
-                                          : isRunning
-                                            ? "bg-amber-50 border-amber-300 text-amber-950"
-                                            : "bg-white border-slate-200 text-slate-600"
-                                      }`}
-                                    >
-                                      {leafDone ? (
-                                        <Check className="w-2.5 h-2.5 shrink-0" />
-                                      ) : (
-                                        <Clock className="w-2.5 h-2.5 shrink-0 text-slate-400" />
-                                      )}
-                                      {short}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            ) : (
-                              l.subtopic && (
-                                <div className="text-[11px] text-slate-500 mt-0.5">{l.subtopic}</div>
-                              )
-                            )}
+                            <LectureTopicBreakdown lecture={l} />
                           </td>
 
                           <td className="px-3 py-2.5 min-w-[155px]">
@@ -498,15 +565,6 @@ export function TeacherMyPlanView({
                   const pct = l.completion_pct ?? (l.status === "COMPLETED" ? 100 : 0);
                   const isDone = l.status === "COMPLETED" || pct >= 100;
                   const isRunning = !isDone && (l.status === "IN_PROGRESS" || pct > 0);
-                  const leaves = getLectureLeafPaths({
-                    id: l.id,
-                    lecture_no: l.lecture_no,
-                    lecture_name: l.lecture_name,
-                    topic_name: l.topic_name,
-                    subtopic: l.subtopic,
-                    topics: l.topics,
-                  });
-                  const coveredSet = new Set(l.covered_topic_paths || []);
 
                   return (
                     <div key={`mob-${l.id}`} className="p-3.5 space-y-2 text-xs">
@@ -537,27 +595,7 @@ export function TeacherMyPlanView({
                         />
                       </div>
 
-                      {leaves.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {leaves.map((leaf) => {
-                            const leafDone = isDone || coveredSet.has(leaf);
-                            const short = leaf.split(" → ").pop() || leaf;
-                            return (
-                              <span
-                                key={leaf}
-                                className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] ${
-                                  leafDone
-                                    ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
-                                    : "bg-white border-slate-200 text-slate-600"
-                                }`}
-                              >
-                                {leafDone ? "✓ " : "○ "}
-                                {short}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
+                      <LectureTopicBreakdown lecture={l} />
 
                       <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
                         <span>

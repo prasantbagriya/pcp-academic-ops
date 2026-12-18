@@ -295,6 +295,8 @@ final class DspService
             ->unique()
             ->all();
         $hasCoveredPathsCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+        $hasSessTopicProgCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
+        $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
 
         $selectableLectures = $plan->lectures
             ->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])
@@ -334,24 +336,66 @@ final class DspService
             'leaves_shifted_days' => $approvedLeaveDays,
             'revised_end_date' => $revisedEndDate->toDateString(),
             'adherence_status' => $adherenceStatus,
-            'selectable_lectures' => $selectableLectures->map(static function (DspLecture $l) use ($hasNewLecCols, $allPlanSessions, $task, $hasCoveredPathsCol): array {
+            'selectable_lectures' => $selectableLectures->map(static function (DspLecture $l) use ($hasNewLecCols, $allPlanSessions, $task, $hasCoveredPathsCol, $hasSessTopicProgCol, $hasLecTopicProgCol): array {
                 $otherSessions = $allPlanSessions->where('dsp_lecture_id', $l->id)->where('dpr_task_id', '!=', $task->id);
                 $validOther = $otherSessions->reject(static fn (DspLectureSession $s): bool => (bool) $s->mismatch_flag && $s->dpr_status_snapshot !== 'HELD');
-                $prevPct = $validOther->where('session_outcome', 'COMPLETED')->isNotEmpty()
-                    ? 100
-                    : min(95, (int) $validOther->sum('progress_pct_delta'));
+                $lecPrefix = "L{$l->id}::";
                 $prevPaths = [];
-                if ($hasCoveredPathsCol) {
-                    $lecPrefix = "L{$l->id}::";
-                    foreach ($validOther as $os) {
+                $prevNodeSums = [];
+                $hasPrevTree = false;
+                $hasPlainCompletedAfterTree = false;
+
+                foreach ($validOther as $os) {
+                    $sessTree = ($hasSessTopicProgCol && is_array($os->topic_progress_json ?? null))
+                        ? $os->topic_progress_json
+                        : [];
+                    if ($sessTree !== []) {
+                        $hasPrevTree = true;
+                        $hasPlainCompletedAfterTree = false;
+                        foreach ($sessTree as $rawP => $rawV) {
+                            $cleanP = str_starts_with((string) $rawP, $lecPrefix)
+                                ? substr((string) $rawP, strlen($lecPrefix))
+                                : trim((string) $rawP);
+                            if ($cleanP !== '') {
+                                $prevNodeSums[$cleanP] = ($prevNodeSums[$cleanP] ?? 0) + max(0, min(100, (int) $rawV));
+                            }
+                        }
+                    } elseif ($os->session_outcome === 'COMPLETED' && $hasPrevTree) {
+                        $hasPlainCompletedAfterTree = true;
+                    }
+
+                    if ($hasCoveredPathsCol) {
                         $raw = is_array($os->covered_topic_paths_json ?? null) ? $os->covered_topic_paths_json : [];
                         foreach ($raw as $p) {
                             $trimmed = trim((string) $p);
                             if ($trimmed === '') {
                                 continue;
                             }
-                            $prevPaths[] = str_starts_with($trimmed, $lecPrefix) ? substr($trimmed, strlen($lecPrefix)) : $trimmed;
+                            $cleanP = str_starts_with($trimmed, $lecPrefix) ? substr($trimmed, strlen($lecPrefix)) : $trimmed;
+                            $prevPaths[] = $cleanP;
+                            if (! array_key_exists($cleanP, $sessTree)) {
+                                $prevNodeSums[$cleanP] = ($prevNodeSums[$cleanP] ?? 0) + 100;
+                            }
                         }
+                    }
+                }
+
+                $topicsArr = is_array($l->topics_json ?? null) ? $l->topics_json : [];
+                $prevTopicProgress = [];
+                if ($hasPrevTree && ! $hasPlainCompletedAfterTree && $topicsArr !== []) {
+                    $prevStats = DspTrackingEngineService::computeTreeProgressFromSums($topicsArr, $prevNodeSums);
+                    $prevPct = $prevStats['root_avg'];
+                    $prevTopicProgress = $prevStats['map'];
+                } else {
+                    $prevPct = $validOther->where('session_outcome', 'COMPLETED')->isNotEmpty()
+                        ? 100
+                        : min(95, (int) $validOther->sum('progress_pct_delta'));
+                    if ($topicsArr !== [] && $prevPct >= 100) {
+                        $prevTopicProgress = DspTrackingEngineService::computeTreeProgressFromSums($topicsArr, [], '', true)['map'];
+                    } elseif ($topicsArr !== [] && $prevNodeSums !== []) {
+                        $prevTopicProgress = DspTrackingEngineService::computeTreeProgressFromSums($topicsArr, $prevNodeSums)['map'];
+                    } else {
+                        $prevTopicProgress = array_map(static fn (int $v): int => max(0, min(100, $v)), $prevNodeSums);
                     }
                 }
                 $latestOtherRem = $otherSessions->sortByDesc('id')->first(static fn (DspLectureSession $s): bool => trim((string) ($s->remaining_subtopic ?? '')) !== '');
@@ -364,7 +408,7 @@ final class DspService
                     'lecture_name' => $l->lecture_name ?? null,
                     'topic_name' => $l->topic_name,
                     'subtopic' => $l->subtopic,
-                    'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
+                    'topics' => $topicsArr,
                     'planned_days' => max(1, (int) ($l->topic_planned_days ?: 1)),
                     'planned_sessions' => $hasNewLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
                     'planned_minutes' => $hasNewLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
@@ -374,6 +418,8 @@ final class DspService
                     'completion_pct' => $hasNewLecCols ? (int) ($l->completion_pct ?? 0) : 0,
                     'prev_completion_pct' => $prevPct,
                     'already_covered_paths' => array_values(array_unique($prevPaths)),
+                    'prev_topic_progress' => $prevTopicProgress,
+                    'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
                     'remaining_subtopic' => $remSub,
                     'status' => $hasNewLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
                     'planned_start_date' => $hasNewLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),

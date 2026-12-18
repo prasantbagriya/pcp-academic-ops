@@ -494,14 +494,17 @@ export default function FacultyDprPage() {
     const h12 = h % 12 === 0 ? 12 : h % 12;
     return `${String(h12).padStart(2, "0")}:00 ${ampm}`;
   };
+  const metaFac = meta?.faculty.find((f) => f.id === dpr?.faculty.id);
+  const metaCampuses = meta?.shareable_campuses || meta?.campuses || [];
   const dprHomeCampusCode =
     dpr?.faculty.home_campus_code ||
     (dpr?.faculty as { home_campus?: { code?: string | null } } | undefined)?.home_campus?.code ||
-    meta?.faculty.find((f) => f.id === dpr?.faculty.id)?.home_campus_code ||
+    metaFac?.home_campus_code ||
     (dpr?.faculty.home_campus_id
-      ? (meta?.shareable_campuses || meta?.campuses || []).find(
-          (c) => c.id === dpr.faculty.home_campus_id
-        )?.code
+      ? metaCampuses.find((c) => c.id === dpr.faculty.home_campus_id)?.code
+      : null) ||
+    (metaFac?.visible_campus_ids?.length === 1
+      ? metaCampuses.find((c) => c.id === metaFac.visible_campus_ids?.[0])?.code
       : null) ||
     null;
 

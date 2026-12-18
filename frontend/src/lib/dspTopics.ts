@@ -41,21 +41,23 @@ export function flattenTopicTreePaths(nodes?: DspTopicNode[] | null, prefix = ""
 }
 
 /**
- * Convert nested tree into flat indented rows for clean display in tables.
+ * Convert nested tree into flat indented rows (with full hierarchical path keys) for clean display in tables.
  */
 export function flattenTopicTreeIndented(
   nodes?: DspTopicNode[] | null,
-  depth = 0
-): Array<{ label: string; depth: number }> {
+  depth = 0,
+  prefix = ""
+): Array<{ label: string; path: string; depth: number }> {
   if (!Array.isArray(nodes) || nodes.length === 0 || depth > 8) return [];
-  const out: Array<{ label: string; depth: number }> = [];
+  const out: Array<{ label: string; path: string; depth: number }> = [];
   for (const node of nodes) {
     const label = (node.topic || "").trim();
     if (!label) continue;
-    out.push({ label, depth });
+    const path = prefix ? `${prefix} → ${label}` : label;
+    out.push({ label, path, depth });
     const kids = getTopicChildren(node);
     if (kids.length > 0) {
-      out.push(...flattenTopicTreeIndented(kids, depth + 1));
+      out.push(...flattenTopicTreeIndented(kids, depth + 1, path));
     }
   }
   return out;
@@ -69,6 +71,8 @@ export interface SelectableLectureShape {
   subtopic?: string | null;
   topics?: DspTopicNode[];
   already_covered_paths?: string[];
+  prev_topic_progress?: Record<string, number>;
+  topic_progress?: Record<string, number>;
   prev_completion_pct?: number;
   remaining_subtopic?: string | null;
 }
@@ -198,11 +202,309 @@ export function summarizeSelectedLectureTopics(
 export interface DspSelectionDraftState {
   dsp_lecture_ids: number[];
   covered_topic_paths: string[];
+  topic_progress?: Record<string, number>;
   session_outcome: "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
   progress_pct_delta: string;
   remaining_subtopic: string;
   topic_name: string;
   lecture_no: string;
+}
+
+export interface HierarchicalTopicNodeStat {
+  label: string;
+  path: string;
+  depth: number;
+  isLeaf: boolean;
+  prevPct: number;
+  todayDelta: number;
+  totalPct: number;
+  leafPaths: string[];
+}
+
+export interface LectureHierarchyRollup {
+  nodes: HierarchicalTopicNodeStat[];
+  nodeByPath: Record<string, HierarchicalTopicNodeStat>;
+  overallPct: number;
+  prevOverallPct: number;
+  todayOverallDelta: number;
+  coveredTodayLabels: string[];
+  remainingLabels: string[];
+  totalLeaves: number;
+  completedLeaves: number;
+}
+
+/**
+ * Normalize a lecture's topics (nested tree -> comma-split subtopics -> fallback single topic) into DspTopicNode[].
+ */
+export function getNormalizedLectureTree(lec: SelectableLectureShape): DspTopicNode[] {
+  if (Array.isArray(lec.topics) && lec.topics.length > 0) {
+    return lec.topics;
+  }
+  const leaves = getLectureLeafPaths(lec);
+  if (leaves.length > 0) {
+    return leaves.map((label) => ({ topic: label, children: [] }));
+  }
+  const fallback = (lec.topic_name || "").trim();
+  return fallback ? [{ topic: fallback, children: [] }] : [];
+}
+
+/**
+ * Compute bottom-up equal-average hierarchical topic progress (0..100) for a single lecture.
+ */
+export function computeLectureHierarchyRollup(
+  lec: SelectableLectureShape,
+  coveredKeys: string[] = [],
+  topicProgressMap: Record<string, number> = {}
+): LectureHierarchyRollup {
+  const tree = getNormalizedLectureTree(lec);
+  const coveredSet = new Set(coveredKeys);
+  const prevCoveredSet = new Set(lec.already_covered_paths || []);
+  const prevProg = lec.prev_topic_progress || {};
+
+  const flatOrdered: HierarchicalTopicNodeStat[] = [];
+  const nodeByPath: Record<string, HierarchicalTopicNodeStat> = {};
+  const coveredTodayLabels: string[] = [];
+  const remainingLabels: string[] = [];
+  let totalLeaves = 0;
+  let completedLeaves = 0;
+
+  function walk(nodes: DspTopicNode[], depth: number, prefix: string): {
+    directTotalPcts: number[];
+    directPrevPcts: number[];
+    leafPaths: string[];
+  } {
+    const directTotalPcts: number[] = [];
+    const directPrevPcts: number[] = [];
+    const subtreeLeaves: string[] = [];
+
+    for (const node of nodes) {
+      const label = (node.topic || "").trim();
+      if (!label) continue;
+      const path = prefix ? `${prefix} → ${label}` : label;
+      const kids = getTopicChildren(node);
+      const isLeaf = kids.length === 0;
+      const sKey = scopedTopicKey(lec.id, path);
+
+      const rawPrev =
+        typeof prevProg[path] === "number"
+          ? prevProg[path]
+          : prevCoveredSet.has(path)
+            ? 100
+            : 0;
+      const prevClamped = Math.max(0, Math.min(100, Math.round(rawPrev)));
+
+      const rawToday =
+        typeof topicProgressMap[sKey] === "number"
+          ? topicProgressMap[sKey]
+          : coveredSet.has(sKey)
+            ? Math.max(0, 100 - prevClamped)
+            : 0;
+      const todayClamped = Math.max(0, Math.min(100 - prevClamped, Math.round(rawToday)));
+
+      if (isLeaf) {
+        const totalPct = Math.min(100, prevClamped + todayClamped);
+        const stat: HierarchicalTopicNodeStat = {
+          label,
+          path,
+          depth,
+          isLeaf: true,
+          prevPct: prevClamped,
+          todayDelta: todayClamped,
+          totalPct,
+          leafPaths: [path],
+        };
+        flatOrdered.push(stat);
+        nodeByPath[path] = stat;
+        directTotalPcts.push(totalPct);
+        directPrevPcts.push(prevClamped);
+        subtreeLeaves.push(path);
+
+        totalLeaves++;
+        if (totalPct >= 100) completedLeaves++;
+        else remainingLabels.push(totalPct > 0 ? `${label} (${100 - totalPct}% left)` : label);
+        if (todayClamped > 0) coveredTodayLabels.push(label);
+      } else {
+        const placeholderIndex = flatOrdered.length;
+        const placeholder: HierarchicalTopicNodeStat = {
+          label,
+          path,
+          depth,
+          isLeaf: false,
+          prevPct: prevClamped,
+          todayDelta: todayClamped,
+          totalPct: 0,
+          leafPaths: [],
+        };
+        flatOrdered.push(placeholder);
+
+        const childRes = walk(kids, depth + 1, path);
+        const childTotalAvg =
+          childRes.directTotalPcts.length > 0
+            ? Math.round(
+                childRes.directTotalPcts.reduce((a, b) => a + b, 0) / childRes.directTotalPcts.length
+              )
+            : Math.min(100, prevClamped + todayClamped);
+        const childPrevAvg =
+          childRes.directPrevPcts.length > 0
+            ? Math.round(
+                childRes.directPrevPcts.reduce((a, b) => a + b, 0) / childRes.directPrevPcts.length
+              )
+            : prevClamped;
+
+        const finalized: HierarchicalTopicNodeStat = {
+          ...placeholder,
+          prevPct: childPrevAvg,
+          todayDelta: Math.max(0, childTotalAvg - childPrevAvg),
+          totalPct: childTotalAvg,
+          leafPaths: childRes.leafPaths,
+        };
+        flatOrdered[placeholderIndex] = finalized;
+        nodeByPath[path] = finalized;
+        directTotalPcts.push(childTotalAvg);
+        directPrevPcts.push(childPrevAvg);
+        subtreeLeaves.push(...childRes.leafPaths);
+      }
+    }
+
+    return { directTotalPcts, directPrevPcts, leafPaths: subtreeLeaves };
+  }
+
+  const rootRes = walk(tree, 0, "");
+  const overallPct =
+    rootRes.directTotalPcts.length > 0
+      ? Math.round(
+          rootRes.directTotalPcts.reduce((a, b) => a + b, 0) / rootRes.directTotalPcts.length
+        )
+      : 0;
+  const prevOverallPct =
+    rootRes.directPrevPcts.length > 0
+      ? Math.round(
+          rootRes.directPrevPcts.reduce((a, b) => a + b, 0) / rootRes.directPrevPcts.length
+        )
+      : Math.max(0, Math.min(100, lec.prev_completion_pct ?? 0));
+
+  return {
+    nodes: flatOrdered,
+    nodeByPath,
+    overallPct,
+    prevOverallPct,
+    todayOverallDelta: Math.max(0, overallPct - prevOverallPct),
+    coveredTodayLabels: Array.from(new Set(coveredTodayLabels)),
+    remainingLabels,
+    totalLeaves,
+    completedLeaves,
+  };
+}
+
+/**
+ * Recompute summary fields across selected lectures from covered_topic_paths and per-node topic_progress.
+ */
+export function buildDraftFromTopicState(
+  lectures: SelectableLectureShape[],
+  base: DspSelectionDraftState,
+  nextIds: number[],
+  nextCoveredKeys: string[],
+  nextTopicProgress: Record<string, number>
+): DspSelectionDraftState {
+  const chosen = lectures.filter((l) => nextIds.includes(l.id));
+  if (chosen.length === 0) {
+    return {
+      ...base,
+      dsp_lecture_ids: [],
+      covered_topic_paths: [],
+      topic_progress: {},
+      progress_pct_delta: "0",
+      remaining_subtopic: "",
+      topic_name: "",
+    };
+  }
+
+  let sumOverall = 0;
+  let sumPrev = 0;
+  const coveredLabels: string[] = [];
+  const remainingLabels: string[] = [];
+
+  for (const lec of chosen) {
+    const rollup = computeLectureHierarchyRollup(lec, nextCoveredKeys, nextTopicProgress);
+    sumOverall += rollup.overallPct;
+    sumPrev += rollup.prevOverallPct;
+    coveredLabels.push(...rollup.coveredTodayLabels);
+    remainingLabels.push(...rollup.remainingLabels);
+  }
+
+  const avgOverall = Math.round(sumOverall / chosen.length);
+  const avgPrev = Math.round(sumPrev / chosen.length);
+  const todayDelta = Math.max(0, avgOverall - avgPrev);
+  const suggestedOutcome: "COMPLETED" | "PARTIAL" = avgOverall >= 100 ? "COMPLETED" : "PARTIAL";
+
+  const nextTopic =
+    coveredLabels.length > 0
+      ? Array.from(new Set(coveredLabels)).join(", ").slice(0, 255)
+      : base.topic_name;
+
+  return {
+    ...base,
+    dsp_lecture_ids: nextIds,
+    covered_topic_paths: nextCoveredKeys,
+    topic_progress: nextTopicProgress,
+    lecture_no: chosen.map((l) => `L${l.lecture_no}`).join(", "),
+    topic_name: nextTopic,
+    progress_pct_delta: String(todayDelta),
+    session_outcome: suggestedOutcome,
+    remaining_subtopic: avgOverall >= 100 ? "" : Array.from(new Set(remainingLabels)).join(", ").slice(0, 255),
+  };
+}
+
+/**
+ * Apply target total percentage (0..100) to a single leaf node or an entire parent subtree for a lecture.
+ */
+export function applyHierarchicalNodeProgress(
+  lectures: SelectableLectureShape[],
+  base: DspSelectionDraftState,
+  lecId: number,
+  nodePath: string,
+  targetTotalPct: number
+): DspSelectionDraftState {
+  const lec = lectures.find((l) => l.id === lecId);
+  if (!lec) return base;
+
+  const currentProg = { ...(base.topic_progress || {}) };
+  const coveredSet = new Set(base.covered_topic_paths || []);
+  const rollup = computeLectureHierarchyRollup(lec, base.covered_topic_paths, currentProg);
+  const targetNode = rollup.nodeByPath[nodePath];
+  const affectedLeafPaths = targetNode ? targetNode.leafPaths : [nodePath];
+
+  for (const lp of affectedLeafPaths) {
+    const stat = rollup.nodeByPath[lp];
+    const leafPrev = stat ? stat.prevPct : 0;
+    const clampedTarget = Math.max(leafPrev, Math.min(100, Math.round(targetTotalPct)));
+    const delta = Math.max(0, clampedTarget - leafPrev);
+    const sKey = scopedTopicKey(lecId, lp);
+
+    if (delta > 0) {
+      currentProg[sKey] = delta;
+    } else {
+      delete currentProg[sKey];
+    }
+
+    if (leafPrev < 100 && clampedTarget >= 100) {
+      coveredSet.add(sKey);
+    } else {
+      coveredSet.delete(sKey);
+    }
+  }
+
+  const nextIds = base.dsp_lecture_ids.includes(lecId)
+    ? base.dsp_lecture_ids
+    : [...base.dsp_lecture_ids, lecId];
+
+  return buildDraftFromTopicState(
+    lectures,
+    base,
+    nextIds,
+    Array.from(coveredSet),
+    currentProg
+  );
 }
 
 export function getUncoveredScopedKeys(lec: SelectableLectureShape): string[] {
@@ -222,6 +524,7 @@ export function applyPrimaryLectureSelection(
       ...base,
       dsp_lecture_ids: [],
       covered_topic_paths: [],
+      topic_progress: {},
       remaining_subtopic: "",
       progress_pct_delta: "0",
     };
@@ -240,6 +543,7 @@ export function applyPrimaryLectureSelection(
     ...base,
     dsp_lecture_ids: [lecId],
     covered_topic_paths: [],
+    topic_progress: {},
     topic_name: "",
     lecture_no: `L${lec.lecture_no}`,
     session_outcome: "PARTIAL",
@@ -314,21 +618,43 @@ export function applyQuickOutcome(
   const prevPct = chosen.reduce((acc, l) => Math.max(acc, l.prev_completion_pct ?? 0), 0);
 
   if (mode === "NOT_TAKEN") {
+    const nextProg = { ...(base.topic_progress || {}) };
+    const coveredSet = new Set(base.covered_topic_paths || []);
+    for (const lec of chosen) {
+      const rollup = computeLectureHierarchyRollup(lec, base.covered_topic_paths, nextProg);
+      for (const lp of Object.keys(rollup.nodeByPath)) {
+        const sKey = scopedTopicKey(lec.id, lp);
+        delete nextProg[sKey];
+        coveredSet.delete(sKey);
+      }
+    }
     return {
       ...base,
+      topic_progress: nextProg,
+      covered_topic_paths: Array.from(coveredSet),
       session_outcome: "NOT_TAKEN",
       progress_pct_delta: "0",
     };
   }
 
   if (mode === "COMPLETED") {
+    let nextDraft: DspSelectionDraftState = { ...base };
+    for (const lec of chosen) {
+      const tree = getNormalizedLectureTree(lec);
+      for (const root of tree) {
+        const label = (root.topic || "").trim();
+        if (label) {
+          nextDraft = applyHierarchicalNodeProgress(lectures, nextDraft, lec.id, label, 100);
+        }
+      }
+    }
     const delta = prevPct > 0 ? Math.max(10, 100 - prevPct) : 100;
     return {
-      ...base,
+      ...nextDraft,
       session_outcome: "COMPLETED",
-      progress_pct_delta: String(delta),
+      progress_pct_delta: String(nextDraft.progress_pct_delta && Number(nextDraft.progress_pct_delta) > 0 ? nextDraft.progress_pct_delta : delta),
       remaining_subtopic: "",
-      topic_name: base.topic_name.trim() || chosen.map((c) => c.topic_name).join(", ").slice(0, 255),
+      topic_name: nextDraft.topic_name.trim() || chosen.map((c) => c.topic_name).join(", ").slice(0, 255),
     };
   }
 

@@ -480,6 +480,7 @@ export interface DprTaskItem {
     progress_pct_delta: number;
     remaining_subtopic?: string | null;
     covered_topic_paths?: string[];
+    topic_progress?: Record<string, number>;
     delay_reason_code?: string | null;
   } | null;
   dsp_progress?: DspProgressMeta | null;
@@ -1412,6 +1413,8 @@ export interface DspSelectableLecture {
   completion_pct: number;
   prev_completion_pct?: number;
   already_covered_paths?: string[];
+  prev_topic_progress?: Record<string, number>;
+  topic_progress?: Record<string, number>;
   remaining_subtopic?: string | null;
   status: string;
   planned_start_date: string | null;
@@ -1587,6 +1590,7 @@ export interface DspTopicDriftRow {
   topic_name: string;
   subtopic: string | null;
   topics?: DspTopicItem[];
+  topic_progress?: Record<string, number>;
   planned_days?: number;
   actual_days?: number;
   days_variance?: number;

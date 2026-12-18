@@ -364,12 +364,23 @@ final class TeacherPortalController extends Controller
                             $first = $rows->first();
 
                             $coveredPaths = [];
+                            $topicProgressMap = [];
                             foreach ($rows as $row) {
                                 $rawCovered = is_array($row->covered_topic_paths_json ?? null) ? $row->covered_topic_paths_json : [];
                                 foreach ($rawCovered as $path) {
                                     $trimmed = trim((string) $path);
                                     if ($trimmed !== '') {
                                         $coveredPaths[] = "L{$row->dsp_lecture_id}::{$trimmed}";
+                                    }
+                                }
+                                $rawTopicProg = is_array($row->topic_progress_json ?? null) ? $row->topic_progress_json : [];
+                                foreach ($rawTopicProg as $path => $pct) {
+                                    $trimmed = trim((string) $path);
+                                    if ($trimmed !== '' && is_numeric($pct)) {
+                                        $scopedKey = str_starts_with($trimmed, "L{$row->dsp_lecture_id}::")
+                                            ? $trimmed
+                                            : "L{$row->dsp_lecture_id}::{$trimmed}";
+                                        $topicProgressMap[$scopedKey] = max(0, min(100, (int) round((float) $pct)));
                                     }
                                 }
                             }
@@ -381,6 +392,7 @@ final class TeacherPortalController extends Controller
                                 'progress_pct_delta' => (int) ($first->progress_pct_delta ?? 100),
                                 'remaining_subtopic' => $first->remaining_subtopic,
                                 'covered_topic_paths' => array_values(array_unique($coveredPaths)),
+                                'topic_progress' => $topicProgressMap,
                                 'delay_reason_code' => $first->delay_reason_code,
                             ];
                         })(),
@@ -1519,8 +1531,12 @@ final class TeacherPortalController extends Controller
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
         $hasCoveredCol = Schema::hasTable('dsp_lecture_sessions')
             && Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+        $hasSessTopicProgCol = Schema::hasTable('dsp_lecture_sessions')
+            && Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
+        $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
         $sessCols = 'id,dsp_plan_id,dsp_lecture_id,schedule_date,session_outcome,remaining_subtopic,mismatch_flag,dpr_status_snapshot,timeline_match_status,actual_minutes,planned_minutes'
-            .($hasCoveredCol ? ',covered_topic_paths_json' : '');
+            .($hasCoveredCol ? ',covered_topic_paths_json' : '')
+            .($hasSessTopicProgCol ? ',topic_progress_json' : '');
         $plans = \App\Models\DspPlan::query()
             ->with([
                 'campus:id,code,name',
@@ -1574,13 +1590,13 @@ final class TeacherPortalController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'plans' => $plans->map(function ($p) use ($hasPlanCols, $hasLecCols, $hasSubCol, $faculty): array {
+                'plans' => $plans->map(function ($p) use ($hasPlanCols, $hasLecCols, $hasLecTopicProgCol, $hasSubCol, $faculty): array {
                     $ownerFac = $hasPlanCols ? $p->ownerFaculty : null;
                     $sessionsByLec = $p->relationLoaded('sessions') ? $p->sessions->groupBy('dsp_lecture_id') : collect();
                     $matchedCount = 0;
                     $flaggedCount = 0;
 
-                    $lecturesArr = $p->lectures->map(static function ($l) use ($hasLecCols, $sessionsByLec, &$matchedCount, &$flaggedCount): array {
+                    $lecturesArr = $p->lectures->map(static function ($l) use ($hasLecCols, $hasLecTopicProgCol, $sessionsByLec, &$matchedCount, &$flaggedCount): array {
                         $plannedMins = $hasLecCols ? (int) ($l->planned_minutes ?: 80) : 80;
                         $actualMins = $hasLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0;
                         $delayDays = $hasLecCols ? (int) ($l->delay_days ?? 0) : 0;
@@ -1638,6 +1654,7 @@ final class TeacherPortalController extends Controller
                             'topic_name' => $l->topic_name,
                             'subtopic' => $l->subtopic,
                             'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
+                            'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
                             'covered_topic_paths' => array_values(array_unique($coveredPaths)),
                             'remaining_subtopic' => $remainingSub,
                             'planned_sessions' => $hasLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),

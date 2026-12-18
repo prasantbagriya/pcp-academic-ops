@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, ChevronDown, Clock, Plus } from "lucide-react";
 import {
-  getLectureLeafPaths,
+  computeLectureHierarchyRollup,
   scopedTopicKey,
   type SelectableLectureShape,
 } from "@/lib/dspTopics";
@@ -18,17 +18,21 @@ export interface DspSelectableLectureItem extends SelectableLectureShape {
   completion_pct: number;
   prev_completion_pct?: number;
   already_covered_paths?: string[];
+  prev_topic_progress?: Record<string, number>;
+  topic_progress?: Record<string, number>;
   remaining_subtopic?: string | null;
 }
 
 const PCT_PRESETS = [25, 50, 75, 100] as const;
 const PCT_DROPDOWN_VALUES = [0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 95, 100] as const;
+const NODE_PCT_OPTIONS = [0, 20, 25, 40, 50, 60, 75, 80, 100] as const;
 
 export function DspLectureTopicPicker({
   lectures,
   selectedLectureIds,
   targetLectureNo,
   coveredTopicKeys,
+  topicProgressMap = {},
   sessionOutcome,
   progressPctDelta,
   actualMinutes,
@@ -39,6 +43,7 @@ export function DspLectureTopicPicker({
   onSelectPrimaryLecture,
   onToggleExtraLecture,
   onToggleTopicKeys,
+  onChangeNodeProgress,
   onSelectPercent,
   onChangeMeta,
 }: {
@@ -46,6 +51,7 @@ export function DspLectureTopicPicker({
   selectedLectureIds: number[];
   targetLectureNo?: number | null;
   coveredTopicKeys: string[];
+  topicProgressMap?: Record<string, number>;
   sessionOutcome: "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
   progressPctDelta: string;
   actualMinutes: string;
@@ -56,6 +62,7 @@ export function DspLectureTopicPicker({
   onSelectPrimaryLecture: (lecId: number | null) => void;
   onToggleExtraLecture: (lecId: number, checked: boolean) => void;
   onToggleTopicKeys: (keys: string[], checked: boolean) => void;
+  onChangeNodeProgress?: (lecId: number, nodePath: string, targetTotalPct: number) => void;
   onSelectPercent: (totalPct: number) => void;
   onChangeMeta: (
     field: "actual_minutes" | "remaining_subtopic" | "delay_reason_code" | "session_outcome",
@@ -68,24 +75,50 @@ export function DspLectureTopicPicker({
   const primaryId = selectedLectureIds[0] ?? 0;
   const chosenLectures = lectures.filter((l) => selectedLectureIds.includes(l.id));
   const primaryLec = chosenLectures[0] || null;
-  const coveredSet = new Set(coveredTopicKeys);
 
-  // Total cumulative completion % shown clearly to teacher
-  const basePrevPct = chosenLectures.reduce(
-    (acc, l) => Math.max(acc, l.prev_completion_pct ?? 0),
-    0
-  );
+  const rollupsByLec = chosenLectures.map((lec) => ({
+    lec,
+    rollup: computeLectureHierarchyRollup(lec, coveredTopicKeys, topicProgressMap),
+  }));
+
+  const hasAnyNodeInput =
+    coveredTopicKeys.some((k) => selectedLectureIds.some((id) => k.startsWith(`L${id}::`))) ||
+    Object.keys(topicProgressMap).some((k) => selectedLectureIds.some((id) => k.startsWith(`L${id}::`)));
+
+  const basePrevPct =
+    rollupsByLec.length > 0 && rollupsByLec.some((r) => r.rollup.prevOverallPct > 0)
+      ? Math.round(
+          rollupsByLec.reduce((acc, r) => acc + r.rollup.prevOverallPct, 0) / rollupsByLec.length
+        )
+      : chosenLectures.reduce((acc, l) => Math.max(acc, l.prev_completion_pct ?? 0), 0);
+
+  const rolledOverallPct =
+    rollupsByLec.length > 0
+      ? Math.round(
+          rollupsByLec.reduce((acc, r) => acc + r.rollup.overallPct, 0) / rollupsByLec.length
+        )
+      : 0;
+
   const todayDeltaNum = Math.max(0, Math.min(100, Number(progressPctDelta) || 0));
-  const displayPct =
+  const scalarDisplayPct =
     sessionOutcome === "COMPLETED"
       ? 100
       : sessionOutcome === "NOT_TAKEN"
         ? 0
         : Math.min(95, basePrevPct + todayDeltaNum);
 
-  const isCompleted = displayPct >= 100 || sessionOutcome === "COMPLETED";
+  const displayPct = hasAnyNodeInput ? rolledOverallPct : scalarDisplayPct;
+  const isCompleted = displayPct >= 100 || (sessionOutcome === "COMPLETED" && !hasAnyNodeInput);
   const totalMinsAllotted = chosenLectures.reduce((a, l) => a + (l.planned_minutes || 80), 0);
   const prevMinsSpent = chosenLectures.reduce((a, l) => a + (l.actual_minutes_spent || 0), 0);
+
+  function triggerNodeChange(lecId: number, nodePath: string, targetTotalPct: number) {
+    if (onChangeNodeProgress) {
+      onChangeNodeProgress(lecId, nodePath, targetTotalPct);
+      return;
+    }
+    onToggleTopicKeys([scopedTopicKey(lecId, nodePath)], targetTotalPct >= 100);
+  }
 
   return (
     <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-[#3B4FBF]/25 space-y-2.5 text-[11px]">
@@ -158,116 +191,212 @@ export function DspLectureTopicPicker({
         </div>
       )}
 
-      {/* Step 2: Tick Topics Completed + Step 3: Select Completion % */}
+      {/* Step 2: Nested Topic -> Sub-topic Tree with Per-Node % */}
       {primaryLec && (
         <div className="space-y-2.5 pt-1.5 border-t border-slate-200/80">
-          {/* Step 2: Clear Checkboxes for ALL topics in selected lecture(s) */}
-          <div className="space-y-1.5">
-            {chosenLectures.map((lec) => {
-              const rawLeaves = getLectureLeafPaths(lec);
-              const items = rawLeaves.length > 0 ? rawLeaves : [lec.topic_name];
-              const prevSet = new Set(lec.already_covered_paths || []);
-              const pendingKeys = items
-                .filter((p) => !prevSet.has(p))
-                .map((p) => scopedTopicKey(lec.id, p));
-              const tickedCount = pendingKeys.filter((k) => coveredSet.has(k)).length;
-              const prevDoneCount = items.filter((p) => prevSet.has(p)).length;
+          <div className="space-y-2">
+            {rollupsByLec.map(({ lec, rollup }) => {
+              const unfinishedLeafPaths = rollup.nodes
+                .filter((n) => n.isLeaf && n.prevPct < 100)
+                .map((n) => n.path);
+              const unfinishedLeafKeys = unfinishedLeafPaths.map((p) => scopedTopicKey(lec.id, p));
 
               return (
                 <div key={`sub-${lec.id}`} className="space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
                     <span className="font-bold text-[#010440]">
-                      2. {chosenLectures.length > 1 ? `L${lec.lecture_no} Topics` : "Complete Huye Topics Par Tick Karein:"}
+                      2. {chosenLectures.length > 1 ? `L${lec.lecture_no} Topics` : "Topic / Sub-Topic Progress:"}
                       <span className="ml-1 font-mono text-[#3B4FBF]">
-                        ({prevDoneCount + tickedCount}/{items.length})
+                        ({rollup.completedLeaves}/{rollup.totalLeaves} done · {rollup.overallPct}%)
                       </span>
                     </span>
-                    {!disabled && pendingKeys.length > 0 && (
+                    {!disabled && unfinishedLeafPaths.length > 0 && (
                       <span className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => onToggleTopicKeys(pendingKeys, true)}
+                          onClick={() => {
+                            if (onChangeNodeProgress) {
+                              for (const nd of rollup.nodes) {
+                                if (nd.depth === 0) onChangeNodeProgress(lec.id, nd.path, 100);
+                              }
+                            } else {
+                              onToggleTopicKeys(unfinishedLeafKeys, true);
+                            }
+                          }}
                           className="font-bold text-[#3B4FBF] hover:underline"
                         >
-                          Select All
+                          All 100%
                         </button>
                         <span className="text-slate-300">|</span>
                         <button
                           type="button"
-                          onClick={() => onToggleTopicKeys(pendingKeys, false)}
+                          onClick={() => {
+                            if (onChangeNodeProgress) {
+                              for (const nd of rollup.nodes) {
+                                if (nd.depth === 0) onChangeNodeProgress(lec.id, nd.path, 0);
+                              }
+                            } else {
+                              onToggleTopicKeys(unfinishedLeafKeys, false);
+                            }
+                          }}
                           className="font-semibold text-slate-500 hover:underline"
                         >
-                          Clear
+                          Reset
                         </button>
                       </span>
                     )}
                   </div>
 
-                  <div className="space-y-1 max-h-40 overflow-y-auto ocs-scroll pr-0.5">
-                    {items.map((itemPath) => {
-                      const isPrevDone = prevSet.has(itemPath);
-                      const scopedKey = scopedTopicKey(lec.id, itemPath);
-                      const isTicked = coveredSet.has(scopedKey);
-                      const shortLabel = itemPath.split(" → ").pop() || itemPath;
-                      const parentHint = itemPath.includes(" → ")
-                        ? itemPath.split(" → ").slice(0, -1).join(" › ")
-                        : "";
+                  <div className="space-y-1 max-h-56 overflow-y-auto ocs-scroll pr-0.5">
+                    {rollup.nodes.map((stat) => {
+                      const scopedKey = scopedTopicKey(lec.id, stat.path);
+                      const isLockedPrev = stat.prevPct >= 100;
+                      const isNodeDone = stat.totalPct >= 100;
+                      const indentPx = 8 + Math.min(4, stat.depth) * 14;
 
-                      if (isPrevDone) {
+                      if (!stat.isLeaf) {
+                        // Parent Topic / Sub-topic grouping row with auto rolled-up %
                         return (
                           <div
                             key={scopedKey}
-                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/15 text-[#495113] text-[10px]"
+                            style={{ paddingLeft: `${indentPx}px` }}
+                            className={`flex items-center justify-between gap-2 pr-2 py-1 rounded-[4px] border text-[10px] ${
+                              isNodeDone
+                                ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
+                                : stat.totalPct > 0
+                                  ? "bg-[#EEF2FF]/70 border-[#3B4FBF]/30 text-[#010440]"
+                                  : "bg-slate-100/90 border-slate-200 text-[#010440]"
+                            }`}
                           >
-                            <span className="inline-flex items-center gap-1.5 font-medium">
+                            <label
+                              className={`flex items-center gap-1.5 min-w-0 flex-1 ${
+                                disabled || isLockedPrev ? "cursor-default" : "cursor-pointer"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={disabled || isLockedPrev}
+                                checked={isNodeDone}
+                                onChange={(ev) =>
+                                  triggerNodeChange(lec.id, stat.path, ev.target.checked ? 100 : 0)
+                                }
+                                className="shrink-0 accent-[#010440] w-3.5 h-3.5"
+                              />
+                              <span className="font-bold truncate">{stat.label}</span>
+                            </label>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {stat.prevPct > 0 && stat.totalPct < 100 && (
+                                <span className="text-[9px] font-semibold px-1 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                                  Prev {stat.prevPct}%
+                                </span>
+                              )}
+                              <span
+                                className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded ${
+                                  isNodeDone
+                                    ? "bg-[#99A637] text-[#010440]"
+                                    : stat.totalPct > 0
+                                      ? "bg-[#3B4FBF] text-white"
+                                      : "bg-white border border-slate-200 text-slate-600"
+                                }`}
+                              >
+                                {stat.totalPct}%{isLockedPrev ? " ✓" : ""}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      if (isLockedPrev) {
+                        return (
+                          <div
+                            key={scopedKey}
+                            style={{ paddingLeft: `${indentPx}px` }}
+                            className="flex items-center justify-between gap-2 pr-2 py-1 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/15 text-[#495113] text-[10px]"
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-medium min-w-0">
                               <Check className="w-3 h-3 shrink-0" />
-                              {shortLabel}
+                              <span className="truncate">{stat.label}</span>
                             </span>
                             <span className="text-[9px] font-bold uppercase shrink-0">
-                              Earlier Done
+                              Earlier 100%
                             </span>
                           </div>
                         );
                       }
 
+                      const selectableOptions = Array.from(
+                        new Set([
+                          ...(stat.prevPct > 0 ? [stat.prevPct] : [0]),
+                          ...NODE_PCT_OPTIONS.filter((v) => v >= stat.prevPct),
+                          stat.totalPct,
+                        ])
+                      ).sort((a, b) => a - b);
+
                       return (
-                        <label
+                        <div
                           key={scopedKey}
-                          className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] border text-[11px] transition-colors ${
-                            disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer"
-                          } ${
-                            isTicked
+                          style={{ paddingLeft: `${indentPx}px` }}
+                          className={`flex items-center justify-between gap-2 pr-1.5 py-1 rounded-[4px] border text-[11px] transition-colors ${
+                            isNodeDone
                               ? "bg-[#99A637]/15 border-[#99A637] text-[#010440] font-semibold"
-                              : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
+                              : stat.todayDelta > 0
+                                ? "bg-[#EEF2FF]/60 border-[#3B4FBF]/40 text-[#010440]"
+                                : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
                           }`}
                         >
-                          <span className="flex items-start gap-2 min-w-0">
+                          <label
+                            className={`flex items-center gap-2 min-w-0 flex-1 ${
+                              disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+                            }`}
+                          >
                             <input
                               type="checkbox"
                               disabled={disabled}
-                              checked={isTicked}
-                              onChange={(ev) => onToggleTopicKeys([scopedKey], ev.target.checked)}
-                              className="mt-0.5 shrink-0 accent-[#010440] w-3.5 h-3.5"
+                              checked={isNodeDone}
+                              onChange={(ev) =>
+                                triggerNodeChange(lec.id, stat.path, ev.target.checked ? 100 : 0)
+                              }
+                              className="shrink-0 accent-[#010440] w-3.5 h-3.5"
                             />
-                            <span className="min-w-0">
-                              {parentHint && (
-                                <span className="text-[9px] text-slate-400 block leading-tight">
-                                  {parentHint}
-                                </span>
-                              )}
-                              <span>{shortLabel}</span>
-                            </span>
-                          </span>
-                          <span
-                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                              isTicked
-                                ? "bg-[#99A637] text-[#010440]"
-                                : "bg-slate-100 text-slate-500"
-                            }`}
-                          >
-                            {isTicked ? "Complete ✓" : "Unticked"}
-                          </span>
-                        </label>
+                            <span className="truncate">{stat.label}</span>
+                          </label>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {stat.prevPct > 0 && (
+                              <span className="text-[9px] font-mono font-semibold px-1 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                                Earlier {stat.prevPct}%
+                              </span>
+                            )}
+                            <select
+                              aria-label={`${stat.label} completion percentage`}
+                              disabled={disabled}
+                              value={String(stat.totalPct)}
+                              onChange={(ev) =>
+                                triggerNodeChange(lec.id, stat.path, Number(ev.target.value))
+                              }
+                              className={`px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold disabled:opacity-60 ${
+                                isNodeDone
+                                  ? "bg-[#99A637] border-[#99A637] text-[#010440]"
+                                  : stat.todayDelta > 0
+                                    ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                                    : "bg-[#F6F8FA] border-slate-200 text-[#010440]"
+                              }`}
+                            >
+                              {selectableOptions.map((opt) => (
+                                <option
+                                  key={opt}
+                                  value={String(opt)}
+                                  className="bg-white text-[#010440]"
+                                >
+                                  {opt === 100
+                                    ? "100% ✓"
+                                    : opt === stat.prevPct && stat.prevPct > 0
+                                      ? `${opt}% (Prev)`
+                                      : `${opt}%`}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
@@ -276,11 +405,11 @@ export function DspLectureTopicPicker({
             })}
           </div>
 
-          {/* Step 3: ALWAYS-VISIBLE "Kitna % Complete Ho Gaya?" Selector */}
+          {/* Step 3: Overall Rollup Summary Bar + Quick Override */}
           <div className="p-2 rounded-[4px] bg-white border border-slate-200 space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-[10px] font-bold text-[#010440]">
-                3. Kitna % Complete Ho Gaya?
+                3. Lecture Overall Complete:
               </span>
               <div className="flex items-center gap-1.5">
                 <span

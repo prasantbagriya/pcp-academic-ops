@@ -2951,20 +2951,43 @@ export function ReportsWorkspace({
                                       </div>
                                       {tp.topics && tp.topics.length > 0 ? (
                                         <div className="space-y-0.5 mt-0.5">
-                                          {flattenTopicTreeIndented(tp.topics).map((nd, ti) => (
-                                            <div
-                                              key={ti}
-                                              style={{ paddingLeft: `${nd.depth * 10}px` }}
-                                              className={`text-[10px] ${
-                                                nd.depth === 0
-                                                  ? "font-semibold text-[#010440]"
-                                                  : "text-slate-600"
-                                              }`}
-                                            >
-                                              {nd.depth > 0 ? "↳ " : ""}
-                                              {nd.label}
-                                            </div>
-                                          ))}
+                                          {flattenTopicTreeIndented(tp.topics).map((nd, ti) => {
+                                            const nodePct =
+                                              tp.completion_pct >= 100
+                                                ? 100
+                                                : typeof tp.topic_progress?.[nd.path] === "number"
+                                                  ? tp.topic_progress[nd.path]
+                                                  : null;
+                                            return (
+                                              <div
+                                                key={ti}
+                                                style={{ paddingLeft: `${nd.depth * 10}px` }}
+                                                className={`flex items-center justify-between gap-2 text-[10px] ${
+                                                  nd.depth === 0
+                                                    ? "font-semibold text-[#010440]"
+                                                    : "text-slate-600"
+                                                }`}
+                                              >
+                                                <span className="truncate">
+                                                  {nd.depth > 0 ? "↳ " : ""}
+                                                  {nd.label}
+                                                </span>
+                                                {nodePct !== null && (
+                                                  <span
+                                                    className={`shrink-0 px-1 py-0.5 rounded font-mono text-[9px] font-bold ${
+                                                      nodePct >= 100
+                                                        ? "bg-[#99A637]/20 text-[#495113]"
+                                                        : nodePct > 0
+                                                          ? "bg-[#EEF2FF] text-[#3B4FBF]"
+                                                          : "bg-slate-100 text-slate-500"
+                                                    }`}
+                                                  >
+                                                    {nodePct}%
+                                                  </span>
+                                                )}
+                                              </div>
+                                            );
+                                          })}
                                         </div>
                                       ) : (
                                         tp.subtopic && (

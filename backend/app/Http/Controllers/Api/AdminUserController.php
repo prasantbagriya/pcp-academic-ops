@@ -667,7 +667,7 @@ final class AdminUserController extends Controller
                 if (array_key_exists('designation', $validated)) {
                     $facUpdates['designation'] = $targetUser->designation;
                 }
-                if (array_key_exists('campus_id', $validated)) {
+                if (array_key_exists('campus_id', $validated) && ($targetUser->campus_id !== null || ! $hasUserVisPayload)) {
                     $facUpdates['home_campus_id'] = $targetUser->campus_id;
                 }
                 if ($facUpdates !== []) {
@@ -1103,6 +1103,8 @@ final class AdminUserController extends Controller
                 ? (int) $faculty->home_campus_id
                 : $cleanIds[0];
             $faculty->home_campus_id = $nextHomeId;
+        } elseif ($faculty->home_campus_id === null && $fallbackCampusId !== null && $fallbackCampusId > 0) {
+            $faculty->home_campus_id = $fallbackCampusId;
         }
 
         $faculty->visibility_mode = $mode;

@@ -30,6 +30,7 @@ final class DspLecture extends Model
         'actual_sessions_count',
         'actual_minutes_spent',
         'completion_pct',
+        'topic_progress_json',
         'delay_days',
         'delay_reason_code',
         'delay_note',
@@ -53,6 +54,7 @@ final class DspLecture extends Model
             'actual_sessions_count' => 'integer',
             'actual_minutes_spent' => 'integer',
             'completion_pct' => 'integer',
+            'topic_progress_json' => 'array',
             'delay_days' => 'integer',
         ];
     }

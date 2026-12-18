@@ -183,12 +183,16 @@ final class MetaController extends Controller
         $todayMd = now('Asia/Kolkata')->format('m-d');
         $faculty = $canViewDirectoryData
             ? Faculty::query()
-                ->with(['user:id,is_active,date_of_birth', 'homeCampus', 'campusAssignments.campus'])
+                ->with(['user:id,is_active,date_of_birth,campus_id', 'user.campus:id,code,name', 'homeCampus', 'campusAssignments.campus'])
                 ->orderBy('faculty_code')
                 ->get()
                 ->filter(fn (Faculty $f): bool => $allowedMetaCampusIds === null || collect($allowedMetaCampusIds)->contains(fn (int $cid): bool => $f->isVisibleInCampus($cid)))
                 ->map(function (Faculty $f) use ($todayMd): array {
                     $dob = $f->date_of_birth ?? $f->user?->date_of_birth;
+                    $resolvedHome = $f->homeCampus
+                        ?? $f->campusAssignments->firstWhere('is_primary', true)?->campus
+                        ?? $f->campusAssignments->first()?->campus
+                        ?? $f->user?->campus;
 
                     return [
                     'id' => $f->id,
@@ -196,8 +200,8 @@ final class MetaController extends Controller
                     'faculty_code' => $f->faculty_code,
                     'name' => $f->name,
                     'subject' => $f->subject,
-                    'home_campus_id' => $f->home_campus_id,
-                    'home_campus_code' => $f->homeCampus?->code,
+                    'home_campus_id' => $f->home_campus_id ?? $resolvedHome?->id,
+                    'home_campus_code' => $resolvedHome?->code,
                     'visibility_mode' => $f->isGlobalVisibility() ? 'GLOBAL' : 'WING_SCOPED',
                     'visible_campus_ids' => $f->isGlobalVisibility() ? [] : $f->visibleCampusIds(),
                     'designation' => $f->designation,

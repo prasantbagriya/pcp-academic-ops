@@ -478,4 +478,199 @@ final class DspClosedLoopTrackingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.plans.0.id', $planId);
     }
+
+    public function test_hierarchical_nested_topic_progress_partial_rollup_and_multiday_completion(): void
+    {
+        $day1 = now('Asia/Kolkata')->subDay()->toDateString();
+        $day2 = now('Asia/Kolkata')->toDateString();
+
+        Sanctum::actingAs($this->ah);
+        $planRes = $this->postJson('/api/v1/governance/dsp', [
+            'campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-TREE',
+            'subject' => 'Physics',
+            'title' => 'Mechanics Tree Plan',
+            'start_date' => $day1,
+            'owner_faculty_id' => $this->facPrimary->id,
+            'lectures' => [
+                [
+                    'lecture_no' => 1,
+                    'topic_name' => 'Mechanics',
+                    'subtopic' => 'Graphs, Equations, Relative Motion',
+                    'topics' => [
+                        [
+                            'topic' => 'Mechanics',
+                            'children' => [
+                                [
+                                    'topic' => 'Kinematics 1D',
+                                    'children' => [
+                                        ['topic' => 'Graphs'],
+                                        ['topic' => 'Equations'],
+                                    ],
+                                ],
+                                ['topic' => 'Relative Motion'],
+                            ],
+                        ],
+                    ],
+                    'planned_sessions' => 2,
+                    'planned_minutes' => 160,
+                ],
+            ],
+        ])->assertCreated();
+
+        $planId = (int) $planRes->json('data.id');
+        $lec1 = DspLecture::query()->where('dsp_plan_id', $planId)->where('lecture_no', 1)->firstOrFail();
+
+        $taskDay1 = FacultyDprTask::query()->create([
+            'schedule_date' => $day1,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-TREE',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '09:30:00',
+            'end_time' => '10:50:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $taskDay2 = FacultyDprTask::query()->create([
+            'schedule_date' => $day2,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-TREE',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '09:30:00',
+            'end_time' => '10:50:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Day 1: Leaf progress: Graphs=100%, Equations=50%, Relative Motion=0%
+        // Rollup: Kinematics 1D = round((100+50)/2) = 75%, Mechanics = round((75+0)/2) = 38%
+        Sanctum::actingAs($this->teacherUser);
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$taskDay1->id}/eod", [
+            'eod_status' => 'IN_PROCESS',
+            'topic_name' => 'Graphs, Equations',
+            'lecture_no' => 'L1',
+            'dsp_lecture_ids' => [$lec1->id],
+            'session_outcome' => 'PARTIAL',
+            'progress_pct_delta' => 38,
+            'topic_progress' => [
+                "L{$lec1->id}::Mechanics → Kinematics 1D → Graphs" => 100,
+                "L{$lec1->id}::Mechanics → Kinematics 1D → Equations" => 50,
+            ],
+        ])->assertOk();
+
+        $lec1->refresh();
+        $this->assertSame('IN_PROGRESS', $lec1->status);
+        $this->assertSame(38, $lec1->completion_pct);
+        $this->assertSame(75, $lec1->topic_progress_json['Mechanics → Kinematics 1D'] ?? null);
+        $this->assertSame(38, $lec1->topic_progress_json['Mechanics'] ?? null);
+        $this->assertSame(0, $lec1->topic_progress_json['Mechanics → Relative Motion'] ?? null);
+
+        // Day 1 reload returns eod_dsp_selection.topic_progress; Day 2 exposes prev_topic_progress
+        $day1Reload = $this->getJson("/api/v1/teacher/schedule?date={$day1}")->assertOk();
+        $this->assertSame(100, $day1Reload->json("data.tasks.0.eod_dsp_selection.topic_progress.L{$lec1->id}::Mechanics → Kinematics 1D → Graphs"));
+        $this->assertSame(50, $day1Reload->json("data.tasks.0.eod_dsp_selection.topic_progress.L{$lec1->id}::Mechanics → Kinematics 1D → Equations"));
+
+        $day2Sched = $this->getJson("/api/v1/teacher/schedule?date={$day2}")->assertOk();
+        $selLec = collect($day2Sched->json('data.tasks.0.dsp_progress.selectable_lectures'))->firstWhere('id', $lec1->id);
+        $this->assertSame(38, $selLec['prev_completion_pct']);
+        $this->assertSame(75, $selLec['prev_topic_progress']['Mechanics → Kinematics 1D']);
+
+        // Day 2: Finish remaining +50 on Equations (total 100) + partial +40 on Relative Motion => 70%
+        $this->postJson('/api/v1/teacher/eod-report', [
+            'schedule_date' => $day2,
+            'entries' => [
+                [
+                    'dpr_task_id' => $taskDay2->id,
+                    'eod_status' => 'IN_PROCESS',
+                    'topic_name' => 'Equations, Relative Motion',
+                    'lecture_no' => 'L1',
+                    'dsp_lecture_ids' => [$lec1->id],
+                    'session_outcome' => 'PARTIAL',
+                    'progress_pct_delta' => 32,
+                    'topic_progress' => [
+                        "L{$lec1->id}::Mechanics → Kinematics 1D → Equations" => 50,
+                        "L{$lec1->id}::Mechanics → Relative Motion" => 40,
+                    ],
+                ],
+            ],
+        ])->assertOk();
+
+        $lec1->refresh();
+        $this->assertSame('IN_PROGRESS', $lec1->status);
+        $this->assertSame(70, $lec1->completion_pct);
+        $this->assertSame(100, $lec1->topic_progress_json['Mechanics → Kinematics 1D'] ?? null);
+        $this->assertSame(40, $lec1->topic_progress_json['Mechanics → Relative Motion'] ?? null);
+
+        // Day 2 update: finish remaining +60 on Relative Motion => 100% Completed!
+        $this->postJson('/api/v1/teacher/eod-report', [
+            'schedule_date' => $day2,
+            'entries' => [
+                [
+                    'dpr_task_id' => $taskDay2->id,
+                    'eod_status' => 'COMPLETED',
+                    'topic_name' => 'Equations, Relative Motion',
+                    'lecture_no' => 'L1',
+                    'dsp_lecture_ids' => [$lec1->id],
+                    'session_outcome' => 'COMPLETED',
+                    'progress_pct_delta' => 62,
+                    'topic_progress' => [
+                        "L{$lec1->id}::Mechanics → Kinematics 1D → Equations" => 50,
+                        "L{$lec1->id}::Mechanics → Relative Motion" => 100,
+                    ],
+                ],
+            ],
+        ])->assertOk();
+
+        $lec1->refresh();
+        $this->assertSame('COMPLETED', $lec1->status);
+        $this->assertSame(100, $lec1->completion_pct);
+
+        // Verify both Teacher My Plan and Governance Reports expose topic_progress
+        $this->getJson('/api/v1/teacher/dsp-plans')
+            ->assertOk()
+            ->assertJsonPath('data.plans.0.lectures.0.topic_progress.Mechanics', 100);
+
+        Sanctum::actingAs($this->ah);
+        $report = $this->getJson("/api/v1/reports/overview?scope=ALL&campus_id={$this->parc->id}&date_from={$day2}&date_to={$day2}")->assertOk();
+        $topicRow = collect($report->json('data.tables.dsp_tracking.topics'))->firstWhere('dsp_lecture_id', $lec1->id);
+        $this->assertNotNull($topicRow);
+        $this->assertSame(100, $topicRow['topic_progress']['Mechanics'] ?? null);
+    }
+
+    public function test_meta_and_dpr_resolve_home_campus_when_faculty_home_campus_id_is_null(): void
+    {
+        $fac = \App\Models\Faculty::query()->create([
+            'emp_code' => '9988',
+            'faculty_code' => 'TST',
+            'name' => 'Test Assigned Faculty',
+            'subject' => 'Physics',
+            'home_campus_id' => null,
+            'visibility_mode' => 'WING_SCOPED',
+            'min_daily_duty_minutes' => 480,
+            'monitoring_enabled' => true,
+            'include_in_low_duty_audit' => true,
+        ]);
+        \App\Models\FacultyCampusAssignment::query()->create([
+            'faculty_id' => $fac->id,
+            'campus_id' => $this->parc->id,
+            'division' => 'ALL',
+            'is_primary' => true,
+        ]);
+
+        Sanctum::actingAs($this->ah);
+        $metaRes = $this->getJson('/api/v1/meta/bootstrap')->assertOk();
+        $metaFac = collect($metaRes->json('data.faculty'))->firstWhere('id', $fac->id);
+        $this->assertNotNull($metaFac);
+        $this->assertSame('PARC', $metaFac['home_campus_code']);
+
+        $this->getJson("/api/v1/faculty/{$fac->id}/dpr")
+            ->assertOk()
+            ->assertJsonPath('data.faculty.home_campus_code', 'PARC');
+    }
 }
