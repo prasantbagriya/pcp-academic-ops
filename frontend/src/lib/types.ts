@@ -1410,6 +1410,9 @@ export interface DspSelectableLecture {
   actual_minutes_spent?: number;
   delay_days?: number;
   completion_pct: number;
+  prev_completion_pct?: number;
+  already_covered_paths?: string[];
+  remaining_subtopic?: string | null;
   status: string;
   planned_start_date: string | null;
   planned_end_date: string | null;

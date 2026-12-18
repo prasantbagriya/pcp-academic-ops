@@ -772,6 +772,7 @@ final class DspTrackingEngineService
             }
 
             $latestWithReason = $sess->sortByDesc('id')->first(static fn (DspLectureSession $s): bool => ! empty($s->delay_reason_code));
+            $latestWithRemaining = $sess->sortByDesc('id')->first(static fn (DspLectureSession $s): bool => trim((string) ($s->remaining_subtopic ?? '')) !== '');
 
             $lec->update([
                 'status' => $isCompleted ? 'COMPLETED' : ($actualSessCount > 0 ? 'IN_PROGRESS' : 'PENDING'),
@@ -782,7 +783,9 @@ final class DspTrackingEngineService
                 'completion_pct' => $totalPct,
                 'delay_days' => $delayDays,
                 'delay_reason_code' => $latestWithReason?->delay_reason_code,
-                'delay_note' => $latestWithReason?->remaining_subtopic ?? $latestWithReason?->remarks,
+                'delay_note' => $isCompleted
+                    ? $latestWithReason?->remarks
+                    : ($latestWithRemaining?->remaining_subtopic ?? $latestWithReason?->remarks),
             ]);
         }
     }

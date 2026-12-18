@@ -386,4 +386,96 @@ final class DspClosedLoopTrackingTest extends TestCase
             ->assertJsonPath('data.tasks.0.dsp_progress.selectable_lectures.0.lecture_no', 1)
             ->assertJsonPath('data.tasks.1.dsp_progress', null);
     }
+
+    public function test_teacher_my_plan_and_day2_partial_subtopic_tracking_preserve_covered_and_remaining(): void
+    {
+        $day1 = now('Asia/Kolkata')->subDay()->toDateString();
+        $day2 = now('Asia/Kolkata')->toDateString();
+
+        Sanctum::actingAs($this->ah);
+        $planRes = $this->postJson('/api/v1/governance/dsp', [
+            'campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'title' => 'Current Electricity Plan',
+            'start_date' => $day1,
+            'owner_faculty_id' => $this->facPrimary->id,
+            'lectures' => [
+                [
+                    'lecture_no' => 1,
+                    'topic_name' => 'Current & Drift',
+                    'subtopic' => 'Drift Velocity, Ohm Law',
+                    'topics' => [
+                        ['topic' => 'Current & Drift', 'subtopics' => ['Drift Velocity', 'Ohm Law']],
+                    ],
+                    'planned_sessions' => 2,
+                    'planned_minutes' => 160,
+                ],
+            ],
+        ])->assertCreated();
+
+        $planId = (int) $planRes->json('data.id');
+        $lec1 = DspLecture::query()->where('dsp_plan_id', $planId)->where('lecture_no', 1)->firstOrFail();
+
+        $taskDay1 = FacultyDprTask::query()->create([
+            'schedule_date' => $day1,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $taskDay2 = FacultyDprTask::query()->create([
+            'schedule_date' => $day2,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+
+        // Day 1: Teacher marks Drift Velocity covered (50% Running) without choosing delay_reason_code
+        Sanctum::actingAs($this->teacherUser);
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$taskDay1->id}/eod", [
+            'eod_status' => 'IN_PROCESS',
+            'topic_name' => 'Drift Velocity',
+            'lecture_no' => 'L1',
+            'dsp_lecture_ids' => [$lec1->id],
+            'session_outcome' => 'PARTIAL',
+            'progress_pct_delta' => 50,
+            'remaining_subtopic' => 'Ohm Law',
+            'covered_topic_paths' => ["L{$lec1->id}::Current & Drift → Drift Velocity"],
+        ])->assertOk();
+
+        // Day 2 /teacher/schedule exposes already_covered_paths & prev_completion_pct cleanly
+        $day2Sched = $this->getJson("/api/v1/teacher/schedule?date={$day2}")->assertOk();
+        $selLec = collect($day2Sched->json('data.tasks.0.dsp_progress.selectable_lectures'))->firstWhere('id', $lec1->id);
+        $this->assertNotNull($selLec);
+        $this->assertSame(50, $selLec['prev_completion_pct']);
+        $this->assertSame(['Current & Drift → Drift Velocity'], $selLec['already_covered_paths']);
+        $this->assertSame('Ohm Law', $selLec['remaining_subtopic']);
+
+        // Open My Plan endpoint returns covered_topic_paths, remaining_subtopic, is_owner, and works for AH preview (?faculty_id=)
+        $this->getJson('/api/v1/teacher/dsp-plans')
+            ->assertOk()
+            ->assertJsonPath('data.plans.0.is_owner', true)
+            ->assertJsonPath('data.plans.0.lectures.0.completion_pct', 50)
+            ->assertJsonPath('data.plans.0.lectures.0.remaining_subtopic', 'Ohm Law')
+            ->assertJsonPath('data.plans.0.lectures.0.covered_topic_paths.0', 'Current & Drift → Drift Velocity');
+
+        Sanctum::actingAs($this->ah);
+        $this->getJson("/api/v1/teacher/dsp-plans?faculty_id={$this->facPrimary->id}")
+            ->assertOk()
+            ->assertJsonPath('data.plans.0.id', $planId);
+    }
 }

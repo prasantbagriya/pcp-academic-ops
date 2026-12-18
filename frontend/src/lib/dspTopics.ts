@@ -68,6 +68,9 @@ export interface SelectableLectureShape {
   topic_name: string;
   subtopic?: string | null;
   topics?: DspTopicNode[];
+  already_covered_paths?: string[];
+  prev_completion_pct?: number;
+  remaining_subtopic?: string | null;
 }
 
 export function scopedTopicKey(lectureId: number, path: string): string {
@@ -116,9 +119,12 @@ export function summarizeSelectedLectureTopics(
 ): {
   totalLeaves: number;
   coveredLeaves: number;
+  prevLeaves: number;
+  todayLeaves: number;
   remainingLabels: string[];
   coveredLabels: string[];
   pct: number;
+  todayDeltaPct: number;
   suggestedOutcome: "COMPLETED" | "PARTIAL" | "NOT_TAKEN";
 } {
   const coveredSet = new Set(coveredKeys);
@@ -126,16 +132,27 @@ export function summarizeSelectedLectureTopics(
   const coveredLabels: string[] = [];
   let totalLeaves = 0;
   let coveredCount = 0;
+  let prevCount = 0;
+  let todayCount = 0;
 
   for (const lec of lectures) {
     if (!selectedLectureIds.includes(lec.id)) continue;
     const leaves = getLectureLeafPaths(lec);
+    const prevSet = new Set(lec.already_covered_paths || []);
     for (const leaf of leaves) {
       totalLeaves++;
       const shortName = leaf.split(" → ").pop() || leaf;
-      if (coveredSet.has(scopedTopicKey(lec.id, leaf))) {
-        coveredCount++;
+      const isPrev = prevSet.has(leaf);
+      const isToday = coveredSet.has(scopedTopicKey(lec.id, leaf));
+      if (isToday) {
+        todayCount++;
         coveredLabels.push(shortName);
+      }
+      if (isPrev) {
+        prevCount++;
+      }
+      if (isPrev || isToday) {
+        coveredCount++;
       } else {
         remainingLabels.push(shortName);
       }
@@ -146,23 +163,156 @@ export function summarizeSelectedLectureTopics(
     return {
       totalLeaves: 0,
       coveredLeaves: 0,
+      prevLeaves: 0,
+      todayLeaves: 0,
       remainingLabels: [],
       coveredLabels: [],
       pct: 100,
+      todayDeltaPct: 100,
       suggestedOutcome: "COMPLETED",
     };
   }
 
   const pct = Math.round((coveredCount / totalLeaves) * 100);
+  const todayDeltaPct = todayCount === 0 ? 0 : Math.max(5, Math.round((todayCount / totalLeaves) * 100));
   const suggestedOutcome: "COMPLETED" | "PARTIAL" | "NOT_TAKEN" =
-    coveredCount === 0 ? "NOT_TAKEN" : coveredCount === totalLeaves ? "COMPLETED" : "PARTIAL";
+    todayCount === 0 && prevCount === 0
+      ? "NOT_TAKEN"
+      : coveredCount === totalLeaves
+        ? "COMPLETED"
+        : "PARTIAL";
 
   return {
     totalLeaves,
     coveredLeaves: coveredCount,
+    prevLeaves: prevCount,
+    todayLeaves: todayCount,
     remainingLabels,
     coveredLabels,
     pct,
+    todayDeltaPct,
     suggestedOutcome,
+  };
+}
+
+export interface DspSelectionDraftState {
+  dsp_lecture_ids: number[];
+  covered_topic_paths: string[];
+  session_outcome: "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
+  progress_pct_delta: string;
+  remaining_subtopic: string;
+  topic_name: string;
+  lecture_no: string;
+}
+
+export function getUncoveredScopedKeys(lec: SelectableLectureShape): string[] {
+  const prevSet = new Set(lec.already_covered_paths || []);
+  return getLectureLeafPaths(lec)
+    .filter((p) => !prevSet.has(p))
+    .map((p) => scopedTopicKey(lec.id, p));
+}
+
+export function applyPrimaryLectureSelection(
+  lectures: SelectableLectureShape[],
+  base: DspSelectionDraftState,
+  lecId: number | null
+): DspSelectionDraftState {
+  if (!lecId) {
+    return {
+      ...base,
+      dsp_lecture_ids: [],
+      covered_topic_paths: [],
+      remaining_subtopic: "",
+    };
+  }
+  const lec = lectures.find((l) => l.id === lecId);
+  if (!lec) return base;
+  const nextKeys = getUncoveredScopedKeys(lec);
+  const summary = summarizeSelectedLectureTopics(lectures, [lecId], nextKeys);
+  const hasTree = summary.totalLeaves > 0;
+  const prevPct = lec.prev_completion_pct ?? 0;
+
+  return {
+    ...base,
+    dsp_lecture_ids: [lecId],
+    covered_topic_paths: nextKeys,
+    topic_name:
+      summary.coveredLabels.length > 0
+        ? summary.coveredLabels.join(", ").slice(0, 255)
+        : lec.topic_name,
+    lecture_no: `L${lec.lecture_no}`,
+    session_outcome: hasTree ? summary.suggestedOutcome : "COMPLETED",
+    progress_pct_delta: hasTree
+      ? String(summary.todayDeltaPct || (prevPct > 0 ? Math.max(10, 100 - prevPct) : 100))
+      : String(prevPct > 0 ? Math.max(10, 100 - prevPct) : 100),
+    remaining_subtopic: hasTree ? summary.remainingLabels.join(", ").slice(0, 255) : "",
+  };
+}
+
+export function applyTopicKeysToggle(
+  lectures: SelectableLectureShape[],
+  base: DspSelectionDraftState,
+  nextIds: number[],
+  nextCoveredKeys: string[]
+): DspSelectionDraftState {
+  const summary = summarizeSelectedLectureTopics(lectures, nextIds, nextCoveredKeys);
+  const chosen = lectures.filter((l) => nextIds.includes(l.id));
+  const hasTree = summary.totalLeaves > 0;
+  let nextTopic = base.topic_name;
+  if (summary.coveredLabels.length > 0 && nextIds.length > 0) {
+    nextTopic = summary.coveredLabels.join(", ").slice(0, 255);
+  } else if (chosen.length === 1 && !base.topic_name.trim()) {
+    nextTopic = chosen[0].topic_name;
+  }
+
+  return {
+    ...base,
+    dsp_lecture_ids: nextIds,
+    covered_topic_paths: nextCoveredKeys,
+    topic_name: nextTopic,
+    lecture_no: chosen.length > 0 ? chosen.map((l) => `L${l.lecture_no}`).join(", ") : base.lecture_no,
+    ...(hasTree
+      ? {
+          progress_pct_delta: String(summary.todayDeltaPct),
+          session_outcome: summary.suggestedOutcome,
+          remaining_subtopic: summary.remainingLabels.join(", ").slice(0, 255),
+        }
+      : {}),
+  };
+}
+
+export function applyQuickOutcome(
+  lectures: SelectableLectureShape[],
+  base: DspSelectionDraftState,
+  mode: "COMPLETED" | "RUNNING",
+  targetTotalPct = 50
+): DspSelectionDraftState {
+  const chosen = lectures.filter((l) => base.dsp_lecture_ids.includes(l.id));
+  const prevPct = chosen.reduce((acc, l) => Math.max(acc, l.prev_completion_pct ?? 0), 0);
+
+  if (mode === "COMPLETED") {
+    const allUncovered = chosen.flatMap((l) => getUncoveredScopedKeys(l));
+    const nextCovered = Array.from(new Set([...base.covered_topic_paths, ...allUncovered]));
+    const summary = summarizeSelectedLectureTopics(lectures, base.dsp_lecture_ids, nextCovered);
+    const delta = prevPct > 0 ? Math.max(10, 100 - prevPct) : 100;
+    return {
+      ...base,
+      covered_topic_paths: nextCovered,
+      session_outcome: "COMPLETED",
+      progress_pct_delta: String(delta),
+      remaining_subtopic: "",
+      topic_name:
+        summary.coveredLabels.length > 0
+          ? summary.coveredLabels.join(", ").slice(0, 255)
+          : chosen[0]?.topic_name || base.topic_name,
+    };
+  }
+
+  const clampedTotal = Math.max(prevPct + 5, Math.min(95, targetTotalPct));
+  const delta = Math.max(5, clampedTotal - prevPct);
+  return {
+    ...base,
+    session_outcome: "PARTIAL",
+    progress_pct_delta: String(delta),
   };
 }

@@ -1505,7 +1505,7 @@ final class TeacherPortalController extends Controller
     public function dspPlans(Request $request): JsonResponse
     {
         $user = $request->user()->loadMissing('faculty');
-        $faculty = $user->faculty;
+        $faculty = $this->resolveTargetFaculty($user, $request);
         if ($faculty === null) {
             return response()->json(['success' => true, 'data' => ['plans' => []]]);
         }
@@ -1517,12 +1517,16 @@ final class TeacherPortalController extends Controller
         $hasSubCol = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
         $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
+        $hasCoveredCol = Schema::hasTable('dsp_lecture_sessions')
+            && Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
+        $sessCols = 'id,dsp_plan_id,dsp_lecture_id,schedule_date,session_outcome,remaining_subtopic,mismatch_flag,dpr_status_snapshot,timeline_match_status,actual_minutes,planned_minutes'
+            .($hasCoveredCol ? ',covered_topic_paths_json' : '');
         $plans = \App\Models\DspPlan::query()
             ->with([
                 'campus:id,code,name',
                 'lectures',
                 ...($hasPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
-                ...(Schema::hasTable('dsp_lecture_sessions') ? ['sessions:id,dsp_plan_id,dsp_lecture_id,mismatch_flag,dpr_status_snapshot,timeline_match_status,actual_minutes,planned_minutes'] : []),
+                ...(Schema::hasTable('dsp_lecture_sessions') ? ["sessions:{$sessCols}"] : []),
             ])
             ->where(function ($q) use ($faculty, $hasSubCol, $hasPlanCols): void {
                 if ($hasPlanCols) {
@@ -1540,6 +1544,7 @@ final class TeacherPortalController extends Controller
                     });
                 }
             })
+            ->when($hasPlanCols, fn ($q) => $q->orderByRaw('CASE WHEN owner_faculty_id = ? THEN 0 ELSE 1 END', [$faculty->id]))
             ->orderByRaw("CASE status WHEN 'ACTIVE' THEN 0 WHEN 'PENDING_APPROVAL' THEN 1 ELSE 2 END")
             ->orderByDesc('id')
             ->limit(60)
@@ -1605,6 +1610,26 @@ final class TeacherPortalController extends Controller
                             $matchedCount++;
                         }
 
+                        $coveredPaths = [];
+                        $lecPrefix = "L{$l->id}::";
+                        foreach ($lecSess as $ls) {
+                            if ((bool) $ls->mismatch_flag && $ls->dpr_status_snapshot !== 'HELD') {
+                                continue;
+                            }
+                            $rawCovered = is_array($ls->covered_topic_paths_json ?? null) ? $ls->covered_topic_paths_json : [];
+                            foreach ($rawCovered as $p) {
+                                $trimmed = trim((string) $p);
+                                if ($trimmed === '') {
+                                    continue;
+                                }
+                                $coveredPaths[] = str_starts_with($trimmed, $lecPrefix) ? substr($trimmed, strlen($lecPrefix)) : $trimmed;
+                            }
+                        }
+                        $latestRem = $lecSess->sortByDesc('id')->first(static fn ($ls): bool => trim((string) ($ls->remaining_subtopic ?? '')) !== '');
+                        $remainingSub = $status === 'COMPLETED'
+                            ? null
+                            : ($latestRem?->remaining_subtopic ?: ($hasLecCols ? ($l->delay_note ?: null) : null));
+
                         return [
                             'id' => $l->id,
                             'lecture_no' => $l->lecture_no,
@@ -1613,11 +1638,15 @@ final class TeacherPortalController extends Controller
                             'topic_name' => $l->topic_name,
                             'subtopic' => $l->subtopic,
                             'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
+                            'covered_topic_paths' => array_values(array_unique($coveredPaths)),
+                            'remaining_subtopic' => $remainingSub,
                             'planned_sessions' => $hasLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
                             'planned_minutes' => $plannedMins,
                             'planned_start_date' => $hasLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
                             'planned_end_date' => $hasLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
                             'planned_date' => $l->planned_date?->toDateString(),
+                            'actual_start_date' => $hasLecCols ? $l->actual_start_date?->toDateString() : null,
+                            'actual_end_date' => $hasLecCols ? $l->actual_end_date?->toDateString() : null,
                             'actual_sessions_count' => $hasLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
                             'actual_minutes_spent' => $actualMins,
                             'time_variance_minutes' => $actualMins > 0 ? ($actualMins - $plannedMins) : 0,
@@ -1638,6 +1667,7 @@ final class TeacherPortalController extends Controller
                         'title' => $p->title,
                         'owner_faculty_code' => $ownerFac?->faculty_code,
                         'owner_faculty_name' => $ownerFac?->name,
+                        'is_owner' => $hasPlanCols && (int) $p->owner_faculty_id === (int) $faculty->id,
                         'start_date' => $p->start_date->toDateString(),
                         'target_end_date' => $hasPlanCols ? $p->target_end_date?->toDateString() : null,
                         'forecast_end_date' => $hasPlanCols ? $p->forecast_end_date?->toDateString() : null,

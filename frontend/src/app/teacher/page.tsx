@@ -27,13 +27,19 @@ import { DspLectureTopicPicker } from "@/components/DspLectureTopicPicker";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";
 import { SideDrawer } from "@/components/SideDrawer";
+import {
+  TeacherMyPlanView,
+  type TeacherPlanItem,
+  type TeacherPlanRequestItem,
+} from "@/components/TeacherMyPlanView";
 import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import { resolveTaskColorTokens } from "@/lib/taskColors";
 import {
-  flattenTopicTreeIndented,
-  getLectureScopedLeafKeys,
+  applyPrimaryLectureSelection,
+  applyQuickOutcome,
+  applyTopicKeysToggle,
+  getUncoveredScopedKeys,
   summarizeSelectedLectureTopics,
-  type DspTopicNode,
 } from "@/lib/dspTopics";
 import {
   apiRequest,
@@ -215,8 +221,12 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
     savedSel && Array.isArray(savedSel.covered_topic_paths)
       ? savedSel.covered_topic_paths
       : !eod && matchedLec
-        ? getLectureScopedLeafKeys(matchedLec)
+        ? getUncoveredScopedKeys(matchedLec)
         : [];
+  const defaultTopicSummary =
+    !savedSel && !eod && matchedLec
+      ? summarizeSelectedLectureTopics(selectable, defaultLecId, defaultCoveredKeys)
+      : null;
 
   return {
     dpr_task_id: task.id,
@@ -230,14 +240,24 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
         : "",
     remarks: eod?.remarks || "",
     dsp_lecture_ids: defaultLecId,
-    session_outcome: defaultOutcome,
+    session_outcome: defaultTopicSummary && defaultTopicSummary.totalLeaves > 0
+      ? defaultTopicSummary.suggestedOutcome
+      : defaultOutcome,
     actual_minutes:
       savedSel !== null && savedSel !== undefined
         ? String(savedSel.actual_minutes)
         : String(task.duration_minutes > 0 ? task.duration_minutes : 80),
     progress_pct_delta:
-      savedSel !== null && savedSel !== undefined ? String(savedSel.progress_pct_delta) : "100",
-    remaining_subtopic: savedSel?.remaining_subtopic || "",
+      savedSel !== null && savedSel !== undefined
+        ? String(savedSel.progress_pct_delta)
+        : defaultTopicSummary && defaultTopicSummary.totalLeaves > 0
+          ? String(defaultTopicSummary.todayDeltaPct)
+          : String(matchedLec?.prev_completion_pct ? Math.max(10, 100 - matchedLec.prev_completion_pct) : 100),
+    remaining_subtopic:
+      savedSel?.remaining_subtopic ??
+      (defaultTopicSummary && defaultTopicSummary.totalLeaves > 0
+        ? defaultTopicSummary.remainingLabels.join(", ").slice(0, 255)
+        : matchedLec?.remaining_subtopic || ""),
     covered_topic_paths: defaultCoveredKeys,
     delay_reason_code: savedSel?.delay_reason_code || "",
   };
@@ -284,7 +304,7 @@ export default function TeacherPortalPage() {
   const { user, loading } = useAuthGuard({
     permissions: ["teacher_portal", "faculty_dpr", "ocs_scheduler"],
   });
-  const [tab, setTab] = useState<"schedule" | "weekly_grid" | "eod" | "papers" | "history" | "notices">("schedule");
+  const [tab, setTab] = useState<"schedule" | "weekly_grid" | "eod" | "my_plan" | "papers" | "history" | "notices">("schedule");
   const todayIst = getTodayIstYmd();
   const tomorrowIst = shiftDateYmd(todayIst, 1);
   const [date, setDate] = useState(() => getTodayIstYmd());
@@ -344,67 +364,8 @@ export default function TeacherPortalPage() {
   const [leaveSaving, setLeaveSaving] = useState(false);
 
   // Teacher read-only Master Lecture Plan (DSP) & Revision Request state
-  const [dspDrawerOpen, setDspDrawerOpen] = useState(false);
-  const [dspPlans, setDspPlans] = useState<
-    Array<{
-      id: number;
-      campus_code?: string;
-      batch_display: string;
-      subject: string;
-      title: string;
-      start_date: string;
-      target_end_date?: string | null;
-      forecast_end_date?: string | null;
-      total_lectures: number;
-      completed_lectures?: number;
-      matched_lectures?: number;
-      flagged_lectures?: number;
-      planned_minutes?: number;
-      actual_minutes?: number;
-      owner_faculty_code?: string | null;
-      owner_faculty_name?: string | null;
-      status: string;
-      lectures?: Array<{
-        id: number;
-        lecture_no: number;
-        week_no?: number;
-        lecture_name?: string | null;
-        topic_name: string;
-        subtopic?: string | null;
-        topics?: DspTopicNode[];
-        planned_sessions?: number;
-        planned_minutes?: number;
-        planned_start_date?: string | null;
-        planned_end_date?: string | null;
-        actual_sessions_count?: number;
-        actual_minutes_spent?: number;
-        time_variance_minutes?: number;
-        completion_pct?: number;
-        delay_days?: number;
-        status?: string;
-        verify_status?: "MATCHED" | "FLAGGED" | "PENDING" | string;
-        flag_reason?: string | null;
-      }>;
-    }>
-  >([]);
-  const [dspRequests, setDspRequests] = useState<
-    Array<{
-      id: number;
-      plan_label: string;
-      lecture_label: string | null;
-      request_type: string;
-      requested_extra_sessions: number;
-      reason: string;
-      status: string;
-      review_note?: string | null;
-      created_at?: string;
-    }>
-  >([]);
-  const [crPlanId, setCrPlanId] = useState<number>(0);
-  const [crLectureId, setCrLectureId] = useState<string>("");
-  const [crType, setCrType] = useState<"EXTENSION" | "REORDER" | "PACE_ADJUST" | "OTHER">("EXTENSION");
-  const [crExtraSessions, setCrExtraSessions] = useState("1");
-  const [crReason, setCrReason] = useState("");
+  const [dspPlans, setDspPlans] = useState<TeacherPlanItem[]>([]);
+  const [dspRequests, setDspRequests] = useState<TeacherPlanRequestItem[]>([]);
   const [dspSaving, setDspSaving] = useState(false);
 
   // Standalone Question Paper tasks (independent of timetable)
@@ -425,101 +386,59 @@ export default function TeacherPortalPage() {
 
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const canPreviewFaculty = user
+    ? userHasPermission(user, "faculty_dpr", "ocs_scheduler")
+    : false;
+
   const loadTeacherDspPlans = useCallback(async () => {
     try {
+      const fidParam =
+        canPreviewFaculty && previewFacultyId > 0 ? `?faculty_id=${previewFacultyId}` : "";
       const res = await apiRequest<{
         success: boolean;
         data: {
-          plans: Array<{
-            id: number;
-            campus_code?: string;
-            batch_display: string;
-            subject: string;
-            title: string;
-            start_date: string;
-            target_end_date?: string | null;
-            forecast_end_date?: string | null;
-            total_lectures: number;
-            completed_lectures?: number;
-            status: string;
-            lectures?: Array<{
-              id: number;
-              lecture_no: number;
-              week_no?: number;
-              topic_name: string;
-              subtopic?: string | null;
-              planned_sessions?: number;
-              planned_minutes?: number;
-              planned_start_date?: string | null;
-              planned_end_date?: string | null;
-              actual_sessions_count?: number;
-              actual_minutes_spent?: number;
-              completion_pct?: number;
-              delay_days?: number;
-              status?: string;
-            }>;
-          }>;
-          change_requests?: Array<{
-            id: number;
-            plan_label: string;
-            lecture_label: string | null;
-            request_type: string;
-            requested_extra_sessions: number;
-            reason: string;
-            status: string;
-            review_note?: string | null;
-            created_at?: string;
-          }>;
+          plans: TeacherPlanItem[];
+          change_requests?: TeacherPlanRequestItem[];
         };
-      }>("/teacher/dsp-plans");
+      }>(`/teacher/dsp-plans${fidParam}`);
       const list = res.data.plans || [];
       setDspPlans(list);
       setDspRequests(res.data.change_requests || []);
-      if (list.length > 0) {
-        setCrPlanId((prev) => prev || list[0].id);
-      }
     } catch {
       setDspPlans([]);
     }
-  }, []);
+  }, [canPreviewFaculty, previewFacultyId]);
 
-  async function handleSubmitDspRevisionRequest(e: React.FormEvent) {
-    e.preventDefault();
-    if (!crPlanId) return;
+  async function handleSubmitDspRevisionRequest(payload: {
+    dsp_plan_id: number;
+    dsp_lecture_id: number | null;
+    request_type: "EXTENSION" | "REORDER" | "PACE_ADJUST" | "OTHER";
+    requested_extra_sessions: number;
+    reason: string;
+  }): Promise<boolean> {
     setDspSaving(true);
     setBanner(null);
     try {
       const res = await apiRequest<{ message?: string }>("/teacher/dsp-change-requests", {
         method: "POST",
-        body: JSON.stringify({
-          dsp_plan_id: crPlanId,
-          dsp_lecture_id: crLectureId ? Number(crLectureId) : null,
-          request_type: crType,
-          requested_extra_sessions: Number(crExtraSessions || 1),
-          reason: crReason.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
-      setCrReason("");
-      setCrLectureId("");
-      setCrExtraSessions("1");
       setBanner({
         type: "ok",
         text: res.message || "Revision request sent to Academy Head.",
       });
       await loadTeacherDspPlans();
+      return true;
     } catch (err) {
       setBanner({
         type: "err",
         text: err instanceof Error ? err.message : "Failed to submit revision request.",
       });
+      return false;
     } finally {
       setDspSaving(false);
     }
   }
-
-  const canPreviewFaculty = user
-    ? userHasPermission(user, "faculty_dpr", "ocs_scheduler")
-    : false;
 
   const selectScheduleDate = useCallback(
     (nextDate: string) => {
@@ -552,14 +471,15 @@ export default function TeacherPortalPage() {
       return;
     }
     Promise.resolve().then(() => {
-      if (t === "history" || t === "schedule" || t === "eod" || t === "weekly_grid" || t === "notices" || t === "papers") {
+      if (t === "history" || t === "schedule" || t === "eod" || t === "my_plan" || t === "weekly_grid" || t === "notices" || t === "papers") {
         setTab(t);
+        if (t === "my_plan") void loadTeacherDspPlans();
       }
       if (d) {
         setDate(canPreviewFaculty ? d : clampMaxDateYmd(d, tomorrowIst));
       }
     });
-  }, [router, canPreviewFaculty, tomorrowIst]);
+  }, [router, canPreviewFaculty, tomorrowIst, loadTeacherDspPlans]);
 
   useEffect(() => {
     if (!user || !canPreviewFaculty) return;
@@ -734,79 +654,15 @@ export default function TeacherPortalPage() {
     });
   }
 
-  function applyTopicSelectionToDraft(
+  function updateDraftDsp(
     task: DprTaskItem,
-    base: DraftEodEntry,
-    nextIds: number[],
-    nextCoveredKeys: string[],
-    changedLec?: { lecture_no: number; topic_name: string },
-    wasLectureChecked?: boolean
-  ): DraftEodEntry {
-    const selectable = task.dsp_progress?.selectable_lectures || [];
-    const summary = summarizeSelectedLectureTopics(selectable, nextIds, nextCoveredKeys);
-    const chosen = selectable.filter((l) => nextIds.includes(l.id));
-    let nextTopic = base.topic_name;
-    if (wasLectureChecked && changedLec && !base.topic_name.trim()) {
-      nextTopic = changedLec.topic_name;
-    } else if (summary.totalLeaves > 0 && summary.coveredLabels.length > 0 && nextIds.length > 0) {
-      nextTopic = summary.coveredLabels.join(", ").slice(0, 255);
-    } else if (chosen.length === 1 && !base.topic_name.trim()) {
-      nextTopic = chosen[0].topic_name;
-    }
-    const nextLecNo =
-      wasLectureChecked &&
-      changedLec &&
-      (!base.lecture_no.trim() || /^L\d+$/i.test(base.lecture_no.trim()))
-        ? `L${changedLec.lecture_no}`
-        : chosen.length > 1
-          ? chosen.map((l) => `L${l.lecture_no}`).join(", ")
-          : base.lecture_no;
-
-    const hasTree = summary.totalLeaves > 0;
-    return {
-      ...base,
-      dsp_lecture_ids: nextIds,
-      covered_topic_paths: nextCoveredKeys,
-      topic_name: nextTopic,
-      lecture_no: nextLecNo,
-      ...(hasTree
-        ? {
-            progress_pct_delta: String(summary.pct),
-            session_outcome: summary.suggestedOutcome,
-            remaining_subtopic: summary.remainingLabels.join(", ").slice(0, 255),
-          }
-        : {}),
-    };
-  }
-
-  function toggleDraftLecture(task: DprTaskItem, lecId: number, checked: boolean) {
-    const lec = (task.dsp_progress?.selectable_lectures || []).find((l) => l.id === lecId);
+    updater: (base: DraftEodEntry) => DraftEodEntry
+  ) {
     setEodDrafts((prev) => {
       const base = prev[task.id] || makeDefaultDraft(task);
-      const nextIds = checked
-        ? Array.from(new Set([...base.dsp_lecture_ids, lecId]))
-        : base.dsp_lecture_ids.filter((id) => id !== lecId);
-      const lecKeys = lec ? getLectureScopedLeafKeys(lec) : [];
-      const nextCovered = checked
-        ? Array.from(new Set([...base.covered_topic_paths, ...lecKeys]))
-        : base.covered_topic_paths.filter((k) => !k.startsWith(`L${lecId}::`));
       return {
         ...prev,
-        [task.id]: applyTopicSelectionToDraft(task, base, nextIds, nextCovered, lec, checked),
-      };
-    });
-  }
-
-  function toggleDraftTopicKeys(task: DprTaskItem, keys: string[], checked: boolean) {
-    setEodDrafts((prev) => {
-      const base = prev[task.id] || makeDefaultDraft(task);
-      const keySet = new Set(keys);
-      const nextCovered = checked
-        ? Array.from(new Set([...base.covered_topic_paths, ...keys]))
-        : base.covered_topic_paths.filter((k) => !keySet.has(k));
-      return {
-        ...prev,
-        [task.id]: applyTopicSelectionToDraft(task, base, base.dsp_lecture_ids, nextCovered),
+        [task.id]: updater(base),
       };
     });
   }
@@ -819,7 +675,7 @@ export default function TeacherPortalPage() {
           <div className="px-2 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[10px] text-slate-600">
             No DSP weekly plan linked for{" "}
             <strong className="text-[#010440]">{t.batch_display || "unassigned batch"}</strong> ·
-            Active DSP batch(es):{" "}
+            Active DSP:{" "}
             {(schedule?.teacher_dsp_plans || [])
               .map((p) => `${p.batch_display} (${p.subject})`)
               .join(", ")}
@@ -829,143 +685,80 @@ export default function TeacherPortalPage() {
       return null;
     }
 
-    const chosen = selectable.filter((l) => draft.dsp_lecture_ids.includes(l.id));
-    const totalAllotted = chosen.reduce((a, l) => a + (l.planned_minutes || 80), 0);
-    const totalDays = chosen.reduce((a, l) => a + (l.planned_days || l.planned_sessions || 1), 0);
-    const totalClasses = chosen.reduce((a, l) => a + (l.planned_sessions || 1), 0);
-    const alreadyTaken = chosen.reduce((a, l) => a + (l.actual_minutes_spent || 0), 0);
-    const enteredMins = Math.max(0, Number(draft.actual_minutes) || 0);
-    const projectedTotal = alreadyTaken + enteredMins;
-    const diff = totalAllotted > 0 ? projectedTotal - totalAllotted : 0;
-    const willFlagTime =
-      chosen.length > 0 && draft.session_outcome !== "NOT_TAKEN" && diff > 0;
-
     return (
-      <div className="p-2 rounded-[4px] bg-[#EEF2FF]/60 border border-[#3B4FBF]/25 space-y-1.5 text-[11px]">
-        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-[#010440]">
-          <span>
-            Lecture Plan (DSP) · Target L{t.dsp_progress.target_lecture_no}
-          </span>
-          <span className="font-mono text-[#3B4FBF]">
-            Done L{t.dsp_progress.completed_lecture_no}/{t.dsp_progress.total_lectures}
-          </span>
-        </div>
-        <DspLectureTopicPicker
-          lectures={selectable}
-          selectedLectureIds={draft.dsp_lecture_ids}
-          coveredTopicKeys={draft.covered_topic_paths}
-          disabled={!canEditEod}
-          maxHeightClass="max-h-48"
-          onToggleLecture={(lec, checked) => toggleDraftLecture(t, lec.id, checked)}
-          onToggleTopicKeys={(keys, checked) => toggleDraftTopicKeys(t, keys, checked)}
-        />
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5">
-          <div className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white">
-            <div className="text-[9px] font-bold uppercase text-[#4B71BF]">Allotted</div>
-            <div className="font-mono font-bold text-[#010440] text-[10px] whitespace-nowrap">
-              {totalAllotted > 0 ? `${totalDays}d · ${totalClasses}c · ${totalAllotted}m` : "Select"}
-            </div>
-          </div>
-          <label className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white block">
-            <span className="text-[9px] font-bold uppercase text-[#4B71BF] block">Taken (m)</span>
-            <input
-              type="number"
-              min={0}
-              max={600}
-              step={5}
-              disabled={!canEditEod}
-              value={draft.actual_minutes}
-              onChange={(ev) => updateDraftField(t.id, "actual_minutes", ev.target.value)}
-              className="w-full font-mono font-bold text-[#010440] text-[10px] bg-transparent outline-none disabled:text-slate-500"
-            />
-          </label>
-          <select
-            aria-label={`DSP outcome for ${t.start_time}`}
-            disabled={!canEditEod}
-            value={draft.session_outcome}
-            onChange={(ev) => {
-              const v = ev.target.value as DraftEodEntry["session_outcome"];
-              setEodDrafts((prev) => {
-                const base = prev[t.id] || makeDefaultDraft(t);
-                return {
-                  ...prev,
-                  [t.id]: {
-                    ...base,
-                    session_outcome: v,
-                    progress_pct_delta:
-                      v === "COMPLETED" ? "100" : v === "PARTIAL" ? "50" : v === "CONTINUED" ? "25" : "0",
-                    actual_minutes: v === "NOT_TAKEN" ? "0" : base.actual_minutes,
-                  },
-                };
-              });
-            }}
-            className="px-1.5 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] font-semibold disabled:bg-slate-100"
-          >
-            <option value="COMPLETED">Completed</option>
-            <option value="PARTIAL">In Progress</option>
-            <option value="CONTINUED">Extra Time</option>
-            <option value="NOT_TAKEN">Not Taken</option>
-          </select>
-          <select
-            aria-label={`DSP coverage percent for ${t.start_time}`}
-            disabled={!canEditEod}
-            value={draft.progress_pct_delta}
-            onChange={(ev) => updateDraftField(t.id, "progress_pct_delta", ev.target.value)}
-            className="px-1.5 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] font-mono disabled:bg-slate-100"
-          >
-            <option value="100">100%</option>
-            <option value="75">75%</option>
-            <option value="50">50%</option>
-            <option value="25">25%</option>
-            <option value="0">0%</option>
-          </select>
-        </div>
-
-        {chosen.length > 0 && (
-          <div
-            className={`px-2 py-0.5 rounded-[4px] border text-[9px] font-bold flex flex-wrap items-center justify-between gap-1 ${
-              willFlagTime
-                ? "bg-amber-50 border-amber-300 text-amber-950"
-                : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-            }`}
-          >
-            <span>
-              {willFlagTime
-                ? `Report Note: EXTRA TIME (+${diff}m) · No block`
-                : `Pace OK (${projectedTotal}/${totalAllotted}m)`}
-            </span>
-            <span className="font-mono font-normal">Prev: {alreadyTaken}m</span>
-          </div>
-        )}
-
-        {draft.session_outcome !== "COMPLETED" && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            <select
-              aria-label={`Delay reason for ${t.start_time}`}
-              disabled={!canEditEod}
-              value={draft.delay_reason_code}
-              onChange={(ev) => updateDraftField(t.id, "delay_reason_code", ev.target.value)}
-              className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] disabled:bg-slate-100"
-            >
-              <option value="">Select delay reason...</option>
-              {Object.entries(t.dsp_progress.delay_reasons || {}).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              disabled={!canEditEod}
-              value={draft.remaining_subtopic}
-              onChange={(ev) => updateDraftField(t.id, "remaining_subtopic", ev.target.value)}
-              placeholder="Remaining subtopic for next class"
-              className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white text-[10px] disabled:bg-slate-100"
-            />
-          </div>
-        )}
-      </div>
+      <DspLectureTopicPicker
+        lectures={selectable}
+        selectedLectureIds={draft.dsp_lecture_ids}
+        targetLectureNo={t.dsp_progress.target_lecture_no}
+        coveredTopicKeys={draft.covered_topic_paths}
+        sessionOutcome={draft.session_outcome}
+        progressPctDelta={draft.progress_pct_delta}
+        actualMinutes={draft.actual_minutes}
+        remainingSubtopic={draft.remaining_subtopic}
+        delayReasonCode={draft.delay_reason_code}
+        delayReasons={t.dsp_progress.delay_reasons}
+        disabled={!canEditEod}
+        onSelectPrimaryLecture={(lecId) =>
+          updateDraftDsp(t, (base) => ({
+            ...base,
+            ...applyPrimaryLectureSelection(selectable, base, lecId),
+          }))
+        }
+        onToggleExtraLecture={(lecId, checked) =>
+          updateDraftDsp(t, (base) => {
+            const lec = selectable.find((l) => l.id === lecId);
+            const nextIds = checked
+              ? Array.from(new Set([...base.dsp_lecture_ids, lecId]))
+              : base.dsp_lecture_ids.filter((id) => id !== lecId);
+            const lecKeys = lec ? getUncoveredScopedKeys(lec) : [];
+            const nextCovered = checked
+              ? Array.from(new Set([...base.covered_topic_paths, ...lecKeys]))
+              : base.covered_topic_paths.filter((k) => !k.startsWith(`L${lecId}::`));
+            return {
+              ...base,
+              ...applyTopicKeysToggle(selectable, base, nextIds, nextCovered),
+            };
+          })
+        }
+        onToggleTopicKeys={(keys, checked) =>
+          updateDraftDsp(t, (base) => {
+            const keySet = new Set(keys);
+            const nextCovered = checked
+              ? Array.from(new Set([...base.covered_topic_paths, ...keys]))
+              : base.covered_topic_paths.filter((k) => !keySet.has(k));
+            return {
+              ...base,
+              ...applyTopicKeysToggle(selectable, base, base.dsp_lecture_ids, nextCovered),
+            };
+          })
+        }
+        onMarkCompleted={() =>
+          updateDraftDsp(t, (base) => ({
+            ...base,
+            ...applyQuickOutcome(selectable, base, "COMPLETED"),
+          }))
+        }
+        onSetRunningPct={(totalPct) =>
+          updateDraftDsp(t, (base) => ({
+            ...base,
+            ...applyQuickOutcome(selectable, base, "RUNNING", totalPct),
+          }))
+        }
+        onChangeMeta={(field, value) => {
+          if (field === "session_outcome") {
+            const v = value as DraftEodEntry["session_outcome"];
+            updateDraftDsp(t, (base) => ({
+              ...base,
+              session_outcome: v,
+              progress_pct_delta:
+                v === "COMPLETED" ? "100" : v === "PARTIAL" ? "50" : v === "CONTINUED" ? "25" : "0",
+              actual_minutes: v === "NOT_TAKEN" ? "0" : base.actual_minutes,
+            }));
+          } else {
+            updateDraftField(t.id, field, value);
+          }
+        }}
+      />
     );
   }
 
@@ -1382,6 +1175,15 @@ export default function TeacherPortalPage() {
               icon: <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />,
               active: tab === "eod",
               onClick: () => setTab("eod"),
+            },
+            {
+              label: "My Plan",
+              icon: <BookOpenCheck className="w-3.5 h-3.5 shrink-0" />,
+              active: tab === "my_plan",
+              onClick: () => {
+                setTab("my_plan");
+                void loadTeacherDspPlans();
+              },
             },
             {
               label: `Q. Papers${paperSummary.total > 0 ? ` (${paperSummary.pending > 0 ? `${paperSummary.pending} pend` : paperSummary.total})` : ""}`,
@@ -1847,348 +1649,21 @@ export default function TeacherPortalPage() {
                   </div>
                 )}
 
-                {dspDrawerOpen && (
-                  <SideDrawer
-                    open={dspDrawerOpen}
-                    onClose={() => setDspDrawerOpen(false)}
-                    title="My Lecture Plan (DSP) & Verification Table"
-                    subtitle="Week-by-week plan allotted by Academy Head. Compare allotted vs taken time and see match/flag status."
-                    widthClass="max-w-3xl"
-                  >
-                    <div className="space-y-4 text-xs">
-                      <div className="space-y-3">
-                        <div className="text-[11px] font-bold text-[#010440]">
-                          Active Master Plans ({dspPlans.length})
-                        </div>
-                        {dspPlans.length === 0 ? (
-                          <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] text-slate-500">
-                            Academy Head has not published an active Master Lecture Plan for your wing yet.
-                          </div>
-                        ) : (
-                          <div className="space-y-3 max-h-[55vh] overflow-y-auto ocs-scroll">
-                            {dspPlans.map((p) => (
-                              <div
-                                key={p.id}
-                                className="border border-slate-200 rounded-[4px] bg-white overflow-hidden"
-                              >
-                                <div className="px-3 py-2 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
-                                  <div>
-                                    <div className="font-semibold text-xs">
-                                      {p.batch_display} · {p.subject} — {p.title}
-                                    </div>
-                                    <div className="text-[10px] text-[#CCD3D9] font-mono">
-                                      Start: {p.start_date}
-                                      {p.owner_faculty_code ? ` · Teacher: ${p.owner_faculty_code}` : ""}
-                                      {p.target_end_date ? ` · Target: ${p.target_end_date}` : ""}
-                                      {p.forecast_end_date ? ` · Forecast: ${p.forecast_end_date}` : ""}
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold">
-                                    <span className="px-2 py-0.5 rounded-[4px] bg-white/15 text-white">
-                                      {p.completed_lectures ?? 0}/{p.total_lectures} done
-                                    </span>
-                                    {(p.flagged_lectures ?? 0) > 0 && (
-                                      <span className="px-2 py-0.5 rounded-[4px] bg-rose-100 text-rose-800">
-                                        {p.flagged_lectures} Flagged
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="sm:hidden divide-y divide-slate-100">
-                                  {(p.lectures || []).map((l) => {
-                                    const vStat = l.verify_status || "PENDING";
-                                    const varMin = l.time_variance_minutes ?? 0;
-                                    return (
-                                      <div key={`m-${l.id}`} className="p-3 space-y-1.5 text-[11px]">
-                                        <div className="flex items-start justify-between gap-2">
-                                          <div className="min-w-0">
-                                            <span className="font-mono font-bold text-[#3B4FBF] mr-1.5">
-                                              W{l.week_no ?? 1} · L{l.lecture_no}
-                                            </span>
-                                            <strong className="text-[#010440]">
-                                              {l.lecture_name || l.topic_name}
-                                            </strong>
-                                          </div>
-                                          <span
-                                            className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold shrink-0 ${
-                                              vStat === "FLAGGED"
-                                                ? "bg-rose-50 border-rose-300 text-rose-800"
-                                                : vStat === "MATCHED"
-                                                  ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                                  : "bg-[#F6F8FA] border-slate-200 text-slate-500"
-                                            }`}
-                                          >
-                                            {vStat}
-                                          </span>
-                                        </div>
-                                        {l.topics && l.topics.length > 0 && (
-                                          <div className="space-y-0.5 pl-1">
-                                            {flattenTopicTreeIndented(l.topics).map((nd, ti) => (
-                                              <div
-                                                key={ti}
-                                                style={{ paddingLeft: `${nd.depth * 10}px` }}
-                                                className={`text-[10px] ${
-                                                  nd.depth === 0
-                                                    ? "font-semibold text-[#010440]"
-                                                    : "text-slate-600"
-                                                }`}
-                                              >
-                                                {nd.depth > 0 ? "↳ " : ""}
-                                                {nd.label}
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-slate-600 pt-0.5 tabular-nums">
-                                          <span>Allotted: {l.planned_sessions ?? 1}c · {l.planned_minutes ?? 80}m</span>
-                                          <span>Taken: {l.actual_sessions_count ?? 0}c · {l.actual_minutes_spent ?? 0}m</span>
-                                          <span
-                                            className={
-                                              varMin > 0
-                                                ? "text-rose-700 font-bold"
-                                                : varMin < 0
-                                                  ? "text-[#495113] font-bold"
-                                                  : ""
-                                            }
-                                          >
-                                            Var: {l.actual_minutes_spent ? `${varMin > 0 ? "+" : ""}${varMin}m` : "—"}
-                                          </span>
-                                        </div>
-                                        {l.flag_reason && (
-                                          <div className="text-[10px] text-rose-700 font-semibold">
-                                            {l.flag_reason}
-                                          </div>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                                <div className="hidden sm:block overflow-x-auto ocs-scroll">
-                                  <table className="w-full min-w-[560px] text-[11px] text-left tabular-nums">
-                                    <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
-                                      <tr>
-                                        <th className="px-2.5 py-1.5">Wk · Lec</th>
-                                        <th className="px-2.5 py-1.5">Topic / Subtopic</th>
-                                        <th className="px-2.5 py-1.5">Allotted</th>
-                                        <th className="px-2.5 py-1.5">Taken</th>
-                                        <th className="px-2.5 py-1.5">Var</th>
-                                        <th className="px-2.5 py-1.5">Verify</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                      {(p.lectures || []).map((l) => {
-                                        const vStat = l.verify_status || "PENDING";
-                                        const varMin = l.time_variance_minutes ?? 0;
-                                        return (
-                                          <tr key={l.id} className="hover:bg-[#F6F8FA]">
-                                            <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
-                                              W{l.week_no ?? 1} · L{l.lecture_no}
-                                            </td>
-                                            <td className="px-2.5 py-1.5">
-                                              <div className="font-semibold text-[#010440]">
-                                                {l.lecture_name || l.topic_name}
-                                              </div>
-                                              {l.topics && l.topics.length > 0 ? (
-                                                <div className="space-y-0.5 mt-0.5">
-                                                  {flattenTopicTreeIndented(l.topics).map((nd, ti) => (
-                                                    <div
-                                                      key={ti}
-                                                      style={{ paddingLeft: `${nd.depth * 10}px` }}
-                                                      className={`text-[10px] ${
-                                                        nd.depth === 0
-                                                          ? "font-semibold text-[#010440]"
-                                                          : "text-slate-600"
-                                                      }`}
-                                                    >
-                                                      {nd.depth > 0 ? "↳ " : ""}
-                                                      {nd.label}
-                                                    </div>
-                                                  ))}
-                                                </div>
-                                              ) : (
-                                                l.subtopic && (
-                                                  <div className="text-[10px] text-slate-500">
-                                                    {l.subtopic}
-                                                  </div>
-                                                )
-                                              )}
-                                            </td>
-                                            <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
-                                              {l.planned_sessions ?? 1}s · {l.planned_minutes ?? 80}m
-                                            </td>
-                                            <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">
-                                              {l.actual_sessions_count ?? 0}s · {l.actual_minutes_spent ?? 0}m
-                                            </td>
-                                            <td
-                                              className={`px-2.5 py-1.5 font-mono font-bold whitespace-nowrap ${
-                                                varMin > 0
-                                                  ? "text-rose-700"
-                                                  : varMin < 0
-                                                    ? "text-[#495113]"
-                                                    : "text-slate-500"
-                                              }`}
-                                            >
-                                              {l.actual_minutes_spent ? `${varMin > 0 ? "+" : ""}${varMin}m` : "—"}
-                                            </td>
-                                            <td className="px-2.5 py-1.5 whitespace-nowrap">
-                                              <span
-                                                className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${
-                                                  vStat === "FLAGGED"
-                                                    ? "bg-rose-50 border-rose-300 text-rose-800"
-                                                    : vStat === "MATCHED"
-                                                      ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                                      : "bg-[#F6F8FA] border-slate-200 text-slate-500"
-                                                }`}
-                                              >
-                                                {vStat}
-                                              </span>
-                                              {l.flag_reason && (
-                                                <div className="text-[9px] text-rose-700 mt-0.5">
-                                                  {l.flag_reason}
-                                                </div>
-                                              )}
-                                            </td>
-                                          </tr>
-                                        );
-                                      })}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {dspPlans.length > 0 && (
-                        <form
-                          onSubmit={handleSubmitDspRevisionRequest}
-                          className="pt-3 border-t border-slate-200 space-y-2.5"
-                        >
-                          <div className="text-[11px] font-bold text-[#010440]">
-                            Request Revision / Extra Session (To Academy Head)
-                          </div>
-                          <select
-                            required
-                            value={crPlanId}
-                            onChange={(e) => {
-                              setCrPlanId(Number(e.target.value));
-                              setCrLectureId("");
-                            }}
-                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                          >
-                            {dspPlans.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.batch_display} · {p.subject} — {p.title}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={crLectureId}
-                            onChange={(e) => setCrLectureId(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                          >
-                            <option value="">Entire plan (or pick specific lecture)</option>
-                            {(dspPlans.find((p) => p.id === crPlanId)?.lectures || []).map((l) => (
-                              <option key={l.id} value={l.id}>
-                                L{l.lecture_no} · {l.topic_name} ({l.status || "PENDING"})
-                              </option>
-                            ))}
-                          </select>
-                          <div className="grid grid-cols-2 gap-2">
-                            <select
-                              value={crType}
-                              onChange={(e) =>
-                                setCrType(
-                                  e.target.value as "EXTENSION" | "REORDER" | "PACE_ADJUST" | "OTHER"
-                                )
-                              }
-                              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                            >
-                              <option value="EXTENSION">Extra Session Needed</option>
-                              <option value="PACE_ADJUST">Pace Adjustment</option>
-                              <option value="REORDER">Reorder Topics</option>
-                              <option value="OTHER">Other</option>
-                            </select>
-                            <input
-                              type="number"
-                              min={1}
-                              max={20}
-                              value={crExtraSessions}
-                              onChange={(e) => setCrExtraSessions(e.target.value)}
-                              placeholder="Extra sessions"
-                              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                            />
-                          </div>
-                          <textarea
-                            required
-                            rows={2}
-                            value={crReason}
-                            onChange={(e) => setCrReason(e.target.value)}
-                            placeholder="Explain why revision/extra session is needed..."
-                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white"
-                          />
-                          <button
-                            type="submit"
-                            disabled={dspSaving}
-                            className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold disabled:opacity-60"
-                          >
-                            {dspSaving ? "Sending..." : "Send Request to Academy Head"}
-                          </button>
-                        </form>
-                      )}
-
-                      {dspRequests.length > 0 && (
-                        <div className="pt-3 border-t border-slate-200 space-y-1.5">
-                          <div className="text-[11px] font-bold text-[#010440]">
-                            Your Recent Requests ({dspRequests.length})
-                          </div>
-                          {dspRequests.slice(0, 6).map((rq) => (
-                            <div
-                              key={rq.id}
-                              className="p-2 rounded-[4px] border border-slate-200 bg-white flex items-center justify-between gap-2 text-[11px]"
-                            >
-                              <div className="min-w-0">
-                                <div className="font-semibold truncate">
-                                  {rq.plan_label}
-                                  {rq.lecture_label ? ` · ${rq.lecture_label}` : ""}
-                                </div>
-                                <div className="text-slate-500 truncate">{rq.reason}</div>
-                              </div>
-                              <span
-                                className={`px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 ${
-                                  rq.status === "APPROVED"
-                                    ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                                    : rq.status === "REJECTED"
-                                      ? "bg-rose-50 border-rose-200 text-rose-800"
-                                      : "bg-amber-50 border-amber-200 text-amber-900"
-                                }`}
-                              >
-                                {rq.status}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </SideDrawer>
-                )}
-
-                {schedule.is_teacher_owner && (
+                {(schedule.is_teacher_owner || canPreviewFaculty) && (
                   <div className="card-clean rounded-xl p-3 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
                       <BookOpenCheck className="w-4 h-4 text-[#3B4FBF] shrink-0" />
                       <div>
                         <div className="font-bold text-[#010440]">My Lecture Plan (DSP)</div>
                         <div className="text-[11px] text-slate-500">
-                          View Academy Head&apos;s Master Plan, weekly targets &amp; request extra sessions if needed.
+                          View all planned lectures on one page — topic/subtopic completion %, dates &amp; running progress.
                         </div>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => {
-                        setDspDrawerOpen(true);
+                        setTab("my_plan");
                         void loadTeacherDspPlans();
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
@@ -2864,7 +2339,7 @@ export default function TeacherPortalPage() {
                                 </select>
                               </td>
                               <td
-                                className={`px-2.5 py-2 min-w-[210px] ${
+                                className={`px-2.5 py-2 min-w-[295px] ${
                                   canEditEod && isBlankFill ? "bg-amber-50/50" : "bg-white"
                                 }`}
                               >
@@ -3753,6 +3228,17 @@ export default function TeacherPortalPage() {
           </div>
         )}
 
+        {/* TAB: DEDICATED FULL-PAGE MY LECTURE PLAN */}
+        {tab === "my_plan" && (
+          <TeacherMyPlanView
+            plans={dspPlans}
+            requests={dspRequests}
+            savingRequest={dspSaving}
+            onBack={() => setTab("schedule")}
+            onSubmitRevisionRequest={handleSubmitDspRevisionRequest}
+          />
+        )}
+
         {/* TAB 5: OFFICIAL NOTICES, REPLIES & OBJECTIONS */}
         {tab === "notices" && (
           <TeacherNoticeInbox
@@ -3782,190 +3268,152 @@ export default function TeacherPortalPage() {
         {eodTask && (
           <form onSubmit={submitEod} className="space-y-3.5">
             {eodTask.dsp_progress && (eodTask.dsp_progress.selectable_lectures?.length || 0) > 0 && (
-              <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="font-bold text-[#010440]">
-                    DSP Check-In · Target L{eodTask.dsp_progress.target_lecture_no}
-                  </span>
-                  <span className="font-mono text-[10px] text-[#3B4FBF]">
-                    {eodTask.dsp_progress.completed_lectures_count ?? 0}/{eodTask.dsp_progress.total_lectures} done
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                    Select planned lecture(s) &amp; tick topics / subtopics covered today
-                  </div>
-                  <DspLectureTopicPicker
-                    lectures={eodTask.dsp_progress.selectable_lectures || []}
-                    selectedLectureIds={eodSelectedLectureIds}
-                    coveredTopicKeys={eodCoveredTopicKeys}
-                    disabled={!canEditEod}
-                    maxHeightClass="max-h-56"
-                    onToggleLecture={(lec, checked) => {
-                      const selectable = eodTask.dsp_progress?.selectable_lectures || [];
-                      const nextIds = checked
-                        ? Array.from(new Set([...eodSelectedLectureIds, lec.id]))
-                        : eodSelectedLectureIds.filter((x) => x !== lec.id);
-                      const lecKeys = getLectureScopedLeafKeys(lec);
-                      const nextCovered = checked
-                        ? Array.from(new Set([...eodCoveredTopicKeys, ...lecKeys]))
-                        : eodCoveredTopicKeys.filter((k) => !k.startsWith(`L${lec.id}::`));
-                      setEodSelectedLectureIds(nextIds);
-                      setEodCoveredTopicKeys(nextCovered);
-                      const summary = summarizeSelectedLectureTopics(selectable, nextIds, nextCovered);
-                      if (checked && !topicName.trim()) {
-                        setTopicName(lec.topic_name);
-                        setLectureNo(`L${lec.lecture_no}`);
-                      } else if (summary.totalLeaves > 0 && summary.coveredLabels.length > 0) {
-                        setTopicName(summary.coveredLabels.join(", ").slice(0, 255));
-                      }
-                      if (summary.totalLeaves > 0) {
-                        setEodPctDelta(String(summary.pct));
-                        setEodSessionOutcome(summary.suggestedOutcome);
-                        setEodRemainingSubtopic(summary.remainingLabels.join(", ").slice(0, 255));
-                      }
-                    }}
-                    onToggleTopicKeys={(keys, checked) => {
-                      const selectable = eodTask.dsp_progress?.selectable_lectures || [];
-                      const keySet = new Set(keys);
-                      const nextCovered = checked
-                        ? Array.from(new Set([...eodCoveredTopicKeys, ...keys]))
-                        : eodCoveredTopicKeys.filter((k) => !keySet.has(k));
-                      setEodCoveredTopicKeys(nextCovered);
-                      const summary = summarizeSelectedLectureTopics(selectable, eodSelectedLectureIds, nextCovered);
-                      if (summary.totalLeaves > 0) {
-                        setEodPctDelta(String(summary.pct));
-                        setEodSessionOutcome(summary.suggestedOutcome);
-                        setEodRemainingSubtopic(summary.remainingLabels.join(", ").slice(0, 255));
-                        if (summary.coveredLabels.length > 0) {
-                          setTopicName(summary.coveredLabels.join(", ").slice(0, 255));
-                        }
-                      }
-                    }}
-                  />
-                </div>
-                {(() => {
-                  const chosen = (eodTask.dsp_progress?.selectable_lectures || []).filter((l) =>
-                    eodSelectedLectureIds.includes(l.id)
+              <DspLectureTopicPicker
+                lectures={eodTask.dsp_progress.selectable_lectures || []}
+                selectedLectureIds={eodSelectedLectureIds}
+                targetLectureNo={eodTask.dsp_progress.target_lecture_no}
+                coveredTopicKeys={eodCoveredTopicKeys}
+                sessionOutcome={eodSessionOutcome}
+                progressPctDelta={eodPctDelta}
+                actualMinutes={eodActualMinutes}
+                remainingSubtopic={eodRemainingSubtopic}
+                delayReasonCode={eodDelayReasonCode}
+                delayReasons={eodTask.dsp_progress.delay_reasons}
+                disabled={!canEditEod}
+                onSelectPrimaryLecture={(lecId) => {
+                  const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                  const next = applyPrimaryLectureSelection(
+                    selectable,
+                    {
+                      dsp_lecture_ids: eodSelectedLectureIds,
+                      covered_topic_paths: eodCoveredTopicKeys,
+                      session_outcome: eodSessionOutcome,
+                      progress_pct_delta: eodPctDelta,
+                      remaining_subtopic: eodRemainingSubtopic,
+                      topic_name: topicName,
+                      lecture_no: lectureNo,
+                    },
+                    lecId
                   );
-                  const totalAllotted = chosen.reduce((a, l) => a + (l.planned_minutes || 80), 0);
-                  const totalDays = chosen.reduce((a, l) => a + (l.planned_days || l.planned_sessions || 1), 0);
-                  const totalClasses = chosen.reduce((a, l) => a + (l.planned_sessions || 1), 0);
-                  const alreadyTaken = chosen.reduce((a, l) => a + (l.actual_minutes_spent || 0), 0);
-                  const alreadyClasses = chosen.reduce((a, l) => a + (l.actual_sessions_count || 0), 0);
-                  const enteredMins = Math.max(0, Number(eodActualMinutes) || 0);
-                  const projectedTotal = alreadyTaken + enteredMins;
-                  const diff = totalAllotted > 0 ? projectedTotal - totalAllotted : 0;
-                  const willFlagTime =
-                    chosen.length > 0 && eodSessionOutcome !== "NOT_TAKEN" && diff > 0;
-                  const isEarlyPreview =
-                    chosen.length > 0 &&
-                    eodSessionOutcome === "COMPLETED" &&
-                    diff < 0 &&
-                    alreadyClasses + 1 <= totalClasses;
-                  return (
-                    <>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white">
-                          <div className="text-[9px] font-bold uppercase text-[#4B71BF]">
-                            Plan Allotted
-                          </div>
-                          <div className="font-mono font-bold text-[#010440] text-xs">
-                            {totalAllotted > 0
-                              ? `${totalDays}d · ${totalClasses}c · ${totalAllotted}m`
-                              : "Select lecture"}
-                          </div>
-                        </div>
-                        <label className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white block">
-                          <span className="text-[9px] font-bold uppercase text-[#4B71BF] block">
-                            Time Taken Today (min)
-                          </span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={600}
-                            step={5}
-                            value={eodActualMinutes}
-                            onChange={(e) => setEodActualMinutes(e.target.value)}
-                            className="w-full font-mono font-bold text-[#010440] text-xs bg-transparent outline-none"
-                          />
-                        </label>
-                      </div>
-                      {chosen.length > 0 && (
-                        <div
-                          className={`px-2 py-1 rounded-[4px] border text-[10px] font-bold flex flex-wrap items-center justify-between gap-1 ${
-                            willFlagTime
-                              ? "bg-amber-50 border-amber-300 text-amber-950"
-                              : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                          }`}
-                        >
-                          <span>
-                            {willFlagTime
-                              ? `Report Note: EXTRA TIME (+${diff}m) · No block`
-                              : isEarlyPreview
-                                ? `Report Note: EARLY (${projectedTotal}/${totalAllotted}m)`
-                                : `Report Note: ON TIME (${projectedTotal}/${totalAllotted}m)`}
-                          </span>
-                          <span className="font-mono font-normal">
-                            Prev: {alreadyClasses}c · {alreadyTaken}m
-                          </span>
-                        </div>
-                      )}
-                    </>
+                  setEodSelectedLectureIds(next.dsp_lecture_ids);
+                  setEodCoveredTopicKeys(next.covered_topic_paths);
+                  setTopicName(next.topic_name);
+                  setLectureNo(next.lecture_no);
+                  setEodSessionOutcome(next.session_outcome);
+                  setEodPctDelta(next.progress_pct_delta);
+                  setEodRemainingSubtopic(next.remaining_subtopic);
+                }}
+                onToggleExtraLecture={(lecId, checked) => {
+                  const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                  const lec = selectable.find((l) => l.id === lecId);
+                  const nextIds = checked
+                    ? Array.from(new Set([...eodSelectedLectureIds, lecId]))
+                    : eodSelectedLectureIds.filter((x) => x !== lecId);
+                  const lecKeys = lec ? getUncoveredScopedKeys(lec) : [];
+                  const nextCovered = checked
+                    ? Array.from(new Set([...eodCoveredTopicKeys, ...lecKeys]))
+                    : eodCoveredTopicKeys.filter((k) => !k.startsWith(`L${lecId}::`));
+                  const next = applyTopicKeysToggle(
+                    selectable,
+                    {
+                      dsp_lecture_ids: eodSelectedLectureIds,
+                      covered_topic_paths: eodCoveredTopicKeys,
+                      session_outcome: eodSessionOutcome,
+                      progress_pct_delta: eodPctDelta,
+                      remaining_subtopic: eodRemainingSubtopic,
+                      topic_name: topicName,
+                      lecture_no: lectureNo,
+                    },
+                    nextIds,
+                    nextCovered
                   );
-                })()}
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={eodSessionOutcome}
-                    onChange={(e) => {
-                      const v = e.target.value as "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
-                      setEodSessionOutcome(v);
-                      setEodPctDelta(v === "COMPLETED" ? "100" : v === "PARTIAL" ? "50" : v === "CONTINUED" ? "25" : "0");
-                      if (v === "NOT_TAKEN") setEodActualMinutes("0");
-                    }}
-                    className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-semibold"
-                  >
-                    <option value="COMPLETED">Completed (Auto: Early / On Time)</option>
-                    <option value="PARTIAL">In Progress (Remaining left)</option>
-                    <option value="CONTINUED">Ongoing / Taking Extra Time</option>
-                    <option value="NOT_TAKEN">Not Taken Today</option>
-                  </select>
-                  <select
-                    value={eodPctDelta}
-                    onChange={(e) => setEodPctDelta(e.target.value)}
-                    className="px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px] font-mono"
-                  >
-                    <option value="100">100% covered</option>
-                    <option value="75">75% covered</option>
-                    <option value="50">50% covered</option>
-                    <option value="25">25% covered</option>
-                    <option value="0">0% covered</option>
-                  </select>
-                </div>
-                {eodSessionOutcome !== "COMPLETED" && (
-                  <div className="space-y-1.5">
-                    <select
-                      value={eodDelayReasonCode}
-                      onChange={(e) => setEodDelayReasonCode(e.target.value)}
-                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
-                    >
-                      <option value="">Select delay reason...</option>
-                      {Object.entries(eodTask.dsp_progress.delay_reasons || {}).map(([k, label]) => (
-                        <option key={k} value={k}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      value={eodRemainingSubtopic}
-                      onChange={(e) => setEodRemainingSubtopic(e.target.value)}
-                      placeholder="Remaining subtopic to cover next class"
-                      className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
-                    />
-                  </div>
-                )}
-              </div>
+                  setEodSelectedLectureIds(next.dsp_lecture_ids);
+                  setEodCoveredTopicKeys(next.covered_topic_paths);
+                  setTopicName(next.topic_name);
+                  setLectureNo(next.lecture_no);
+                  setEodSessionOutcome(next.session_outcome);
+                  setEodPctDelta(next.progress_pct_delta);
+                  setEodRemainingSubtopic(next.remaining_subtopic);
+                }}
+                onToggleTopicKeys={(keys, checked) => {
+                  const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                  const keySet = new Set(keys);
+                  const nextCovered = checked
+                    ? Array.from(new Set([...eodCoveredTopicKeys, ...keys]))
+                    : eodCoveredTopicKeys.filter((k) => !keySet.has(k));
+                  const next = applyTopicKeysToggle(
+                    selectable,
+                    {
+                      dsp_lecture_ids: eodSelectedLectureIds,
+                      covered_topic_paths: eodCoveredTopicKeys,
+                      session_outcome: eodSessionOutcome,
+                      progress_pct_delta: eodPctDelta,
+                      remaining_subtopic: eodRemainingSubtopic,
+                      topic_name: topicName,
+                      lecture_no: lectureNo,
+                    },
+                    eodSelectedLectureIds,
+                    nextCovered
+                  );
+                  setEodCoveredTopicKeys(next.covered_topic_paths);
+                  setTopicName(next.topic_name);
+                  setLectureNo(next.lecture_no);
+                  setEodSessionOutcome(next.session_outcome);
+                  setEodPctDelta(next.progress_pct_delta);
+                  setEodRemainingSubtopic(next.remaining_subtopic);
+                }}
+                onMarkCompleted={() => {
+                  const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                  const next = applyQuickOutcome(
+                    selectable,
+                    {
+                      dsp_lecture_ids: eodSelectedLectureIds,
+                      covered_topic_paths: eodCoveredTopicKeys,
+                      session_outcome: eodSessionOutcome,
+                      progress_pct_delta: eodPctDelta,
+                      remaining_subtopic: eodRemainingSubtopic,
+                      topic_name: topicName,
+                      lecture_no: lectureNo,
+                    },
+                    "COMPLETED"
+                  );
+                  setEodCoveredTopicKeys(next.covered_topic_paths);
+                  setTopicName(next.topic_name);
+                  setEodSessionOutcome(next.session_outcome);
+                  setEodPctDelta(next.progress_pct_delta);
+                  setEodRemainingSubtopic(next.remaining_subtopic);
+                }}
+                onSetRunningPct={(totalPct) => {
+                  const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                  const next = applyQuickOutcome(
+                    selectable,
+                    {
+                      dsp_lecture_ids: eodSelectedLectureIds,
+                      covered_topic_paths: eodCoveredTopicKeys,
+                      session_outcome: eodSessionOutcome,
+                      progress_pct_delta: eodPctDelta,
+                      remaining_subtopic: eodRemainingSubtopic,
+                      topic_name: topicName,
+                      lecture_no: lectureNo,
+                    },
+                    "RUNNING",
+                    totalPct
+                  );
+                  setEodSessionOutcome(next.session_outcome);
+                  setEodPctDelta(next.progress_pct_delta);
+                }}
+                onChangeMeta={(field, value) => {
+                  if (field === "actual_minutes") setEodActualMinutes(value);
+                  else if (field === "remaining_subtopic") setEodRemainingSubtopic(value);
+                  else if (field === "delay_reason_code") setEodDelayReasonCode(value);
+                  else if (field === "session_outcome") {
+                    const v = value as "COMPLETED" | "PARTIAL" | "CONTINUED" | "NOT_TAKEN";
+                    setEodSessionOutcome(v);
+                    setEodPctDelta(v === "COMPLETED" ? "100" : v === "PARTIAL" ? "50" : v === "CONTINUED" ? "25" : "0");
+                    if (v === "NOT_TAKEN") setEodActualMinutes("0");
+                  }
+                }}
+              />
             )}
             <div>
               <label className="block text-xs font-semibold text-[#010440] mb-1">
