@@ -246,11 +246,16 @@ final class DspClosedLoopTrackingTest extends TestCase
         $this->assertSame(2, $lec2->fresh()->planned_sessions);
 
         // Reports tracking endpoint + CSV exports return complete weekly pace & topic drift
-        $this->getJson("/api/v1/reports/overview?scope=ALL&date_from={$today}&date_to={$today}")
+        $overviewRes = $this->getJson("/api/v1/reports/overview?scope=ALL&date_from={$today}&date_to={$today}")
             ->assertOk()
             ->assertJsonPath('data.tables.dsp_tracking.summary.total_completed_lectures', 1)
-            ->assertJsonPath('data.tables.dsp_tracking.summary.mismatch_count', 0)
-            ->assertJsonPath('data.tables.dsp_tracking.weekly_pace.0.actual_minutes', 170);
+            ->assertJsonPath('data.tables.dsp_tracking.summary.mismatch_count', 0);
+
+        $currentWeekStart = now('Asia/Kolkata')->startOfWeek(\Carbon\Carbon::MONDAY)->toDateString();
+        $currentWeekRow = collect($overviewRes->json('data.tables.dsp_tracking.weekly_pace'))
+            ->firstWhere('week_start', $currentWeekStart);
+        $this->assertNotNull($currentWeekRow);
+        $this->assertSame(170, $currentWeekRow['actual_minutes']);
 
         $this->get("/api/v1/reports/export-csv?report_type=dsp_weekly_pace&date_from={$today}&date_to={$today}")
             ->assertOk();

@@ -146,23 +146,6 @@ final class GovernanceController extends Controller
         ]);
     }
 
-    public function dspAdherence(Request $request): JsonResponse
-    {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Forbidden: Wing Admin access is restricted to your assigned wing.',
-            ], 403);
-        }
-
-        return response()->json([
-            'success' => true,
-            'data' => $this->dspService->buildAdherenceOverview($wingCampusId ?? $requestedCampusId)->values()->all(),
-        ]);
-    }
-
     public function storeDsp(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -392,26 +375,6 @@ final class GovernanceController extends Controller
                 batchDisplay: $data['batch_display'] ?? null,
                 subject: $data['subject'] ?? null,
                 startDate: $data['start_date'] ?? null,
-            ),
-        ]);
-    }
-
-    public function dspTracking(Request $request): JsonResponse
-    {
-        $wingCampusId = $request->user()->wingRestrictedCampusId();
-        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
-        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
-            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
-        }
-
-        return response()->json([
-            'success' => true,
-            'data' => app(\App\Services\DspTrackingEngineService::class)->buildTrackingReport(
-                campusId: $wingCampusId ?? $requestedCampusId,
-                dateFrom: $request->query('date_from') ? (string) $request->query('date_from') : null,
-                dateTo: $request->query('date_to') ? (string) $request->query('date_to') : null,
-                batchDisplay: $request->query('batch_display') ? (string) $request->query('batch_display') : null,
-                facultyId: $request->filled('faculty_id') ? (int) $request->query('faculty_id') : null,
             ),
         ]);
     }
@@ -1129,6 +1092,10 @@ final class GovernanceController extends Controller
             ], 403);
         }
 
+        if ($lockErr = $this->penaltyMonthLockError((int) $faculty->id, substr((string) $data['entry_date'], 0, 7))) {
+            return $lockErr;
+        }
+
         $rule = ! empty($data['penalty_rule_id'])
             ? PenaltyRule::query()->findOrFail((int) $data['penalty_rule_id'])
             : null;
@@ -1165,11 +1132,22 @@ final class GovernanceController extends Controller
                 'message' => 'Forbidden: only Academic Head or Super Admin can approve fault points.',
             ], 403);
         }
+        $entry->loadMissing('faculty.campusAssignments');
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ($entry->faculty === null || ! $entry->faculty->isVisibleInCampus($wingCampusId))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: fault entry belongs to another wing.',
+            ], 403);
+        }
         if ($entry->status !== 'PENDING_APPROVAL') {
             return response()->json([
                 'success' => false,
                 'message' => 'Only pending fault points can be approved.',
             ], 422);
+        }
+        if ($lockErr = $this->penaltyMonthLockError((int) $entry->faculty_id, (string) $entry->billing_month)) {
+            return $lockErr;
         }
 
         if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $entry->teacher_notice_id !== null) {
@@ -1281,11 +1259,22 @@ final class GovernanceController extends Controller
                 'message' => 'Forbidden: only Academic Head or Super Admin can reject pending fault points.',
             ], 403);
         }
+        $entry->loadMissing('faculty.campusAssignments');
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && ($entry->faculty === null || ! $entry->faculty->isVisibleInCampus($wingCampusId))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: fault entry belongs to another wing.',
+            ], 403);
+        }
         if ($entry->status !== 'PENDING_APPROVAL') {
             return response()->json([
                 'success' => false,
                 'message' => 'Only pending fault points can be rejected.',
             ], 422);
+        }
+        if ($lockErr = $this->penaltyMonthLockError((int) $entry->faculty_id, (string) $entry->billing_month)) {
+            return $lockErr;
         }
 
         $data = $request->validate([
@@ -1336,15 +1325,8 @@ final class GovernanceController extends Controller
             ], 422);
         }
 
-        $lockReason = $this->penaltyService->waiveLockReasonForMonth(
-            (int) $entry->faculty_id,
-            (string) $entry->billing_month,
-        );
-        if ($lockReason !== null) {
-            return response()->json([
-                'success' => false,
-                'message' => $lockReason,
-            ], 422);
+        if ($lockErr = $this->penaltyMonthLockError((int) $entry->faculty_id, (string) $entry->billing_month)) {
+            return $lockErr;
         }
 
         $waived = $this->penaltyService->waiveEntry($entry, $data['reason'], $user);
@@ -1354,6 +1336,19 @@ final class GovernanceController extends Controller
             'message' => 'Fault entry waived safely (audit trail retained).',
             'data' => $waived,
         ]);
+    }
+
+    private function penaltyMonthLockError(int $facultyId, string $billingMonth): ?JsonResponse
+    {
+        $lockReason = $this->penaltyService->waiveLockReasonForMonth($facultyId, $billingMonth);
+        if ($lockReason !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => $lockReason,
+            ], 422);
+        }
+
+        return null;
     }
 
     public function generateMonthlyPenalties(Request $request): JsonResponse

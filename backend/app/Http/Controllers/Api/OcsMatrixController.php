@@ -999,19 +999,12 @@ final class OcsMatrixController extends Controller
         $oldExecCampus = (string) ($oldSlot->executionCampus?->code ?? $oldSlot->campus?->code ?? '—');
 
         $linkedTask = $ocsSlot->dprTask;
-        if (
-            $linkedTask !== null
-            && (
-                $linkedTask->monitoringLog()->exists()
-                || $linkedTask->eodTeachingLog()->exists()
-                || $linkedTask->objections()->exists()
-            )
-        ) {
+        if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
             $nextFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
             if ($nextFacultyId !== $ocsSlot->faculty_id || $data['schedule_date'] !== $ocsSlot->schedule_date->toDateString()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Cannot reassign or clear faculty / change date on a slot with existing floor monitoring, EOD, or resolution history.',
+                    'message' => 'Cannot reassign or clear faculty / change date on a slot with existing floor monitoring, EOD, syllabus tracking, or resolution history.',
                 ], 422);
             }
         }
@@ -1132,17 +1125,10 @@ final class OcsMatrixController extends Controller
 
         $ocsSlot->loadMissing(['faculty.user.pushSubscriptions', 'campus', 'building', 'room', 'dprTask']);
         $linkedTask = $ocsSlot->dprTask;
-        if (
-            $linkedTask !== null
-            && (
-                $linkedTask->monitoringLog()->exists()
-                || $linkedTask->eodTeachingLog()->exists()
-                || $linkedTask->objections()->exists()
-            )
-        ) {
+        if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Cannot delete this slot because historical Floor Monitoring, EOD Teaching, or Resolution records are linked to it. Historical records must stay saved.',
+                'message' => 'Cannot delete this slot because historical Floor Monitoring, EOD Teaching, Syllabus Tracking, or Resolution records are linked to it. Historical records must stay saved.',
             ], 422);
         }
 
@@ -1281,7 +1267,7 @@ final class OcsMatrixController extends Controller
         $campusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
         $buildingCode = $data['building_code'] ?? null;
 
-        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode)) {
+        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode, $data['target_date'])) {
             return $denied;
         }
 
@@ -1291,7 +1277,7 @@ final class OcsMatrixController extends Controller
             targetDate: $data['target_date'],
             actorUserId: (int) $request->user()->id,
             divisionId: $divisionId,
-            campusId: $wingCampusId ?? $campusId,
+            campusId: $campusId ?? $wingCampusId,
             buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             forceReplaceLogged: (bool) ($data['force_replace_logged'] ?? false),
@@ -1310,7 +1296,7 @@ final class OcsMatrixController extends Controller
         $campusId = isset($data['campus_id']) ? (int) $data['campus_id'] : null;
         $buildingCode = $data['building_code'] ?? null;
 
-        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode)) {
+        if ($denied = $this->enforceWingScope($request->user(), $campusId, $divisionId, $buildingCode, $data['target_date'])) {
             return $denied;
         }
 
@@ -1324,7 +1310,7 @@ final class OcsMatrixController extends Controller
             rawText: $data['raw_text'],
             actorUserId: (int) $request->user()->id,
             divisionId: $divisionId,
-            campusId: $wingCampusId ?? $campusId,
+            campusId: $campusId ?? $wingCampusId,
             buildingCode: $buildingCode,
             mode: $data['mode'] ?? 'REPLACE_SCOPE',
             dryRun: (bool) ($data['dry_run'] ?? false),

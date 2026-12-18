@@ -1187,7 +1187,7 @@ final class TeacherPortalController extends Controller
         $matchingTasks = $taskIds === []
             ? collect()
             : FacultyDprTask::query()
-                ->with('eodTeachingLog')
+                ->with(['eodTeachingLog', 'monitoringLog'])
                 ->whereIn('id', $taskIds)
                 ->get()
                 ->keyBy('id');
@@ -1195,7 +1195,12 @@ final class TeacherPortalController extends Controller
         foreach ($entries as $entry) {
             $taskId = (int) $entry['dpr_task_id'];
             $task = $matchingTasks->get($taskId);
-            if ($task === null || $task->faculty_id !== $faculty->id) {
+            $subFacId = $task?->monitoringLog?->substitute_faculty_id ?? $task?->substitute_faculty_id;
+            $isAssignedFaculty = $task !== null && (
+                $task->faculty_id === $faculty->id
+                || ($subFacId !== null && (int) $subFacId === (int) $faculty->id)
+            );
+            if (! $isAssignedFaculty) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: one or more DPR tasks do not belong to your faculty profile.',

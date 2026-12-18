@@ -270,9 +270,19 @@ final class FacultyDprController extends Controller
         $startTime = $data['start_time'].':00';
         $endTime = $data['end_time'].':00';
 
+        $holidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($data['schedule_date'], (int) $data['campus_id']);
+        if ($holidayCheck !== null && $holidayCheck->blocksSchedule()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$data['schedule_date']} is marked as {$holidayCheck->day_type} ({$holidayCheck->title}). Schedule changes are locked while existing schedules remain safely preserved.",
+            ], 422);
+        }
+
+        $subFacId = isset($data['substitute_faculty_id']) ? (int) $data['substitute_faculty_id'] : null;
         if (! in_array($taskType, ['LUNCH_BREAK', 'ROOM_BREAK'], true)) {
             $activeLeave = $this->leaveService->activeFacultyLeave($faculty->id, $data['schedule_date'], $startTime, $endTime);
-            if ($activeLeave !== null) {
+            if ($activeLeave !== null && ($subFacId === null || $subFacId === $faculty->id)) {
                 return response()->json([
                     'success' => false,
                     'code' => 'FACULTY_ON_LEAVE',
@@ -283,6 +293,16 @@ final class FacultyDprController extends Controller
                         'leave_date' => $activeLeave->leave_date->toDateString(),
                     ],
                 ], 422);
+            }
+            if ($subFacId !== null) {
+                $subLeave = $this->leaveService->activeFacultyLeave($subFacId, $data['schedule_date'], $startTime, $endTime);
+                if ($subLeave !== null) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SUBSTITUTE_ON_LEAVE',
+                        'message' => "Selected substitute teacher is on approved leave ({$subLeave->leave_type} · {$subLeave->scopeLabel()}) on {$data['schedule_date']}.",
+                    ], 422);
+                }
             }
         }
 
@@ -301,6 +321,14 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
+        $batchDisplay = $data['batch_display'] ?? null;
+        if (($batchDisplay === null || trim((string) $batchDisplay) === '') && ! empty($data['batch_id'])) {
+            $batchRow = Batch::query()->find((int) $data['batch_id']);
+            if ($batchRow !== null) {
+                $batchDisplay = $batchRow->name;
+            }
+        }
+
         $clash = $this->clashService->detectForCandidate(
             scheduleDate: $data['schedule_date'],
             facultyId: $faculty->id,
@@ -310,7 +338,8 @@ final class FacultyDprController extends Controller
             startTime: $startTime,
             endTime: $endTime,
             taskType: $taskType,
-            batchDisplay: $data['batch_display'] ?? null,
+            batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+            batchDisplay: $batchDisplay,
         );
 
         if ($wingCampusId !== null && ! empty($clash['faculty_clashes']) && is_array($clash['faculty_clashes'])) {
@@ -346,13 +375,6 @@ final class FacultyDprController extends Controller
         }
 
         $duration = $this->clashService->toMinutes($endTime) - $this->clashService->toMinutes($startTime);
-        $batchDisplay = $data['batch_display'] ?? null;
-        if (($batchDisplay === null || trim((string) $batchDisplay) === '') && ! empty($data['batch_id'])) {
-            $batchRow = Batch::query()->find((int) $data['batch_id']);
-            if ($batchRow !== null) {
-                $batchDisplay = $batchRow->name;
-            }
-        }
 
         $task = FacultyDprTask::query()->create([
             'schedule_date' => $data['schedule_date'],
@@ -415,14 +437,10 @@ final class FacultyDprController extends Controller
             ], 422);
         }
 
-        if (
-            $task->monitoringLog()->exists()
-            || $task->eodTeachingLog()->exists()
-            || $task->objections()->exists()
-        ) {
+        if ($task->hasHistoricalRecords()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Cannot delete this DPR task because historical Floor Monitoring, EOD Teaching, or Resolution records are linked to it.',
+                'message' => 'Cannot delete this DPR task because historical Floor Monitoring, EOD Teaching, Syllabus Tracking, or Resolution records are linked to it.',
             ], 422);
         }
 

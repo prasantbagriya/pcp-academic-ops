@@ -140,6 +140,14 @@ final class ScheduleTextSetService
             $this->assertNoLoggedTasks($existingTargetSlots, 'Replace target date draft');
         }
 
+        $this->assertTargetDateNotLocked(
+            $targetDate,
+            $divisionId,
+            $campusId,
+            $buildingCode,
+            $sourceSlots->pluck('campus_id')->map(fn ($id): int => (int) $id)->all(),
+        );
+
         $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);
         $weekday = $targetCarbon ? $targetCarbon->dayOfWeekIso : 1;
 
@@ -160,7 +168,7 @@ final class ScheduleTextSetService
 
             if ($mode === 'REPLACE_SCOPE') {
                 foreach ($existingTargetSlots as $oldSlot) {
-                    $oldSlot->delete();
+                    $this->syncService->deleteSlotAndResync($oldSlot);
                     $removed++;
                 }
             } else {
@@ -381,6 +389,14 @@ final class ScheduleTextSetService
             ]);
         }
 
+        $this->assertTargetDateNotLocked(
+            $targetDate,
+            $divisionId,
+            $campusId,
+            $buildingCode,
+            array_map(static fn (array $r): int => (int) ($r['campus_id'] ?? 0), $rows),
+        );
+
         $targetCarbon = Carbon::createFromFormat('Y-m-d', $targetDate);
         $weekday = $targetCarbon ? $targetCarbon->dayOfWeekIso : 1;
 
@@ -465,7 +481,7 @@ final class ScheduleTextSetService
 
             if ($mode === 'REPLACE_SCOPE') {
                 foreach ($unmatchedExisting as $staleSlot) {
-                    $staleSlot->delete();
+                    $this->syncService->deleteSlotAndResync($staleSlot);
                     $removed++;
                 }
             }
@@ -589,16 +605,67 @@ final class ScheduleTextSetService
             ->whereHas('dprTask', function (Builder $q): void {
                 $q->whereHas('monitoringLog')
                     ->orWhereHas('eodTeachingLog')
-                    ->orWhereHas('objections');
+                    ->orWhereHas('objections')
+                    ->orWhereHas('dspSessions');
             })
             ->count();
 
         if ($protectedCount > 0) {
             throw ValidationException::withMessages([
                 'mode' => [
-                    "{$operationLabel} aborted because {$protectedCount} slot(s) already contain Floor Monitoring, Evening EOD, or Resolution logs. Edit individual #ID lines using MERGE_LINES mode or confirm force override.",
+                    "{$operationLabel} aborted because {$protectedCount} slot(s) already contain Floor Monitoring, Evening EOD, Syllabus Tracking, or Resolution logs. Edit individual #ID lines using MERGE_LINES mode or confirm force override.",
                 ],
             ]);
+        }
+    }
+
+    /**
+     * @param  list<int>  $candidateCampusIds
+     */
+    private function assertTargetDateNotLocked(
+        string $targetDate,
+        ?int $divisionId,
+        ?int $campusId,
+        ?string $buildingCode,
+        array $candidateCampusIds = [],
+    ): void {
+        $calendarService = app(AcademicCalendarService::class);
+        $ids = [];
+        if ($campusId !== null && $campusId > 0) {
+            $ids[] = $campusId;
+        } elseif ($divisionId !== null && $divisionId > 0) {
+            $divCampusId = OcsDivision::query()->whereKey($divisionId)->value('campus_id');
+            if ($divCampusId !== null) {
+                $ids[] = (int) $divCampusId;
+            }
+        } elseif ($buildingCode !== null && trim($buildingCode) !== '' && strtoupper(trim($buildingCode)) !== 'ALL') {
+            $bldCampusId = Building::query()
+                ->whereRaw('UPPER(code) = ?', [strtoupper(trim($buildingCode))])
+                ->value('campus_id');
+            if ($bldCampusId !== null) {
+                $ids[] = (int) $bldCampusId;
+            }
+        }
+        foreach ($candidateCampusIds as $cid) {
+            if ($cid > 0) {
+                $ids[] = $cid;
+            }
+        }
+
+        $uniqueIds = array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
+        if ($uniqueIds === []) {
+            $uniqueIds = [null];
+        }
+
+        foreach ($uniqueIds as $cid) {
+            $holiday = $calendarService->activeDayOnDate($targetDate, $cid);
+            if ($holiday !== null && $holiday->blocksSchedule()) {
+                throw ValidationException::withMessages([
+                    'target_date' => [
+                        "{$targetDate} is marked as {$holiday->day_type} ({$holiday->title}). Bulk clone/text-set changes on locked holidays are blocked.",
+                    ],
+                ]);
+            }
         }
     }
 

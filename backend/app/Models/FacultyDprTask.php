@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Schema;
 
 final class FacultyDprTask extends Model
 {
@@ -125,6 +126,22 @@ final class FacultyDprTask extends Model
     public function objections(): HasMany
     {
         return $this->hasMany(PunctualityObjection::class, 'dpr_task_id')->orderByDesc('id');
+    }
+
+    public function dspSessions(): HasMany
+    {
+        return $this->hasMany(DspLectureSession::class, 'dpr_task_id');
+    }
+
+    /**
+     * Returns true when the task is referenced by monitoring, EOD, resolution, or syllabus session logs.
+     */
+    public function hasHistoricalRecords(): bool
+    {
+        return $this->monitoringLog()->exists()
+            || $this->eodTeachingLog()->exists()
+            || $this->objections()->exists()
+            || (Schema::hasTable('dsp_lecture_sessions') && $this->dspSessions()->exists());
     }
 
     protected function taskType(): Attribute

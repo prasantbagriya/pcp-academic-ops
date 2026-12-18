@@ -319,10 +319,16 @@ final class ReportController extends Controller
         $user = $request->user();
         $buildingId = $request->filled('building_id') ? (int) $request->query('building_id') : null;
         if ($user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->hasPermission('reports_all_faculty', 'audit_alerts')) {
-            if ($buildingId !== null && ! in_array($buildingId, $user->assignedBuildingIds(), true)) {
+            $date = $request->filled('date')
+                ? (string) $request->query('date')
+                : ($request->filled('week_start') ? (string) $request->query('week_start') : now('Asia/Kolkata')->toDateString());
+            $coveringIds = app(\App\Services\LeaveAndCoverageService::class)
+                ->coveringBuildingIdsForIncharge($user, $date);
+            $allowed = array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringIds)));
+            if ($buildingId !== null && ! in_array($buildingId, $allowed, true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Building Incharge can inspect only their assigned building(s).',
+                    'message' => 'Forbidden: Building Incharge can inspect only their assigned or covered building(s).',
                 ], 403);
             }
         }

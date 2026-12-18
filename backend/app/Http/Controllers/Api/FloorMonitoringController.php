@@ -93,7 +93,13 @@ final class FloorMonitoringController extends Controller
             ? $user->campus_id
             : ($isBuildingViewer ? $requestedCampusId : ($wingCampusId ?? $requestedCampusId));
 
-        $lockedBuildingId = $isFloorViewer ? $user->assigned_building_id : null;
+        $fiBuildingIds = $isFloorViewer ? $user->assignedBuildingIds() : [];
+        $lockedBuildingId = $isFloorViewer && count($fiBuildingIds) === 1 ? $fiBuildingIds[0] : null;
+        if ($isFloorViewer && count($fiBuildingIds) > 1) {
+            $allowedBuildingIds = $allowedBuildingIds !== null
+                ? array_values(array_unique(array_merge($allowedBuildingIds, $fiBuildingIds)))
+                : $fiBuildingIds;
+        }
         $lockedFloorLabel = ($isFloorViewer && $user->assigned_floor !== null && trim($user->assigned_floor) !== '')
             ? trim($user->assigned_floor)
             : null;
@@ -135,10 +141,13 @@ final class FloorMonitoringController extends Controller
         DateFilter::eq($baseQuery, 'schedule_date', $date);
 
         if ($coverageOverrides->isNotEmpty()) {
-            $baseQuery->where(function ($sq) use ($campusId, $effectiveBuildingId, $coverageOverrides): void {
-                $sq->where(function ($ownQ) use ($campusId, $effectiveBuildingId): void {
+            $baseQuery->where(function ($sq) use ($campusId, $allowedBuildingIds, $effectiveBuildingId, $coverageOverrides): void {
+                $sq->where(function ($ownQ) use ($campusId, $allowedBuildingIds, $effectiveBuildingId): void {
                     if ($campusId !== null) {
                         $ownQ->where('campus_id', $campusId);
+                    }
+                    if ($allowedBuildingIds !== null) {
+                        $ownQ->whereIn('building_id', $allowedBuildingIds !== [] ? $allowedBuildingIds : [-1]);
                     }
                     if ($effectiveBuildingId !== null && $effectiveBuildingId > 0) {
                         $ownQ->where('building_id', $effectiveBuildingId);
@@ -163,7 +172,7 @@ final class FloorMonitoringController extends Controller
         $isFutureHiddenForViewer = ($isFloorViewer || $isBuildingViewer) && $date > $todayIst;
         $allScopedTasks = $isFutureHiddenForViewer
             ? collect()
-            : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($effectiveFloorLabel, $campusId, $effectiveBuildingId, $coverageOverrides): bool {
+            : $baseQuery->get()->filter(function (FacultyDprTask $t) use ($effectiveFloorLabel, $campusId, $allowedBuildingIds, $effectiveBuildingId, $coverageOverrides): bool {
                 $resolvedFloor = trim((string) ($t->room?->floor_label
                     ?? RoomFloorResolver::resolve($t->building?->code, $t->room?->room_no)['floor_label']));
 
@@ -172,6 +181,7 @@ final class FloorMonitoringController extends Controller
                 }
 
                 $matchesOwn = ($campusId === null || (int) $t->campus_id === (int) $campusId)
+                    && ($allowedBuildingIds === null || in_array((int) $t->building_id, $allowedBuildingIds, true))
                     && ($effectiveBuildingId === null || $effectiveBuildingId <= 0 || (int) $t->building_id === (int) $effectiveBuildingId)
                     && ($effectiveFloorLabel === null || strcasecmp($resolvedFloor, $effectiveFloorLabel) === 0);
 
@@ -1640,10 +1650,11 @@ final class FloorMonitoringController extends Controller
                 'message' => 'Forbidden: Floor Incharge can monitor only their assigned campus.',
             ], 403);
         }
-        if ($user->isFloorIncharge() && $user->assigned_building_id !== null && $user->assigned_building_id !== $task->building_id) {
+        $fiBuildings = $user->isFloorIncharge() ? $user->assignedBuildingIds() : [];
+        if ($user->isFloorIncharge() && $fiBuildings !== [] && ! in_array((int) $task->building_id, $fiBuildings, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Floor Incharge can monitor only their assigned building.',
+                'message' => 'Forbidden: Floor Incharge can monitor only their assigned building(s).',
             ], 403);
         }
         if ($user->isFloorIncharge() && $user->assigned_floor !== null && trim($user->assigned_floor) !== '') {
