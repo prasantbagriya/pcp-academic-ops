@@ -38,8 +38,6 @@ import {
   applyPrimaryLectureSelection,
   applyQuickOutcome,
   applyTopicKeysToggle,
-  getUncoveredScopedKeys,
-  summarizeSelectedLectureTopics,
 } from "@/lib/dspTopics";
 import {
   apiRequest,
@@ -208,7 +206,9 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
       : !eod && hasSelectable && task.dsp_progress?.target_lecture_id
         ? [task.dsp_progress.target_lecture_id]
         : [];
-  const defaultOutcomeRaw = (savedSel?.session_outcome || "COMPLETED").toUpperCase();
+  const defaultOutcomeRaw = (
+    savedSel?.session_outcome || (hasSelectable && !savedSel && !eod ? "PARTIAL" : "COMPLETED")
+  ).toUpperCase();
   const defaultOutcome: DraftEodEntry["session_outcome"] =
     defaultOutcomeRaw === "PARTIAL" ||
     defaultOutcomeRaw === "CONTINUED" ||
@@ -218,20 +218,12 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
   const matchedLec =
     defaultLecId.length > 0 ? selectable.find((l) => l.id === defaultLecId[0]) : undefined;
   const defaultCoveredKeys =
-    savedSel && Array.isArray(savedSel.covered_topic_paths)
-      ? savedSel.covered_topic_paths
-      : !eod && matchedLec
-        ? getUncoveredScopedKeys(matchedLec)
-        : [];
-  const defaultTopicSummary =
-    !savedSel && !eod && matchedLec
-      ? summarizeSelectedLectureTopics(selectable, defaultLecId, defaultCoveredKeys)
-      : null;
+    savedSel && Array.isArray(savedSel.covered_topic_paths) ? savedSel.covered_topic_paths : [];
 
   return {
     dpr_task_id: task.id,
     eod_status: eod?.eod_status || "COMPLETED",
-    topic_name: eod?.topic_name || (!eod && matchedLec ? matchedLec.topic_name : ""),
+    topic_name: eod?.topic_name || "",
     lecture_no: eod?.lecture_no || (!eod && matchedLec ? `L${matchedLec.lecture_no}` : ""),
     test_name: eod?.test_name || "",
     students_count:
@@ -240,9 +232,7 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
         : "",
     remarks: eod?.remarks || "",
     dsp_lecture_ids: defaultLecId,
-    session_outcome: defaultTopicSummary && defaultTopicSummary.totalLeaves > 0
-      ? defaultTopicSummary.suggestedOutcome
-      : defaultOutcome,
+    session_outcome: defaultOutcome,
     actual_minutes:
       savedSel !== null && savedSel !== undefined
         ? String(savedSel.actual_minutes)
@@ -250,14 +240,9 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
     progress_pct_delta:
       savedSel !== null && savedSel !== undefined
         ? String(savedSel.progress_pct_delta)
-        : defaultTopicSummary && defaultTopicSummary.totalLeaves > 0
-          ? String(defaultTopicSummary.todayDeltaPct)
-          : String(matchedLec?.prev_completion_pct ? Math.max(10, 100 - matchedLec.prev_completion_pct) : 100),
+        : "0",
     remaining_subtopic:
-      savedSel?.remaining_subtopic ??
-      (defaultTopicSummary && defaultTopicSummary.totalLeaves > 0
-        ? defaultTopicSummary.remainingLabels.join(", ").slice(0, 255)
-        : matchedLec?.remaining_subtopic || ""),
+      savedSel?.remaining_subtopic ?? (matchedLec?.remaining_subtopic || ""),
     covered_topic_paths: defaultCoveredKeys,
     delay_reason_code: savedSel?.delay_reason_code || "",
   };
@@ -706,13 +691,11 @@ export default function TeacherPortalPage() {
         }
         onToggleExtraLecture={(lecId, checked) =>
           updateDraftDsp(t, (base) => {
-            const lec = selectable.find((l) => l.id === lecId);
             const nextIds = checked
               ? Array.from(new Set([...base.dsp_lecture_ids, lecId]))
               : base.dsp_lecture_ids.filter((id) => id !== lecId);
-            const lecKeys = lec ? getUncoveredScopedKeys(lec) : [];
             const nextCovered = checked
-              ? Array.from(new Set([...base.covered_topic_paths, ...lecKeys]))
+              ? base.covered_topic_paths
               : base.covered_topic_paths.filter((k) => !k.startsWith(`L${lecId}::`));
             return {
               ...base,
@@ -726,23 +709,34 @@ export default function TeacherPortalPage() {
             const nextCovered = checked
               ? Array.from(new Set([...base.covered_topic_paths, ...keys]))
               : base.covered_topic_paths.filter((k) => !keySet.has(k));
+            const nextDsp = applyTopicKeysToggle(selectable, base, base.dsp_lecture_ids, nextCovered);
             return {
               ...base,
-              ...applyTopicKeysToggle(selectable, base, base.dsp_lecture_ids, nextCovered),
+              ...nextDsp,
+              eod_status:
+                nextDsp.session_outcome === "COMPLETED"
+                  ? "COMPLETED"
+                  : nextDsp.session_outcome === "NOT_TAKEN"
+                    ? "NOT_COMPLETED"
+                    : "IN_PROCESS",
             };
           })
         }
-        onMarkCompleted={() =>
-          updateDraftDsp(t, (base) => ({
-            ...base,
-            ...applyQuickOutcome(selectable, base, "COMPLETED"),
-          }))
-        }
-        onSetRunningPct={(totalPct) =>
-          updateDraftDsp(t, (base) => ({
-            ...base,
-            ...applyQuickOutcome(selectable, base, "RUNNING", totalPct),
-          }))
+        onSelectPercent={(totalPct) =>
+          updateDraftDsp(t, (base) => {
+            const mode = totalPct >= 100 ? "COMPLETED" : totalPct <= 0 ? "NOT_TAKEN" : "RUNNING";
+            const nextDsp = applyQuickOutcome(selectable, base, mode, totalPct);
+            return {
+              ...base,
+              ...nextDsp,
+              eod_status:
+                mode === "COMPLETED"
+                  ? "COMPLETED"
+                  : mode === "NOT_TAKEN"
+                    ? "NOT_COMPLETED"
+                    : "IN_PROCESS",
+            };
+          })
         }
         onChangeMeta={(field, value) => {
           if (field === "session_outcome") {
@@ -819,7 +813,11 @@ export default function TeacherPortalPage() {
               ? Number(eodStudentsCount)
               : null,
           remarks: eodSlotRemarks.trim() || null,
-          ...(eodSelectedLectureIds.length > 0
+          ...(eodSelectedLectureIds.length > 0 &&
+          (Boolean(eodTask.eod_dsp_selection) ||
+            eodCoveredTopicKeys.length > 0 ||
+            Number(eodPctDelta || 0) > 0 ||
+            eodSessionOutcome === "NOT_TAKEN")
             ? {
                 dsp_lecture_ids: eodSelectedLectureIds,
                 session_outcome: eodSessionOutcome,
@@ -827,7 +825,7 @@ export default function TeacherPortalPage() {
                   eodActualMinutes.trim() !== "" && !Number.isNaN(Number(eodActualMinutes))
                     ? Math.max(0, Math.min(600, Number(eodActualMinutes)))
                     : undefined,
-                progress_pct_delta: Number(eodPctDelta || 100),
+                progress_pct_delta: eodPctDelta !== "" ? Number(eodPctDelta) : 0,
                 remaining_subtopic: eodRemainingSubtopic.trim() || null,
                 covered_topic_paths: eodCoveredTopicKeys,
                 delay_reason_code: eodDelayReasonCode || null,
@@ -870,7 +868,11 @@ export default function TeacherPortalPage() {
               ? Number(d.students_count)
               : null,
           remarks: d.remarks.trim() || null,
-          ...(d.dsp_lecture_ids.length > 0
+          ...(d.dsp_lecture_ids.length > 0 &&
+          (Boolean(t.eod_dsp_selection) ||
+            d.covered_topic_paths.length > 0 ||
+            Number(d.progress_pct_delta || 0) > 0 ||
+            d.session_outcome === "NOT_TAKEN")
             ? {
                 dsp_lecture_ids: d.dsp_lecture_ids,
                 session_outcome: d.session_outcome,
@@ -878,7 +880,7 @@ export default function TeacherPortalPage() {
                   d.actual_minutes.trim() !== "" && !Number.isNaN(Number(d.actual_minutes))
                     ? Math.max(0, Math.min(600, Number(d.actual_minutes)))
                     : undefined,
-                progress_pct_delta: Number(d.progress_pct_delta || 100),
+                progress_pct_delta: d.progress_pct_delta !== "" ? Number(d.progress_pct_delta) : 0,
                 remaining_subtopic: d.remaining_subtopic.trim() || null,
                 covered_topic_paths: d.covered_topic_paths,
                 delay_reason_code: d.delay_reason_code || null,
@@ -3305,13 +3307,11 @@ export default function TeacherPortalPage() {
                 }}
                 onToggleExtraLecture={(lecId, checked) => {
                   const selectable = eodTask.dsp_progress?.selectable_lectures || [];
-                  const lec = selectable.find((l) => l.id === lecId);
                   const nextIds = checked
                     ? Array.from(new Set([...eodSelectedLectureIds, lecId]))
                     : eodSelectedLectureIds.filter((x) => x !== lecId);
-                  const lecKeys = lec ? getUncoveredScopedKeys(lec) : [];
                   const nextCovered = checked
-                    ? Array.from(new Set([...eodCoveredTopicKeys, ...lecKeys]))
+                    ? eodCoveredTopicKeys
                     : eodCoveredTopicKeys.filter((k) => !k.startsWith(`L${lecId}::`));
                   const next = applyTopicKeysToggle(
                     selectable,
@@ -3361,30 +3361,17 @@ export default function TeacherPortalPage() {
                   setEodSessionOutcome(next.session_outcome);
                   setEodPctDelta(next.progress_pct_delta);
                   setEodRemainingSubtopic(next.remaining_subtopic);
-                }}
-                onMarkCompleted={() => {
-                  const selectable = eodTask.dsp_progress?.selectable_lectures || [];
-                  const next = applyQuickOutcome(
-                    selectable,
-                    {
-                      dsp_lecture_ids: eodSelectedLectureIds,
-                      covered_topic_paths: eodCoveredTopicKeys,
-                      session_outcome: eodSessionOutcome,
-                      progress_pct_delta: eodPctDelta,
-                      remaining_subtopic: eodRemainingSubtopic,
-                      topic_name: topicName,
-                      lecture_no: lectureNo,
-                    },
-                    "COMPLETED"
+                  setEodSlotStatus(
+                    next.session_outcome === "COMPLETED"
+                      ? "COMPLETED"
+                      : next.session_outcome === "NOT_TAKEN"
+                        ? "NOT_COMPLETED"
+                        : "IN_PROCESS"
                   );
-                  setEodCoveredTopicKeys(next.covered_topic_paths);
-                  setTopicName(next.topic_name);
-                  setEodSessionOutcome(next.session_outcome);
-                  setEodPctDelta(next.progress_pct_delta);
-                  setEodRemainingSubtopic(next.remaining_subtopic);
                 }}
-                onSetRunningPct={(totalPct) => {
+                onSelectPercent={(totalPct) => {
                   const selectable = eodTask.dsp_progress?.selectable_lectures || [];
+                  const mode = totalPct >= 100 ? "COMPLETED" : totalPct <= 0 ? "NOT_TAKEN" : "RUNNING";
                   const next = applyQuickOutcome(
                     selectable,
                     {
@@ -3396,11 +3383,20 @@ export default function TeacherPortalPage() {
                       topic_name: topicName,
                       lecture_no: lectureNo,
                     },
-                    "RUNNING",
+                    mode,
                     totalPct
                   );
                   setEodSessionOutcome(next.session_outcome);
                   setEodPctDelta(next.progress_pct_delta);
+                  setEodRemainingSubtopic(next.remaining_subtopic);
+                  setTopicName(next.topic_name);
+                  setEodSlotStatus(
+                    mode === "COMPLETED"
+                      ? "COMPLETED"
+                      : mode === "NOT_TAKEN"
+                        ? "NOT_COMPLETED"
+                        : "IN_PROCESS"
+                  );
                 }}
                 onChangeMeta={(field, value) => {
                   if (field === "actual_minutes") setEodActualMinutes(value);
