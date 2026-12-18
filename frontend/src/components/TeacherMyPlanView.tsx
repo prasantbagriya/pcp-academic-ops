@@ -1,13 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeft, BookOpenCheck, Check, Clock, Plus, Search } from "lucide-react";
+import { ArrowLeft, BookOpenCheck, Plus, Search } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
-import {
-  flattenTopicTreeIndented,
-  getLectureLeafPaths,
-  type DspTopicNode,
-} from "@/lib/dspTopics";
+import { TopicProgressList } from "@/components/TopicProgressList";
+import { type DspTopicNode } from "@/lib/dspTopics";
 
 export interface TeacherPlanLectureRow {
   id: number;
@@ -68,111 +65,6 @@ export interface TeacherPlanRequestItem {
   status: string;
   review_note?: string | null;
   created_at?: string;
-}
-
-function LectureTopicBreakdown({ lecture }: { lecture: TeacherPlanLectureRow }) {
-  const pct = lecture.completion_pct ?? (lecture.status === "COMPLETED" ? 100 : 0);
-  const isDone = lecture.status === "COMPLETED" || pct >= 100;
-  const coveredSet = new Set(lecture.covered_topic_paths || []);
-  const progMap = lecture.topic_progress || {};
-  const indented = flattenTopicTreeIndented(lecture.topics);
-
-  if (indented.length > 0) {
-    return (
-      <div className="space-y-1 mt-1.5">
-        {indented.map((nd) => {
-          const nodePct = isDone
-            ? 100
-            : typeof progMap[nd.path] === "number"
-              ? progMap[nd.path]
-              : coveredSet.has(nd.path)
-                ? 100
-                : 0;
-          const nodeDone = nodePct >= 100;
-          return (
-            <div
-              key={nd.path}
-              style={{ paddingLeft: `${nd.depth * 12}px` }}
-              className="flex items-center justify-between gap-2 text-[10px]"
-            >
-              <span
-                className={`min-w-0 truncate ${
-                  nd.depth === 0 ? "font-semibold text-[#010440]" : "text-slate-600"
-                }`}
-                title={nd.path}
-              >
-                {nd.depth > 0 ? "↳ " : ""}
-                {nd.label}
-              </span>
-              <span
-                className={`shrink-0 px-1.5 py-0.5 rounded-[4px] border font-mono text-[9px] font-bold ${
-                  nodeDone
-                    ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
-                    : nodePct > 0
-                      ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                      : "bg-slate-50 border-slate-200 text-slate-400"
-                }`}
-              >
-                {nodeDone ? "100% ✓" : `${nodePct}%`}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
-
-  const leaves = getLectureLeafPaths({
-    id: lecture.id,
-    lecture_no: lecture.lecture_no,
-    lecture_name: lecture.lecture_name,
-    topic_name: lecture.topic_name,
-    subtopic: lecture.subtopic,
-    topics: lecture.topics,
-  });
-
-  if (leaves.length > 0) {
-    return (
-      <div className="flex flex-wrap gap-1 mt-1.5">
-        {leaves.map((leaf) => {
-          const leafPct = isDone
-            ? 100
-            : typeof progMap[leaf] === "number"
-              ? progMap[leaf]
-              : coveredSet.has(leaf)
-                ? 100
-                : 0;
-          const leafDone = leafPct >= 100;
-          const short = leaf.split(" → ").pop() || leaf;
-          return (
-            <span
-              key={leaf}
-              title={leaf}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-medium ${
-                leafDone
-                  ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
-                  : leafPct > 0
-                    ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                    : "bg-white border-slate-200 text-slate-600"
-              }`}
-            >
-              {leafDone ? (
-                <Check className="w-2.5 h-2.5 shrink-0" />
-              ) : (
-                <Clock className="w-2.5 h-2.5 shrink-0 text-slate-400" />
-              )}
-              {short}
-              {!leafDone && leafPct > 0 ? ` (${leafPct}%)` : ""}
-            </span>
-          );
-        })}
-      </div>
-    );
-  }
-
-  return lecture.subtopic ? (
-    <div className="text-[11px] text-slate-500 mt-0.5">{lecture.subtopic}</div>
-  ) : null;
 }
 
 export function TeacherMyPlanView({
@@ -238,7 +130,23 @@ export function TeacherMyPlanView({
   }, [lectures, statusFilter, searchTerm]);
 
   const overallPct =
-    counts.all > 0 ? Math.round((counts.completed / counts.all) * 100) : 0;
+    lectures.length > 0
+      ? Math.round(
+          lectures.reduce((acc, l) => acc + (l.completion_pct ?? (l.status === "COMPLETED" ? 100 : 0)), 0) /
+            lectures.length
+        )
+      : 0;
+
+  const groupedByWeek = useMemo(() => {
+    const m = new Map<number, TeacherPlanLectureRow[]>();
+    for (const l of filteredLectures) {
+      const wk = l.week_no ?? 1;
+      const list = m.get(wk) || [];
+      list.push(l);
+      m.set(wk, list);
+    }
+    return Array.from(m.entries()).sort((a, b) => a[0] - b[0]);
+  }, [filteredLectures]);
 
   function openRevisionModal(planId: number, lecId?: number) {
     setReqPlanId(planId);
@@ -430,190 +338,129 @@ export function TeacherMyPlanView({
                 </div>
               </div>
 
-              {/* Full-Page Lecture Table (Desktop) */}
-              <div className="hidden md:block overflow-x-auto ocs-scroll">
-                <table className="w-full text-xs text-left tabular-nums">
-                  <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
-                    <tr className="whitespace-nowrap">
-                      <th className="px-3 py-2">Lect</th>
-                      <th className="px-3 py-2">Planned Date</th>
-                      <th className="px-3 py-2">Topic &amp; Subtopics Status</th>
-                      <th className="px-3 py-2">Completion</th>
-                      <th className="px-3 py-2">Classes &amp; Time</th>
-                      <th className="px-3 py-2 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredLectures.map((l) => {
-                      const pct = l.completion_pct ?? (l.status === "COMPLETED" ? 100 : 0);
-                      const isDone = l.status === "COMPLETED" || pct >= 100;
-                      const isRunning = !isDone && (l.status === "IN_PROGRESS" || pct > 0);
-
-                      return (
-                        <tr
-                          key={l.id}
-                          className={`align-top hover:bg-[#F6F8FA]/80 ${
-                            isRunning ? "bg-[#EEF2FF]/35" : ""
-                          }`}
-                        >
-                          <td className="px-3 py-2.5 whitespace-nowrap">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[11px]">
-                              L{l.lecture_no}
-                            </span>
-                            <div className="text-[10px] font-mono text-slate-500 mt-0.5">
-                              Wk {l.week_no ?? 1}
-                            </div>
-                          </td>
-
-                          <td className="px-3 py-2.5 whitespace-nowrap text-[11px] font-mono text-slate-700">
-                            <div>
-                              {l.planned_start_date
-                                ? l.planned_end_date && l.planned_end_date !== l.planned_start_date
-                                  ? `${l.planned_start_date} → ${l.planned_end_date}`
-                                  : l.planned_start_date
-                                : "—"}
-                            </div>
-                            {l.actual_start_date && (
-                              <div className="text-[10px] text-[#3B4FBF] mt-0.5">
-                                Taken: {l.actual_start_date}
-                                {l.actual_end_date && l.actual_end_date !== l.actual_start_date
-                                  ? `..${l.actual_end_date}`
-                                  : ""}
-                              </div>
-                            )}
-                          </td>
-
-                          <td className="px-3 py-2.5 min-w-[260px]">
-                            <div className="font-bold text-[#010440] text-xs">
-                              {l.lecture_name || l.topic_name}
-                            </div>
-                            {l.lecture_name && l.topic_name && l.lecture_name !== l.topic_name && (
-                              <div className="text-[11px] text-slate-600">{l.topic_name}</div>
-                            )}
-                            <LectureTopicBreakdown lecture={l} />
-                          </td>
-
-                          <td className="px-3 py-2.5 min-w-[155px]">
-                            <div className="flex items-center justify-between gap-2 text-[10px] font-bold mb-1">
-                              <span
-                                className={
-                                  isDone
-                                    ? "text-[#495113]"
-                                    : isRunning
-                                      ? "text-[#3B4FBF]"
-                                      : "text-slate-500"
-                                }
-                              >
-                                {isDone ? "✓ Completed" : isRunning ? "● Running" : "Pending"}
-                              </span>
-                              <span className="font-mono">{pct}%</span>
-                            </div>
-                            <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                              <div
-                                className={`h-full transition-all ${
-                                  isDone
-                                    ? "bg-[#99A637]"
-                                    : isRunning
-                                      ? "bg-[#3B4FBF]"
-                                      : "bg-slate-200"
-                                }`}
-                                style={{ width: `${Math.max(isDone || isRunning ? 6 : 0, pct)}%` }}
-                              />
-                            </div>
-                            {l.remaining_subtopic && !isDone && (
-                              <div className="text-[10px] text-amber-900 mt-1">
-                                Left: {l.remaining_subtopic}
-                              </div>
-                            )}
-                          </td>
-
-                          <td className="px-3 py-2.5 whitespace-nowrap text-[11px] font-mono">
-                            <div className="text-[#010440] font-semibold">
-                              {l.actual_sessions_count ?? 0}/{l.planned_sessions ?? 1} cls
-                            </div>
-                            <div className="text-slate-500">
-                              {l.actual_minutes_spent ?? 0}/{l.planned_minutes ?? 80}m
-                            </div>
-                            {l.flag_reason && (
-                              <div className="text-[10px] font-sans font-bold text-rose-700 mt-0.5">
-                                {l.flag_reason}
-                              </div>
-                            )}
-                          </td>
-
-                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                            {!isDone && (
-                              <button
-                                type="button"
-                                onClick={() => openRevisionModal(activePlan.id, l.id)}
-                                className="px-2 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[10px] font-semibold text-[#3B4FBF]"
-                              >
-                                + Extra Class
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Lecture Cards */}
-              <div className="md:hidden divide-y divide-slate-100">
-                {filteredLectures.map((l) => {
-                  const pct = l.completion_pct ?? (l.status === "COMPLETED" ? 100 : 0);
-                  const isDone = l.status === "COMPLETED" || pct >= 100;
-                  const isRunning = !isDone && (l.status === "IN_PROGRESS" || pct > 0);
-
-                  return (
-                    <div key={`mob-${l.id}`} className="p-3.5 space-y-2 text-xs">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="inline-flex px-1.5 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[10px] mr-1.5">
-                            L{l.lecture_no} · W{l.week_no ?? 1}
+              {/* Week-by-Week Lecture Cards (Matches Admin Governance View Identically) */}
+              <div className="p-4 space-y-4">
+                {groupedByWeek.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-500 border border-slate-200 rounded-[6px]">
+                    No lectures match this filter or search.
+                  </div>
+                ) : (
+                  groupedByWeek.map(([weekNo, wkLecs]) => {
+                    const wkDone = wkLecs.filter(
+                      (l) => l.status === "COMPLETED" || (l.completion_pct ?? 0) >= 100
+                    ).length;
+                    const wkPct = Math.round(
+                      wkLecs.reduce(
+                        (a, l) => a + (l.completion_pct ?? (l.status === "COMPLETED" ? 100 : 0)),
+                        0
+                      ) / Math.max(1, wkLecs.length)
+                    );
+                    return (
+                      <div key={weekNo} className="space-y-2.5">
+                        <div className="px-3.5 py-2 rounded-[5px] bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-bold">Week {weekNo}</span>
+                          <span className="font-mono text-[11px]">
+                            {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
                           </span>
-                          <strong className="text-[#010440]">{l.lecture_name || l.topic_name}</strong>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold shrink-0 ${
-                            isDone
-                              ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
-                              : isRunning
-                                ? "bg-[#EEF2FF] border-[#3B4FBF] text-[#3B4FBF]"
-                                : "bg-slate-50 border-slate-200 text-slate-500"
-                          }`}
-                        >
-                          {isDone ? "100% Done" : isRunning ? `${pct}% Running` : "Pending"}
-                        </span>
-                      </div>
 
-                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className={isDone ? "h-full bg-[#99A637]" : isRunning ? "h-full bg-[#3B4FBF]" : "h-full bg-slate-200"}
-                          style={{ width: `${Math.max(isDone || isRunning ? 6 : 0, pct)}%` }}
-                        />
-                      </div>
+                        {wkLecs.map((l) => {
+                          const pct = l.completion_pct ?? (l.status === "COMPLETED" ? 100 : 0);
+                          const isDone = l.status === "COMPLETED" || pct >= 100;
+                          const isRunning = !isDone && (l.status === "IN_PROGRESS" || pct > 0);
+                          const nodeFilter =
+                            statusFilter === "COMPLETED"
+                              ? "DONE"
+                              : statusFilter === "IN_PROGRESS"
+                                ? "RUNNING"
+                                : statusFilter === "PENDING"
+                                  ? "PENDING"
+                                  : "ALL";
 
-                      <LectureTopicBreakdown lecture={l} />
+                          return (
+                            <div
+                              key={l.id}
+                              className="p-3.5 rounded-[6px] border border-slate-200 bg-[#F6F8FA]/50 space-y-2.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[10px]">
+                                      L{l.lecture_no}
+                                    </span>
+                                    <strong className="text-[#010440]">
+                                      {l.lecture_name || l.topic_name}
+                                    </strong>
+                                  </div>
+                                  <div className="text-[11px] font-mono text-slate-500 mt-1">
+                                    Planned:{" "}
+                                    {l.planned_start_date
+                                      ? l.planned_end_date && l.planned_end_date !== l.planned_start_date
+                                        ? `${l.planned_start_date} → ${l.planned_end_date}`
+                                        : l.planned_start_date
+                                      : "—"}
+                                    {` · Classes: ${l.actual_sessions_count ?? 0}/${l.planned_sessions ?? 1}`}
+                                    {` · Time: ${l.actual_minutes_spent ?? 0}/${l.planned_minutes ?? 80}m`}
+                                    {l.actual_start_date ? ` · Taken: ${l.actual_start_date}` : ""}
+                                  </div>
+                                </div>
 
-                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
-                        <span>
-                          Plan: {l.planned_start_date || "—"} · {l.actual_minutes_spent ?? 0}/{l.planned_minutes ?? 80}m
-                        </span>
-                        {!isDone && (
-                          <button
-                            type="button"
-                            onClick={() => openRevisionModal(activePlan.id, l.id)}
-                            className="font-sans font-bold text-[#3B4FBF]"
-                          >
-                            + Extra Class
-                          </button>
-                        )}
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-[4px] border font-mono text-[11px] font-bold ${
+                                      isDone
+                                        ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                                        : isRunning
+                                          ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                          : "bg-white border-slate-200 text-slate-500"
+                                    }`}
+                                  >
+                                    {isDone ? "100% Done" : isRunning ? `${pct}% Running` : "Pending"}
+                                  </span>
+                                  {!isDone && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openRevisionModal(activePlan.id, l.id)}
+                                      className="px-2 py-1 rounded-[4px] border border-slate-200 hover:border-[#3B4FBF] bg-white text-[10px] font-semibold text-[#3B4FBF]"
+                                    >
+                                      + Extra Class
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="h-2 w-full rounded-full bg-white border border-slate-200/80 overflow-hidden">
+                                <div
+                                  className={
+                                    isDone
+                                      ? "h-full bg-[#99A637]"
+                                      : isRunning
+                                        ? "h-full bg-[#3B4FBF]"
+                                        : "h-full bg-slate-200"
+                                  }
+                                  style={{ width: `${pct > 0 ? Math.max(6, pct) : 0}%` }}
+                                />
+                              </div>
+
+                              <TopicProgressList lecture={l} filter={nodeFilter} />
+
+                              {l.remaining_subtopic && !isDone && (
+                                <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                                  <strong>Remaining for Next Class:</strong> {l.remaining_subtopic}
+                                </div>
+                              )}
+                              {l.flag_reason && (
+                                <div className="text-[11px] font-bold text-rose-700">
+                                  {l.flag_reason}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
             </div>
           )}

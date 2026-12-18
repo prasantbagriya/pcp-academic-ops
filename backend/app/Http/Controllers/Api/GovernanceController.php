@@ -70,11 +70,15 @@ final class GovernanceController extends Controller
         $hasDspApprovalCols = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
         $hasDspPlanCols = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
         $hasDspLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
+        $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
+        $hasSessCoveredCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'covered_topic_paths_json');
         $plans = DspPlan::query()
             ->with([
                 'campus:id,code,name',
                 'uploadedBy:id,name',
                 'lectures',
+                ...($hasSessTable ? ['sessions:id,dsp_plan_id,dsp_lecture_id,remaining_subtopic,mismatch_flag,dpr_status_snapshot'.($hasSessCoveredCol ? ',covered_topic_paths_json' : '')] : []),
                 ...($hasDspPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
                 ...($hasDspApprovalCols ? ['submittedByFaculty:id,faculty_code,name', 'approvedBy:id,name'] : []),
             ])
@@ -90,7 +94,17 @@ final class GovernanceController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'plans' => $plans->map(fn (DspPlan $p): array => [
+                'plans' => $plans->map(function (DspPlan $p) use ($hasDspPlanCols, $hasDspLecCols, $hasDspApprovalCols, $hasLecTopicProgCol, $hasSessCoveredCol): array {
+                    $sessByLec = $p->relationLoaded('sessions') ? $p->sessions->groupBy('dsp_lecture_id') : collect();
+                    $totalLecCount = max(1, $p->lectures->count());
+                    $overallPct = $hasDspLecCols && $p->lectures->isNotEmpty()
+                        ? (int) round($p->lectures->sum(static fn ($l): int => (int) ($l->completion_pct ?? 0)) / $totalLecCount)
+                        : 0;
+                    $runningLecCount = $hasDspLecCols
+                        ? $p->lectures->filter(static fn ($l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED' && ((string) ($l->status ?: '') === 'IN_PROGRESS' || (int) ($l->completion_pct ?? 0) > 0))->count()
+                        : 0;
+
+                    return [
                     'id' => $p->id,
                     'campus_id' => $p->campus_id,
                     'campus_code' => $p->campus?->code,
@@ -109,6 +123,8 @@ final class GovernanceController extends Controller
                     'total_lectures' => $p->total_lectures,
                     'total_planned_days' => $p->total_planned_days,
                     'completed_lectures' => $hasDspLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
+                    'running_lectures' => $runningLecCount,
+                    'overall_completion_pct' => $overallPct,
                     'planned_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * 80),
                     'actual_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
                     'flagged_lectures' => $hasDspLecCols ? $p->lectures->filter(static fn ($l): bool => ((int) $l->actual_minutes_spent > (int) $l->planned_minutes && (int) $l->planned_minutes > 0) || (int) $l->delay_days > 0)->count() : 0,
@@ -119,28 +135,59 @@ final class GovernanceController extends Controller
                     'approved_by_name' => $hasDspApprovalCols ? $p->approvedBy?->name : null,
                     'approved_at' => $hasDspApprovalCols ? $p->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($p->approved_at ? ' IST' : '') : null,
                     'approval_note' => $hasDspApprovalCols ? $p->approval_note : null,
-                    'lectures' => $p->lectures->map(static fn ($l): array => [
-                        'id' => $l->id,
-                        'lecture_no' => $l->lecture_no,
-                        'week_no' => $hasDspLecCols ? (int) ($l->week_no ?: 1) : 1,
-                        'lecture_name' => $l->lecture_name ?? null,
-                        'topic_name' => $l->topic_name,
-                        'subtopic' => $l->subtopic,
-                        'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
-                        'topic_planned_days' => $l->topic_planned_days,
-                        'planned_sessions' => $hasDspLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
-                        'planned_minutes' => $hasDspLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
-                        'actual_sessions_count' => $hasDspLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
-                        'actual_minutes_spent' => $hasDspLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
-                        'completion_pct' => $hasDspLecCols ? (int) ($l->completion_pct ?? 0) : 0,
-                        'delay_days' => $hasDspLecCols ? (int) ($l->delay_days ?? 0) : 0,
-                        'status' => $hasDspLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
-                        'planned_day_index' => $l->planned_day_index,
-                        'planned_start_date' => $hasDspLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
-                        'planned_end_date' => $hasDspLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
-                        'planned_date' => $l->planned_date?->toDateString(),
-                    ])->values()->all(),
-                ])->values()->all(),
+                    'lectures' => $p->lectures->map(static function ($l) use ($hasDspLecCols, $hasLecTopicProgCol, $hasSessCoveredCol, $sessByLec): array {
+                        $lecSess = $sessByLec->get($l->id, collect());
+                        $coveredPaths = [];
+                        $lecPrefix = "L{$l->id}::";
+                        if ($hasSessCoveredCol) {
+                            foreach ($lecSess as $ls) {
+                                if ((bool) $ls->mismatch_flag && $ls->dpr_status_snapshot !== 'HELD') {
+                                    continue;
+                                }
+                                $rawCovered = is_array($ls->covered_topic_paths_json ?? null) ? $ls->covered_topic_paths_json : [];
+                                foreach ($rawCovered as $cp) {
+                                    $trimmed = trim((string) $cp);
+                                    if ($trimmed !== '') {
+                                        $coveredPaths[] = str_starts_with($trimmed, $lecPrefix) ? substr($trimmed, strlen($lecPrefix)) : $trimmed;
+                                    }
+                                }
+                            }
+                        }
+                        $status = $hasDspLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING';
+                        $latestRem = $lecSess->sortByDesc('id')->first(static fn ($ls): bool => trim((string) ($ls->remaining_subtopic ?? '')) !== '');
+                        $remainingSub = $status === 'COMPLETED'
+                            ? null
+                            : ($latestRem?->remaining_subtopic ?: ($hasDspLecCols ? ($l->delay_note ?: null) : null));
+
+                        return [
+                            'id' => $l->id,
+                            'lecture_no' => $l->lecture_no,
+                            'week_no' => $hasDspLecCols ? (int) ($l->week_no ?: 1) : 1,
+                            'lecture_name' => $l->lecture_name ?? null,
+                            'topic_name' => $l->topic_name,
+                            'subtopic' => $l->subtopic,
+                            'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
+                            'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
+                            'covered_topic_paths' => array_values(array_unique($coveredPaths)),
+                            'remaining_subtopic' => $remainingSub,
+                            'topic_planned_days' => $l->topic_planned_days,
+                            'planned_sessions' => $hasDspLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
+                            'planned_minutes' => $hasDspLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
+                            'actual_sessions_count' => $hasDspLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
+                            'actual_minutes_spent' => $hasDspLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
+                            'completion_pct' => $hasDspLecCols ? (int) ($l->completion_pct ?? 0) : 0,
+                            'delay_days' => $hasDspLecCols ? (int) ($l->delay_days ?? 0) : 0,
+                            'status' => $status,
+                            'planned_day_index' => $l->planned_day_index,
+                            'planned_start_date' => $hasDspLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
+                            'planned_end_date' => $hasDspLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
+                            'planned_date' => $l->planned_date?->toDateString(),
+                            'actual_start_date' => $hasDspLecCols ? $l->actual_start_date?->toDateString() : null,
+                            'actual_end_date' => $hasDspLecCols ? $l->actual_end_date?->toDateString() : null,
+                        ];
+                    })->values()->all(),
+                    ];
+                })->values()->all(),
                 'adherence' => $adherence,
             ],
         ]);

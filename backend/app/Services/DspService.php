@@ -488,6 +488,17 @@ final class DspService
                 $expectedNo = min($plan->total_lectures, max(0, $workingDays - $leaveDays));
                 $lag = max(0, $expectedNo - $completed);
 
+                $hasLecStatusCol = Schema::hasColumn('dsp_lectures', 'completion_pct');
+                $completedCount = $hasLecStatusCol
+                    ? $plan->lectures->where('status', 'COMPLETED')->count()
+                    : $completed;
+                $runningCount = $hasLecStatusCol
+                    ? $plan->lectures->filter(static fn ($l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED' && ((string) ($l->status ?: '') === 'IN_PROGRESS' || (int) ($l->completion_pct ?? 0) > 0))->count()
+                    : $running;
+                $overallPct = $hasLecStatusCol && $plan->lectures->isNotEmpty()
+                    ? (int) round($plan->lectures->sum(static fn ($l): int => (int) ($l->completion_pct ?? 0)) / max(1, $plan->lectures->count()))
+                    : ($plan->total_lectures > 0 ? (int) round(($completed / $plan->total_lectures) * 100) : 0);
+
                 return [
                     'id' => $plan->id,
                     'campus_id' => $plan->campus_id,
@@ -498,13 +509,16 @@ final class DspService
                     'start_date' => $plan->start_date->toDateString(),
                     'total_lectures' => $plan->total_lectures,
                     'expected_lecture_no' => $expectedNo,
-                    'completed_lecture_no' => $completed,
+                    'completed_lecture_no' => max($completed, $completedCount),
+                    'completed_lectures_count' => $completedCount,
+                    'running_lectures_count' => $runningCount,
+                    'overall_completion_pct' => $overallPct,
                     'running_logs_count' => $running,
                     'leave_shifted_days' => $leaveDays,
-                    'lag_lectures' => $lag,
-                    'status' => $completed >= $plan->total_lectures && $plan->total_lectures > 0
+                    'lag_lectures' => max(0, $expectedNo - max($completed, $completedCount)),
+                    'status' => $completedCount >= $plan->total_lectures && $plan->total_lectures > 0
                         ? 'COMPLETED'
-                        : ($lag === 0 ? 'ON_TRACK' : 'BEHIND'),
+                        : ($expectedNo - max($completed, $completedCount) <= 0 ? 'ON_TRACK' : 'BEHIND'),
                 ];
             });
     }

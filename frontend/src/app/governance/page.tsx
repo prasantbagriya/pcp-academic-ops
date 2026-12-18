@@ -19,6 +19,8 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { DspPlanDrawer } from "@/components/DspPlanDrawer";
 import { LoadingState } from "@/components/LoadingState";
+import { SideDrawer } from "@/components/SideDrawer";
+import { TopicProgressList, type TopicProgressLectureInput } from "@/components/TopicProgressList";
 import { ApiError, apiRequest, downloadClNoticePdf } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
@@ -30,6 +32,19 @@ import type {
   UncoveredStaffLeaveItem,
   UncoveredTeacherSlotItem,
 } from "@/lib/types";
+
+interface DspPlanLectureDetail extends TopicProgressLectureInput {
+  planned_sessions?: number;
+  planned_minutes?: number;
+  actual_sessions_count?: number;
+  actual_minutes_spent?: number;
+  delay_days?: number;
+  planned_start_date?: string | null;
+  planned_end_date?: string | null;
+  actual_start_date?: string | null;
+  actual_end_date?: string | null;
+  remaining_subtopic?: string | null;
+}
 
 interface DspPlanItem {
   id: number;
@@ -43,8 +58,12 @@ interface DspPlanItem {
   owner_faculty_name?: string | null;
   default_minutes_per_lecture?: number;
   start_date: string;
+  target_end_date?: string | null;
+  forecast_end_date?: string | null;
   total_lectures: number;
   completed_lectures?: number;
+  running_lectures?: number;
+  overall_completion_pct?: number;
   planned_minutes?: number;
   actual_minutes?: number;
   flagged_lectures?: number;
@@ -53,6 +72,7 @@ interface DspPlanItem {
   submitted_by_faculty_code?: string | null;
   submitted_by_faculty_name?: string | null;
   approved_by_name?: string | null;
+  lectures?: DspPlanLectureDetail[];
 }
 
 interface DspAdherenceItem {
@@ -64,6 +84,9 @@ interface DspAdherenceItem {
   total_lectures: number;
   expected_lecture_no: number;
   completed_lecture_no: number;
+  completed_lectures_count?: number;
+  running_lectures_count?: number;
+  overall_completion_pct?: number;
   leave_shifted_days: number;
   lag_lectures: number;
   status: string;
@@ -209,6 +232,8 @@ export default function GovernancePage() {
   const [dspAdherence, setDspAdherence] = useState<DspAdherenceItem[]>([]);
   const [dspCampusId, setDspCampusId] = useState<number>(0);
   const [dspDrawerOpen, setDspDrawerOpen] = useState(false);
+  const [inspectPlanId, setInspectPlanId] = useState<number | null>(null);
+  const [topicFilter, setTopicFilter] = useState<"ALL" | "PENDING" | "RUNNING" | "DONE">("ALL");
   const [dspChangeReqs, setDspChangeReqs] = useState<
     Array<{
       id: number;
@@ -812,10 +837,9 @@ export default function GovernancePage() {
                       <th className="px-3 py-2">Wing</th>
                       <th className="px-3 py-2">Batch / Subject</th>
                       <th className="px-3 py-2">Teacher</th>
-                      <th className="px-3 py-2">System Target</th>
-                      <th className="px-3 py-2">Completed</th>
-                      <th className="px-3 py-2">Allotted / Taken</th>
-                      <th className="px-3 py-2">Verify Status</th>
+                      <th className="px-3 py-2">Topic Progress</th>
+                      <th className="px-3 py-2">Time (Taken / Plan)</th>
+                      <th className="px-3 py-2">Status</th>
                       <th className="px-3 py-2 text-right">Action</th>
                     </tr>
                   </thead>
@@ -826,8 +850,11 @@ export default function GovernancePage() {
                       const plannedM = planMeta?.planned_minutes ?? 0;
                       const actualM = planMeta?.actual_minutes ?? 0;
                       const varianceM = actualM > 0 ? actualM - plannedM : 0;
+                      const doneCount = row.completed_lectures_count ?? planMeta?.completed_lectures ?? 0;
+                      const runningCount = row.running_lectures_count ?? planMeta?.running_lectures ?? 0;
+                      const pct = row.overall_completion_pct ?? planMeta?.overall_completion_pct ?? 0;
                       return (
-                      <tr key={row.id}>
+                      <tr key={row.id} className="hover:bg-[#F6F8FA]/60">
                         <td className="px-3 py-2 font-mono font-bold">{row.campus_code}</td>
                         <td className="px-3 py-2">
                           <div className="font-semibold text-[#010440]">{row.batch_display} · {row.subject}</div>
@@ -842,8 +869,21 @@ export default function GovernancePage() {
                             <span className="text-slate-400">Any</span>
                           )}
                         </td>
-                        <td className="px-3 py-2 font-mono">L{row.expected_lecture_no} / {row.total_lectures}</td>
-                        <td className="px-3 py-2 font-mono">L{row.completed_lecture_no}</td>
+                        <td className="px-3 py-2 min-w-[175px]">
+                          <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                            <span className="font-semibold text-[#010440]">
+                              {doneCount}/{row.total_lectures} Done
+                              {runningCount > 0 ? ` · ${runningCount} Run` : ""}
+                            </span>
+                            <span className="font-mono font-bold text-[#3B4FBF]">{pct}%</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className={pct >= 100 ? "h-full bg-[#99A637]" : pct > 0 ? "h-full bg-[#3B4FBF]" : "h-full bg-slate-200"}
+                              style={{ width: `${pct > 0 ? Math.max(6, pct) : 0}%` }}
+                            />
+                          </div>
+                        </td>
                         <td className="px-3 py-2 font-mono whitespace-nowrap">
                           {actualM}m / {plannedM}m
                           {varianceM > 0 && (
@@ -855,19 +895,35 @@ export default function GovernancePage() {
                             className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
                               flagged > 0 || row.status === "BEHIND"
                                 ? "bg-rose-50 border-rose-200 text-rose-800"
-                                : "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                : pct >= 100 || row.status === "COMPLETED"
+                                  ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                                  : pct > 0
+                                    ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                    : "bg-slate-50 border-slate-200 text-slate-600"
                             }`}
                           >
                             {flagged > 0
                               ? `FLAGGED (${flagged})`
-                              : row.status === "BEHIND"
-                                ? `BEHIND (-${row.lag_lectures})`
-                                : row.status === "COMPLETED"
-                                  ? "MATCHED · DONE"
-                                  : "MATCHED"}
+                              : pct >= 100 || row.status === "COMPLETED"
+                                ? "100% DONE"
+                                : pct > 0
+                                  ? `RUNNING ${pct}%`
+                                  : row.status === "BEHIND"
+                                    ? `BEHIND (-${row.lag_lectures})`
+                                    : "PENDING"}
                           </span>
                         </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTopicFilter("ALL");
+                              setInspectPlanId(row.id);
+                            }}
+                            className="px-2.5 py-1 rounded border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                          >
+                            View Topics
+                          </button>
                           {canCreateDsp && (
                             <>
                               <button
@@ -909,7 +965,7 @@ export default function GovernancePage() {
                     })}
                     {dspAdherence.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
+                        <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
                           No active DSP plans yet ({dspPlans.length} total).
                         </td>
                       </tr>
@@ -1792,6 +1848,173 @@ export default function GovernancePage() {
           </div>
         )}
       </div>
+
+      {/* Crystal-Clear Week-by-Week Plan Topics & Progress Drawer */}
+      <SideDrawer
+        open={inspectPlanId !== null}
+        onClose={() => setInspectPlanId(null)}
+        title="Assigned Week / Lecture Topics & Progress"
+        subtitle={(() => {
+          const pl = dspPlans.find((p) => p.id === inspectPlanId);
+          return pl
+            ? `${pl.batch_display} · ${pl.subject} — ${pl.title}${pl.owner_faculty_code ? ` (${pl.owner_faculty_code})` : ""}`
+            : "";
+        })()}
+        widthClass="max-w-3xl"
+      >
+        {(() => {
+          const pl = dspPlans.find((p) => p.id === inspectPlanId);
+          if (!pl) return null;
+          const lecs = pl.lectures || [];
+          const doneCount = lecs.filter((l) => l.status === "COMPLETED" || (l.completion_pct ?? 0) >= 100).length;
+          const runningCount = lecs.filter((l) => l.status !== "COMPLETED" && ((l.completion_pct ?? 0) > 0 || l.status === "IN_PROGRESS")).length;
+          const pendingCount = Math.max(0, lecs.length - doneCount - runningCount);
+          const overallPct =
+            pl.overall_completion_pct ??
+            (lecs.length > 0
+              ? Math.round(lecs.reduce((a, l) => a + (l.completion_pct ?? 0), 0) / lecs.length)
+              : 0);
+
+          const weeksMap = new Map<number, DspPlanLectureDetail[]>();
+          for (const l of lecs) {
+            const wk = l.week_no || 1;
+            const list = weeksMap.get(wk) || [];
+            list.push(l);
+            weeksMap.set(wk, list);
+          }
+          const sortedWeeks = Array.from(weeksMap.entries()).sort((a, b) => a[0] - b[0]);
+
+          return (
+            <div className="space-y-4 text-xs">
+              {/* Simple KPI Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="p-2.5 rounded-[5px] bg-[#F6F8FA] border border-slate-200">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Overall</div>
+                  <div className="font-mono font-bold text-base text-[#010440]">{overallPct}%</div>
+                </div>
+                <div className="p-2.5 rounded-[5px] bg-[#99A637]/15 border border-[#99A637]/60">
+                  <div className="text-[10px] font-bold uppercase text-[#495113]">Done (100%)</div>
+                  <div className="font-mono font-bold text-base text-[#495113]">{doneCount}</div>
+                </div>
+                <div className="p-2.5 rounded-[5px] bg-[#EEF2FF] border border-[#3B4FBF]/30">
+                  <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Running</div>
+                  <div className="font-mono font-bold text-base text-[#3B4FBF]">{runningCount}</div>
+                </div>
+                <div className="p-2.5 rounded-[5px] bg-white border border-slate-200">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Pending</div>
+                  <div className="font-mono font-bold text-base text-slate-700">{pendingCount}</div>
+                </div>
+              </div>
+
+              {/* Filter Pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["ALL", "All Topics"],
+                    ["PENDING", "Pending"],
+                    ["RUNNING", "Running"],
+                    ["DONE", "Done ✓"],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setTopicFilter(k)}
+                    className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold ${
+                      topicFilter === k
+                        ? "bg-[#010440] border-[#010440] text-white"
+                        : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              {/* Week-by-Week Lecture Cards */}
+              {sortedWeeks.length === 0 ? (
+                <div className="p-6 text-center text-slate-500 border border-slate-200 rounded-[5px]">
+                  No lectures added in this plan yet.
+                </div>
+              ) : (
+                sortedWeeks.map(([weekNo, wkLecs]) => {
+                  const wkPct = Math.round(
+                    wkLecs.reduce((a, l) => a + (l.completion_pct ?? 0), 0) / Math.max(1, wkLecs.length)
+                  );
+                  const wkDone = wkLecs.filter((l) => l.status === "COMPLETED" || (l.completion_pct ?? 0) >= 100).length;
+                  return (
+                    <div key={weekNo} className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[5px] bg-[#010440] text-white">
+                        <span className="font-bold">Week {weekNo}</span>
+                        <span className="font-mono text-[11px]">
+                          {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
+                        </span>
+                      </div>
+
+                      {wkLecs.map((lec) => {
+                        const lPct = lec.completion_pct ?? (lec.status === "COMPLETED" ? 100 : 0);
+                        const lDone = lec.status === "COMPLETED" || lPct >= 100;
+                        return (
+                          <div
+                            key={lec.id}
+                            className="p-3 rounded-[6px] border border-slate-200 bg-[#F6F8FA]/50 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[10px] mr-2">
+                                  L{lec.lecture_no}
+                                </span>
+                                <strong className="text-[#010440]">
+                                  {lec.lecture_name || lec.topic_name}
+                                </strong>
+                                <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                                  Planned: {lec.planned_start_date || "—"}
+                                  {lec.planned_end_date && lec.planned_end_date !== lec.planned_start_date
+                                    ? ` → ${lec.planned_end_date}`
+                                    : ""}
+                                  {` · Time: ${lec.actual_minutes_spent ?? 0}m / ${lec.planned_minutes ?? 80}m`}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span
+                                  className={`px-2 py-0.5 rounded-[4px] border font-mono text-[11px] font-bold ${
+                                    lDone
+                                      ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                                      : lPct > 0
+                                        ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                        : "bg-white border-slate-200 text-slate-500"
+                                  }`}
+                                >
+                                  {lDone ? "100% Done" : lPct > 0 ? `${lPct}% Running` : "Pending"}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="h-2 w-full rounded-full bg-white border border-slate-200/80 overflow-hidden">
+                              <div
+                                className={lDone ? "h-full bg-[#99A637]" : lPct > 0 ? "h-full bg-[#3B4FBF]" : "h-full bg-slate-200"}
+                                style={{ width: `${lPct > 0 ? Math.max(6, lPct) : 0}%` }}
+                              />
+                            </div>
+
+                            <TopicProgressList lecture={lec} filter={topicFilter} />
+
+                            {lec.remaining_subtopic && !lDone && (
+                              <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
+                                <strong>Remaining for Next Class:</strong> {lec.remaining_subtopic}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          );
+        })()}
+      </SideDrawer>
     </AppShell>
   );
 }
