@@ -23,9 +23,8 @@ export interface DspSelectableLectureItem extends SelectableLectureShape {
   remaining_subtopic?: string | null;
 }
 
-const PCT_PRESETS = [25, 50, 75, 100] as const;
-const PCT_DROPDOWN_VALUES = [0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 95, 100] as const;
-const NODE_PCT_OPTIONS = [0, 20, 25, 40, 50, 60, 75, 80, 100] as const;
+const ROW_QUICK_PCTS = [25, 50, 75, 100] as const;
+const EXACT_PCT_OPTIONS = [0, 10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90, 95, 100] as const;
 
 export function DspLectureTopicPicker({
   lectures,
@@ -121,55 +120,88 @@ export function DspLectureTopicPicker({
   }
 
   return (
-    <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-[#3B4FBF]/25 space-y-2.5 text-[11px]">
-      {/* Step 1: Select Lecture */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[10px] font-bold text-[#010440] shrink-0">1. Lecture:</span>
-        <select
-          aria-label="Select planned lecture"
-          disabled={disabled}
-          value={primaryId ? String(primaryId) : ""}
-          onChange={(ev) => {
-            const v = ev.target.value;
-            onSelectPrimaryLecture(v ? Number(v) : null);
-          }}
-          className="flex-1 min-w-[165px] px-2 py-1 text-[11px] font-semibold rounded-[4px] border border-slate-300 focus:border-[#3B4FBF] bg-white text-[#010440] disabled:bg-slate-100"
-        >
-          <option value="">— Free / Other Topic (No DSP) —</option>
-          {lectures.map((lec) => {
-            const prev = lec.prev_completion_pct ?? 0;
-            const isTgt = targetLectureNo != null && lec.lecture_no === targetLectureNo;
-            const tag =
-              prev > 0 && prev < 100
-                ? ` · ${prev}% Running`
-                : isTgt
-                  ? " · Target"
-                  : "";
-            return (
-              <option key={lec.id} value={lec.id}>
-                L{lec.lecture_no} · {lec.lecture_name || lec.topic_name}
-                {tag}
-              </option>
-            );
-          })}
-        </select>
-
-        {lectures.length > 1 && primaryLec && !disabled && (
-          <button
-            type="button"
-            onClick={() => setShowMulti((s) => !s)}
-            className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-[10px] font-semibold text-[#3B4FBF] whitespace-nowrap"
-            title="Combine extra lecture in same slot"
+    <div className="p-3 rounded-lg bg-[#F6F8FA] border border-[#3B4FBF]/25 space-y-3 text-xs">
+      {/* Step 1: Select Lecture + Quick Whole-Lecture Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+          <span className="text-[11px] font-bold text-[#010440] shrink-0">
+            1. Lecture:
+          </span>
+          <select
+            aria-label="Select planned lecture"
+            disabled={disabled}
+            value={primaryId ? String(primaryId) : ""}
+            onChange={(ev) => {
+              const v = ev.target.value;
+              onSelectPrimaryLecture(v ? Number(v) : null);
+            }}
+            className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs font-semibold rounded-[4px] border border-slate-300 focus:border-[#3B4FBF] bg-white text-[#010440] disabled:bg-slate-100"
           >
-            <Plus className="w-2.5 h-2.5" />
-            {selectedLectureIds.length > 1 ? `Multi (${selectedLectureIds.length})` : "Add Lec"}
-          </button>
-        )}
+            <option value="">— Free / Custom Topic (No DSP) —</option>
+            {lectures.map((lec) => {
+              const prev = lec.prev_completion_pct ?? 0;
+              const isTgt = targetLectureNo != null && lec.lecture_no === targetLectureNo;
+              const tag =
+                prev > 0 && prev < 100
+                  ? ` · ${prev}% Running`
+                  : isTgt
+                    ? " · Planned Next"
+                    : "";
+              return (
+                <option key={lec.id} value={lec.id}>
+                  L{lec.lecture_no} · {lec.lecture_name || lec.topic_name}
+                  {tag}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {primaryLec && !disabled && (
+            <>
+              <button
+                type="button"
+                onClick={() => onSelectPercent(100)}
+                className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold transition-colors ${
+                  isCompleted
+                    ? "bg-[#99A637] border-[#99A637] text-[#010440]"
+                    : "bg-white border-[#99A637] text-[#495113] hover:bg-[#99A637]/15"
+                }`}
+              >
+                ✓ All 100% Done
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectPercent(0)}
+                className={`px-2 py-1 rounded-[4px] border text-[11px] font-semibold transition-colors ${
+                  sessionOutcome === "NOT_TAKEN" && displayPct === 0
+                    ? "bg-rose-600 border-rose-600 text-white"
+                    : "bg-white border-slate-200 text-slate-600 hover:border-rose-300 hover:text-rose-700"
+                }`}
+              >
+                Not Taken
+              </button>
+            </>
+          )}
+
+          {lectures.length > 1 && primaryLec && !disabled && (
+            <button
+              type="button"
+              onClick={() => setShowMulti((s) => !s)}
+              className="inline-flex items-center gap-0.5 px-2 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-[11px] font-semibold text-[#3B4FBF] whitespace-nowrap"
+              title="Combine extra lecture in same slot"
+            >
+              <Plus className="w-3 h-3" />
+              {selectedLectureIds.length > 1 ? `Multi (${selectedLectureIds.length})` : "Add Lec"}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Optional Multi-Lecture pills */}
       {(showMulti || selectedLectureIds.length > 1) && (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           {lectures.map((lec) => {
             const checked = selectedLectureIds.includes(lec.id);
             return (
@@ -178,146 +210,105 @@ export function DspLectureTopicPicker({
                 type="button"
                 disabled={disabled}
                 onClick={() => onToggleExtraLecture(lec.id, !checked)}
-                className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-semibold transition-colors ${
+                className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-semibold transition-colors ${
                   checked
                     ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
                     : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
                 }`}
               >
-                L{lec.lecture_no}: {(lec.lecture_name || lec.topic_name).slice(0, 22)}
+                L{lec.lecture_no}: {(lec.lecture_name || lec.topic_name).slice(0, 32)}
               </button>
             );
           })}
         </div>
       )}
 
-      {/* Step 2: Nested Topic -> Sub-topic Tree with Per-Node % */}
+      {/* Step 2: Topic -> Sub-topic -> Child Selection with Direct Per-Node % Controls */}
       {primaryLec && (
-        <div className="space-y-2.5 pt-1.5 border-t border-slate-200/80">
+        <div className="space-y-2.5 pt-2 border-t border-slate-200/80">
           <div className="space-y-2">
             {rollupsByLec.map(({ lec, rollup }) => {
-              const unfinishedLeafPaths = rollup.nodes
-                .filter((n) => n.isLeaf && n.prevPct < 100)
+              const unfinishedRootPaths = rollup.nodes
+                .filter((n) => n.depth === 0 && n.prevPct < 100)
                 .map((n) => n.path);
-              const unfinishedLeafKeys = unfinishedLeafPaths.map((p) => scopedTopicKey(lec.id, p));
 
               return (
-                <div key={`sub-${lec.id}`} className="space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                <div key={`sub-${lec.id}`} className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span className="font-bold text-[#010440]">
-                      2. {chosenLectures.length > 1 ? `L${lec.lecture_no} Topics` : "Topic / Sub-Topic Progress:"}
-                      <span className="ml-1 font-mono text-[#3B4FBF]">
+                      2.{" "}
+                      {chosenLectures.length > 1
+                        ? `L${lec.lecture_no} Topics`
+                        : "Select Topic / Sub-Topic & % Completed:"}
+                      <span className="ml-1.5 font-mono text-[#3B4FBF]">
                         ({rollup.completedLeaves}/{rollup.totalLeaves} done · {rollup.overallPct}%)
                       </span>
                     </span>
-                    {!disabled && unfinishedLeafPaths.length > 0 && (
-                      <span className="inline-flex items-center gap-1.5">
+                    {!disabled && unfinishedRootPaths.length > 0 && (
+                      <span className="inline-flex items-center gap-2 text-[11px]">
                         <button
                           type="button"
                           onClick={() => {
                             if (onChangeNodeProgress) {
-                              for (const nd of rollup.nodes) {
-                                if (nd.depth === 0) onChangeNodeProgress(lec.id, nd.path, 100);
+                              for (const p of unfinishedRootPaths) {
+                                onChangeNodeProgress(lec.id, p, 100);
                               }
                             } else {
-                              onToggleTopicKeys(unfinishedLeafKeys, true);
+                              onToggleTopicKeys(
+                                rollup.nodes.map((nd) => scopedTopicKey(lec.id, nd.path)),
+                                true
+                              );
                             }
                           }}
                           className="font-bold text-[#3B4FBF] hover:underline"
                         >
-                          All 100%
+                          Tick All 100%
                         </button>
                         <span className="text-slate-300">|</span>
                         <button
                           type="button"
                           onClick={() => {
                             if (onChangeNodeProgress) {
-                              for (const nd of rollup.nodes) {
-                                if (nd.depth === 0) onChangeNodeProgress(lec.id, nd.path, 0);
+                              for (const p of unfinishedRootPaths) {
+                                onChangeNodeProgress(lec.id, p, 0);
                               }
                             } else {
-                              onToggleTopicKeys(unfinishedLeafKeys, false);
+                              onToggleTopicKeys(
+                                rollup.nodes.map((nd) => scopedTopicKey(lec.id, nd.path)),
+                                false
+                              );
                             }
                           }}
                           className="font-semibold text-slate-500 hover:underline"
                         >
-                          Reset
+                          Reset Today
                         </button>
                       </span>
                     )}
                   </div>
 
-                  <div className="space-y-1 max-h-56 overflow-y-auto ocs-scroll pr-0.5">
+                  <div className="space-y-1.5 max-h-96 overflow-y-auto ocs-scroll pr-0.5">
                     {rollup.nodes.map((stat) => {
                       const scopedKey = scopedTopicKey(lec.id, stat.path);
                       const isLockedPrev = stat.prevPct >= 100;
                       const isNodeDone = stat.totalPct >= 100;
-                      const indentPx = 8 + Math.min(4, stat.depth) * 14;
-
-                      if (!stat.isLeaf) {
-                        // Parent Topic / Sub-topic grouping row with auto rolled-up %
-                        return (
-                          <div
-                            key={scopedKey}
-                            style={{ paddingLeft: `${indentPx}px` }}
-                            className={`flex items-center justify-between gap-2 pr-2 py-1 rounded-[4px] border text-[10px] ${
-                              isNodeDone
-                                ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
-                                : stat.totalPct > 0
-                                  ? "bg-[#EEF2FF]/70 border-[#3B4FBF]/30 text-[#010440]"
-                                  : "bg-slate-100/90 border-slate-200 text-[#010440]"
-                            }`}
-                          >
-                            <label
-                              className={`flex items-center gap-1.5 min-w-0 flex-1 ${
-                                disabled || isLockedPrev ? "cursor-default" : "cursor-pointer"
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                disabled={disabled || isLockedPrev}
-                                checked={isNodeDone}
-                                onChange={(ev) =>
-                                  triggerNodeChange(lec.id, stat.path, ev.target.checked ? 100 : 0)
-                                }
-                                className="shrink-0 accent-[#010440] w-3.5 h-3.5"
-                              />
-                              <span className="font-bold truncate">{stat.label}</span>
-                            </label>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {stat.prevPct > 0 && stat.totalPct < 100 && (
-                                <span className="text-[9px] font-semibold px-1 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
-                                  Prev {stat.prevPct}%
-                                </span>
-                              )}
-                              <span
-                                className={`font-mono font-bold text-[10px] px-1.5 py-0.5 rounded ${
-                                  isNodeDone
-                                    ? "bg-[#99A637] text-[#010440]"
-                                    : stat.totalPct > 0
-                                      ? "bg-[#3B4FBF] text-white"
-                                      : "bg-white border border-slate-200 text-slate-600"
-                                }`}
-                              >
-                                {stat.totalPct}%{isLockedPrev ? " ✓" : ""}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      }
+                      const indentPx = 10 + Math.min(4, stat.depth) * 16;
 
                       if (isLockedPrev) {
                         return (
                           <div
                             key={scopedKey}
                             style={{ paddingLeft: `${indentPx}px` }}
-                            className="flex items-center justify-between gap-2 pr-2 py-1 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/15 text-[#495113] text-[10px]"
+                            className="flex items-center justify-between gap-2 pr-2.5 py-1.5 rounded-[4px] border border-[#99A637]/60 bg-[#99A637]/15 text-[#495113] text-xs"
                           >
-                            <span className="inline-flex items-center gap-1.5 font-medium min-w-0">
-                              <Check className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{stat.label}</span>
+                            <span className="inline-flex items-center gap-1.5 font-semibold min-w-0">
+                              <Check className="w-3.5 h-3.5 shrink-0" />
+                              <span className="break-words">
+                                {stat.depth > 0 ? "↳ " : ""}
+                                {stat.label}
+                              </span>
                             </span>
-                            <span className="text-[9px] font-bold uppercase shrink-0">
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#99A637]/25 shrink-0">
                               Earlier 100%
                             </span>
                           </div>
@@ -327,7 +318,7 @@ export function DspLectureTopicPicker({
                       const selectableOptions = Array.from(
                         new Set([
                           ...(stat.prevPct > 0 ? [stat.prevPct] : [0]),
-                          ...NODE_PCT_OPTIONS.filter((v) => v >= stat.prevPct),
+                          ...EXACT_PCT_OPTIONS.filter((v) => v >= stat.prevPct),
                           stat.totalPct,
                         ])
                       ).sort((a, b) => a - b);
@@ -336,16 +327,18 @@ export function DspLectureTopicPicker({
                         <div
                           key={scopedKey}
                           style={{ paddingLeft: `${indentPx}px` }}
-                          className={`flex items-center justify-between gap-2 pr-1.5 py-1 rounded-[4px] border text-[11px] transition-colors ${
+                          className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pr-2.5 py-2 rounded-[5px] border transition-colors ${
                             isNodeDone
-                              ? "bg-[#99A637]/15 border-[#99A637] text-[#010440] font-semibold"
-                              : stat.todayDelta > 0
-                                ? "bg-[#EEF2FF]/60 border-[#3B4FBF]/40 text-[#010440]"
-                                : "bg-white border-slate-200 text-slate-700 hover:border-[#3B4FBF]"
+                              ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
+                              : stat.totalPct > 0
+                                ? "bg-[#EEF2FF]/70 border-[#3B4FBF]/40 text-[#010440]"
+                                : !stat.isLeaf
+                                  ? "bg-slate-100/90 border-slate-300/80 text-[#010440]"
+                                  : "bg-white border-slate-200 text-slate-800 hover:border-[#3B4FBF]"
                           }`}
                         >
                           <label
-                            className={`flex items-center gap-2 min-w-0 flex-1 ${
+                            className={`flex items-start gap-2 min-w-0 flex-1 ${
                               disabled ? "cursor-not-allowed opacity-70" : "cursor-pointer"
                             }`}
                           >
@@ -356,16 +349,63 @@ export function DspLectureTopicPicker({
                               onChange={(ev) =>
                                 triggerNodeChange(lec.id, stat.path, ev.target.checked ? 100 : 0)
                               }
-                              className="shrink-0 accent-[#010440] w-3.5 h-3.5"
+                              className="mt-0.5 shrink-0 accent-[#010440] w-4 h-4"
                             />
-                            <span className="truncate">{stat.label}</span>
-                          </label>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {stat.prevPct > 0 && (
-                              <span className="text-[9px] font-mono font-semibold px-1 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
-                                Earlier {stat.prevPct}%
+                            <span className="min-w-0">
+                              <span
+                                className={`text-xs break-words ${
+                                  !stat.isLeaf || stat.depth === 0
+                                    ? "font-bold text-[#010440]"
+                                    : "font-medium"
+                                }`}
+                              >
+                                {stat.depth > 0 ? "↳ " : ""}
+                                {stat.label}
                               </span>
+                              {!stat.isLeaf && (
+                                <span className="ml-1.5 text-[10px] font-mono text-slate-500">
+                                  ({stat.leafPaths.length} sub-topic{stat.leafPaths.length === 1 ? "" : "s"})
+                                </span>
+                              )}
+                              {stat.prevPct > 0 && (
+                                <span className="ml-1.5 inline-block text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                                  Earlier {stat.prevPct}%
+                                </span>
+                              )}
+                            </span>
+                          </label>
+
+                          {/* Direct 1-Click % Buttons + Exact % Selector on EVERY row (Parents & Children) */}
+                          <div className="flex flex-wrap items-center gap-1 pl-6 sm:pl-0 shrink-0">
+                            {ROW_QUICK_PCTS.filter((p) => p === 100 || p >= stat.prevPct).map(
+                              (pct) => {
+                                const isActive = stat.totalPct === pct;
+                                return (
+                                  <button
+                                    key={pct}
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      triggerNodeChange(
+                                        lec.id,
+                                        stat.path,
+                                        isActive && pct !== 100 ? 0 : pct
+                                      )
+                                    }
+                                    className={`px-2 py-1 rounded-[4px] border font-mono text-[10px] font-bold transition-colors disabled:opacity-60 ${
+                                      isActive
+                                        ? pct === 100
+                                          ? "bg-[#99A637] border-[#99A637] text-[#010440]"
+                                          : "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                                        : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
+                                    }`}
+                                  >
+                                    {pct === 100 ? "✓ 100%" : `${pct}%`}
+                                  </button>
+                                );
+                              }
                             )}
+
                             <select
                               aria-label={`${stat.label} completion percentage`}
                               disabled={disabled}
@@ -373,12 +413,12 @@ export function DspLectureTopicPicker({
                               onChange={(ev) =>
                                 triggerNodeChange(lec.id, stat.path, Number(ev.target.value))
                               }
-                              className={`px-1.5 py-0.5 rounded-[4px] border font-mono text-[10px] font-bold disabled:opacity-60 ${
+                              className={`px-1.5 py-1 rounded-[4px] border font-mono text-[10px] font-bold disabled:opacity-60 ${
                                 isNodeDone
-                                  ? "bg-[#99A637] border-[#99A637] text-[#010440]"
-                                  : stat.todayDelta > 0
-                                    ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                                    : "bg-[#F6F8FA] border-slate-200 text-[#010440]"
+                                  ? "bg-[#99A637]/25 border-[#99A637] text-[#495113]"
+                                  : stat.totalPct > 0
+                                    ? "bg-[#EEF2FF] border-[#3B4FBF] text-[#3B4FBF]"
+                                    : "bg-slate-50 border-slate-200 text-slate-600"
                               }`}
                             >
                               {selectableOptions.map((opt) => (
@@ -388,10 +428,12 @@ export function DspLectureTopicPicker({
                                   className="bg-white text-[#010440]"
                                 >
                                   {opt === 100
-                                    ? "100% ✓"
+                                    ? "100% Done"
                                     : opt === stat.prevPct && stat.prevPct > 0
                                       ? `${opt}% (Prev)`
-                                      : `${opt}%`}
+                                      : opt === 0
+                                        ? "0%"
+                                        : `${opt}%`}
                                 </option>
                               ))}
                             </select>
@@ -405,17 +447,17 @@ export function DspLectureTopicPicker({
             })}
           </div>
 
-          {/* Step 3: Overall Rollup Summary Bar + Quick Override */}
-          <div className="p-2 rounded-[4px] bg-white border border-slate-200 space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <span className="text-[10px] font-bold text-[#010440]">
-                3. Lecture Overall Complete:
-              </span>
-              <div className="flex items-center gap-1.5">
+          {/* Step 3: Slim Overall Progress Bar + Time / Delay Options */}
+          <div className="p-2.5 rounded-[5px] bg-white border border-slate-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-[#010440]">
+                  Lecture Progress:
+                </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                  className={`px-2 py-0.5 rounded-[4px] text-[11px] font-mono font-bold ${
                     isCompleted
-                      ? "bg-[#99A637]/20 text-[#495113]"
+                      ? "bg-[#99A637]/25 text-[#495113]"
                       : displayPct > 0
                         ? "bg-[#EEF2FF] text-[#3B4FBF]"
                         : "bg-slate-100 text-slate-600"
@@ -425,64 +467,28 @@ export function DspLectureTopicPicker({
                     ? "100% Complete"
                     : displayPct > 0
                       ? `${displayPct}% Running`
-                      : "0% Selected"}
+                      : sessionOutcome === "NOT_TAKEN"
+                        ? "0% Not Taken"
+                        : "0% Selected — Tick topic(s) or choose % above"}
                 </span>
-                {!disabled && (
-                  <button
-                    type="button"
-                    onClick={() => setShowExtra((s) => !s)}
-                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-500 hover:text-[#3B4FBF]"
-                    title="Time / Delay Reason options"
-                  >
-                    <Clock className="w-2.5 h-2.5" />
-                    {actualMinutes}m
-                    <ChevronDown className={`w-3 h-3 transition-transform ${showExtra ? "rotate-180" : ""}`} />
-                  </button>
-                )}
               </div>
+              {!disabled && (
+                <button
+                  type="button"
+                  onClick={() => setShowExtra((s) => !s)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#3B4FBF]"
+                  title="Class time taken / delay reason"
+                >
+                  <Clock className="w-3 h-3" />
+                  {actualMinutes}m
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${showExtra ? "rotate-180" : ""}`}
+                  />
+                </button>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1">
-              {PCT_PRESETS.filter((p) => p === 100 || p >= basePrevPct).map((pct) => {
-                const active = displayPct === pct;
-                return (
-                  <button
-                    key={pct}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => onSelectPercent(pct)}
-                    className={`px-2 py-1 rounded-[4px] border font-mono text-[10px] font-bold transition-colors disabled:opacity-60 ${
-                      active
-                        ? pct === 100
-                          ? "bg-[#99A637] border-[#99A637] text-[#010440]"
-                          : "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                        : "bg-[#F6F8FA] border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
-                    }`}
-                  >
-                    {pct === 100 ? "100% Complete" : `${pct}%`}
-                  </button>
-                );
-              })}
-
-              <select
-                aria-label="Exact completion percent"
-                disabled={disabled}
-                value={String(displayPct)}
-                onChange={(ev) => onSelectPercent(Number(ev.target.value))}
-                className="px-2 py-1 rounded-[4px] border border-slate-200 bg-[#F6F8FA] font-mono text-[10px] font-bold text-[#010440] disabled:opacity-60"
-              >
-                {PCT_DROPDOWN_VALUES.filter((p) => p === 0 || p === 100 || p >= basePrevPct).map((p) => (
-                  <option key={p} value={String(p)}>
-                    {p === 0 ? "0% (Not Taken)" : p === 100 ? "100% (Complete)" : `${p}%`}
-                  </option>
-                ))}
-                {!PCT_DROPDOWN_VALUES.includes(displayPct as (typeof PCT_DROPDOWN_VALUES)[number]) && (
-                  <option value={String(displayPct)}>{displayPct}%</option>
-                )}
-              </select>
-            </div>
-
-            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
               <div
                 className={`h-full transition-all ${
                   isCompleted ? "bg-[#99A637]" : displayPct > 0 ? "bg-[#3B4FBF]" : "bg-slate-200"
@@ -492,63 +498,62 @@ export function DspLectureTopicPicker({
             </div>
 
             {remainingSubtopic && !isCompleted && (
-              <div className="text-[10px] text-amber-900">
+              <div className="text-[11px] text-amber-900">
                 <strong>Remaining:</strong> {remainingSubtopic}
               </div>
             )}
-          </div>
 
-          {/* Optional Collapsible Time / Delay Reason */}
-          {showExtra && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-1 border-t border-slate-200/70">
-              <label className="block">
-                <span className="text-[9px] font-bold uppercase text-slate-500 block">
-                  Time Taken (min · Plan {totalMinsAllotted}m{prevMinsSpent > 0 ? `, Prev ${prevMinsSpent}m` : ""})
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  max={600}
-                  step={5}
-                  disabled={disabled}
-                  value={actualMinutes}
-                  onChange={(ev) => onChangeMeta("actual_minutes", ev.target.value)}
-                  className="w-full px-2 py-1 text-[10px] font-mono border border-slate-200 rounded-[4px] bg-white"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[9px] font-bold uppercase text-slate-500 block">
-                  Remaining Topic (Next Class)
-                </span>
-                <input
-                  type="text"
-                  disabled={disabled}
-                  value={remainingSubtopic}
-                  onChange={(ev) => onChangeMeta("remaining_subtopic", ev.target.value)}
-                  placeholder="Left topic if running..."
-                  className="w-full px-2 py-1 text-[10px] border border-slate-200 rounded-[4px] bg-white"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[9px] font-bold uppercase text-slate-500 block">
-                  Delay Reason (Optional)
-                </span>
-                <select
-                  disabled={disabled}
-                  value={delayReasonCode}
-                  onChange={(ev) => onChangeMeta("delay_reason_code", ev.target.value)}
-                  className="w-full px-2 py-1 text-[10px] border border-slate-200 rounded-[4px] bg-white"
-                >
-                  <option value="">None</option>
-                  {Object.entries(delayReasons || {}).map(([k, lbl]) => (
-                    <option key={k} value={k}>
-                      {lbl}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
+            {showExtra && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200/70">
+                <label className="block">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
+                    Time (min · Plan {totalMinsAllotted}m{prevMinsSpent > 0 ? `, Prev ${prevMinsSpent}m` : ""})
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={600}
+                    step={5}
+                    disabled={disabled}
+                    value={actualMinutes}
+                    onChange={(ev) => onChangeMeta("actual_minutes", ev.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-[4px] bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
+                    Remaining Topic (Next Class)
+                  </span>
+                  <input
+                    type="text"
+                    disabled={disabled}
+                    value={remainingSubtopic}
+                    onChange={(ev) => onChangeMeta("remaining_subtopic", ev.target.value)}
+                    placeholder="Auto-filled from unfinished topics"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
+                    Delay Reason (Optional)
+                  </span>
+                  <select
+                    disabled={disabled}
+                    value={delayReasonCode}
+                    onChange={(ev) => onChangeMeta("delay_reason_code", ev.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white"
+                  >
+                    <option value="">None</option>
+                    {Object.entries(delayReasons || {}).map(([k, lbl]) => (
+                      <option key={k} value={k}>
+                        {lbl}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

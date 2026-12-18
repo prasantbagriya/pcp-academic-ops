@@ -659,11 +659,55 @@ export function applyQuickOutcome(
   }
 
   const bounded = Math.max(prevPct > 0 ? prevPct : 5, Math.min(95, targetTotalPct));
+  let nextDraft: DspSelectionDraftState = { ...base };
+  for (const lec of chosen) {
+    const tree = getNormalizedLectureTree(lec);
+    for (const root of tree) {
+      const label = (root.topic || "").trim();
+      if (label) {
+        nextDraft = applyHierarchicalNodeProgress(lectures, nextDraft, lec.id, label, bounded);
+      }
+    }
+  }
   const delta = Math.max(0, bounded - prevPct);
   return {
-    ...base,
+    ...nextDraft,
     session_outcome: "PARTIAL",
-    progress_pct_delta: String(delta),
-    topic_name: base.topic_name.trim() || chosen.map((c) => c.topic_name).join(", ").slice(0, 255),
+    progress_pct_delta:
+      nextDraft.progress_pct_delta && Number(nextDraft.progress_pct_delta) > 0
+        ? nextDraft.progress_pct_delta
+        : String(delta),
+    topic_name: nextDraft.topic_name.trim() || chosen.map((c) => c.topic_name).join(", ").slice(0, 255),
+  };
+}
+
+/**
+ * Synchronize top-level EOD status ('COMPLETED' | 'IN_PROCESS' | 'PENDING' | 'NOT_COMPLETED')
+ * with DSP lecture topic progress cleanly so status pills and topic trees never conflict.
+ */
+export function applyEodStatusChange(
+  lectures: SelectableLectureShape[],
+  base: DspSelectionDraftState,
+  nextStatus: "COMPLETED" | "IN_PROCESS" | "PENDING" | "NOT_COMPLETED"
+): DspSelectionDraftState {
+  if (base.dsp_lecture_ids.length === 0) {
+    return base;
+  }
+  if (nextStatus === "COMPLETED") {
+    return applyQuickOutcome(lectures, base, "COMPLETED", 100);
+  }
+  if (nextStatus === "NOT_COMPLETED") {
+    return applyQuickOutcome(lectures, base, "NOT_TAKEN", 0);
+  }
+  // Switching from Completed (100%) to In Process / Pending keeps any partial picks or re-opens at 50% if all were 100%
+  if (nextStatus === "IN_PROCESS" && Number(base.progress_pct_delta || 0) >= 100) {
+    return {
+      ...base,
+      session_outcome: "PARTIAL",
+    };
+  }
+  return {
+    ...base,
+    session_outcome: nextStatus === "PENDING" && Number(base.progress_pct_delta || 0) === 0 ? "NOT_TAKEN" : "PARTIAL",
   };
 }
