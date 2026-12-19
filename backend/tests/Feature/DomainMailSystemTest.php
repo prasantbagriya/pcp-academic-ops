@@ -300,6 +300,15 @@ final class DomainMailSystemTest extends TestCase
             'quota_mb' => 500,
         ]);
 
+        // Regression check: default query and domain=ALL must return synced mailboxes (case-insensitive)
+        $this->getJson('/api/v1/mail-admin/mailboxes')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.mailboxes')
+            ->assertJsonPath('data.mailboxes.0.email_address', 'admin@coachingsinsikar.com');
+        $this->getJson('/api/v1/mail-admin/mailboxes?domain=ALL&type=ALL&status=ALL')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.mailboxes');
+
         // Create a personal teacher mailbox with auto-generated password
         $createRes = $this->postJson('/api/v1/mail-admin/mailboxes', [
             'local_part' => 'rsz.demo',

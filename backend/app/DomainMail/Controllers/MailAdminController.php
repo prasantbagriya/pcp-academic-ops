@@ -181,7 +181,7 @@ final class MailAdminController extends Controller
             ->orderByRaw("CASE mailbox_type WHEN 'SHARED' THEN 0 ELSE 1 END")
             ->orderBy('email_address');
 
-        if ($domain !== '' && $domain !== 'ALL') {
+        if ($domain !== '' && $domain !== 'all') {
             $query->where('domain', $domain);
         }
         if (in_array($type, ['PERSONAL', 'SHARED'], true)) {
