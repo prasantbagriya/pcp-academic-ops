@@ -870,8 +870,27 @@ export default function FloorQueuePage() {
   const isBuildingRole = Boolean(stationedScope?.is_building_incharge || user.role === "BUILDING_INCHARGE");
   const canManageFloorCoverage = isBuildingRole || isSuperHead;
   const covAlertCount = covPendingLeaves.length + covUncoveredLeaves.length;
+  const isHolidayPaused = Boolean(
+    calendarDay &&
+      (calendarDay.day_type === "HOLIDAY" || calendarDay.day_type === "VACATION") &&
+      calendarDay.blocks_schedule &&
+      !calendarDay.is_half_day &&
+      calendarDay.applies_to !== "STUDENTS_ONLY"
+  );
 
   function renderTaskActionButton(t: FloorTaskItem, size: "xs" | "sm" = "xs") {
+    const padClass = size === "sm" ? "px-3 py-1.5 text-xs" : "px-2.5 py-1 text-[11px]";
+    if (isHolidayPaused) {
+      return (
+        <button
+          type="button"
+          disabled
+          className={`${padClass} rounded-[4px] border border-amber-300 bg-amber-50 text-amber-900 font-semibold whitespace-nowrap shrink-0 cursor-not-allowed`}
+        >
+          Holiday Paused
+        </button>
+      );
+    }
     const isCompleted = Boolean(t.monitoring_log && !t.exit_pending);
     const locked = Boolean(t.monitoring_log?.is_locked);
     const expired = Boolean(t.floor_window_expired || t.entry_window_expired || t.exit_window_expired);
@@ -881,8 +900,6 @@ export default function FloorQueuePage() {
     const blockedPremature = !t.monitoring_log && !expired && t.can_log_now === false && !isSuperHead && !isBuildingRole;
     const blockedPrior = Boolean(t.blocked_by_prior_task && !isSuperHead && !isBuildingRole && !canEscalate && !canFixMissed);
     const isLockedForFloor = locked && !isSuperHead && !isBuildingRole;
-
-    const padClass = size === "sm" ? "px-3 py-1.5 text-xs" : "px-2.5 py-1 text-[11px]";
 
     if (canFixMissed || (canFixEscalated && !isCompleted)) {
       return (

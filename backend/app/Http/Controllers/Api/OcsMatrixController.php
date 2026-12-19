@@ -1199,6 +1199,15 @@ final class OcsMatrixController extends Controller
             ? $requestedCampusId
             : ($wingCampusId ?? $requestedCampusId);
 
+        $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($data['schedule_date'], $effectiveCampusId);
+        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$data['schedule_date']} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Schedule publishing & teacher notifications are paused during this holiday and resume automatically next working day.",
+            ], 422);
+        }
+
         $publication = $this->publicationService->publishForDate(
             scheduleDate: $data['schedule_date'],
             stage: isset($data['stage']) ? PublicationStage::from($data['stage']) : null,

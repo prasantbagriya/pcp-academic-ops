@@ -1074,7 +1074,18 @@ export default function TeacherPortalPage() {
   const eodDoneCount = reportableTasks.filter((t) => Boolean(t.eod_teaching_log)).length;
   const win = schedule?.window;
   const eodWindow = schedule?.eod_window;
-  const canEditEod = userHasPermission(user, "teacher_portal") && Boolean(eodWindow?.can_edit_eod);
+  const isHolidayPaused = Boolean(
+    schedule?.calendar_day &&
+      (schedule.calendar_day.day_type === "HOLIDAY" ||
+        schedule.calendar_day.day_type === "VACATION") &&
+      schedule.calendar_day.blocks_schedule &&
+      !schedule.calendar_day.is_half_day &&
+      schedule.calendar_day.applies_to !== "STUDENTS_ONLY"
+  );
+  const canEditEod =
+    !isHolidayPaused &&
+    userHasPermission(user, "teacher_portal") &&
+    Boolean(eodWindow?.can_edit_eod);
   const isLateEodWindow = Boolean(eodWindow?.is_late_window);
   const lateEodMinutes = Number(eodWindow?.late_by_minutes ?? 0);
   const canRaiseResolution = Boolean(schedule?.is_teacher_owner && win?.can_submit_resolution);
@@ -1332,6 +1343,9 @@ export default function TeacherPortalPage() {
               {schedule.calendar_day.title} ({schedule.calendar_day.campus_code})
               {schedule.calendar_day.description ? ` — ${schedule.calendar_day.description}` : ""}
               {schedule.calendar_day.is_half_day ? " · Half Day (0.5d)" : ""}
+              {isHolidayPaused
+                ? " · Teacher schedule, EOD & Floor monitoring are paused for this holiday and resume automatically next working day."
+                : ""}
             </div>
           </div>
         )}

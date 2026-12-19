@@ -332,7 +332,7 @@ final class AcademicCalendarAndHolidayReportTest extends TestCase
         $this->assertArrayHasKey('2026-12-23', $map);
 
         $fac = Faculty::query()->create(['faculty_code' => 'FH1', 'name' => 'Fac Holiday', 'home_campus_id' => $campus->id, 'min_daily_duty_minutes' => 480]);
-        FacultyDprTask::query()->create([
+        $holTask = FacultyDprTask::query()->create([
             'faculty_id' => $fac->id,
             'campus_id' => $campus->id,
             'credit_campus_id' => $campus->id,
@@ -350,5 +350,43 @@ final class AcademicCalendarAndHolidayReportTest extends TestCase
         $this->assertSame('HOLIDAY', $floorRes->json('data.calendar_day.day_type'));
         $this->assertSame('Institute Holiday', $floorRes->json('data.calendar_day.title'));
         $this->assertSame(0, $floorRes->json('data.queue_summary.unsubmitted_overdue_count'));
+
+        // On locked full-day holiday, Teacher EOD, Floor log/waiting, Floor warning, and OCS publish are ALL paused (422 HOLIDAY_LOCKED)
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$holTask->id}/eod", [
+            'eod_status' => 'COMPLETED',
+            'topic_name' => 'Should block',
+        ])->assertStatus(422)->assertJsonPath('code', 'HOLIDAY_LOCKED');
+
+        $this->postJson('/api/v1/teacher/eod-report', [
+            'schedule_date' => '2026-12-21',
+            'faculty_id' => $fac->id,
+            'remarks_by_faculty' => 'Should block',
+            'entries' => [],
+        ])->assertStatus(422)->assertJsonPath('code', 'HOLIDAY_LOCKED');
+
+        $this->postJson("/api/v1/floor/dpr-tasks/{$holTask->id}/mark-waiting", [])
+            ->assertStatus(422)->assertJsonPath('code', 'HOLIDAY_LOCKED');
+
+        $this->postJson("/api/v1/floor/dpr-tasks/{$holTask->id}/log", [
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+        ])->assertStatus(422)->assertJsonPath('code', 'HOLIDAY_LOCKED');
+
+        $flrUser = User::query()->create(['name' => 'Floor User', 'email' => 'flr-hol@pcp.edu', 'password' => 'Pcp@2026']);
+        $flrUser->role = UserRole::FLOOR_INCHARGE;
+        $flrUser->campus_id = $campus->id;
+        $flrUser->save();
+        $this->postJson('/api/v1/floor/warnings', [
+            'floor_user_id' => $flrUser->id,
+            'dpr_task_id' => $holTask->id,
+            'warning_date' => '2026-12-21',
+            'category' => 'MISSED_ENTRY',
+            'reason' => 'Should pause during holiday',
+        ])->assertStatus(422)->assertJsonPath('code', 'HOLIDAY_LOCKED');
+
+        $this->postJson('/api/v1/ocs/publish', [
+            'schedule_date' => '2026-12-21',
+            'campus_id' => $campus->id,
+        ])->assertStatus(422)->assertJsonPath('code', 'HOLIDAY_LOCKED');
     }
 }

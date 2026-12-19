@@ -205,11 +205,7 @@ final class FloorMonitoringController extends Controller
         $calService = app(AcademicCalendarService::class);
         $activeCalDay = $calService->activeDayOnDate($date, $campusId);
         $serializedCalDay = $activeCalDay !== null ? $calService->serializeDay($activeCalDay) : null;
-        $isStaffHoliday = $activeCalDay !== null
-            && \App\Models\AcademicCalendarDay::isHolidayType((string) $activeCalDay->day_type)
-            && $activeCalDay->blocksSchedule()
-            && $activeCalDay->effectiveWeight() >= 1.0
-            && strtoupper((string) ($activeCalDay->applies_to ?? 'ALL')) !== 'STUDENTS_ONLY';
+        $isStaffHoliday = $activeCalDay !== null && $activeCalDay->blocksOperations();
 
         // Summary counters across the floor's day before live-window trimming
         $completedTodayCount = 0;
@@ -610,6 +606,14 @@ final class FloorMonitoringController extends Controller
         $todayIst = $nowIst->toDateString();
         $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
         $taskDate = $task->schedule_date->toDateString();
+        $calHoliday = app(AcademicCalendarService::class)->activeDayOnDate($taskDate, $task->campus_id ? (int) $task->campus_id : null);
+        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$taskDate} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Floor monitoring is paused during this holiday and resumes automatically next working day.",
+            ], 422);
+        }
         $schedStartHis = substr((string) $task->start_time, 0, 8);
 
         if (! $user->isAdminHead()) {
@@ -696,6 +700,14 @@ final class FloorMonitoringController extends Controller
         $todayIst = $nowIst->toDateString();
         $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
         $taskDate = $task->schedule_date->toDateString();
+        $calHoliday = app(AcademicCalendarService::class)->activeDayOnDate($taskDate, $task->campus_id ? (int) $task->campus_id : null);
+        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$taskDate} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Floor & Building monitoring logs are paused during this holiday and resume automatically next working day.",
+            ], 422);
+        }
         $schedStartHis = substr((string) $task->start_time, 0, 8);
 
         if (! $user->isAdminHead() && ($taskDate > $todayIst || ($taskDate === $todayIst && $schedStartHis > $plus10His))) {
@@ -1333,6 +1345,18 @@ final class FloorMonitoringController extends Controller
             ? FacultyDprTask::query()->find((int) $validated['dpr_task_id'])
             : null;
         $buildingId = $validated['building_id'] ?? $task?->building_id ?? $targetFloorUser->assigned_building_id;
+        $warnDate = ! empty($validated['warning_date'])
+            ? (string) $validated['warning_date']
+            : ($task?->schedule_date?->toDateString() ?? now('Asia/Kolkata')->toDateString());
+        $warnCampusId = $task?->campus_id ?? $targetFloorUser->campus_id;
+        $warnHoliday = app(AcademicCalendarService::class)->activeDayOnDate($warnDate, $warnCampusId ? (int) $warnCampusId : null);
+        if ($warnHoliday !== null && $warnHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$warnDate} is marked as {$warnHoliday->day_type} ({$warnHoliday->title}). Floor warnings are paused during this holiday.",
+            ], 422);
+        }
 
         if ($task !== null && $buildingId !== null && $task->building_id !== null && (int) $task->building_id !== (int) $buildingId) {
             return response()->json([

@@ -102,4 +102,15 @@ final class AcademicCalendarDay extends Model
             && (bool) ($this->lock_schedule ?? true)
             && ! (bool) ($this->is_half_day ?? false);
     }
+
+    /**
+     * Full-day locked holiday affecting Teachers, Floor/Building Incharges, and Schedules.
+     * Automatically clears the next working day without deleting or altering any records.
+     */
+    public function blocksOperations(): bool
+    {
+        return $this->blocksSchedule()
+            && $this->effectiveWeight() >= 1.0
+            && strtoupper((string) ($this->applies_to ?? 'ALL')) !== 'STUDENTS_ONLY';
+    }
 }

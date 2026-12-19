@@ -1048,6 +1048,14 @@ final class TeacherPortalController extends Controller
         }
 
         $dateStr = $task->schedule_date->toDateString();
+        $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($dateStr, $task->campus_id ? (int) $task->campus_id : null);
+        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$dateStr} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Teacher EOD & duties are paused during this holiday and resume automatically next working day.",
+            ], 422);
+        }
         $eodWindow = $this->windowService->eodWindowForDate($dateStr);
         if (! $eodWindow['can_edit_eod']) {
             return response()->json([
@@ -1178,6 +1186,15 @@ final class TeacherPortalController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Select a valid faculty profile to submit the daily EOD report.',
+            ], 422);
+        }
+
+        $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($date, $faculty->home_campus_id ? (int) $faculty->home_campus_id : null);
+        if ($calHoliday !== null && $calHoliday->blocksOperations()) {
+            return response()->json([
+                'success' => false,
+                'code' => 'HOLIDAY_LOCKED',
+                'message' => "{$date} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Daily EOD report submission is paused during this holiday and resumes automatically next working day.",
             ], 422);
         }
 
