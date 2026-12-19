@@ -1747,8 +1747,7 @@ export default function TeacherPortalPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          setTab("my_plan");
-                          void loadTeacherDspPlans();
+                          navigateClientHref("/my-plan", router);
                         }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
                       >

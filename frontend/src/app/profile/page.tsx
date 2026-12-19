@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Building2, CalendarDays, Headset, IdCard, Search, Shield, Users } from "lucide-react";
+import { BarChart3, BookOpenCheck, Building2, CalendarDays, Headset, IdCard, Search, Shield, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import { ProfileBioCard, type ProfileUpdatePayload } from "@/components/ProfileBioCard";
@@ -207,6 +207,15 @@ export default function ProfileAndDirectoryPage() {
                     icon: <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF]" />,
                     href: defaultRouteForUser(user),
                   },
+                  ...(userHasPermission(user, "teacher_portal")
+                    ? [
+                        {
+                          label: "My Lecture Plan",
+                          icon: <BookOpenCheck className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                          href: "/my-plan",
+                        },
+                      ]
+                    : []),
                   ...(userHasPermission(user, "floor_manager", "building_incharge")
                     ? [
                         {
@@ -460,6 +469,36 @@ export default function ProfileAndDirectoryPage() {
             key={selectedProfile.profile_key}
             profile={selectedProfile}
             isAdminViewer={Boolean(user.is_super_admin || user.role === "ADMIN_HEAD")}
+            quickActions={(() => {
+              const targetFacId =
+                selectedProfile.faculty_id ||
+                (selectedProfile.kind === "faculty" ? selectedProfile.target_id : null);
+              const canViewTeacherPlan =
+                Boolean(targetFacId) &&
+                (userHasPermission(user, "faculty_dpr") ||
+                  userHasPermission(user, "ocs_scheduler") ||
+                  userHasPermission(user, "reports_all_faculty"));
+              if (!canViewTeacherPlan || !targetFacId) return [];
+              return [
+                {
+                  label: "Lecture Plan",
+                  icon: <BookOpenCheck className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                  href: `/my-plan?faculty_id=${targetFacId}`,
+                },
+                ...(selectedProfile.faculty_code &&
+                (userHasPermission(user, "faculty_dpr") ||
+                  userHasPermission(user, "ocs_scheduler") ||
+                  userHasPermission(user, "user_access_management"))
+                  ? [
+                      {
+                        label: "Add / Manage Plan in DPR",
+                        icon: <CalendarDays className="w-3.5 h-3.5 text-[#3B4FBF]" />,
+                        href: `/faculty?code=${encodeURIComponent(selectedProfile.faculty_code)}&open=plan`,
+                      },
+                    ]
+                  : []),
+              ];
+            })()}
           />
         )}
       </SideDrawer>

@@ -1521,6 +1521,7 @@ final class TeacherPortalController extends Controller
         if ($faculty === null) {
             return response()->json(['success' => true, 'data' => ['plans' => []]]);
         }
+        $faculty->loadMissing('homeCampus');
 
         if (! Schema::hasTable('dsp_plans')) {
             return response()->json(['success' => true, 'data' => ['plans' => []]]);
@@ -1537,6 +1538,7 @@ final class TeacherPortalController extends Controller
         $sessCols = 'id,dsp_plan_id,dsp_lecture_id,dpr_task_id,schedule_date,session_outcome,progress_pct_delta,remaining_subtopic,mismatch_flag,dpr_status_snapshot,timeline_match_status,actual_minutes,planned_minutes'
             .($hasCoveredCol ? ',covered_topic_paths_json' : '')
             .($hasSessTopicProgCol ? ',topic_progress_json' : '');
+        $onlyOwned = filter_var($request->query('only_owned', false), FILTER_VALIDATE_BOOLEAN);
         $plans = \App\Models\DspPlan::query()
             ->with([
                 'campus:id,code,name',
@@ -1544,7 +1546,7 @@ final class TeacherPortalController extends Controller
                 ...($hasPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
                 ...(Schema::hasTable('dsp_lecture_sessions') ? ["sessions:{$sessCols}"] : []),
             ])
-            ->where(function ($q) use ($faculty, $hasSubCol, $hasPlanCols): void {
+            ->where(function ($q) use ($faculty, $hasSubCol, $hasPlanCols, $onlyOwned): void {
                 if ($hasPlanCols) {
                     $q->where('owner_faculty_id', $faculty->id);
                 }
@@ -1552,12 +1554,15 @@ final class TeacherPortalController extends Controller
                     $method = $hasPlanCols ? 'orWhere' : 'where';
                     $q->{$method}('submitted_by_faculty_id', $faculty->id);
                 }
-                if ($faculty->home_campus_id !== null) {
+                if (! $onlyOwned && $faculty->home_campus_id !== null) {
                     $method = ($hasSubCol || $hasPlanCols) ? 'orWhere' : 'where';
                     $q->{$method}(function ($mq) use ($faculty): void {
                         $mq->where('campus_id', $faculty->home_campus_id)
                             ->where('status', 'ACTIVE');
                     });
+                }
+                if ($onlyOwned && ! $hasPlanCols && ! $hasSubCol) {
+                    $q->whereRaw('1 = 0');
                 }
             })
             ->when($hasPlanCols, fn ($q) => $q->orderByRaw('CASE WHEN owner_faculty_id = ? THEN 0 ELSE 1 END', [$faculty->id]))
@@ -1590,6 +1595,14 @@ final class TeacherPortalController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
+                'faculty' => [
+                    'id' => $faculty->id,
+                    'faculty_code' => $faculty->faculty_code,
+                    'name' => $faculty->name,
+                    'subject' => $faculty->subject,
+                    'home_campus_id' => $faculty->home_campus_id,
+                    'home_campus_code' => $faculty->homeCampus?->code,
+                ],
                 'plans' => $plans->map(function ($p) use ($hasPlanCols, $hasLecCols, $hasLecTopicProgCol, $hasSubCol, $faculty): array {
                     $ownerFac = $hasPlanCols ? $p->ownerFaculty : null;
                     $sessionsByLec = $p->relationLoaded('sessions') ? $p->sessions->groupBy('dsp_lecture_id') : collect();

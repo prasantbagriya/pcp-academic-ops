@@ -65,6 +65,16 @@ final class GovernanceController extends Controller
         }
 
         $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
+        $ownerFacultyId = $request->filled('owner_faculty_id') ? (int) $request->query('owner_faculty_id') : null;
+        if ($ownerFacultyId !== null && $ownerFacultyId > 0 && $wingCampusId !== null) {
+            $targetFac = Faculty::query()->with('campusAssignments')->find($ownerFacultyId);
+            if ($targetFac !== null && ! $targetFac->isVisibleInCampus($wingCampusId)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: this teacher is scoped outside your assigned wing.',
+                ], 403);
+            }
+        }
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
 
         $hasDspApprovalCols = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
@@ -83,6 +93,7 @@ final class GovernanceController extends Controller
                 ...($hasDspApprovalCols ? ['submittedByFaculty:id,faculty_code,name', 'approvedBy:id,name'] : []),
             ])
             ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+            ->when($ownerFacultyId !== null && $ownerFacultyId > 0 && $hasDspPlanCols, fn ($q) => $q->where('owner_faculty_id', $ownerFacultyId))
             ->when(in_array($statusFilter, ['ACTIVE', 'ARCHIVED', 'PENDING_APPROVAL'], true), fn ($q) => $q->where('status', $statusFilter))
             ->orderByRaw("CASE status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'ACTIVE' THEN 1 ELSE 2 END")
             ->orderByDesc('id')

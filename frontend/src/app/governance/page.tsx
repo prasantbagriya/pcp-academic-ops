@@ -832,8 +832,11 @@ export default function GovernancePage() {
             )}
 
             <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                DSP Adherence Overview ({dspAdherence.length})
+              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>DSP Adherence Overview ({dspAdherence.length})</span>
+                <span className="text-[11px] font-normal text-[#CCD3D9]">
+                  Tip: Teacher-wise plans can also be created &amp; viewed directly inside Faculty DPR (/faculty).
+                </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left tabular-nums">

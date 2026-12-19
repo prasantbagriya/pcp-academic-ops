@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
   Bell,
+  BookOpenCheck,
   Building2,
   CalendarDays,
   CheckSquare,
@@ -146,6 +147,15 @@ const NAV_ITEMS: NavItem[] = [
     mobileLabel: "Schedule",
     group: "Live Operations",
     icon: <CalendarDays className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
+    permissions: ["teacher_portal"],
+  },
+  {
+    href: "/my-plan",
+    label: "My Lecture Plan",
+    mobileLabel: "My Plan",
+    showOnMobileBar: true,
+    group: "Live Operations",
+    icon: <BookOpenCheck className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
     permissions: ["teacher_portal"],
   },
   {
@@ -638,7 +648,7 @@ export function AppShell({
   const mobileBottomItems = visibleNav
     .filter((item) => {
       if (item.showOnMobileBar === false) return false;
-      if (isSuperNav && (item.href === "/teacher" || item.href === "/notices")) {
+      if (isSuperNav && (item.href === "/teacher" || item.href === "/my-plan" || item.href === "/notices")) {
         return false;
       }
       return true;

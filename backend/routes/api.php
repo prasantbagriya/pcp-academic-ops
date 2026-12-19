@@ -244,7 +244,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/penalty-notice-pdf', [TeacherPortalController::class, 'downloadPenaltyNoticePdf'])
                 ->middleware('perm:teacher_portal,reports_self,notices_self,resolutions_approval');
             Route::get('/dsp-plans', [TeacherPortalController::class, 'dspPlans'])
-                ->middleware('perm:teacher_portal,faculty_dpr');
+                ->middleware('perm:teacher_portal,faculty_dpr,ocs_scheduler,reports_all_faculty');
             Route::post('/dsp-plans', [TeacherPortalController::class, 'submitDspPlan'])
                 ->middleware('perm:teacher_portal');
             Route::post('/dsp-change-requests', [TeacherPortalController::class, 'submitDspChangeRequest'])
@@ -291,11 +291,13 @@ Route::prefix('v1')->group(function (): void {
                 Route::get('/dsp/schedule-preview', [GovernanceController::class, 'dspSchedulePreview']);
                 Route::get('/dsp-change-requests', [GovernanceController::class, 'indexDspChangeRequests']);
             });
-            Route::middleware('perm:ocs_scheduler,user_access_management')->group(function (): void {
+            Route::middleware('perm:ocs_scheduler,faculty_dpr,user_access_management')->group(function (): void {
                 Route::post('/dsp', [GovernanceController::class, 'storeDsp']);
+                Route::post('/dsp/{plan}/recompute', [GovernanceController::class, 'recomputeDsp']);
+            });
+            Route::middleware('perm:ocs_scheduler,user_access_management')->group(function (): void {
                 Route::put('/dsp/{plan}/approve', [GovernanceController::class, 'approveDsp']);
                 Route::put('/dsp/{plan}/archive', [GovernanceController::class, 'archiveDsp']);
-                Route::post('/dsp/{plan}/recompute', [GovernanceController::class, 'recomputeDsp']);
                 Route::post('/dsp-change-requests/{changeRequest}/review', [GovernanceController::class, 'reviewDspChangeRequest']);
                 Route::post('/calendar-days', [GovernanceController::class, 'storeCalendarDay']);
                 Route::post('/calendar-days/load-fixed-holidays', [GovernanceController::class, 'loadFixedHolidays']);

@@ -172,7 +172,7 @@ function TopicNodeEditor({
           }`}
         />
         {node.children.length > 0 && node.collapsed && (
-          <span className="px-1.5 py-0.5 rounded-[4px] bg-white border border-slate-200 font-mono text-[10px] text-slate-500 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-[4px] bg-white border border-slate-200 tabular-nums text-[10px] text-slate-500 shrink-0">
             +{node.children.length}
           </span>
         )}
@@ -225,6 +225,9 @@ export function DspPlanDrawer({
   meta,
   defaultCampusId,
   restrictedCampusId = null,
+  presetFacultyId = null,
+  presetSubject = null,
+  lockFaculty = false,
   onSaved,
 }: {
   open: boolean;
@@ -232,14 +235,19 @@ export function DspPlanDrawer({
   meta: BootstrapData | null;
   defaultCampusId: number;
   restrictedCampusId?: number | null;
+  presetFacultyId?: number | null;
+  presetSubject?: string | null;
+  lockFaculty?: boolean;
   onSaved: (message: string) => Promise<void> | void;
 }) {
   const todayIst = getTodayIstYmd();
   const [step, setStep] = useState<1 | 2>(1);
   const [campusId, setCampusId] = useState<number>(defaultCampusId);
-  const [ownerFacultyId, setOwnerFacultyId] = useState<string>("");
+  const [ownerFacultyId, setOwnerFacultyId] = useState<string>(
+    presetFacultyId ? String(presetFacultyId) : ""
+  );
   const [batchDisplay, setBatchDisplay] = useState("");
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(presetSubject || "");
   const [title, setTitle] = useState("");
   const [startDate, setStartDate] = useState(todayIst);
   const [defaultMins, setDefaultMins] = useState("80");
@@ -255,6 +263,9 @@ export function DspPlanDrawer({
     : campusId > 0
       ? campusId
       : defaultCampusId || meta?.campuses?.[0]?.id || 0;
+  const effectiveOwnerFacultyId = lockFaculty && presetFacultyId
+    ? String(presetFacultyId)
+    : ownerFacultyId;
   const autoMin = Math.max(20, Math.min(240, Number(defaultMins) || 80));
 
   useEffect(() => {
@@ -264,7 +275,7 @@ export function DspPlanDrawer({
       setPreviewLoading(true);
       try {
         const qs = new URLSearchParams({ campus_id: String(effectiveCampusId) });
-        if (ownerFacultyId) qs.set("faculty_id", ownerFacultyId);
+        if (effectiveOwnerFacultyId) qs.set("faculty_id", effectiveOwnerFacultyId);
         if (batchDisplay.trim()) qs.set("batch_display", batchDisplay.trim());
         if (subject.trim()) qs.set("subject", subject.trim());
         if (startDate) qs.set("start_date", startDate);
@@ -293,14 +304,14 @@ export function DspPlanDrawer({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [open, effectiveCampusId, ownerFacultyId, batchDisplay, subject, startDate]);
+  }, [open, effectiveCampusId, effectiveOwnerFacultyId, batchDisplay, subject, startDate]);
 
   function resetAndClose() {
     setStep(1);
     setErr(null);
-    setOwnerFacultyId("");
+    setOwnerFacultyId(presetFacultyId ? String(presetFacultyId) : "");
     setBatchDisplay("");
-    setSubject("");
+    setSubject(presetSubject || "");
     setTitle("");
     setStartDate(todayIst);
     setRows([makeEmptyLectureRow(1, autoMin)]);
@@ -313,7 +324,7 @@ export function DspPlanDrawer({
       setErr("Please select Wing.");
       return;
     }
-    if (!ownerFacultyId) {
+    if (!effectiveOwnerFacultyId) {
       setErr("Please select Assigned Teacher first.");
       return;
     }
@@ -385,7 +396,7 @@ export function DspPlanDrawer({
         body: JSON.stringify({
           campus_id: effectiveCampusId,
           batch_id: matchedBatchRow?.id ?? null,
-          owner_faculty_id: Number(ownerFacultyId),
+          owner_faculty_id: Number(effectiveOwnerFacultyId),
           batch_display: batchDisplay.trim(),
           subject: subject.trim(),
           title: title.trim(),
@@ -440,7 +451,9 @@ export function DspPlanDrawer({
   )
     .sort((a, b) => a.localeCompare(b))
     .map((subj) => ({ value: subj, label: subj }));
-  const selectedTeacher = (meta?.faculty || []).find((f) => String(f.id) === ownerFacultyId);
+  const selectedTeacher = (meta?.faculty || []).find(
+    (f) => String(f.id) === effectiveOwnerFacultyId
+  );
   const selectedCampus = (meta?.campuses || []).find((c) => c.id === effectiveCampusId);
 
   return (
@@ -466,7 +479,7 @@ export function DspPlanDrawer({
                 : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
             }`}
           >
-            <span className="text-[10px] font-mono block opacity-80">STEP 1</span>
+            <span className="text-[10px] tabular-nums block opacity-80">STEP 1</span>
             Teacher &amp; OCS Connection
           </button>
           <button
@@ -478,7 +491,7 @@ export function DspPlanDrawer({
                 : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
             }`}
           >
-            <span className="text-[10px] font-mono block opacity-80">STEP 2</span>
+            <span className="text-[10px] tabular-nums block opacity-80">STEP 2</span>
             Lectures &amp; Nested Topics ({rows.length})
           </button>
         </div>
@@ -506,7 +519,7 @@ export function DspPlanDrawer({
                   required
                   onChange={(val) => {
                     setCampusId(Number(val));
-                    setOwnerFacultyId("");
+                    if (!lockFaculty) setOwnerFacultyId("");
                   }}
                 />
               </div>
@@ -515,23 +528,37 @@ export function DspPlanDrawer({
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                   Assigned Teacher *
                 </span>
-                <FlatSelect
-                  value={ownerFacultyId}
-                  options={teacherOptions}
-                  placeholder="Select Teacher..."
-                  searchPlaceholder="Search by code, name or subject..."
-                  searchable
-                  clearable
-                  required
-                  emptyText="No teacher found in this wing"
-                  onChange={(val) => {
-                    setOwnerFacultyId(val);
-                    const f = (meta?.faculty || []).find((x) => String(x.id) === val);
-                    if (f?.subject && !subject.trim()) {
-                      setSubject(f.subject);
-                    }
-                  }}
-                />
+                {lockFaculty && selectedTeacher ? (
+                  <div className="w-full px-2.5 py-2 border border-[#3B4FBF]/30 rounded-[4px] bg-[#EEF2FF]/70 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      <span className="inline-block px-1.5 py-0.5 mr-1.5 rounded-[3px] bg-[#010440] text-white text-[10px] font-bold">
+                        {selectedTeacher.faculty_code}
+                      </span>
+                      {selectedTeacher.name}
+                    </span>
+                    <span className="text-[10px] font-bold uppercase text-[#3B4FBF] shrink-0">
+                      Locked
+                    </span>
+                  </div>
+                ) : (
+                  <FlatSelect
+                    value={effectiveOwnerFacultyId}
+                    options={teacherOptions}
+                    placeholder="Select Teacher..."
+                    searchPlaceholder="Search by code, name or subject..."
+                    searchable
+                    clearable
+                    required
+                    emptyText="No teacher found in this wing"
+                    onChange={(val) => {
+                      setOwnerFacultyId(val);
+                      const f = (meta?.faculty || []).find((x) => String(x.id) === val);
+                      if (f?.subject && !subject.trim()) {
+                        setSubject(f.subject);
+                      }
+                    }}
+                  />
+                )}
               </div>
 
               <div className="space-y-1">
@@ -593,7 +620,7 @@ export function DspPlanDrawer({
                   required
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white font-mono text-[#010440]"
+                  className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white tabular-nums text-[#010440]"
                 />
               </label>
             </div>
@@ -603,7 +630,7 @@ export function DspPlanDrawer({
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
                   Connected OCS Weekly Classes
                 </span>
-                <span className="font-mono text-[11px] font-bold text-[#010440]">
+                <span className="tabular-nums text-[11px] font-bold text-[#010440]">
                   {previewLoading ? "Calculating..." : `Auto: ${autoMin} min / class`}
                 </span>
               </div>
@@ -619,7 +646,7 @@ export function DspPlanDrawer({
                       {ocsPreview.total_minutes_in_week} min/week
                     </strong>{" "}
                     · source:{" "}
-                    <span className="font-mono text-[#3B4FBF]">
+                    <span className="tabular-nums text-[#3B4FBF]">
                       {ocsPreview.source === "OCS_WEEK"
                         ? "This Week DPR"
                         : ocsPreview.source === "OCS_SLOTS_WEEK"
@@ -634,7 +661,7 @@ export function DspPlanDrawer({
                       {ocsPreview.sample_dates.map((s, idx) => (
                         <span
                           key={`sd-${idx}`}
-                          className="px-1.5 py-0.5 rounded-[3px] bg-white border border-slate-200 font-mono text-[10px] text-[#010440]"
+                          className="px-1.5 py-0.5 rounded-[3px] bg-white border border-slate-200 tabular-nums text-[10px] text-[#010440]"
                         >
                           {s.date.slice(5)} · {s.time} ({s.minutes}m)
                         </span>
@@ -675,7 +702,7 @@ export function DspPlanDrawer({
                 <div className="font-bold truncate">
                   {title} — {batchDisplay} · {subject}
                 </div>
-                <div className="text-[#CCD3D9] font-mono text-[10px]">
+                <div className="text-[#CCD3D9] tabular-nums text-[10px]">
                   {selectedCampus?.code || "Wing"} · Teacher:{" "}
                   {selectedTeacher
                     ? `${selectedTeacher.faculty_code} (${selectedTeacher.name})`
@@ -758,14 +785,14 @@ export function DspPlanDrawer({
                         ) : (
                           <ChevronDown className="w-3.5 h-3.5 text-[#010440] shrink-0" />
                         )}
-                        <span className="px-1.5 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[10px] shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-[4px] bg-[#010440] text-white tabular-nums font-bold text-[10px] shrink-0">
                           L{lIdx + 1}
                         </span>
                         <span className="font-bold text-[#010440] text-[11px] truncate">
                           W{row.week_no} · {row.lecture_name.trim() || `Lecture ${lIdx + 1}`}
                         </span>
                         {row.collapsed && (
-                          <span className="text-[10px] font-mono text-slate-500 whitespace-nowrap shrink-0">
+                          <span className="text-[10px] tabular-nums text-slate-500 whitespace-nowrap shrink-0">
                             ({row.planned_days}d · {row.planned_classes}c · {displayMins}m · {topicCount}t)
                           </span>
                         )}
@@ -802,7 +829,7 @@ export function DspPlanDrawer({
                                 prev.map((r, i) => (i === lIdx ? { ...r, week_no: v } : r))
                               );
                             }}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] tabular-nums bg-white"
                           />
                         </label>
                         <label className="space-y-1 sm:col-span-5">
@@ -840,7 +867,7 @@ export function DspPlanDrawer({
                                 prev.map((r, i) => (i === lIdx ? { ...r, planned_days: days } : r))
                               );
                             }}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] tabular-nums bg-white"
                           />
                         </label>
                         <label className="space-y-1">
@@ -867,7 +894,7 @@ export function DspPlanDrawer({
                                 )
                               );
                             }}
-                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono bg-white"
+                            className="w-full px-2 py-1.5 border border-slate-200 rounded-[4px] tabular-nums bg-white"
                           />
                         </label>
                         <div className="space-y-1">
@@ -911,10 +938,10 @@ export function DspPlanDrawer({
                                   prev.map((r, i) => (i === lIdx ? { ...r, planned_minutes: v } : r))
                                 );
                               }}
-                              className="w-full px-2 py-1.5 border border-[#3B4FBF] rounded-[4px] font-mono bg-white"
+                              className="w-full px-2 py-1.5 border border-[#3B4FBF] rounded-[4px] tabular-nums bg-white"
                             />
                           ) : (
-                            <div className="px-2 py-1.5 border border-slate-200 rounded-[4px] font-mono font-bold bg-[#F6F8FA] text-[#010440]">
+                            <div className="px-2 py-1.5 border border-slate-200 rounded-[4px] tabular-nums font-bold bg-[#F6F8FA] text-[#010440]">
                               {displayMins}m
                             </div>
                           )}

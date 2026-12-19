@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BellRing,
+  BookOpenCheck,
   Building2,
   Cake,
   CalendarOff,
@@ -18,6 +19,11 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { DspPlanDrawer } from "@/components/DspPlanDrawer";
+import {
+  DspTeacherPlansDrawer,
+  type TeacherScopedPlanItem,
+} from "@/components/DspTeacherPlansDrawer";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
@@ -94,6 +100,11 @@ export default function FacultyDprPage() {
   const [noticePaperPrefill, setNoticePaperPrefill] = useState<QuestionPaperNoticePrefill | null>(null);
   const [paperDrawerOpen, setPaperDrawerOpen] = useState(false);
   const [paperSummaryOverride, setPaperSummaryOverride] = useState<QuestionPaperSummary | null>(null);
+  const [teacherPlansOpen, setTeacherPlansOpen] = useState(false);
+  const [teacherPlanCreateOpen, setTeacherPlanCreateOpen] = useState(false);
+  const [teacherPlans, setTeacherPlans] = useState<TeacherScopedPlanItem[]>([]);
+  const [teacherPlansLoading, setTeacherPlansLoading] = useState(false);
+  const [recomputingPlanId, setRecomputingPlanId] = useState<number | null>(null);
   const [noticesListOpen, setNoticesListOpen] = useState(false);
   const [noticesListTab, setNoticesListTab] = useState<"active" | "rejected">("active");
   const [facultyNotices, setFacultyNotices] = useState<TeacherNoticeItem[]>([]);
@@ -132,6 +143,10 @@ export default function FacultyDprPage() {
       typeof window !== "undefined"
         ? new URLSearchParams(window.location.search).get("code")?.trim() || ""
         : "";
+    const urlOpen =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("open")?.trim().toLowerCase() || ""
+        : "";
 
     apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap")
       .then((res) => {
@@ -143,6 +158,8 @@ export default function FacultyDprPage() {
           : res.data.faculty.find((f) => f.faculty_code === "RSZ");
         setSelectedFacultyId(match?.id || res.data.faculty[0]?.id || 0);
         if (urlCode) setSearch(urlCode);
+        if (urlOpen === "plan") setTeacherPlansOpen(true);
+        if (urlOpen === "papers") setPaperDrawerOpen(true);
       })
       .catch((err) => {
         setFormMsg(err instanceof Error ? err.message : "Failed to load faculty directory.");
@@ -205,6 +222,65 @@ export default function FacultyDprPage() {
       cancelled = true;
     };
   }, [user, selectedFacultyId, date, loadDpr]);
+
+  const canViewPlans =
+    userHasPermission(user, "faculty_dpr") ||
+    userHasPermission(user, "ocs_scheduler") ||
+    userHasPermission(user, "user_access_management") ||
+    userHasPermission(user, "reports_all_faculty");
+  const canManagePlans =
+    userHasPermission(user, "faculty_dpr") ||
+    userHasPermission(user, "ocs_scheduler") ||
+    userHasPermission(user, "user_access_management");
+
+  const loadTeacherPlans = useCallback(
+    async (targetFacultyId: number) => {
+      if (!user || !canViewPlans || targetFacultyId <= 0) return;
+      setTeacherPlansLoading(true);
+      try {
+        const res = await apiRequest<{
+          success: boolean;
+          data: { plans?: TeacherScopedPlanItem[] };
+        }>(`/governance/dsp?owner_faculty_id=${targetFacultyId}`);
+        setTeacherPlans(res.data?.plans || []);
+      } catch {
+        setTeacherPlans([]);
+      } finally {
+        setTeacherPlansLoading(false);
+      }
+    },
+    [user, canViewPlans]
+  );
+
+  useEffect(() => {
+    if (!user || !canViewPlans || selectedFacultyId <= 0) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadTeacherPlans(selectedFacultyId);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, canViewPlans, selectedFacultyId, loadTeacherPlans]);
+
+  async function handleRecomputePlan(planId: number) {
+    setRecomputingPlanId(planId);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/recompute`, {
+        method: "POST",
+      });
+      setFormMsg(res.message || "Lecture plan dates synced.");
+      if (dpr?.faculty.id) {
+        await loadTeacherPlans(dpr.faculty.id);
+      }
+    } catch (err) {
+      setFormMsg(err instanceof ApiError ? err.message : "Failed to sync lecture plan dates.");
+    } finally {
+      setRecomputingPlanId(null);
+    }
+  }
 
   const canViewNotices =
     userHasPermission(user, "notices_dispatch") ||
@@ -1000,6 +1076,21 @@ export default function FacultyDprPage() {
                         )}
                       </button>
                     )}
+                    {canViewPlans && (
+                      <button
+                        type="button"
+                        onClick={() => setTeacherPlansOpen(true)}
+                        title="View or create this teacher's complete Lecture Plan (DSP) directly from DPR"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
+                          teacherPlans.some((p) => (p.flagged_lectures || 0) > 0)
+                            ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950"
+                            : "border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440]"
+                        }`}
+                      >
+                        <BookOpenCheck className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        Lecture Plans ({teacherPlans.length})
+                      </button>
+                    )}
                     {(userHasPermission(user, "faculty_dpr") ||
                       userHasPermission(user, "ocs_scheduler") ||
                       userHasPermission(user, "notices_dispatch")) && (
@@ -1635,6 +1726,48 @@ export default function FacultyDprPage() {
                   }
                 }}
               />
+
+              <DspTeacherPlansDrawer
+                key={`dsp-view-${dpr.faculty.id}`}
+                open={teacherPlansOpen}
+                onClose={() => setTeacherPlansOpen(false)}
+                facultyId={dpr.faculty.id}
+                facultyCode={dpr.faculty.faculty_code}
+                facultyName={dpr.faculty.name}
+                plans={teacherPlans}
+                loading={teacherPlansLoading}
+                canCreate={canManagePlans}
+                onOpenCreate={() => {
+                  setTeacherPlansOpen(false);
+                  setTeacherPlanCreateOpen(true);
+                }}
+                onRecompute={canManagePlans ? (pid) => void handleRecomputePlan(pid) : undefined}
+                recomputingId={recomputingPlanId}
+              />
+
+              {canManagePlans && (
+                <DspPlanDrawer
+                  key={`dsp-create-${dpr.faculty.id}-${dpr.faculty.home_campus_id || 0}`}
+                  open={teacherPlanCreateOpen}
+                  onClose={() => setTeacherPlanCreateOpen(false)}
+                  meta={meta}
+                  defaultCampusId={
+                    user.wing_restricted_campus_id ??
+                    dpr.faculty.home_campus_id ??
+                    meta?.campuses?.[0]?.id ??
+                    0
+                  }
+                  restrictedCampusId={user.wing_restricted_campus_id ?? null}
+                  presetFacultyId={dpr.faculty.id}
+                  presetSubject={dpr.faculty.subject}
+                  lockFaculty
+                  onSaved={async (msg) => {
+                    setFormMsg(msg);
+                    await loadTeacherPlans(dpr.faculty.id);
+                    setTeacherPlansOpen(true);
+                  }}
+                />
+              )}
 
               <QuestionPaperTaskDrawer
                 open={paperDrawerOpen}

@@ -832,4 +832,58 @@ final class DspClosedLoopTrackingTest extends TestCase
         $govPlan2 = collect($govRes2->json('data.plans'))->firstWhere('id', $planId);
         $this->assertTrue($govPlan2['all_lectures_completed']);
     }
+
+    public function test_teacher_scoped_plan_filters_and_dpr_permission_access(): void
+    {
+        $dprOnlyUser = User::query()->create(['name' => 'DPR Operator', 'email' => 'dpr@pcp.edu', 'password' => 'Pcp@2026']);
+        $dprOnlyUser->role = UserRole::SCHEDULER;
+        $dprOnlyUser->campus_id = $this->parc->id;
+        $dprOnlyUser->permissions = ['faculty_dpr'];
+        $dprOnlyUser->save();
+
+        // faculty_dpr user can create a DSP plan directly from DPR
+        Sanctum::actingAs($dprOnlyUser);
+        $p1 = $this->postJson('/api/v1/governance/dsp', [
+            'campus_id' => $this->parc->id,
+            'owner_faculty_id' => $this->facPrimary->id,
+            'batch_display' => 'NEET-T1',
+            'subject' => 'Physics',
+            'title' => 'Primary Plan',
+            'start_date' => '2026-12-15',
+            'lectures' => [
+                ['lecture_no' => 1, 'week_no' => 1, 'lecture_name' => 'Kinematics', 'planned_sessions' => 1, 'planned_minutes' => 80],
+            ],
+        ])->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($this->ah);
+        $p2 = $this->postJson('/api/v1/governance/dsp', [
+            'campus_id' => $this->parc->id,
+            'owner_faculty_id' => $this->facSub->id,
+            'batch_display' => 'NEET-T2',
+            'subject' => 'Chemistry',
+            'title' => 'Other Teacher Plan',
+            'start_date' => '2026-12-15',
+            'lectures' => [
+                ['lecture_no' => 1, 'week_no' => 1, 'lecture_name' => 'Atomic Structure', 'planned_sessions' => 1, 'planned_minutes' => 80],
+            ],
+        ])->assertCreated()->json('data.id');
+
+        // owner_faculty_id filter returns strictly that teacher's plan
+        $filtered = $this->getJson("/api/v1/governance/dsp?owner_faculty_id={$this->facPrimary->id}")
+            ->assertOk()
+            ->json('data.plans');
+        $this->assertCount(1, $filtered);
+        $this->assertSame($p1, $filtered[0]['id']);
+
+        // only_owned=1 on /teacher/dsp-plans returns strictly the target teacher's own plans + faculty meta
+        $teacherScoped = $this->getJson("/api/v1/teacher/dsp-plans?faculty_id={$this->facSub->id}&only_owned=1")
+            ->assertOk();
+        $this->assertSame($this->facSub->faculty_code, $teacherScoped->json('data.faculty.faculty_code'));
+        $this->assertSame([$p2], collect($teacherScoped->json('data.plans'))->pluck('id')->all());
+
+        // Teacher visiting /my-plan (no foreign faculty_id access) sees strictly their own plan when only_owned=1
+        Sanctum::actingAs($this->teacherUser);
+        $own = $this->getJson('/api/v1/teacher/dsp-plans?only_owned=1')->assertOk();
+        $this->assertSame([$p1], collect($own->json('data.plans'))->pluck('id')->all());
+    }
 }

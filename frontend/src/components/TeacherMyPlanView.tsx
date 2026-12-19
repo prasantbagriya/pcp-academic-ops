@@ -76,6 +76,13 @@ export function TeacherMyPlanView({
   savingRequest,
   onBack,
   onSubmitRevisionRequest,
+  headerTitle,
+  headerSubtitle,
+  backLabel,
+  hideBackButton = false,
+  canRequestRevision = true,
+  emptyText,
+  extraHeaderActions,
 }: {
   plans: TeacherPlanItem[];
   requests: TeacherPlanRequestItem[];
@@ -88,6 +95,13 @@ export function TeacherMyPlanView({
     requested_extra_sessions: number;
     reason: string;
   }) => Promise<boolean>;
+  headerTitle?: string;
+  headerSubtitle?: string;
+  backLabel?: string;
+  hideBackButton?: boolean;
+  canRequestRevision?: boolean;
+  emptyText?: string;
+  extraHeaderActions?: React.ReactNode;
 }) {
   const [scopeFilter, setScopeFilter] = useState<"MINE" | "ALL">(() =>
     plans.some((p) => p.is_owner) ? "MINE" : "ALL"
@@ -183,26 +197,30 @@ export function TeacherMyPlanView({
       {/* Top Full-Page Plan Header Bar */}
       <div className="card-clean rounded-xl p-4 bg-white flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-300 bg-[#F6F8FA] hover:bg-white text-xs font-bold text-[#010440] btn-tactile"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Schedule &amp; EOD
-          </button>
+          {!hideBackButton && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-300 bg-[#F6F8FA] hover:bg-white text-xs font-bold text-[#010440] btn-tactile"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              {backLabel || "Back to Schedule & EOD"}
+            </button>
+          )}
           <div>
             <h2 className="text-sm font-bold text-[#010440] flex items-center gap-1.5">
               <BookOpenCheck className="w-4 h-4 text-[#3B4FBF]" />
-              My Lecture Plan (Lecture-by-Lecture Sheet)
+              {headerTitle || "My Lecture Plan (Lecture-by-Lecture Sheet)"}
             </h2>
             <p className="text-[11px] text-slate-500">
-              View all planned lectures cleanly on one page with subtopic status, completion % &amp; planned dates.
+              {headerSubtitle ||
+                "View all planned lectures cleanly on one page with subtopic status, completion % & planned dates."}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {extraHeaderActions}
           {hasOwnedPlans && hasOtherPlans && (
             <div className="inline-flex rounded-[4px] border border-slate-200 bg-[#F6F8FA] p-0.5 text-[11px]">
               <button
@@ -230,7 +248,7 @@ export function TeacherMyPlanView({
             </div>
           )}
 
-          {plans.length > 0 && (
+          {canRequestRevision && plans.length > 0 && (
             <button
               type="button"
               onClick={() => openRevisionModal(activePlan?.id || plans[0].id)}
@@ -245,7 +263,7 @@ export function TeacherMyPlanView({
 
       {visiblePlans.length === 0 ? (
         <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
-          Academy Head has not published an active Master Lecture Plan for you yet.
+          {emptyText || "Academy Head has not published an active Master Lecture Plan for you yet."}
         </div>
       ) : (
         <>
@@ -425,7 +443,7 @@ export function TeacherMyPlanView({
                                   >
                                     {isDone ? "100% Done" : isRunning ? `${pct}% Running` : "Pending"}
                                   </span>
-                                  {!isDone && (
+                                  {canRequestRevision && !isDone && (
                                     <button
                                       type="button"
                                       onClick={() => openRevisionModal(activePlan.id, l.id)}
