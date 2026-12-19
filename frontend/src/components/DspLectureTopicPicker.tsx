@@ -245,16 +245,16 @@ export function DspLectureTopicPicker({
           {/* Always-Visible Day-by-Day Progress & DPR Time Strip ("Aaj Ka Hisab") */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2 p-2.5 rounded-[6px] bg-white border border-slate-200 items-center">
             <div className="md:col-span-6 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 font-mono font-bold text-amber-900">
+              <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 tabular-nums font-bold text-amber-900">
                 Kal Tak: {basePrevPct}%
               </span>
               <span className="text-slate-400">+</span>
-              <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 font-mono font-bold text-[#3B4FBF]">
+              <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 tabular-nums font-bold text-[#3B4FBF]">
                 Aaj: +{addedTodayPct}%
               </span>
               <span className="text-slate-400">=</span>
               <span
-                className={`px-2 py-0.5 rounded-[4px] border font-mono font-bold ${
+                className={`px-2 py-0.5 rounded-[4px] border tabular-nums font-bold ${
                   isCompleted
                     ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                     : "bg-[#010440] border-[#010440] text-white"
@@ -270,7 +270,7 @@ export function DspLectureTopicPicker({
                 {dprTimeBadge}:
               </span>
               {prevMinsSpent > 0 && (
-                <span className="font-mono text-slate-600">{prevMinsSpent}m +</span>
+                <span className="tabular-nums text-slate-600">{prevMinsSpent}m +</span>
               )}
               <input
                 type="number"
@@ -281,13 +281,13 @@ export function DspLectureTopicPicker({
                 disabled={disabled || sessionOutcome === "NOT_TAKEN"}
                 value={sessionOutcome === "NOT_TAKEN" ? "0" : actualMinutes}
                 onChange={(ev) => onChangeMeta("actual_minutes", ev.target.value)}
-                className="w-16 px-1.5 py-0.5 text-xs font-mono font-bold border border-slate-300 rounded-[4px] bg-white text-[#010440] text-center disabled:bg-slate-100"
+                className="w-16 px-1.5 py-0.5 text-xs tabular-nums font-bold border border-slate-300 rounded-[4px] bg-white text-[#010440] text-center disabled:bg-slate-100"
               />
-              <span className="font-mono font-bold text-[#010440]">
+              <span className="tabular-nums font-bold text-[#010440]">
                 = {projectedTotalMins}m / {totalMinsAllotted}m
               </span>
               {extraMinsOverPlan > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-300 font-mono text-[10px] font-bold text-rose-800">
+                <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-300 tabular-nums text-[10px] font-bold text-rose-800">
                   +{extraMinsOverPlan}m Extra
                 </span>
               )}
@@ -303,7 +303,7 @@ export function DspLectureTopicPicker({
                 <span className="font-bold">
                   W{lec.week_no || 1} · L{lec.lecture_no}: {lec.lecture_name || lec.topic_name}
                 </span>
-                <span className="font-mono">
+                <span className="tabular-nums">
                   {rollup.completedLeaves}/{rollup.totalLeaves} Done · {rollup.overallPct}%
                 </span>
               </div>
@@ -407,7 +407,7 @@ export function DspLectureTopicPicker({
                             }}
                           />
                         </div>
-                        <span className="w-9 text-right font-mono text-[10px] font-bold text-slate-600">
+                        <span className="w-9 text-right tabular-nums text-[10px] font-bold text-slate-600">
                           {stat.totalPct}%
                         </span>
                       </div>
@@ -426,7 +426,7 @@ export function DspLectureTopicPicker({
                             onChange={(ev) =>
                               triggerNodeChange(lec.id, stat.path, Number(ev.target.value))
                             }
-                            className={`w-full sm:w-auto min-w-[110px] px-2 py-1 rounded-[4px] border text-[11px] font-bold font-mono cursor-pointer disabled:opacity-60 ${
+                            className={`w-full sm:w-auto min-w-[110px] px-2 py-1 rounded-[4px] border text-[11px] font-bold tabular-nums cursor-pointer disabled:opacity-60 ${
                               isNodeDone
                                 ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                 : stat.totalPct > 0

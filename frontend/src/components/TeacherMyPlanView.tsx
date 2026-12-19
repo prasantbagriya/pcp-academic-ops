@@ -268,7 +268,7 @@ export function TeacherMyPlanView({
                     <div className="font-bold">
                       {p.batch_display} · {p.subject}
                     </div>
-                    <div className={`text-[10px] font-mono ${isSel ? "text-[#CCD3D9]" : "text-slate-500"}`}>
+                    <div className={`text-[10px] tabular-nums ${isSel ? "text-[#CCD3D9]" : "text-slate-500"}`}>
                       {p.completed_lectures ?? 0}/{p.total_lectures} done · {p.title}
                     </div>
                   </button>
@@ -285,7 +285,7 @@ export function TeacherMyPlanView({
                   <div className="text-sm font-bold">
                     {activePlan.batch_display} · {activePlan.subject} — {activePlan.title}
                   </div>
-                  <div className="text-[11px] text-[#CCD3D9] font-mono">
+                  <div className="text-[11px] text-[#CCD3D9] tabular-nums">
                     Start: {activePlan.start_date}
                     {activePlan.target_end_date ? ` · Target End: ${activePlan.target_end_date}` : ""}
                     {activePlan.forecast_end_date ? ` · Forecast: ${activePlan.forecast_end_date}` : ""}
@@ -293,7 +293,7 @@ export function TeacherMyPlanView({
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="px-3 py-1 rounded-[4px] bg-white/10 text-xs font-mono font-bold">
+                  <div className="px-3 py-1 rounded-[4px] bg-white/10 text-xs tabular-nums font-bold">
                     {counts.completed}/{counts.all} Lectures ({overallPct}%)
                   </div>
                   {(activePlan.all_lectures_completed || (counts.all > 0 && counts.completed >= counts.all)) && (
@@ -367,7 +367,7 @@ export function TeacherMyPlanView({
                       <div key={weekNo} className="space-y-2.5">
                         <div className="px-3.5 py-2 rounded-[5px] bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-bold">Week {weekNo}</span>
-                          <span className="font-mono text-[11px]">
+                          <span className="tabular-nums text-[11px]">
                             {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
                           </span>
                         </div>
@@ -393,14 +393,14 @@ export function TeacherMyPlanView({
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-2">
-                                    <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[10px]">
+                                    <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white tabular-nums font-bold text-[10px]">
                                       L{l.lecture_no}
                                     </span>
                                     <strong className="text-[#010440]">
                                       {l.lecture_name || l.topic_name}
                                     </strong>
                                   </div>
-                                  <div className="text-[11px] font-mono text-slate-500 mt-1">
+                                  <div className="text-[11px] tabular-nums text-slate-500 mt-1">
                                     Planned:{" "}
                                     {l.planned_start_date
                                       ? l.planned_end_date && l.planned_end_date !== l.planned_start_date
@@ -415,7 +415,7 @@ export function TeacherMyPlanView({
 
                                 <div className="flex items-center gap-2 shrink-0">
                                   <span
-                                    className={`px-2 py-0.5 rounded-[4px] border font-mono text-[11px] font-bold ${
+                                    className={`px-2 py-0.5 rounded-[4px] border tabular-nums text-[11px] font-bold ${
                                       isDone
                                         ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                         : isRunning
@@ -552,7 +552,7 @@ export function TeacherMyPlanView({
               value={reqExtraSessions}
               onChange={(e) => setReqExtraSessions(e.target.value)}
               placeholder="Extra classes"
-              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+              className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
             />
           </div>
           <textarea

@@ -1,4 +1,4 @@
-const STATIC_CACHE = "pcp-ops-static-v2";
+const STATIC_CACHE = "pcp-ops-static-v3";
 const PRECACHE_URLS = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.json"];
 
 self.addEventListener("install", (event) => {

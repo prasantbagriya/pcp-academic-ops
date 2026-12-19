@@ -860,12 +860,12 @@ export default function GovernancePage() {
                       const pct = row.overall_completion_pct ?? planMeta?.overall_completion_pct ?? 0;
                       return (
                       <tr key={row.id} className="hover:bg-[#F6F8FA]/60">
-                        <td className="px-3 py-2 font-mono font-bold">{row.campus_code}</td>
+                        <td className="px-3 py-2 tabular-nums font-bold">{row.campus_code}</td>
                         <td className="px-3 py-2">
                           <div className="font-semibold text-[#010440]">{row.batch_display} · {row.subject}</div>
                           <div className="text-[11px] text-slate-500">{row.title}</div>
                         </td>
-                        <td className="px-3 py-2 font-mono text-[11px]">
+                        <td className="px-3 py-2 tabular-nums text-[11px]">
                           {planMeta?.owner_faculty_code ? (
                             <span title={planMeta.owner_faculty_name || ""}>
                               {planMeta.owner_faculty_code}
@@ -880,7 +880,7 @@ export default function GovernancePage() {
                               {doneCount}/{row.total_lectures} Done
                               {runningCount > 0 ? ` · ${runningCount} Run` : ""}
                             </span>
-                            <span className="font-mono font-bold text-[#3B4FBF]">{pct}%</span>
+                            <span className="tabular-nums font-bold text-[#3B4FBF]">{pct}%</span>
                           </div>
                           <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                             <div
@@ -889,7 +889,7 @@ export default function GovernancePage() {
                             />
                           </div>
                         </td>
-                        <td className="px-3 py-2 font-mono whitespace-nowrap">
+                        <td className="px-3 py-2 tabular-nums whitespace-nowrap">
                           {actualM}m / {plannedM}m
                           {varianceM > 0 && (
                             <span className="ml-1 text-rose-700 font-bold">(+{varianceM}m)</span>
@@ -1895,19 +1895,19 @@ export default function GovernancePage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div className="p-2.5 rounded-[5px] bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-slate-500">Overall</div>
-                  <div className="font-mono font-bold text-base text-[#010440]">{overallPct}%</div>
+                  <div className="tabular-nums font-bold text-base text-[#010440]">{overallPct}%</div>
                 </div>
                 <div className="p-2.5 rounded-[5px] bg-[#99A637]/15 border border-[#99A637]/60">
                   <div className="text-[10px] font-bold uppercase text-[#495113]">Done (100%)</div>
-                  <div className="font-mono font-bold text-base text-[#495113]">{doneCount}</div>
+                  <div className="tabular-nums font-bold text-base text-[#495113]">{doneCount}</div>
                 </div>
                 <div className="p-2.5 rounded-[5px] bg-[#EEF2FF] border border-[#3B4FBF]/30">
                   <div className="text-[10px] font-bold uppercase text-[#3B4FBF]">Running</div>
-                  <div className="font-mono font-bold text-base text-[#3B4FBF]">{runningCount}</div>
+                  <div className="tabular-nums font-bold text-base text-[#3B4FBF]">{runningCount}</div>
                 </div>
                 <div className="p-2.5 rounded-[5px] bg-white border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-slate-500">Pending</div>
-                  <div className="font-mono font-bold text-base text-slate-700">{pendingCount}</div>
+                  <div className="tabular-nums font-bold text-base text-slate-700">{pendingCount}</div>
                 </div>
               </div>
 
@@ -1967,7 +1967,7 @@ export default function GovernancePage() {
                     <div key={weekNo} className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[5px] bg-[#010440] text-white">
                         <span className="font-bold">Week {weekNo}</span>
-                        <span className="font-mono text-[11px]">
+                        <span className="tabular-nums text-[11px]">
                           {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%
                         </span>
                       </div>
@@ -1982,13 +1982,13 @@ export default function GovernancePage() {
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white font-mono font-bold text-[10px] mr-2">
+                                <span className="inline-flex px-2 py-0.5 rounded-[4px] bg-[#010440] text-white tabular-nums font-bold text-[10px] mr-2">
                                   L{lec.lecture_no}
                                 </span>
                                 <strong className="text-[#010440]">
                                   {lec.lecture_name || lec.topic_name}
                                 </strong>
-                                <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                                <div className="text-[11px] tabular-nums text-slate-500 mt-0.5">
                                   Planned: {lec.planned_start_date || "—"}
                                   {lec.planned_end_date && lec.planned_end_date !== lec.planned_start_date
                                     ? ` → ${lec.planned_end_date}`
@@ -1998,7 +1998,7 @@ export default function GovernancePage() {
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 <span
-                                  className={`px-2 py-0.5 rounded-[4px] border font-mono text-[11px] font-bold ${
+                                  className={`px-2 py-0.5 rounded-[4px] border tabular-nums text-[11px] font-bold ${
                                     lDone
                                       ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
                                       : lPct > 0
