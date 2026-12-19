@@ -442,6 +442,23 @@ export interface DprTaskItem {
   has_batch_clash?: boolean;
   clash_details: ClashDetails | null;
   dsp_sessions?: DprTaskDspSession[];
+  dsp_target?: {
+    plan_id: number;
+    plan_title: string;
+    owner_faculty_code: string | null;
+    owner_faculty_name: string | null;
+    total_lectures: number;
+    completed_lectures: number;
+    default_minutes_per_lecture: number;
+    week_no: number;
+    lecture_no: number;
+    lecture_name: string | null;
+    status: string;
+    completion_pct: number;
+    planned_sessions: number;
+    planned_minutes: number;
+    actual_minutes_spent: number;
+  } | null;
   can_raise_resolution?: boolean;
   resolution_block_reason?: string | null;
   monitoring_log?: {

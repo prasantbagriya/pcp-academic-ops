@@ -28,6 +28,36 @@ interface LiveWingSummary {
   total_rooms_count: number;
 }
 
+interface LiveDspLectureSummary {
+  plan_id: number;
+  plan_title: string;
+  owner_faculty_code: string | null;
+  owner_faculty_name: string | null;
+  total_lectures: number;
+  completed_lectures: number;
+  default_minutes_per_lecture: number;
+  week_no: number;
+  lecture_no: number;
+  lecture_name: string | null;
+  status: string;
+  completion_pct: number;
+  planned_sessions: number;
+  planned_minutes: number;
+  actual_minutes_spent: number;
+}
+
+interface LiveBatchSummaryItem {
+  campus_id: number;
+  campus_code: string | null;
+  batch_display: string;
+  live_count: number;
+  upcoming_count: number;
+  total_day_slots: number;
+  planned_slots_count: number;
+  total_minutes: number;
+  subjects: string[];
+}
+
 interface LiveSlotItem {
   id: number;
   campus_id: number;
@@ -67,6 +97,7 @@ interface LiveSlotItem {
   student_count: number | null;
   actual_in_time: string | null;
   actual_out_time: string | null;
+  dsp_lecture?: LiveDspLectureSummary | null;
 }
 
 interface FreeRoomItem {
@@ -99,6 +130,7 @@ interface LiveClassesPayload {
   floor_label_lock: string | null;
   latest_scheduled_date: string | null;
   wings: LiveWingSummary[];
+  batches_summary?: LiveBatchSummaryItem[];
   buildings: LiveBuildingOption[];
   summary: {
     live_classes_count: number;
@@ -131,7 +163,8 @@ export default function LiveClassesPage() {
   const [buildingFilter, setBuildingFilter] = useState<string>("ALL");
   const [floorFilter, setFloorFilter] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
-  const [viewTab, setViewTab] = useState<"live" | "upcoming" | "free" | "all">("live");
+  const [batchFilter, setBatchFilter] = useState<string>("ALL");
+  const [viewTab, setViewTab] = useState<"live" | "upcoming" | "free" | "all" | "batches">("live");
 
   const [data, setData] = useState<LiveClassesPayload | null>(null);
   const [busy, setBusy] = useState(false);
@@ -202,6 +235,7 @@ export default function LiveClassesPage() {
       return list.filter((s) => {
         if (buildingFilter !== "ALL" && String(s.building_id) !== buildingFilter) return false;
         if (floorFilter !== "ALL" && s.floor_label !== floorFilter) return false;
+        if (batchFilter !== "ALL" && s.batch_display !== batchFilter) return false;
         if (!q) return true;
         return [
           s.campus_code,
@@ -215,6 +249,8 @@ export default function LiveClassesPage() {
           s.faculty_name,
           s.substitute_faculty_code,
           s.substitute_faculty_name,
+          s.dsp_lecture?.lecture_name,
+          s.dsp_lecture?.plan_title,
         ]
           .filter(Boolean)
           .join(" ")
@@ -222,8 +258,19 @@ export default function LiveClassesPage() {
           .includes(q);
       });
     },
-    [buildingFilter, floorFilter, search]
+    [buildingFilter, floorFilter, batchFilter, search]
   );
+
+  const visibleBatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.batches_summary || []).filter((b) => {
+      if (batchFilter !== "ALL" && b.batch_display !== batchFilter) return false;
+      if (!q) return true;
+      return `${b.campus_code || ""} ${b.batch_display} ${b.subjects.join(" ")}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [data, batchFilter, search]);
 
   const visibleSlots = useMemo(() => {
     if (!data) return [];
@@ -442,15 +489,60 @@ export default function LiveClassesPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Room, batch, teacher, subject..."
+                placeholder="Room, batch, lecture, teacher..."
                 className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
               />
             </div>
           </div>
+
+          {(data?.batches_summary?.length || 0) > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
+              <span className="text-[10px] font-bold uppercase text-[#4B71BF] mr-1">
+                Batch Filter:
+              </span>
+              <button
+                type="button"
+                onClick={() => setBatchFilter("ALL")}
+                className={`px-2 py-0.5 rounded-[4px] border font-bold ${
+                  batchFilter === "ALL"
+                    ? "bg-[#010440] border-[#010440] text-white"
+                    : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
+                }`}
+              >
+                All ({data?.batches_summary?.length || 0})
+              </button>
+              {(data?.batches_summary || []).slice(0, 12).map((b) => {
+                const isSel = batchFilter === b.batch_display;
+                return (
+                  <button
+                    key={`${b.campus_id}-${b.batch_display}`}
+                    type="button"
+                    onClick={() => setBatchFilter(isSel ? "ALL" : b.batch_display)}
+                    className={`px-2 py-0.5 rounded-[4px] border font-semibold tabular-nums ${
+                      isSel
+                        ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                        : "bg-[#F6F8FA] border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
+                    }`}
+                  >
+                    {b.batch_display} ({b.live_count > 0 ? `${b.live_count} live / ` : ""}{b.total_day_slots})
+                  </button>
+                );
+              })}
+              {batchFilter !== "ALL" && (
+                <button
+                  type="button"
+                  onClick={() => setBatchFilter("ALL")}
+                  className="text-[10px] font-bold text-rose-700 hover:underline ml-1"
+                >
+                  Clear Batch
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Summary KPI Strip & View Tabs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
           <button
             type="button"
             onClick={() => setViewTab("live")}
@@ -468,6 +560,26 @@ export default function LiveClassesPage() {
             </div>
             <div className={`text-[11px] tabular-nums ${viewTab === "live" ? "text-[#CCD3D9]" : "text-slate-500"}`}>
               {data?.summary.occupied_rooms_count ?? 0} room(s) occupied
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewTab("batches")}
+            className={`text-left p-3 rounded-[8px] border transition-all ${
+              viewTab === "batches"
+                ? "bg-[#010440] border-[#010440] text-white shadow-sm"
+                : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
+            }`}
+          >
+            <div className={`text-[10px] font-bold uppercase ${viewTab === "batches" ? "text-[#99A637]" : "text-slate-500"}`}>
+              Batches &amp; Lectures
+            </div>
+            <div className="text-xl font-bold tabular-nums mt-0.5">
+              {data?.batches_summary?.length ?? 0}
+            </div>
+            <div className={`text-[11px] tabular-nums ${viewTab === "batches" ? "text-[#CCD3D9]" : "text-slate-500"}`}>
+              Classes &amp; plan per batch
             </div>
           </button>
 
@@ -540,6 +652,102 @@ export default function LiveClassesPage() {
 
         {busy && !data ? (
           <LoadingState label="Checking live rooms & running batches..." />
+        ) : viewTab === "batches" ? (
+          <div className="space-y-3">
+            {visibleBatches.length === 0 ? (
+              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
+                Is date par koi batch classes nahi mili.
+              </div>
+            ) : (
+              visibleBatches.map((b) => {
+                const batchSlots = filterSlotList(
+                  (data?.all_day_slots || []).filter(
+                    (s) => s.campus_id === b.campus_id && s.batch_display === b.batch_display
+                  )
+                );
+                return (
+                  <div
+                    key={`${b.campus_id}-${b.batch_display}`}
+                    className="card-clean rounded-[8px] bg-white overflow-hidden"
+                  >
+                    <div className="px-3.5 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="px-1.5 py-0.5 rounded-[3px] bg-white/15 text-[10px] font-bold">
+                          {b.campus_code}
+                        </span>
+                        <strong className="text-sm truncate">{b.batch_display}</strong>
+                        <span className="text-[11px] text-[#CCD3D9] tabular-nums">
+                          {b.subjects.join(" · ") || "General"}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                        {b.live_count > 0 && (
+                          <span className="px-2 py-0.5 rounded-[3px] bg-[#99A637] text-[#010440]">
+                            {b.live_count} live
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-[3px] bg-white/15 text-white">
+                          {b.total_day_slots} class{b.total_day_slots === 1 ? "" : "es"} · {b.total_minutes}m
+                        </span>
+                        <span className="px-2 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white">
+                          {b.planned_slots_count}/{b.total_day_slots} planned
+                        </span>
+                      </div>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {batchSlots.map((s) => (
+                        <div
+                          key={s.id}
+                          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-[#010440] tabular-nums">
+                                {s.start_time}–{s.end_time}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-bold text-[#010440]">
+                                {s.room_no}
+                              </span>
+                              <strong className="text-[#3B4FBF]">{s.subject || s.task_label}</strong>
+                              <span className="text-slate-600">
+                                {s.faculty_code || "TBA"} ({s.faculty_name || "Unassigned"})
+                              </span>
+                            </div>
+                            {s.dsp_lecture ? (
+                              <div className="text-[11px] font-semibold text-[#495113] tabular-nums">
+                                Lecture: W{s.dsp_lecture.week_no}·L{s.dsp_lecture.lecture_no}{" "}
+                                {s.dsp_lecture.lecture_name || ""} · {s.dsp_lecture.completion_pct}%{" "}
+                                ({s.dsp_lecture.actual_minutes_spent}/{s.dsp_lecture.planned_minutes}m · Plan: {s.dsp_lecture.plan_title})
+                              </div>
+                            ) : (
+                              <div className="text-[10px] font-semibold text-amber-800">
+                                No Lecture Plan assigned for this subject/teacher yet
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold tabular-nums shrink-0 ${
+                              s.is_live_now
+                                ? "bg-[#99A637]/25 text-[#495113]"
+                                : s.is_upcoming
+                                  ? "bg-[#EEF2FF] text-[#3B4FBF]"
+                                  : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {s.is_live_now
+                              ? `LIVE · ${s.remaining_minutes ?? 0}m left`
+                              : s.is_upcoming
+                                ? `In ${s.starts_in_minutes ?? 0}m`
+                                : "Done"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         ) : viewTab === "free" ? (
           <div className="card-clean rounded-xl p-4 bg-white space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -673,6 +881,28 @@ export default function LiveClassesPage() {
                           {s.subject ? ` · ${s.subject}` : ""}
                           {s.task_label ? ` · ${s.task_label}` : ""}
                         </div>
+                        {s.dsp_lecture ? (
+                          <div
+                            className={`mt-1.5 px-2 py-1 rounded-[4px] border text-[10px] font-bold tabular-nums ${
+                              s.dsp_lecture.completion_pct >= 100
+                                ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#495113]"
+                                : s.dsp_lecture.completion_pct > 0
+                                  ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                                  : "bg-[#F6F8FA] border-slate-200 text-[#010440]"
+                            }`}
+                            title={`Plan: ${s.dsp_lecture.plan_title}`}
+                          >
+                            W{s.dsp_lecture.week_no}·L{s.dsp_lecture.lecture_no}{" "}
+                            {s.dsp_lecture.lecture_name || ""} · {s.dsp_lecture.completion_pct}% (
+                            {s.dsp_lecture.actual_minutes_spent}/{s.dsp_lecture.planned_minutes}m)
+                          </div>
+                        ) : (
+                          s.task_type === "OFFLINE_CLASS" && (
+                            <div className="mt-1.5 px-2 py-0.5 rounded-[4px] border border-amber-200 bg-amber-50/70 text-[10px] font-semibold text-amber-900 inline-block">
+                              No Lecture Plan Assigned
+                            </div>
+                          )
+                        )}
                       </div>
 
                       <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">

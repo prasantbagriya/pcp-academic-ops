@@ -11,6 +11,7 @@ use App\Models\Campus;
 use App\Models\FacultyDprTask;
 use App\Models\Room;
 use App\Models\TaskTypeOption;
+use App\Services\DspTrackingEngineService;
 use App\Services\LeaveAndCoverageService;
 use App\Support\DateFilter;
 use App\Support\RoomFloorResolver;
@@ -118,9 +119,11 @@ final class LiveClassesController extends Controller
         $allDayTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
 
         $leaveMap = $this->leaveService->activeLeavesMapForDate($date);
+        $dspByTask = DspTrackingEngineService::resolveActiveLectureMapForTasks($allDayTasks);
         $upcomingWindowMins = 30;
 
         $serializedAll = [];
+        $batchesStats = [];
         $wingStats = [];
         foreach ($campuses as $c) {
             $wingStats[(int) $c->id] = [
@@ -200,6 +203,7 @@ final class LiveClassesController extends Controller
                 'student_count' => $log?->student_count,
                 'actual_in_time' => $log?->actual_in_time ? substr((string) $log->actual_in_time, 0, 5) : null,
                 'actual_out_time' => $log?->actual_out_time ? substr((string) $log->actual_out_time, 0, 5) : null,
+                'dsp_lecture' => $dspByTask[(int) $t->id] ?? null,
             ];
 
             if (isset($wingStats[$cid])) {
@@ -216,6 +220,34 @@ final class LiveClassesController extends Controller
 
             if ($effectiveCampusId === null || $cid === $effectiveCampusId) {
                 $serializedAll[] = $item;
+                $bKey = ($item['campus_code'] ?: 'W').'|'.strtolower(trim((string) $item['batch_display']));
+                if (! isset($batchesStats[$bKey])) {
+                    $batchesStats[$bKey] = [
+                        'campus_id' => $cid,
+                        'campus_code' => $item['campus_code'],
+                        'batch_display' => $item['batch_display'],
+                        'live_count' => 0,
+                        'upcoming_count' => 0,
+                        'total_day_slots' => 0,
+                        'planned_slots_count' => 0,
+                        'total_minutes' => 0,
+                        'subjects' => [],
+                    ];
+                }
+                $batchesStats[$bKey]['total_day_slots']++;
+                $batchesStats[$bKey]['total_minutes'] += max(0, $eMin - $sMin);
+                if ($isLiveNow) {
+                    $batchesStats[$bKey]['live_count']++;
+                } elseif ($isUpcoming) {
+                    $batchesStats[$bKey]['upcoming_count']++;
+                }
+                if ($item['dsp_lecture'] !== null) {
+                    $batchesStats[$bKey]['planned_slots_count']++;
+                }
+                $subLabel = trim((string) ($item['subject'] ?? ''));
+                if ($subLabel !== '') {
+                    $batchesStats[$bKey]['subjects'][$subLabel] = true;
+                }
             }
         }
 
@@ -288,6 +320,21 @@ final class LiveClassesController extends Controller
             $latestScheduledDate = $latestRow?->schedule_date?->toDateString();
         }
 
+        $batchesSummary = array_values(array_map(static function (array $bs): array {
+            return [
+                'campus_id' => $bs['campus_id'],
+                'campus_code' => $bs['campus_code'],
+                'batch_display' => $bs['batch_display'],
+                'live_count' => $bs['live_count'],
+                'upcoming_count' => $bs['upcoming_count'],
+                'total_day_slots' => $bs['total_day_slots'],
+                'planned_slots_count' => $bs['planned_slots_count'],
+                'total_minutes' => $bs['total_minutes'],
+                'subjects' => array_values(array_keys($bs['subjects'])),
+            ];
+        }, $batchesStats));
+        usort($batchesSummary, static fn (array $a, array $b): int => ($b['live_count'] <=> $a['live_count']) ?: ($b['total_day_slots'] <=> $a['total_day_slots']) ?: strcmp($a['batch_display'], $b['batch_display']));
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -301,6 +348,7 @@ final class LiveClassesController extends Controller
                 'floor_label_lock' => $floorLabelLock,
                 'latest_scheduled_date' => $latestScheduledDate,
                 'wings' => $wingsSummary,
+                'batches_summary' => $batchesSummary,
                 'buildings' => $buildings,
                 'summary' => [
                     'live_classes_count' => count($liveSlots),

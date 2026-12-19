@@ -26,6 +26,61 @@ interface DspDraftRow {
   topics: DspDraftTopicNode[];
 }
 
+interface BatchStreamOverviewItem {
+  subject: string;
+  faculty_id: number | null;
+  faculty_code: string | null;
+  faculty_name: string | null;
+  classes_count: number;
+  total_minutes: number;
+  avg_minutes_per_class: number;
+  slot_samples: Array<{
+    date: string;
+    time: string;
+    room_no: string;
+    minutes: number;
+  }>;
+  assigned_plan: {
+    id: number;
+    title: string;
+    subject: string;
+    owner_faculty_id: number | null;
+    owner_faculty_code: string | null;
+    owner_faculty_name: string | null;
+    default_minutes_per_lecture: number;
+    total_lectures: number;
+    completed_lectures: number;
+    overall_completion_pct: number;
+    total_planned_minutes: number;
+    total_actual_minutes: number;
+    forecast_end_date: string | null;
+    active_lecture: {
+      id: number;
+      week_no: number;
+      lecture_no: number;
+      lecture_name: string;
+      status: string;
+      completion_pct: number;
+      planned_sessions: number;
+      planned_minutes: number;
+      actual_minutes_spent: number;
+    } | null;
+  } | null;
+}
+
+interface BatchClassesOverview {
+  batch_display: string;
+  week_start: string;
+  week_end: string;
+  schedule_source: string;
+  total_classes: number;
+  total_minutes: number;
+  streams_count: number;
+  plans_assigned_count: number;
+  unplanned_streams_count: number;
+  streams: BatchStreamOverviewItem[];
+}
+
 interface OcsSchedulePreview {
   week_start: string;
   week_end: string;
@@ -46,6 +101,7 @@ interface OcsSchedulePreview {
     time: string;
     minutes: number;
   }>;
+  batch_overview?: BatchClassesOverview | null;
 }
 
 let nodeSeq = 1;
@@ -251,6 +307,7 @@ export function DspPlanDrawer({
   const [title, setTitle] = useState("");
   const [startDate, setStartDate] = useState(todayIst);
   const [defaultMins, setDefaultMins] = useState("80");
+  const [defaultMinsManual, setDefaultMinsManual] = useState(false);
   const [ocsPreview, setOcsPreview] = useState<OcsSchedulePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [rows, setRows] = useState<DspDraftRow[]>([makeEmptyLectureRow(1, 80)]);
@@ -284,7 +341,7 @@ export function DspPlanDrawer({
         );
         if (cancelled) return;
         setOcsPreview(res.data);
-        if (res.data.avg_minutes_per_class > 0) {
+        if (!defaultMinsManual && res.data.avg_minutes_per_class > 0) {
           const nextAuto = res.data.avg_minutes_per_class;
           setDefaultMins(String(nextAuto));
           setRows((prev) =>
@@ -304,7 +361,7 @@ export function DspPlanDrawer({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [open, effectiveCampusId, effectiveOwnerFacultyId, batchDisplay, subject, startDate]);
+  }, [open, effectiveCampusId, effectiveOwnerFacultyId, batchDisplay, subject, startDate, defaultMinsManual]);
 
   function resetAndClose() {
     setStep(1);
@@ -314,6 +371,7 @@ export function DspPlanDrawer({
     setSubject(presetSubject || "");
     setTitle("");
     setStartDate(todayIst);
+    setDefaultMinsManual(false);
     setRows([makeEmptyLectureRow(1, autoMin)]);
     onClose();
   }
@@ -625,14 +683,56 @@ export function DspPlanDrawer({
               </label>
             </div>
 
-            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-1 tabular-nums">
+            <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 tabular-nums">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                  Connected OCS Weekly Classes
+                  Connected OCS Weekly Classes &amp; Teacher Duration
                 </span>
-                <span className="tabular-nums text-[11px] font-bold text-[#010440]">
-                  {previewLoading ? "Calculating..." : `Auto: ${autoMin} min / class`}
-                </span>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-600 font-semibold">Min / Class:</span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={240}
+                    step={5}
+                    aria-label="Defined minutes per class"
+                    value={defaultMins}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setDefaultMins(raw);
+                      setDefaultMinsManual(true);
+                      const nextM = Math.max(20, Math.min(240, Number(raw) || 80));
+                      setRows((prev) =>
+                        prev.map((r) =>
+                          r.minutes_manual ? r : { ...r, planned_minutes: r.planned_classes * nextM }
+                        )
+                      );
+                    }}
+                    className="w-16 px-1.5 py-0.5 border border-slate-300 rounded-[4px] bg-white font-bold text-[#010440] text-center tabular-nums"
+                  />
+                  {defaultMinsManual && ocsPreview?.avg_minutes_per_class ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDefaultMinsManual(false);
+                        setDefaultMins(String(ocsPreview.avg_minutes_per_class));
+                        const nextM = ocsPreview.avg_minutes_per_class;
+                        setRows((prev) =>
+                          prev.map((r) =>
+                            r.minutes_manual ? r : { ...r, planned_minutes: r.planned_classes * nextM }
+                          )
+                        );
+                      }}
+                      className="px-1.5 py-0.5 rounded-[3px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] text-[10px] font-bold"
+                    >
+                      Auto ({ocsPreview.avg_minutes_per_class}m)
+                    </button>
+                  ) : (
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      {previewLoading ? "Syncing..." : "Auto"}
+                    </span>
+                  )}
+                </div>
               </div>
               {ocsPreview && ocsPreview.classes_found > 0 ? (
                 <div className="space-y-1.5">
@@ -646,7 +746,7 @@ export function DspPlanDrawer({
                       {ocsPreview.total_minutes_in_week} min/week
                     </strong>{" "}
                     · source:{" "}
-                    <span className="tabular-nums text-[#3B4FBF]">
+                    <span className="tabular-nums text-[#3B4FBF] font-semibold">
                       {ocsPreview.source === "OCS_WEEK"
                         ? "This Week DPR"
                         : ocsPreview.source === "OCS_SLOTS_WEEK"
@@ -672,11 +772,110 @@ export function DspPlanDrawer({
               ) : (
                 <div className="text-[11px] text-slate-500">
                   {ocsPreview?.source === "WING_SLOT_DEFAULT"
-                    ? `No OCS classes scheduled yet for this batch/subject — using Wing Standard Slot duration (${autoMin} min/class).`
-                    : `No OCS classes scheduled yet for this batch/subject — using ${autoMin} min/class (auto-updates once OCS classes are published).`}
+                    ? `No OCS classes scheduled yet for this batch/subject — using Wing Standard Slot duration (${autoMin} min/class). You can edit Min / Class above.`
+                    : `No OCS classes scheduled yet for this batch/subject — using ${autoMin} min/class. Define Min / Class above or publish OCS classes.`}
                 </div>
               )}
             </div>
+
+            {batchDisplay.trim() && ocsPreview?.batch_overview && (
+              <div className="p-3 rounded-[4px] bg-white border border-[#3B4FBF]/25 space-y-2 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase text-[#010440]">
+                    Batch &ldquo;{ocsPreview.batch_overview.batch_display}&rdquo; — All Running Classes &amp; Assigned Plans
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#010440] text-white">
+                      {ocsPreview.batch_overview.total_classes} classes ({ocsPreview.batch_overview.total_minutes}m)
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#99A637]/20 text-[#495113]">
+                      {ocsPreview.batch_overview.plans_assigned_count} planned
+                    </span>
+                    {ocsPreview.batch_overview.unplanned_streams_count > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-[3px] bg-amber-50 border border-amber-200 text-amber-900">
+                        {ocsPreview.batch_overview.unplanned_streams_count} need plan
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {ocsPreview.batch_overview.streams.length === 0 ? (
+                  <div className="text-[11px] text-slate-500">
+                    Is batch ki abhi koi scheduled class ya active plan nahi mila ({ocsPreview.batch_overview.week_start} → {ocsPreview.batch_overview.week_end}).
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 rounded-[4px] border border-slate-200 overflow-hidden">
+                    {ocsPreview.batch_overview.streams.map((st, idx) => {
+                      const ap = st.assigned_plan;
+                      const al = ap?.active_lecture;
+                      const isThisStream =
+                        st.subject.toLowerCase() === subject.trim().toLowerCase() &&
+                        (!effectiveOwnerFacultyId || String(st.faculty_id || "") === effectiveOwnerFacultyId);
+                      return (
+                        <div
+                          key={`${st.subject}-${st.faculty_id || idx}`}
+                          className={`px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                            isThisStream ? "bg-[#EEF2FF]/70" : "bg-white"
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <strong className="text-[#010440]">{st.subject}</strong>
+                              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#F6F8FA] border border-slate-200 text-[10px] font-bold text-[#010440]">
+                                {st.faculty_code || "TBA"}
+                              </span>
+                              <span className="text-slate-600">
+                                {st.classes_count > 0
+                                  ? `${st.classes_count} cls · ${st.total_minutes}m (${st.avg_minutes_per_class}m/cls)`
+                                  : `Plan Only · ${st.avg_minutes_per_class}m/cls`}
+                              </span>
+                            </div>
+                            {ap && (
+                              <div className="text-[10px] text-[#495113] font-semibold">
+                                Assigned: {ap.title} ({ap.completed_lectures}/{ap.total_lectures} done · {ap.overall_completion_pct}%)
+                                {al
+                                  ? ` · Active W${al.week_no}·L${al.lecture_no}: ${al.lecture_name} (${al.completion_pct}% · ${al.actual_minutes_spent}/${al.planned_minutes}m)`
+                                  : ""}
+                              </div>
+                            )}
+                            {st.slot_samples.length > 0 && (
+                              <div className="text-[10px] text-slate-500">
+                                {st.slot_samples.map((ss) => `${ss.date.slice(5)} ${ss.time} (${ss.room_no})`).join(" · ")}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {ap ? (
+                              <span className="px-2 py-0.5 rounded-[3px] bg-[#99A637]/20 border border-[#99A637]/60 text-[10px] font-bold text-[#495113]">
+                                Plan Active
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-[3px] bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900">
+                                No Plan Yet
+                              </span>
+                            )}
+                            {!lockFaculty && st.faculty_id && !isThisStream && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOwnerFacultyId(String(st.faculty_id));
+                                  setSubject(st.subject);
+                                  if (st.avg_minutes_per_class > 0 && !defaultMinsManual) {
+                                    setDefaultMins(String(st.avg_minutes_per_class));
+                                  }
+                                }}
+                                className="px-2 py-0.5 rounded-[3px] border border-[#3B4FBF]/40 bg-white hover:bg-[#3B4FBF] hover:text-white text-[#3B4FBF] text-[10px] font-bold"
+                              >
+                                Use
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
@@ -721,6 +920,44 @@ export function DspPlanDrawer({
                 Edit Details
               </button>
             </div>
+
+            {(() => {
+              const totalClasses = rows.reduce((a, r) => a + Math.max(1, Number(r.planned_classes) || 1), 0);
+              const totalMinutes = rows.reduce(
+                (a, r) =>
+                  a +
+                  (r.minutes_manual
+                    ? Math.max(20, Number(r.planned_minutes) || 0)
+                    : Math.max(1, Number(r.planned_classes) || 1) * autoMin),
+                0
+              );
+              const weeklyRate = ocsPreview?.classes_in_week || 0;
+              const estWeeks = weeklyRate > 0 ? (totalClasses / weeklyRate).toFixed(1) : null;
+              return (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
+                  <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[9px] font-bold uppercase text-slate-500">Total Lectures</div>
+                    <div className="font-bold text-sm text-[#010440]">{rows.length}</div>
+                  </div>
+                  <div className="p-2 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                    <div className="text-[9px] font-bold uppercase text-slate-500">Classes Allotted</div>
+                    <div className="font-bold text-sm text-[#010440]">{totalClasses} cls</div>
+                  </div>
+                  <div className="p-2 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30">
+                    <div className="text-[9px] font-bold uppercase text-[#3B4FBF]">Total Defined Time</div>
+                    <div className="font-bold text-sm text-[#3B4FBF]">
+                      {totalMinutes}m ({(totalMinutes / 60).toFixed(1)}h)
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-[4px] bg-[#99A637]/15 border border-[#99A637]/50">
+                    <div className="text-[9px] font-bold uppercase text-[#495113]">Est. Duration</div>
+                    <div className="font-bold text-sm text-[#495113]">
+                      {estWeeks ? `~${estWeeks} wk (${weeklyRate}/wk)` : `${autoMin}m / cls`}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10px] font-bold uppercase text-[#4B71BF]">

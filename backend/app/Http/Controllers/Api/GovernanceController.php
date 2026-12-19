@@ -441,6 +441,29 @@ final class GovernanceController extends Controller
         ]);
     }
 
+    public function dspBatchOverview(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            'batch_display' => ['required', 'string', 'max:120'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $data['campus_id'] !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => app(\App\Services\DspTrackingEngineService::class)->resolveBatchClassesOverview(
+                campusId: (int) $data['campus_id'],
+                batchDisplay: trim((string) $data['batch_display']),
+                baseDateStr: $data['date'] ?? now('Asia/Kolkata')->toDateString(),
+            ),
+        ]);
+    }
+
     public function recomputeDsp(Request $request, DspPlan $plan): JsonResponse
     {
         $wingCampusId = $request->user()->wingRestrictedCampusId();

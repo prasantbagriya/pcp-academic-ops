@@ -1507,6 +1507,24 @@ export default function FacultyDprPage() {
                               {formatDurationMinutes(t.duration_minutes)}
                             </span>
                           </div>
+                          {(!t.dsp_sessions || t.dsp_sessions.length === 0) && t.dsp_target && (
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border tabular-nums text-[10px] font-bold ${
+                                  t.dsp_target.completion_pct >= 100
+                                    ? "bg-[#99A637]/15 border-[#99A637]/60 text-[#495113]"
+                                    : t.dsp_target.completion_pct > 0
+                                      ? "bg-[#EEF2FF] border-[#3B4FBF]/30 text-[#3B4FBF]"
+                                      : "bg-slate-50 border-slate-200 text-[#010440]"
+                                }`}
+                                title={`Plan: ${t.dsp_target.plan_title}`}
+                              >
+                                Assigned: W{t.dsp_target.week_no}·L{t.dsp_target.lecture_no}{" "}
+                                {t.dsp_target.lecture_name || ""} · {t.dsp_target.completion_pct}% (
+                                {t.dsp_target.actual_minutes_spent}/{t.dsp_target.planned_minutes}m)
+                              </span>
+                            </div>
+                          )}
                           {t.dsp_sessions && t.dsp_sessions.length > 0 && (
                             <div className="space-y-0.5 pt-0.5">
                               <div className="flex flex-wrap items-center gap-1">

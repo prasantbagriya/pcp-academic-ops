@@ -294,6 +294,7 @@ Route::prefix('v1')->group(function (): void {
             Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management')->group(function (): void {
                 Route::get('/dsp', [GovernanceController::class, 'indexDsp']);
                 Route::get('/dsp/schedule-preview', [GovernanceController::class, 'dspSchedulePreview']);
+                Route::get('/dsp/batch-overview', [GovernanceController::class, 'dspBatchOverview']);
                 Route::get('/dsp-change-requests', [GovernanceController::class, 'indexDspChangeRequests']);
             });
             Route::middleware('perm:ocs_scheduler,faculty_dpr,user_access_management')->group(function (): void {

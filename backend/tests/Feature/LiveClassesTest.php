@@ -9,6 +9,8 @@ use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Models\Building;
 use App\Models\Campus;
+use App\Models\DspLecture;
+use App\Models\DspPlan;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
 use App\Models\Room;
@@ -156,5 +158,57 @@ final class LiveClassesTest extends TestCase
         $this->assertSame(1, $flrRes->json('data.summary.live_classes_count'));
         $this->assertSame(0, $flrRes->json('data.summary.upcoming_classes_count'));
         $this->assertSame(['B4-02'], collect($flrRes->json('data.free_rooms'))->pluck('room_no')->all());
+
+        // Attach an active DSP plan to NEET-A1 / Physics and verify live + batch-overview + schedule-preview
+        $plan = DspPlan::query()->create([
+            'campus_id' => $parc->id,
+            'batch_display' => 'NEET-A1',
+            'subject' => 'Physics',
+            'title' => 'Mechanics Plan',
+            'start_date' => $date,
+            'owner_faculty_id' => $f1->id,
+            'default_minutes_per_lecture' => 90,
+            'total_lectures' => 1,
+            'total_planned_days' => 1,
+            'status' => 'ACTIVE',
+            'uploaded_by_user_id' => $admin->id,
+        ]);
+        DspLecture::query()->create([
+            'dsp_plan_id' => $plan->id,
+            'lecture_no' => 1,
+            'week_no' => 1,
+            'lecture_name' => 'Kinematics Basics',
+            'topic_name' => 'Kinematics',
+            'topic_planned_days' => 1,
+            'planned_day_index' => 1,
+            'planned_date' => $date,
+            'planned_sessions' => 2,
+            'planned_minutes' => 180,
+            'completion_pct' => 40,
+            'actual_minutes_spent' => 90,
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        Sanctum::actingAs($admin);
+        $liveWithDsp = $this->getJson("/api/v1/ocs/live-classes?date={$date}&time=10:00&campus_id={$parc->id}")->assertOk();
+        $this->assertSame('Kinematics Basics', $liveWithDsp->json('data.live_slots.0.dsp_lecture.lecture_name'));
+        $this->assertSame(40, $liveWithDsp->json('data.live_slots.0.dsp_lecture.completion_pct'));
+        $this->assertSame(180, $liveWithDsp->json('data.live_slots.0.dsp_lecture.planned_minutes'));
+        $neetSummary = collect($liveWithDsp->json('data.batches_summary'))->firstWhere('batch_display', 'NEET-A1');
+        $this->assertSame(1, $neetSummary['live_count']);
+        $this->assertSame(1, $neetSummary['planned_slots_count']);
+
+        $bo = $this->getJson("/api/v1/governance/dsp/batch-overview?campus_id={$parc->id}&batch_display=NEET-A1&date={$date}")->assertOk();
+        $this->assertSame(1, $bo->json('data.total_classes'));
+        $this->assertSame(1, $bo->json('data.plans_assigned_count'));
+        $this->assertSame('Kinematics Basics', $bo->json('data.streams.0.assigned_plan.active_lecture.lecture_name'));
+
+        $prev = $this->getJson("/api/v1/governance/dsp/schedule-preview?campus_id={$parc->id}&faculty_id={$f1->id}&batch_display=NEET-A1&subject=Physics&start_date={$date}")->assertOk();
+        $this->assertSame(1, $prev->json('data.batch_overview.total_classes'));
+        $this->assertSame(90, $prev->json('data.avg_minutes_per_class'));
+
+        // Wing-restricted scheduler cannot peek into PIRC batch overview
+        Sanctum::actingAs($sched);
+        $this->getJson("/api/v1/governance/dsp/batch-overview?campus_id={$pirc->id}&batch_display=FOUND-X&date={$date}")->assertForbidden();
     }
 }

@@ -87,6 +87,7 @@ final class FacultyDprController extends Controller
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time');
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
+        $dspTargetByTask = \App\Services\DspTrackingEngineService::resolveActiveLectureMapForTasks($allFetchedTasks);
         $dspSessionsByTask = collect();
         if (\Illuminate\Support\Facades\Schema::hasTable('dsp_lecture_sessions') && $allFetchedTasks->isNotEmpty()) {
             $dspSessionsByTask = \App\Models\DspLectureSession::query()
@@ -120,7 +121,7 @@ final class FacultyDprController extends Controller
             $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
         }
 
-        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask): array {
+        $serializeTaskRow = function (FacultyDprTask $t) use ($leaveMap, $date, $faculty, $dspSessionsByTask, $dspTargetByTask): array {
             $rowLeave = $t->faculty_id !== null && ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true)
                 ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
                 : null;
@@ -190,6 +191,7 @@ final class FacultyDprController extends Controller
                 'monitoring_log' => $t->monitoringLog,
                 'eod_teaching_log' => $t->eodTeachingLog,
                 'dsp_sessions' => $dspSessRows,
+                'dsp_target' => $dspTargetByTask[(int) $t->id] ?? null,
             ];
         };
 

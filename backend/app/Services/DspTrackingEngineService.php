@@ -339,6 +339,10 @@ final class DspTrackingEngineService
         $isWeeklySource = in_array($source, ['OCS_WEEK', 'OCS_SLOTS_WEEK'], true);
         $weeklyClasses = $isWeeklySource ? $classCount : min(12, max(1, (int) round($classCount / max(1, $tasks->pluck('schedule_date')->map(static fn ($d) => $d->toDateString())->unique()->count() >= 7 ? 2 : 1))));
 
+        $batchOverview = ($batchDisplay !== null && trim($batchDisplay) !== '')
+            ? $this->resolveBatchClassesOverview($campusId, trim($batchDisplay), $baseDate->toDateString())
+            : null;
+
         return [
             'week_start' => $weekStart,
             'week_end' => $weekEnd,
@@ -352,7 +356,353 @@ final class DspTrackingEngineService
                 'time' => substr((string) $t->start_time, 0, 5).'–'.substr((string) $t->end_time, 0, 5),
                 'minutes' => $computeSlotMins($t),
             ])->values()->all(),
+            'batch_overview' => $batchOverview,
         ];
+    }
+
+    /**
+     * Full Batch -> Running Classes (by Subject & Teacher) -> Assigned Lecture Plan overview.
+     *
+     * @return array<string, mixed>
+     */
+    public function resolveBatchClassesOverview(int $campusId, string $batchDisplay, string $baseDateStr): array
+    {
+        $baseDate = Carbon::parse($baseDateStr, 'Asia/Kolkata');
+        $weekStart = $baseDate->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
+        $weekEnd = $baseDate->copy()->startOfWeek(Carbon::MONDAY)->addDays(5)->toDateString();
+        $normTarget = self::normalizeBatchKey($batchDisplay);
+
+        $computeMins = static function ($row): int {
+            $stored = (int) ($row->duration_minutes ?? 0);
+            if ($stored >= 15 && $stored <= 240) {
+                return $stored;
+            }
+            $stRaw = substr((string) ($row->start_time ?? ''), 0, 5);
+            $enRaw = substr((string) ($row->end_time ?? ''), 0, 5);
+            if ($stRaw !== '' && $enRaw !== '') {
+                $diff = (int) Carbon::parse($stRaw, 'Asia/Kolkata')->diffInMinutes(Carbon::parse($enRaw, 'Asia/Kolkata'), false);
+                if ($diff >= 15 && $diff <= 240) {
+                    return $diff;
+                }
+            }
+
+            return 80;
+        };
+
+        $matchBatch = static fn ($row): bool => $normTarget !== '' && self::normalizeBatchKey((string) ($row->batch_display ?? '')) === $normTarget;
+
+        $slots = FacultyDprTask::query()
+            ->with(['faculty:id,faculty_code,name', 'room:id,room_no'])
+            ->where('campus_id', $campusId)
+            ->where('task_type', 'OFFLINE_CLASS')
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $weekStart, $weekEnd))
+            ->orderBy('schedule_date')
+            ->orderBy('start_time')
+            ->get()
+            ->filter($matchBatch)
+            ->values();
+        $scheduleSource = 'DPR_WEEK';
+
+        if ($slots->isEmpty() && Schema::hasTable('ocs_slots')) {
+            $slots = OcsSlot::query()
+                ->with(['faculty:id,faculty_code,name', 'room:id,room_no'])
+                ->where('campus_id', $campusId)
+                ->where('task_type', 'OFFLINE_CLASS')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $weekStart, $weekEnd))
+                ->orderBy('schedule_date')
+                ->orderBy('start_time')
+                ->get()
+                ->filter($matchBatch)
+                ->values();
+            if ($slots->isNotEmpty()) {
+                $scheduleSource = 'OCS_WEEK';
+            }
+        }
+
+        if ($slots->isEmpty()) {
+            $histFrom = $baseDate->copy()->subDays(14)->toDateString();
+            $histTo = $baseDate->copy()->addDays(14)->toDateString();
+            $slots = FacultyDprTask::query()
+                ->with(['faculty:id,faculty_code,name', 'room:id,room_no'])
+                ->where('campus_id', $campusId)
+                ->where('task_type', 'OFFLINE_CLASS')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->tap(fn ($q) => DateFilter::range($q, 'schedule_date', $histFrom, $histTo))
+                ->orderBy('schedule_date')
+                ->orderBy('start_time')
+                ->get()
+                ->filter($matchBatch)
+                ->values();
+            if ($slots->isNotEmpty()) {
+                $scheduleSource = 'DPR_RECENT';
+            }
+        }
+
+        $hasPlansTable = Schema::hasTable('dsp_plans') && Schema::hasTable('dsp_lectures');
+        $hasOwnerCol = $hasPlansTable && Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $batchPlans = $hasPlansTable
+            ? DspPlan::query()
+                ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
+                ->where('campus_id', $campusId)
+                ->where('status', 'ACTIVE')
+                ->orderByDesc('id')
+                ->get()
+                ->filter(static fn (DspPlan $p): bool => $normTarget !== '' && self::normalizeBatchKey($p->batch_display) === $normTarget)
+                ->values()
+            : collect();
+
+        $serializePlan = static function (DspPlan $p) use ($hasOwnerCol): array {
+            $ordered = $p->lectures->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])->values();
+            $activeLec = $ordered->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') === 'IN_PROGRESS')
+                ?? $ordered->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED')
+                ?? $ordered->last();
+            $completedCount = $ordered->where('status', 'COMPLETED')->count();
+            $overallPct = $ordered->isNotEmpty()
+                ? (int) round($ordered->sum(static fn (DspLecture $l): int => (int) ($l->completion_pct ?? 0)) / $ordered->count())
+                : 0;
+            $owner = $hasOwnerCol ? $p->ownerFaculty : null;
+
+            return [
+                'id' => (int) $p->id,
+                'title' => $p->title,
+                'subject' => $p->subject,
+                'owner_faculty_id' => $owner?->id,
+                'owner_faculty_code' => $owner?->faculty_code,
+                'owner_faculty_name' => $owner?->name,
+                'default_minutes_per_lecture' => (int) ($p->default_minutes_per_lecture ?: 80),
+                'total_lectures' => $ordered->count(),
+                'completed_lectures' => $completedCount,
+                'overall_completion_pct' => $overallPct,
+                'total_planned_minutes' => (int) $ordered->sum(static fn (DspLecture $l): int => (int) ($l->planned_minutes ?: 80)),
+                'total_actual_minutes' => (int) $ordered->sum(static fn (DspLecture $l): int => (int) ($l->actual_minutes_spent ?? 0)),
+                'forecast_end_date' => $p->forecast_end_date?->toDateString(),
+                'active_lecture' => $activeLec ? [
+                    'id' => (int) $activeLec->id,
+                    'week_no' => (int) ($activeLec->week_no ?: 1),
+                    'lecture_no' => (int) $activeLec->lecture_no,
+                    'lecture_name' => $activeLec->lecture_name ?: $activeLec->topic_name,
+                    'status' => (string) ($activeLec->status ?: 'PENDING'),
+                    'completion_pct' => (int) ($activeLec->completion_pct ?? 0),
+                    'planned_sessions' => max(1, (int) ($activeLec->planned_sessions ?: $activeLec->topic_planned_days ?: 1)),
+                    'planned_minutes' => (int) ($activeLec->planned_minutes ?: 80),
+                    'actual_minutes_spent' => (int) ($activeLec->actual_minutes_spent ?? 0),
+                ] : null,
+            ];
+        };
+
+        $streamsMap = [];
+        $matchedPlanIds = [];
+        foreach ($slots as $slot) {
+            $sub = trim((string) ($slot->subject ?: 'General'));
+            $fid = $slot->faculty_id ? (int) $slot->faculty_id : 0;
+            $key = strtolower($sub).'|'.$fid;
+            $mins = $computeMins($slot);
+            if (! isset($streamsMap[$key])) {
+                $matchedPlan = $batchPlans->first(static function (DspPlan $p) use ($sub, $fid, $hasOwnerCol): bool {
+                    $subOk = self::subjectsMatch($sub, $p->subject);
+                    if (! $subOk) {
+                        return false;
+                    }
+                    if ($hasOwnerCol && $p->owner_faculty_id !== null && $fid > 0) {
+                        return (int) $p->owner_faculty_id === $fid;
+                    }
+
+                    return true;
+                }) ?? $batchPlans->first(static fn (DspPlan $p): bool => self::subjectsMatch($sub, $p->subject));
+
+                if ($matchedPlan !== null) {
+                    $matchedPlanIds[(int) $matchedPlan->id] = true;
+                }
+
+                $streamsMap[$key] = [
+                    'subject' => $sub,
+                    'faculty_id' => $fid > 0 ? $fid : null,
+                    'faculty_code' => $slot->faculty?->faculty_code,
+                    'faculty_name' => $slot->faculty?->name,
+                    'classes_count' => 0,
+                    'total_minutes' => 0,
+                    'avg_minutes_per_class' => $mins,
+                    'slot_samples' => [],
+                    'assigned_plan' => $matchedPlan ? $serializePlan($matchedPlan) : null,
+                ];
+            }
+            $streamsMap[$key]['classes_count']++;
+            $streamsMap[$key]['total_minutes'] += $mins;
+            if (count($streamsMap[$key]['slot_samples']) < 4) {
+                $streamsMap[$key]['slot_samples'][] = [
+                    'date' => $slot->schedule_date->toDateString(),
+                    'time' => substr((string) $slot->start_time, 0, 5).'–'.substr((string) $slot->end_time, 0, 5),
+                    'room_no' => $slot->room?->room_no ?: '—',
+                    'minutes' => $mins,
+                ];
+            }
+        }
+
+        // Also include active plans that exist for this batch even if no OCS slot was found in this week
+        foreach ($batchPlans as $p) {
+            if (isset($matchedPlanIds[(int) $p->id])) {
+                continue;
+            }
+            $owner = $hasOwnerCol ? $p->ownerFaculty : null;
+            $streamsMap['plan-only-'.$p->id] = [
+                'subject' => $p->subject,
+                'faculty_id' => $owner?->id,
+                'faculty_code' => $owner?->faculty_code,
+                'faculty_name' => $owner?->name,
+                'classes_count' => 0,
+                'total_minutes' => 0,
+                'avg_minutes_per_class' => (int) ($p->default_minutes_per_lecture ?: 80),
+                'slot_samples' => [],
+                'assigned_plan' => $serializePlan($p),
+            ];
+        }
+
+        $streams = array_values(array_map(static function (array $st): array {
+            if ($st['classes_count'] > 0) {
+                $st['avg_minutes_per_class'] = (int) round($st['total_minutes'] / $st['classes_count']);
+            }
+
+            return $st;
+        }, $streamsMap));
+
+        $totalClasses = (int) $slots->count();
+        $totalMins = (int) $slots->sum($computeMins);
+        $plannedStreams = count(array_filter($streams, static fn (array $st): bool => $st['assigned_plan'] !== null));
+        $unplannedStreams = count(array_filter($streams, static fn (array $st): bool => $st['classes_count'] > 0 && $st['assigned_plan'] === null));
+
+        return [
+            'batch_display' => $batchDisplay,
+            'week_start' => $weekStart,
+            'week_end' => $weekEnd,
+            'schedule_source' => $scheduleSource,
+            'total_classes' => $totalClasses,
+            'total_minutes' => $totalMins,
+            'streams_count' => count($streams),
+            'plans_assigned_count' => $plannedStreams,
+            'unplanned_streams_count' => $unplannedStreams,
+            'streams' => $streams,
+        ];
+    }
+
+    /**
+     * Bulk-resolve the currently active DSP lecture summary for any collection of FacultyDprTask rows (zero N+1).
+     *
+     * @param  Collection<int, FacultyDprTask>  $tasks
+     * @return array<int, array<string, mixed>>
+     */
+    public static function resolveActiveLectureMapForTasks(Collection $tasks): array
+    {
+        if ($tasks->isEmpty() || ! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
+            return [];
+        }
+
+        $campusIds = $tasks->pluck('campus_id')->filter()->map(static fn ($id): int => (int) $id)->unique()->values()->all();
+        if ($campusIds === []) {
+            return [];
+        }
+
+        $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $hasLecStatusCol = Schema::hasColumn('dsp_lectures', 'status');
+
+        $plans = DspPlan::query()
+            ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
+            ->whereIn('campus_id', $campusIds)
+            ->where('status', 'ACTIVE')
+            ->orderByDesc('id')
+            ->get()
+            ->filter(static fn (DspPlan $p): bool => $p->lectures->isNotEmpty())
+            ->values();
+
+        if ($plans->isEmpty()) {
+            return [];
+        }
+
+        // Group plans by campus_id + normalized batch key for fast lookup
+        $plansByCampusBatch = [];
+        foreach ($plans as $p) {
+            $nb = self::normalizeBatchKey($p->batch_display);
+            if ($nb !== '') {
+                $plansByCampusBatch[(int) $p->campus_id][$nb][] = $p;
+            }
+            if ($p->batch_id !== null) {
+                $plansByCampusBatch[(int) $p->campus_id]['#id:'.(int) $p->batch_id][] = $p;
+            }
+        }
+
+        $out = [];
+        foreach ($tasks as $task) {
+            if ($task->task_type !== 'OFFLINE_CLASS') {
+                continue;
+            }
+            $cid = (int) $task->campus_id;
+            $nb = self::normalizeBatchKey((string) ($task->batch_display ?? ''));
+            $candidates = [];
+            if ($task->batch_id !== null && isset($plansByCampusBatch[$cid]['#id:'.(int) $task->batch_id])) {
+                foreach ($plansByCampusBatch[$cid]['#id:'.(int) $task->batch_id] as $p) {
+                    $candidates[$p->id] = $p;
+                }
+            }
+            if ($nb !== '' && isset($plansByCampusBatch[$cid][$nb])) {
+                foreach ($plansByCampusBatch[$cid][$nb] as $p) {
+                    $candidates[$p->id] = $p;
+                }
+            }
+            if ($candidates === []) {
+                continue;
+            }
+
+            $taskSub = trim((string) ($task->subject ?? ''));
+            $scored = [];
+            foreach ($candidates as $plan) {
+                $isOwner = $hasOwnerCol && $plan->owner_faculty_id !== null && (int) $plan->owner_faculty_id === (int) $task->faculty_id;
+                $exactSub = $taskSub !== '' && strcasecmp($taskSub, trim((string) ($plan->subject ?? ''))) === 0;
+                $compatSub = $taskSub !== '' && self::subjectsMatch($taskSub, $plan->subject);
+                $blankOwnerSub = $taskSub === '' && $isOwner;
+                if (! $exactSub && ! $compatSub && ! $blankOwnerSub) {
+                    continue;
+                }
+                $sameBatchId = $task->batch_id !== null && $plan->batch_id !== null && (int) $task->batch_id === (int) $plan->batch_id;
+                $score = ($isOwner ? 100 : 0) + ($exactSub ? 40 : ($compatSub ? 20 : 10)) + ($sameBatchId ? 15 : 5);
+                $scored[] = ['score' => $score, 'id' => (int) $plan->id, 'plan' => $plan];
+            }
+            if ($scored === []) {
+                continue;
+            }
+            usort($scored, static fn (array $a, array $b): int => ($b['score'] <=> $a['score']) ?: ($b['id'] <=> $a['id']));
+            /** @var DspPlan $matched */
+            $matched = $scored[0]['plan'];
+
+            $ordered = $matched->lectures->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])->values();
+            $activeLec = ($hasLecStatusCol
+                ? ($ordered->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') === 'IN_PROGRESS')
+                    ?? $ordered->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED'))
+                : null) ?? $ordered->first();
+            if ($activeLec === null) {
+                continue;
+            }
+            $owner = $hasOwnerCol ? $matched->ownerFaculty : null;
+            $out[(int) $task->id] = [
+                'plan_id' => (int) $matched->id,
+                'plan_title' => $matched->title,
+                'owner_faculty_code' => $owner?->faculty_code,
+                'owner_faculty_name' => $owner?->name,
+                'total_lectures' => $ordered->count(),
+                'completed_lectures' => $hasLecStatusCol ? $ordered->where('status', 'COMPLETED')->count() : 0,
+                'default_minutes_per_lecture' => (int) ($matched->default_minutes_per_lecture ?: 80),
+                'week_no' => $hasLecStatusCol ? (int) ($activeLec->week_no ?: 1) : 1,
+                'lecture_no' => (int) $activeLec->lecture_no,
+                'lecture_name' => $activeLec->lecture_name ?: $activeLec->topic_name,
+                'status' => $hasLecStatusCol ? (string) ($activeLec->status ?: 'PENDING') : 'PENDING',
+                'completion_pct' => $hasLecStatusCol ? (int) ($activeLec->completion_pct ?? 0) : 0,
+                'planned_sessions' => $hasLecStatusCol ? max(1, (int) ($activeLec->planned_sessions ?: $activeLec->topic_planned_days ?: 1)) : max(1, (int) ($activeLec->topic_planned_days ?: 1)),
+                'planned_minutes' => $hasLecStatusCol ? (int) ($activeLec->planned_minutes ?: 80) : 80,
+                'actual_minutes_spent' => $hasLecStatusCol ? (int) ($activeLec->actual_minutes_spent ?? 0) : 0,
+            ];
+        }
+
+        return $out;
     }
 
     public static function normalizeBatchKey(?string $value): string
