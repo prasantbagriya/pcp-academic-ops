@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   Plus,
   Printer,
+  Radio,
   RefreshCw,
   Search,
   Send,
@@ -1414,6 +1415,13 @@ export default function OcsMatrixPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
+              <Link
+                href="/live"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#99A637] bg-[#99A637]/20 hover:bg-[#99A637]/35 text-[#010440] text-xs font-bold whitespace-nowrap shrink-0 btn-tactile"
+              >
+                <Radio className="w-3.5 h-3.5 text-[#495113]" />
+                Live Classes
+              </Link>
               <button
                 type="button"
                 onClick={() => openCreateDrawer()}
@@ -2547,10 +2555,44 @@ export default function OcsMatrixPage() {
                       );
                     }
                     const timeKey = rowItem.timeKey;
+                    const isLiveRow = (() => {
+                      if (scheduleDate !== todayIst) return false;
+                      const parts = timeKey.split("-");
+                      if (parts.length !== 2) return false;
+                      const toM = (s: string) => {
+                        const [hh, mm] = s.trim().split(":").map(Number);
+                        return (hh || 0) * 60 + (mm || 0);
+                      };
+                      const nowParts = new Intl.DateTimeFormat("en-GB", {
+                        timeZone: "Asia/Kolkata",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      })
+                        .format(new Date())
+                        .split(":")
+                        .map(Number);
+                      const nowM = (nowParts[0] || 0) * 60 + (nowParts[1] || 0);
+                      return nowM >= toM(parts[0]) && nowM < toM(parts[1]);
+                    })();
                     return (
-                    <tr key={timeKey}>
-                      <td className="sticky left-0 z-10 bg-[#F6F8FA] border-b border-r border-slate-200/70 px-3 py-2.5 font-mono font-bold text-[#010440] align-top tabular-nums">
-                        {timeKey}
+                    <tr
+                      key={timeKey}
+                      className={isLiveRow ? "bg-[#99A637]/10 ring-1 ring-inset ring-[#99A637]/50" : undefined}
+                    >
+                      <td
+                        className={`sticky left-0 z-10 border-b border-r px-3 py-2.5 font-bold text-[#010440] align-top tabular-nums ${
+                          isLiveRow
+                            ? "bg-[#99A637]/25 border-[#99A637]/70 border-l-4 border-l-[#495113]"
+                            : "bg-[#F6F8FA] border-slate-200/70"
+                        }`}
+                      >
+                        <div>{timeKey}</div>
+                        {isLiveRow && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-[3px] bg-[#010440] text-[#99A637] text-[9px] font-bold uppercase tracking-wide">
+                            Live Now
+                          </span>
+                        )}
                       </td>
                       {visibleColumns.map((col) => {
                         const cellSlots = slotLookup.get(`${timeKey}::${col.room_id}`) || [];

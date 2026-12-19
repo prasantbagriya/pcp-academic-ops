@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\FacultyDprController;
 use App\Http\Controllers\Api\FloorMonitoringController;
 use App\Http\Controllers\Api\GovernanceController;
 use App\Http\Controllers\Api\InfrastructureController;
+use App\Http\Controllers\Api\LiveClassesController;
 use App\Http\Controllers\Api\MetaController;
 use App\Http\Controllers\Api\OcsMatrixController;
 use App\Http\Controllers\Api\ProfileController;
@@ -79,6 +80,10 @@ Route::prefix('v1')->group(function (): void {
             ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
         Route::get('/reports/floor-building-csv', [ReportController::class, 'floorBuildingCsv'])
             ->middleware('perm:building_incharge,floor_manager,reports_all_faculty,audit_alerts');
+
+        // Wing-Wise Live Classes Board (Running Batches per Room Right Now)
+        Route::get('/ocs/live-classes', [LiveClassesController::class, 'index'])
+            ->middleware('perm:ocs_scheduler,floor_manager,building_incharge,faculty_dpr,reports_all_faculty');
 
         // OCS Timetable Scheduler
         Route::middleware('perm:ocs_scheduler,reports_all_faculty,audit_alerts')->group(function (): void {
