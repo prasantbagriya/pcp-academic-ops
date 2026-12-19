@@ -33,6 +33,7 @@ import {
 } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
 import type {
+  AcademicCalendarDayItem,
   ActiveLeaveBanner,
   BootstrapData,
   FloorBuildingOversightPayload,
@@ -295,6 +296,7 @@ export default function FloorQueuePage() {
   const [rooms, setRooms] = useState<FloorRoom[]>([]);
   const [timeWindows, setTimeWindows] = useState<string[]>([]);
   const [liveTimeIst, setLiveTimeIst] = useState<string>("");
+  const [calendarDay, setCalendarDay] = useState<AcademicCalendarDayItem | null>(null);
   const [tasks, setTasks] = useState<FloorTaskItem[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -358,6 +360,7 @@ export default function FloorQueuePage() {
       const res = await apiRequest<{
         success: boolean;
         data: {
+          calendar_day?: AcademicCalendarDayItem | null;
           live_time_ist: string;
           live_window_mode?: string;
           floor_submission_window_minutes?: number;
@@ -397,6 +400,7 @@ export default function FloorQueuePage() {
       }>(`/floor/queue?${qs.toString()}`);
 
       setLiveTimeIst(res.data.live_time_ist || "");
+      setCalendarDay(res.data.calendar_day ?? null);
       setLiveWindowMode(res.data.live_window_mode || "");
       setFloorWindowMinutes(res.data.floor_submission_window_minutes ?? 30);
       setActiveWarnings(res.data.warnings || []);
@@ -1295,6 +1299,31 @@ export default function FloorQueuePage() {
                 )}
             </div>
           </div>
+
+          {calendarDay && (
+            <div
+              className={`mb-4 px-4 py-2.5 rounded-md border text-xs flex flex-wrap items-center justify-between gap-2 font-medium ${
+                calendarDay.day_type === "HOLIDAY" || calendarDay.day_type === "VACATION"
+                  ? "border-amber-300 bg-amber-50 text-amber-950"
+                  : calendarDay.day_type === "EXAM_DAY"
+                  ? "border-[#3B4FBF]/40 bg-[#EEF1FA] text-[#010440]"
+                  : "border-[#99A637]/60 bg-[#F3F5E4] text-[#3F4A0E]"
+              }`}
+            >
+              <div>
+                <strong>
+                  {calendarDay.day_type}
+                  {calendarDay.blocks_schedule ? " (Locked)" : ""}:
+                </strong>{" "}
+                {calendarDay.title} ({calendarDay.campus_code})
+                {calendarDay.description ? ` — ${calendarDay.description}` : ""}
+                {calendarDay.is_half_day ? " · Half Day (0.5d)" : ""}
+                {calendarDay.blocks_schedule && calendarDay.applies_to !== "STUDENTS_ONLY"
+                  ? " · Floor overdue alerts paused for this holiday."
+                  : ""}
+              </div>
+            </div>
+          )}
 
           {stationedScope?.self_leave && (
             <div className="mb-4 p-3 rounded-md bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 font-medium">

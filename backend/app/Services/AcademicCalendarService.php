@@ -237,7 +237,7 @@ final class AcademicCalendarService
 
             if (AcademicCalendarDay::isHolidayType($type)) {
                 $map[$dStr] = $d->effectiveWeight();
-            } elseif ($includeExamsAndEvents && in_array($type, ['EXAM_DAY', 'EVENT'], true)) {
+            } elseif ($includeExamsAndEvents && in_array($type, ['EXAM_DAY', 'EVENT'], true) && (bool) ($d->lock_schedule ?? false)) {
                 $map[$dStr] = 1.0;
             }
         }

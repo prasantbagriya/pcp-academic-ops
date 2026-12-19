@@ -9,6 +9,7 @@ import { ApiError, apiRequest, IS_STATIC_EXPORT, navigateClientHref } from "@/li
 import { formatDurationMinutes } from "@/lib/formatDuration";
 import { userHasPermission } from "@/lib/useAuthGuard";
 import type {
+  AcademicCalendarDayItem,
   AuthUser,
   BootstrapData,
   ClashDetails,
@@ -246,6 +247,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   const [clashPreview, setClashPreview] = useState<ClashDetails | null>(null);
   const [slotFormErr, setSlotFormErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [calendarDayLock, setCalendarDayLock] = useState<AcademicCalendarDayItem | null>(null);
 
   const [rbBreakKind, setRbBreakKind] = useState<"LUNCH_BREAK" | "CLASS_BREAK" | "SHORT_BREAK">("CLASS_BREAK");
   const [rbScope, setRbScope] = useState<"RECURRING" | "DATE">("RECURRING");
@@ -270,6 +272,26 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   }, [formDivisionId, meta]);
 
   const activeCampusId = activeDrawerDivision?.campus_id || meta.campuses[0]?.id || 0;
+
+  useEffect(() => {
+    if (!scheduleDate || activeCampusId <= 0) return;
+    let cancelled = false;
+    apiRequest<{ success: boolean; data: AcademicCalendarDayItem[] }>(
+      `/governance/calendar-days?date_from=${encodeURIComponent(scheduleDate)}&date_to=${encodeURIComponent(scheduleDate)}&campus_id=${activeCampusId}`
+    )
+      .then((res) => {
+        if (cancelled) return;
+        const rows = res.data || [];
+        const locked = rows.find((d) => d.is_active && d.blocks_schedule) || null;
+        setCalendarDayLock(locked);
+      })
+      .catch(() => {
+        if (!cancelled) setCalendarDayLock(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scheduleDate, activeCampusId]);
 
   const taskTypeOptions = useMemo(() => {
     const active = (meta.task_types || []).filter((t) => {
@@ -671,6 +693,19 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
   return (
     <div className="space-y-4">
       <form onSubmit={saveSlot} className="card-clean rounded-md p-4 bg-white space-y-4">
+        {calendarDayLock && (
+          <div className="p-3 rounded-[4px] border border-amber-300 bg-amber-50 text-xs text-amber-950 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
+            <div>
+              <strong>
+                {calendarDayLock.day_type} (Schedule Locked): {calendarDayLock.title}
+              </strong>
+              <div className="text-[11px] text-amber-900 mt-0.5">
+                {scheduleDate} par naye slots block hain (purane records surakshit hain). Slot add karne ke liye Academic Calendar me Lock Schedule OFF karein ya Working Override add karein.
+              </div>
+            </div>
+          </div>
+        )}
         {activeDrawerDivision && (
           <div>
             <label className="block text-xs font-semibold text-[#010440] mb-1">

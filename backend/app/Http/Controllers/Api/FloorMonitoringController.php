@@ -21,6 +21,7 @@ use App\Models\MonitoringLog;
 use App\Models\OperationalPolicy;
 use App\Models\Room;
 use App\Models\User;
+use App\Services\AcademicCalendarService;
 use App\Services\ClashDetectionService;
 use App\Services\CrossWingBreakAnalysisService;
 use App\Services\DualNotificationService;
@@ -201,6 +202,15 @@ final class FloorMonitoringController extends Controller
         $nowHis = $nowIst->format('H:i:s');
         $plus10His = $nowIst->copy()->addMinutes(10)->format('H:i:s');
 
+        $calService = app(AcademicCalendarService::class);
+        $activeCalDay = $calService->activeDayOnDate($date, $campusId);
+        $serializedCalDay = $activeCalDay !== null ? $calService->serializeDay($activeCalDay) : null;
+        $isStaffHoliday = $activeCalDay !== null
+            && \App\Models\AcademicCalendarDay::isHolidayType((string) $activeCalDay->day_type)
+            && $activeCalDay->blocksSchedule()
+            && $activeCalDay->effectiveWeight() >= 1.0
+            && strtoupper((string) ($activeCalDay->applies_to ?? 'ALL')) !== 'STUDENTS_ONLY';
+
         // Summary counters across the floor's day before live-window trimming
         $completedTodayCount = 0;
         $pendingExitCount = 0;
@@ -213,7 +223,7 @@ final class FloorMonitoringController extends Controller
                 $completedTodayCount++;
             } elseif ($isExitPending) {
                 $pendingExitCount++;
-            } elseif ($date < $todayIst || ($date === $todayIst && (string) $st->end_time < $nowHis)) {
+            } elseif (! $isStaffHoliday && ($date < $todayIst || ($date === $todayIst && (string) $st->end_time < $nowHis))) {
                 $unsubmittedOverdueCount++;
             }
         }
@@ -368,6 +378,7 @@ final class FloorMonitoringController extends Controller
             'success' => true,
             'data' => [
                 'schedule_date' => $date,
+                'calendar_day' => $serializedCalDay,
                 'campus_id' => $campusId,
                 'live_time_ist' => $nowIst->format('H:i'),
                 'live_window_mode' => $isFloorViewer ? 'STRICT_10M_PRESTART_AND_PENDING_EXITS' : ($onlyLive ? 'LIVE_AND_10M' : 'FULL_DAY'),
@@ -413,7 +424,7 @@ final class FloorMonitoringController extends Controller
                 'floor_options' => $floorOptions,
                 'rooms' => $rooms,
                 'time_windows' => $timeWindows,
-                'tasks' => $filteredTasks->map(function (FacultyDprTask $t) use ($user, $nowIst, $tasksByBuildingFloor, $policy, $isFloorViewer, $activeLeaveMap, $date): array {
+                'tasks' => $filteredTasks->map(function (FacultyDprTask $t) use ($user, $nowIst, $tasksByBuildingFloor, $policy, $isFloorViewer, $activeLeaveMap, $date, $isStaffHoliday): array {
                     $log = $t->monitoringLog;
                     $win = $this->evaluateTaskWindow($t, $log, $policy, $nowIst);
                     $floorInfo = $t->room?->floor_label
@@ -426,9 +437,9 @@ final class FloorMonitoringController extends Controller
                     $hasEnded = $win['has_ended'];
                     $inPrestart = $win['in_prestart'];
                     $isLiveNow = $win['is_live_now'];
-                    $exitRequiredNow = $hasEnded && ($log === null || $exitPending);
-                    $entryExpired = $win['entry_window_expired'];
-                    $exitExpired = $win['exit_window_expired'];
+                    $exitRequiredNow = ! $isStaffHoliday && $hasEnded && ($log === null || $exitPending);
+                    $entryExpired = ! $isStaffHoliday && $win['entry_window_expired'];
+                    $exitExpired = ! $isStaffHoliday && $win['exit_window_expired'];
                     $isCompleted = $win['is_completed'];
 
                     $canFloorLog = ! ($isFloorViewer && ($isCompleted || $entryExpired || $exitExpired));

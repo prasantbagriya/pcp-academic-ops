@@ -282,4 +282,73 @@ final class AcademicCalendarAndHolidayReportTest extends TestCase
         // Confirm zero hard deletes occurred on AcademicCalendarDay (5 initial + 7 fixed = 12)
         $this->assertSame(12, AcademicCalendarDay::query()->count());
     }
+
+    public function test_unlocked_exam_event_does_not_shift_dsp_and_floor_skips_holiday_overdue(): void
+    {
+        $campus = Campus::query()->create(['code' => 'PARC', 'name' => 'Palwas Road', 'short_name' => 'PaRC', 'sort_order' => 1]);
+        $admin = User::query()->create(['name' => 'Admin', 'email' => 'cal-ah@pcp.edu', 'password' => 'Pcp@2026']);
+        $admin->role = UserRole::ADMIN_HEAD;
+        $admin->is_super_admin = true;
+        $admin->save();
+
+        AcademicCalendarDay::query()->create([
+            'calendar_date' => '2026-12-22',
+            'end_date' => '2026-12-22',
+            'campus_id' => $campus->id,
+            'day_type' => 'EXAM_DAY',
+            'title' => 'Minor Test (Open)',
+            'applies_to' => 'ALL',
+            'lock_schedule' => false,
+            'is_active' => true,
+            'created_by_user_id' => $admin->id,
+        ]);
+        AcademicCalendarDay::query()->create([
+            'calendar_date' => '2026-12-23',
+            'end_date' => '2026-12-23',
+            'campus_id' => $campus->id,
+            'day_type' => 'EXAM_DAY',
+            'title' => 'Major Test (Locked)',
+            'applies_to' => 'ALL',
+            'lock_schedule' => true,
+            'is_active' => true,
+            'created_by_user_id' => $admin->id,
+        ]);
+        AcademicCalendarDay::query()->create([
+            'calendar_date' => '2026-12-21',
+            'end_date' => '2026-12-21',
+            'campus_id' => $campus->id,
+            'day_type' => 'HOLIDAY',
+            'title' => 'Institute Holiday',
+            'applies_to' => 'ALL',
+            'day_weight' => 1.0,
+            'lock_schedule' => true,
+            'is_active' => true,
+            'created_by_user_id' => $admin->id,
+        ]);
+
+        $map = app(\App\Services\AcademicCalendarService::class)->holidayWeightsMap('2026-12-21', '2026-12-23', $campus->id, true);
+        $this->assertArrayHasKey('2026-12-21', $map);
+        $this->assertArrayNotHasKey('2026-12-22', $map);
+        $this->assertArrayHasKey('2026-12-23', $map);
+
+        $fac = Faculty::query()->create(['faculty_code' => 'FH1', 'name' => 'Fac Holiday', 'home_campus_id' => $campus->id, 'min_daily_duty_minutes' => 480]);
+        FacultyDprTask::query()->create([
+            'faculty_id' => $fac->id,
+            'campus_id' => $campus->id,
+            'credit_campus_id' => $campus->id,
+            'schedule_date' => '2026-12-21',
+            'start_time' => '09:00:00',
+            'end_time' => '10:20:00',
+            'duration_minutes' => 80,
+            'task_type' => 'OFFLINE_CLASS',
+            'batch_display' => 'NEET-H',
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        Sanctum::actingAs($admin);
+        $floorRes = $this->getJson("/api/v1/floor/queue?date=2026-12-21&campus_id={$campus->id}")->assertOk();
+        $this->assertSame('HOLIDAY', $floorRes->json('data.calendar_day.day_type'));
+        $this->assertSame('Institute Holiday', $floorRes->json('data.calendar_day.title'));
+        $this->assertSame(0, $floorRes->json('data.queue_summary.unsubmitted_overdue_count'));
+    }
 }
