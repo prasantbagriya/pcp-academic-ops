@@ -389,4 +389,5 @@ Route::prefix('v1')->group(function (): void {
     });
 
     require app_path('SupportDesk/routes.php');
+    require app_path('DomainMail/routes.php');
 });

@@ -106,6 +106,18 @@ final class PermissionCatalog
                 'category' => 'Payroll & Accounts',
                 'description' => 'Review monthly teacher penalty-to-CL deduction statements, download PDF notices, and approve or return monthly payroll deductions.',
             ],
+            [
+                'key' => 'mail_inbox',
+                'label' => 'Domain Email Inbox',
+                'category' => 'Domain Email',
+                'description' => 'Access assigned shared business mailboxes and own linked @domain email inbox inside the portal.',
+            ],
+            [
+                'key' => 'mailbox_management',
+                'label' => 'Domain Email Account Manager',
+                'category' => 'Domain Email',
+                'description' => 'Create, suspend, reset passwords, resize storage quotas, manage forwarders, and assign team access for domain mailboxes.',
+            ],
         ];
     }
 
@@ -132,24 +144,29 @@ final class PermissionCatalog
                 'faculty_dpr',
                 'reports_all_faculty',
                 'reports_self',
+                'mail_inbox',
             ],
             UserRole::BUILDING_INCHARGE => [
                 'building_incharge',
                 'floor_manager',
                 'reports_self',
+                'mail_inbox',
             ],
             UserRole::FLOOR_INCHARGE => [
                 'floor_manager',
                 'reports_self',
+                'mail_inbox',
             ],
             UserRole::TEACHER => [
                 'teacher_portal',
                 'resolutions_self',
                 'notices_self',
                 'reports_self',
+                'mail_inbox',
             ],
             UserRole::CA_ACCOUNTS => [
                 'ca_payroll_approval',
+                'mail_inbox',
             ],
             UserRole::PLATFORM_OWNER => [
                 'support_owner_panel',
