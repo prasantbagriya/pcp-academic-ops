@@ -252,7 +252,7 @@ final class BatchController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Batch '{$batch->name}' updated cleanly.",
+            'message' => "Batch '{$batch->name}' updated.",
             'data' => [
                 'batch' => $batch->fresh(['campus:id,code,name', 'ocsDivision:id,campus_id,code,name,stream']),
             ],
@@ -314,7 +314,7 @@ final class BatchController extends Controller
         return response()->json([
             'success' => true,
             'archived' => false,
-            'message' => "Batch '{$batchName}' deleted cleanly.",
+            'message' => "Batch '{$batchName}' deleted.",
         ]);
     }
 

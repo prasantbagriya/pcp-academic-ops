@@ -233,7 +233,7 @@ final class RoomBreakSlotController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Room break updated cleanly.',
+            'message' => 'Room break updated.',
             'data' => [
                 'room_break' => $this->breakService->serialize($roomBreakSlot->fresh(['campus:id,code', 'building:id,code', 'room:id,room_no,floor_label'])),
             ],
@@ -265,7 +265,7 @@ final class RoomBreakSlotController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Room break slot removed cleanly.',
+            'message' => 'Room break slot removed.',
         ]);
     }
 }

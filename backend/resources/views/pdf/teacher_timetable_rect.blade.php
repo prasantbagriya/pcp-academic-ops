@@ -4,13 +4,13 @@
     <meta charset="UTF-8" />
     <title>PCP Faculty Timetable - {{ $faculty->faculty_code }}</title>
     <style>
-        @page { margin: 9mm 10mm; }
+        @page { margin: 8mm 8mm; }
         body {
             font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
-            font-size: 9px;
+            font-size: 8px;
             color: #010440;
             margin: 0;
-            line-height: 1.32;
+            line-height: 1.28;
         }
         .rect-frame {
             border: 1.5px solid #010440;
@@ -95,17 +95,20 @@
         table.rect-grid th {
             background: #3b4fbf;
             color: #ffffff;
-            font-size: 8.5px;
-            padding: 5px 6px;
-            border: 0.8px solid #cbd5e1;
+            font-size: 7px;
+            padding: 3.5px 4px;
+            border: 0.7px solid #cbd5e1;
             text-align: left;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
         }
         table.rect-grid td {
-            border: 0.8px solid #cbd5e1;
-            padding: 5px 6px;
+            border: 0.7px solid #cbd5e1;
+            padding: 3.5px 4px;
             vertical-align: top;
-            font-size: 8.5px;
+            font-size: 7px;
             word-wrap: break-word;
+            overflow-wrap: break-word;
         }
         .lunch-row td {
             background: #fef9c3 !important;
@@ -214,15 +217,15 @@
             <table class="rect-grid">
                 <thead>
                     <tr>
-                        <th style="width: 86px;">TIME SLOT</th>
+                        <th style="width: 13%;">TIME</th>
                         @foreach (($grid['days'] ?? []) as $day)
                             @php($wMeta = collect($weekly_days ?? [])->firstWhere('date', $day['date']))
-                            <th>
+                            <th style="width: {{ round(87 / max(1, count($grid['days'] ?? [])), 2) }}%;">
                                 {{ $day['short_day'] }}<br />
-                                <span style="font-weight:normal;font-size:7.5px;color:#e2e8f0;">
-                                    {{ $day['date'] }} · {{ $day['tasks_count'] }} prd
+                                <span style="font-weight:normal;font-size:6.2px;color:#e2e8f0;">
+                                    {{ $day['date'] }} · {{ $day['tasks_count'] }}p
                                     @if(!empty($wMeta['on_leave']))
-                                        · ON LEAVE ({{ $wMeta['leave_type'] }})
+                                        · LEAVE ({{ $wMeta['leave_type'] }})
                                     @endif
                                 </span>
                             </th>
@@ -239,7 +242,7 @@
                             </tr>
                         @else
                             <tr>
-                                <td style="font-weight:bold;background:#f8fafc;white-space:nowrap;">{{ $row['time_key'] }}</td>
+                                <td style="font-weight:bold;background:#f8fafc;font-size:6.5px;">{!! str_replace('-', '-<br />', e($row['time_key'])) !!}</td>
                                 @foreach (($grid['days'] ?? []) as $day)
                                     @php($items = $row['cells'][$day['date']] ?? [])
                                     <td>
@@ -325,11 +328,11 @@
             <table class="rect-grid">
                 <thead>
                     <tr>
-                        <th style="width: 112px;">Time Window</th>
-                        <th style="width: 165px;">Wing · Bldg · Room · Floor</th>
-                        <th style="width: 175px;">Batch &amp; Class</th>
-                        <th style="width: 165px;">Task Type &amp; Details</th>
-                        <th>Period Status / Credit</th>
+                        <th style="width: 15%;">Time Window</th>
+                        <th style="width: 22%;">Wing · Bldg · Room</th>
+                        <th style="width: 22%;">Batch &amp; Class</th>
+                        <th style="width: 22%;">Task &amp; Details</th>
+                        <th style="width: 19%;">Status / Credit</th>
                     </tr>
                 </thead>
                 <tbody>

@@ -13,6 +13,7 @@ import {
   Settings,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthGuard } from "@/lib/useAuthGuard";
@@ -33,9 +34,12 @@ interface WingConfigCampus {
   effective_lunch_window_start: string;
   effective_lunch_window_end: string;
   effective_lunch_break_enabled?: boolean;
+  default_period_minutes?: number | null;
+  effective_default_period_minutes?: number;
   global_lunch_window_start: string;
   global_lunch_window_end: string;
   global_lunch_break_enabled?: boolean;
+  global_default_period_minutes?: number;
   is_wing_override: boolean;
   time_slots: WingTimeSlotItem[];
 }
@@ -76,6 +80,7 @@ export default function SettingsPage() {
   const [autoNoticeOnLateApproval, setAutoNoticeOnLateApproval] = useState(false);
   const [dspSlipAlertLectures, setDspSlipAlertLectures] = useState("2");
   const [dspSlipAlertDays, setDspSlipAlertDays] = useState("2");
+  const [defaultPeriodMinutes, setDefaultPeriodMinutes] = useState("80");
   const [dspRequireDelayReason, setDspRequireDelayReason] = useState(true);
   const [dspAutoShiftHoliday, setDspAutoShiftHoliday] = useState(true);
   const [dspAutoShiftLeave, setDspAutoShiftLeave] = useState(true);
@@ -112,6 +117,7 @@ export default function SettingsPage() {
   const [wingSlotMsg, setWingSlotMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [wingLunchStart, setWingLunchStart] = useState("13:15");
   const [wingLunchEnd, setWingLunchEnd] = useState("14:00");
+  const [wingPeriodMinutes, setWingPeriodMinutes] = useState("");
 
   const syncActiveWingState = useCallback((list: WingConfigCampus[], preferredId?: number) => {
     const picked =
@@ -123,6 +129,9 @@ export default function SettingsPage() {
     setActiveWingId(picked.campus_id);
     setWingLunchStart(picked.effective_lunch_window_start || "13:15");
     setWingLunchEnd(picked.effective_lunch_window_end || "14:00");
+    setWingPeriodMinutes(
+      picked.default_period_minutes != null ? String(picked.default_period_minutes) : ""
+    );
   }, []);
 
   const restrictedWingId = user?.wing_restricted_campus_id ?? undefined;
@@ -160,6 +169,7 @@ export default function SettingsPage() {
       setAutoNoticeOnLateApproval(Boolean(p.auto_notice_on_late_approval ?? false));
       setDspSlipAlertLectures(String(p.dsp_slip_alert_lectures ?? 2));
       setDspSlipAlertDays(String(p.dsp_slip_alert_days ?? 2));
+      setDefaultPeriodMinutes(String(p.default_period_minutes ?? 80));
       setDspRequireDelayReason(p.dsp_require_delay_reason !== false);
       setDspAutoShiftHoliday(p.dsp_auto_shift_holiday !== false);
       setDspAutoShiftLeave(p.dsp_auto_shift_leave !== false);
@@ -241,7 +251,8 @@ export default function SettingsPage() {
             next.mid_break_max_minutes !== null ||
             (next.cross_wing_transit_max_minutes !== null &&
               next.cross_wing_transit_max_minutes !== undefined) ||
-            next.lunch_break_late_alert_minutes !== null
+            next.lunch_break_late_alert_minutes !== null ||
+            (next.default_period_minutes !== null && next.default_period_minutes !== undefined)
         );
         return next;
       })
@@ -256,6 +267,7 @@ export default function SettingsPage() {
       mid_break_max_minutes: null,
       cross_wing_transit_max_minutes: null,
       lunch_break_late_alert_minutes: null,
+      default_period_minutes: null,
       is_wing_override: false,
     });
   }
@@ -297,6 +309,7 @@ export default function SettingsPage() {
           auto_notice_on_late_approval: autoNoticeOnLateApproval,
           dsp_slip_alert_lectures: Number(dspSlipAlertLectures || 2),
           dsp_slip_alert_days: Number(dspSlipAlertDays || 2),
+          default_period_minutes: Math.max(20, Math.min(240, Number(defaultPeriodMinutes || 80))),
           dsp_require_delay_reason: dspRequireDelayReason,
           dsp_auto_shift_holiday: dspAutoShiftHoliday,
           dsp_auto_shift_leave: dspAutoShiftLeave,
@@ -325,6 +338,11 @@ export default function SettingsPage() {
               w.lunch_break_late_alert_minutes !== undefined
                 ? Number(w.lunch_break_late_alert_minutes)
                 : null,
+            default_period_minutes:
+              w.default_period_minutes !== null &&
+              w.default_period_minutes !== undefined
+                ? Number(w.default_period_minutes)
+                : null,
           })),
         }),
       });
@@ -333,7 +351,7 @@ export default function SettingsPage() {
       await reloadWingConfig();
       setBannerMsg({
         type: "ok",
-        text: res.message || "Policy, daily publish schedule & threshold settings saved cleanly.",
+        text: res.message || "Policy and wing settings saved.",
       });
     } catch (err) {
       setBannerMsg({
@@ -351,6 +369,16 @@ export default function SettingsPage() {
       setWingSlotMsg({ type: "err", text: "Lunch End must be strictly after Lunch Start." });
       return;
     }
+    if (!useGlobalDefault && wingPeriodMinutes.trim() !== "") {
+      const pm = Number(wingPeriodMinutes);
+      if (!Number.isFinite(pm) || pm < 20 || pm > 240) {
+        setWingSlotMsg({
+          type: "err",
+          text: "Wing Period Duration must be between 20 and 240 minutes (or leave blank to inherit Global).",
+        });
+        return;
+      }
+    }
     setWingSlotsBusy(true);
     setWingSlotMsg(null);
     try {
@@ -360,6 +388,11 @@ export default function SettingsPage() {
           campus_id: activeWingCfg.campus_id,
           lunch_window_start: useGlobalDefault ? null : wingLunchStart,
           lunch_window_end: useGlobalDefault ? null : wingLunchEnd,
+          default_period_minutes: useGlobalDefault
+            ? null
+            : wingPeriodMinutes.trim() === ""
+              ? null
+              : Math.round(Number(wingPeriodMinutes)),
         }),
       });
       setWingSlotMsg({ type: "ok", text: res.message || "Wing lunch break updated." });
@@ -381,11 +414,11 @@ export default function SettingsPage() {
   return (
     <AppShell
       user={user}
-      title="Settings, Wing Slots & Policies"
+      title="Settings & Policies"
       subtitle={
         isSuperAdmin
-          ? "Super Admin configuration for daily publish schedule, per-wing time slots, lunch breaks, and late flags"
-          : "Configure your wing's independent standard class time slots and lunch break window"
+          ? "Publish timing, lunch breaks, period length, fault rules & wing overrides"
+          : "Configure your wing's lunch break and default period duration"
       }
       headerActions={
         !busy && isSuperAdmin ? (
@@ -446,7 +479,7 @@ export default function SettingsPage() {
                     {dailyPublishTime} IST
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Scheduler due: <strong className="font-mono text-[#010440]">{schedulerSubmissionCutoff} IST</strong> (no lock)
+                    Scheduler due: <strong className="font-mono text-[#010440]">{schedulerSubmissionCutoff} IST</strong>
                   </div>
                 </div>
 
@@ -472,133 +505,145 @@ export default function SettingsPage() {
 
                 <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
-                    Floor Entry / Exit Window
+                    Period &amp; Floor Window
                   </div>
                   <div className="font-mono font-bold text-sm text-[#010440] mt-0.5 tabular-nums">
-                    {floorWindowMinutes || 30} min
+                    {defaultPeriodMinutes || 80}m / class
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {wingConfigs.length} wing(s) configured here
+                    Floor window: {floorWindowMinutes || 30}m · {wingConfigs.length} wing(s)
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Wing Lunch Break Configuration (Period timings are entered directly in Add Slot) */}
-          <div id="wing-slots" className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold inline-flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#99A637]" />
-                Wing Lunch Break Window Configuration
+          {/* Wing Admin Single-Wing Config (Super Admin manages all wings inside Per-Wing Rules below — no duplicate card) */}
+          {!isSuperAdmin && (
+            <div id="wing-slots" className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold inline-flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#99A637]" />
+                  Wing Lunch &amp; Period Defaults
+                  <InfoHint
+                    title="Wing Defaults"
+                    text="Default lunch applies when no Lunch Break slot exists. Period minutes set the default for Lecture Plans and new slots in this wing."
+                  />
+                </div>
               </div>
-              <span className="text-[10px] text-[#CCD3D9]">
-                Class period start/end timings are managed directly in Add Slot
-              </span>
-            </div>
 
-            <div className="p-4 space-y-4 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {user.wing_restricted_campus_id ? (
-                  <div className="px-3 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
-                    Active Wing: {activeWingCfg ? `${activeWingCfg.code} — ${activeWingCfg.name}` : user.campus?.code || "Assigned Wing"}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {wingConfigs.map((wc) => (
-                      <button
-                        key={wc.campus_id}
-                        type="button"
-                        onClick={() => syncActiveWingState(wingConfigs, wc.campus_id)}
-                        className={`px-3 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile ${
-                          activeWingCfg?.campus_id === wc.campus_id
-                            ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
-                            : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                        }`}
-                      >
-                        {wc.code}
-                      </button>
-                    ))}
+              <div className="p-4 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {user.wing_restricted_campus_id ? (
+                    <div className="px-3 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
+                      Active Wing: {activeWingCfg ? `${activeWingCfg.code} — ${activeWingCfg.name}` : user.campus?.code || "Assigned Wing"}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {wingConfigs.map((wc) => (
+                        <button
+                          key={wc.campus_id}
+                          type="button"
+                          onClick={() => syncActiveWingState(wingConfigs, wc.campus_id)}
+                          className={`px-3 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile ${
+                            activeWingCfg?.campus_id === wc.campus_id
+                              ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                              : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                          }`}
+                        >
+                          {wc.code}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {wingSlotMsg && (
+                  <div
+                    className={`p-2.5 rounded-[4px] border text-xs font-medium ${
+                      wingSlotMsg.type === "ok"
+                        ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                        : "bg-rose-50 border-rose-200 text-rose-900"
+                    }`}
+                  >
+                    {wingSlotMsg.text}
                   </div>
                 )}
-              </div>
 
-              {wingSlotMsg && (
-                <div
-                  className={`p-2.5 rounded-[4px] border text-xs font-medium ${
-                    wingSlotMsg.type === "ok"
-                      ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
-                      : "bg-rose-50 border-rose-200 text-rose-900"
-                  }`}
-                >
-                  {wingSlotMsg.text}
-                </div>
-              )}
+                {activeWingCfg && (
+                  <div className="max-w-2xl">
+                    <div className="p-3.5 rounded-md border border-slate-200 bg-[#F6F8FA]/60 space-y-3 flex flex-col justify-between">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#010440]">
+                            {activeWingCfg.code} Rules
+                          </span>
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                            {activeWingCfg.is_wing_override ? "Custom Wing Rule" : "Inherits Global"}
+                          </span>
+                        </div>
 
-              {activeWingCfg && (
-                <div className="max-w-xl">
-                  {/* Wing Independent Lunch Window */}
-                  <div className="p-3.5 rounded-md border border-amber-200 bg-amber-50/40 space-y-3 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#010440]">
-                          {activeWingCfg.code} Lunch Break Window
-                        </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-950">
-                          {activeWingCfg.is_wing_override ? "Custom Wing Lunch" : "Using Global Default"}
-                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Lunch Start</span>
+                            <input
+                              type="time"
+                              value={wingLunchStart}
+                              onChange={(e) => setWingLunchStart(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Lunch End</span>
+                            <input
+                              type="time"
+                              value={wingLunchEnd}
+                              onChange={(e) => setWingLunchEnd(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Period (Min)</span>
+                            <input
+                              type="number"
+                              min={20}
+                              max={240}
+                              step={5}
+                              placeholder={String(activeWingCfg.global_default_period_minutes ?? (defaultPeriodMinutes || 80))}
+                              value={wingPeriodMinutes}
+                              onChange={(e) => setWingPeriodMinutes(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white font-mono font-bold tabular-nums"
+                            />
+                          </label>
+                        </div>
                       </div>
-                      <p className="text-[11px] text-slate-600">
-                        Default lunch window for {activeWingCfg.code} (only applies to teachers who do <strong>not</strong> have an individual <strong>Lunch / Break</strong> slot assigned in the OCS table).
-                      </p>
 
-                      <div className="grid grid-cols-2 gap-3">
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Lunch Start</span>
-                          <input
-                            type="time"
-                            value={wingLunchStart}
-                            onChange={(e) => setWingLunchStart(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Lunch End</span>
-                          <input
-                            type="time"
-                            value={wingLunchEnd}
-                            onChange={(e) => setWingLunchEnd(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-[4px] bg-white tabular-nums"
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                      {activeWingCfg.is_wing_override && (
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                        {activeWingCfg.is_wing_override && (
+                          <button
+                            type="button"
+                            disabled={wingSlotsBusy}
+                            onClick={() => void handleSaveWingLunch(true)}
+                            className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 btn-tactile disabled:opacity-60"
+                          >
+                            Use Global ({activeWingCfg.global_lunch_window_start}–{activeWingCfg.global_lunch_window_end} · {activeWingCfg.global_default_period_minutes ?? 80}m)
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={wingSlotsBusy}
-                          onClick={() => void handleSaveWingLunch(true)}
-                          className="px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-slate-700 btn-tactile disabled:opacity-60"
+                          onClick={() => void handleSaveWingLunch(false)}
+                          className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                         >
-                          Use Global ({activeWingCfg.global_lunch_window_start}–{activeWingCfg.global_lunch_window_end})
+                          Save {activeWingCfg.code} Rules
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={wingSlotsBusy}
-                        onClick={() => void handleSaveWingLunch(false)}
-                        className="px-3.5 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
-                      >
-                        Save {activeWingCfg.code} Lunch
-                      </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {isSuperAdmin && (
             <form id="policy-settings-form" onSubmit={savePolicy} className="space-y-4">
@@ -607,19 +652,24 @@ export default function SettingsPage() {
                 <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                     <Send className="w-3.5 h-3.5 text-[#99A637]" />
-                    Daily Schedule Publish &amp; Auto-Dispatch Time (Super Admin Decide)
+                    Daily Publish &amp; Submission Timing
+                    <InfoHint
+                      title="Publish Timing"
+                      text="Set when schedulers should submit timetables and when daily auto-publish sends schedules to teachers."
+                    />
                   </div>
-                  <span className="text-[10px] font-mono text-[#99A637]">
-                    No fixed 5 PM / 10 PM stages
-                  </span>
                 </div>
 
                 <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs items-center">
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <label className="space-y-1 block">
-                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Scheduler Submission Cutoff (IST)
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] inline-flex items-center gap-1">
+                          Scheduler Due Time (IST)
+                          <InfoHint
+                            title="Scheduler Due Time"
+                            text="Previous-day target time for tracking Early vs Late submissions in reports. Does not lock editing."
+                          />
                         </span>
                         <input
                           type="time"
@@ -628,9 +678,6 @@ export default function SettingsPage() {
                           required
                           className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
-                        <span className="block text-[10px] text-slate-500">
-                          Previous-day deadline (no blocking cap). Tracks Early vs Late minutes for Academic Head report.
-                        </span>
                       </label>
 
                       <label className="space-y-1 block">
@@ -961,11 +1008,12 @@ export default function SettingsPage() {
                         onChange={(e) => setPenaltyCarryForwardEnabled(e.target.checked)}
                         className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
                       />
-                      <span>
+                      <span className="inline-flex items-center gap-1">
                         <strong className="text-[#010440]">Carry forward remaining points to next month</strong>
-                        <span className="block text-[11px] text-slate-500">
-                          Example: {penaltyPointsPerHalfCl || 9} pts = {penaltyClStep || 0.5} CL; leftover points carry into next month&apos;s opening balance.
-                        </span>
+                        <InfoHint
+                          title="Carry Forward"
+                          text={`Example: ${penaltyPointsPerHalfCl || 9} pts = ${penaltyClStep || 0.5} CL. Leftover points move to next month's opening balance.`}
+                        />
                       </span>
                     </label>
                     <label className="flex items-start gap-2 text-xs cursor-pointer">
@@ -975,11 +1023,12 @@ export default function SettingsPage() {
                         onChange={(e) => setAutoSendCaEnabled(e.target.checked)}
                         className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
                       />
-                      <span>
+                      <span className="inline-flex items-center gap-1">
                         <strong className="text-[#010440]">Auto-send prior month to CA</strong>
-                        <span className="block text-[11px] text-slate-500">
-                          Sends monthly CL &amp; carry-forward statement on Day {caDispatchDay || 1} at {caDispatchTime || "09:00"} IST.
-                        </span>
+                        <InfoHint
+                          title="CA Auto-Send"
+                          text={`Sends the monthly CL statement to CA on day ${caDispatchDay || 1} at ${caDispatchTime || "09:00"} IST.`}
+                        />
                       </span>
                     </label>
                     <label className="flex items-start gap-2 text-xs cursor-pointer sm:col-span-3">
@@ -989,11 +1038,12 @@ export default function SettingsPage() {
                         onChange={(e) => setAutoNoticeOnLateApproval(e.target.checked)}
                         className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
                       />
-                      <span>
-                        <strong className="text-[#010440]">Auto-issue Formal Notice when approving Auto-Late</strong>
-                        <span className="block text-[11px] text-slate-500">
-                          When ON, approving an Auto-Late entry automatically generates &amp; links the official Late Entry Notice PDF (locked Ref. No., zero duplicate points). When OFF, use the per-row &ldquo;Approve + Send Notice&rdquo; or &ldquo;Generate Notice&rdquo; button in Governance.
-                        </span>
+                      <span className="inline-flex items-center gap-1">
+                        <strong className="text-[#010440]">Auto-issue Notice when approving Auto-Late</strong>
+                        <InfoHint
+                          title="Auto Notice"
+                          text="When ON, approving an Auto-Late entry creates its official PDF notice automatically. When OFF, issue it manually from Lecture Plans & Faults."
+                        />
                       </span>
                     </label>
                   </div>
@@ -1005,11 +1055,12 @@ export default function SettingsPage() {
                         onChange={(e) => setRequireRoomToPublish(e.target.checked)}
                         className="mt-0.5 rounded border-slate-300 text-[#3B4FBF] focus:ring-[#3B4FBF]"
                       />
-                      <span>
-                        <strong className="text-[#010440]">Require Room to Publish OCS</strong>
-                        <span className="block text-[11px] text-slate-500">
-                          Block manual publish if any classroom/duty slot (excluding Lunch/Transit/Biometric SR) has no room assigned.
-                        </span>
+                      <span className="inline-flex items-center gap-1">
+                        <strong className="text-[#010440]">Require Room to Publish Timetable</strong>
+                        <InfoHint
+                          title="Room Requirement"
+                          text="Blocks publish if any class or duty slot (excluding Lunch, Transit, and Biometric) has no room assigned."
+                        />
                       </span>
                     </label>
                     <label className="flex items-start gap-2 text-xs cursor-pointer">
@@ -1354,14 +1405,32 @@ export default function SettingsPage() {
               {/* Section 4: Per-Wing Threshold Overrides */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
                 <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-semibold">
-                    3C. Lecture Plan (DSP) Tracking &amp; Slip Policy
+                  <div className="text-xs font-semibold inline-flex items-center gap-1.5">
+                    Lecture Plan Tracking Rules
+                    <InfoHint
+                      title="Lecture Plan Rules"
+                      text="Controls default period length (20–240 min), slip alert limits, and automatic date shifting on holidays or leave."
+                    />
                   </div>
                   <span className="text-[10px] text-[#99A637]">
-                    Alert at {dspSlipAlertLectures || 2}L / {dspSlipAlertDays || 2}d lag
+                    {defaultPeriodMinutes || 80}m / period · Alert: {dspSlipAlertLectures || 2}L / {dspSlipAlertDays || 2}d
                   </span>
                 </div>
-                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <label className="space-y-1 block">
+                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                      Default Period Duration (Min)
+                    </span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={240}
+                      step={5}
+                      value={defaultPeriodMinutes}
+                      onChange={(e) => setDefaultPeriodMinutes(e.target.value)}
+                      className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] font-mono font-bold tabular-nums"
+                    />
+                  </label>
                   <label className="space-y-1 block">
                     <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                       AH Alert Threshold (Lectures Behind)
@@ -1429,19 +1498,20 @@ export default function SettingsPage() {
                 <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5 text-[#99A637]" />
-                    4. Per-Wing Lunch &amp; Break Threshold Overrides
+                    Per-Wing Lunch, Period &amp; Break Rules
+                    <InfoHint
+                      title="Per-Wing Overrides"
+                      text={`Leave any field blank to inherit Global defaults (${lunchStart}–${lunchEnd}, ${midBreakMax}m break, ${defaultPeriodMinutes || 80}m period).`}
+                    />
                   </div>
-                  <span className="text-[10px] text-[#CCD3D9]">
-                    Leave blank to inherit Global ({lunchStart}–{lunchEnd}, {midBreakMax}m)
-                  </span>
                 </div>
                 <div className="divide-y divide-[#CCD3D9]/60">
                   {wingPolicies.map((w) => (
                     <div
                       key={w.campus_id}
-                      className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end text-xs"
+                      className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(190px,1.5fr)_1fr_1fr_0.9fr_0.9fr_0.85fr_0.85fr] gap-3 items-end text-xs"
                     >
-                      <div className="lg:col-span-3 space-y-1">
+                      <div className="space-y-1 sm:col-span-2 lg:col-span-1">
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF]/10 text-[#010440] border border-[#3B4FBF]/25">
                             {w.code}
@@ -1471,7 +1541,7 @@ export default function SettingsPage() {
                         </div>
                       </div>
 
-                      <label className="lg:col-span-2 space-y-1">
+                      <label className="space-y-1">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                           Lunch Start
                         </span>
@@ -1487,7 +1557,7 @@ export default function SettingsPage() {
                         />
                       </label>
 
-                      <label className="lg:col-span-2 space-y-1">
+                      <label className="space-y-1">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                           Lunch End
                         </span>
@@ -1503,7 +1573,28 @@ export default function SettingsPage() {
                         />
                       </label>
 
-                      <label className="lg:col-span-2 space-y-1">
+                      <label className="space-y-1">
+                        <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                          Period (m)
+                        </span>
+                        <input
+                          type="number"
+                          min={20}
+                          max={240}
+                          step={5}
+                          placeholder={defaultPeriodMinutes || "80"}
+                          value={w.default_period_minutes ?? ""}
+                          onChange={(e) =>
+                            updateWingPolicyField(w.campus_id, {
+                              default_period_minutes:
+                                e.target.value === "" ? null : Number(e.target.value),
+                            })
+                          }
+                          className="w-full px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] tabular-nums font-mono"
+                        />
+                      </label>
+
+                      <label className="space-y-1">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                           Max Break (m)
                         </span>
@@ -1523,9 +1614,9 @@ export default function SettingsPage() {
                         />
                       </label>
 
-                      <label className="lg:col-span-2 space-y-1">
+                      <label className="space-y-1">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                          Transit Max (m)
+                          Transit (m)
                         </span>
                         <input
                           type="number"
@@ -1543,7 +1634,7 @@ export default function SettingsPage() {
                         />
                       </label>
 
-                      <label className="lg:col-span-1 space-y-1">
+                      <label className="space-y-1">
                         <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
                           Late (m)
                         </span>

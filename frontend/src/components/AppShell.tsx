@@ -30,6 +30,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { InfoHint } from "@/components/InfoHint";
 import {
   isNotificationSoundMuted,
   playNotificationChime,
@@ -119,15 +120,15 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   {
     href: "/ocs",
-    label: "OCS Grids",
-    mobileLabel: "OCS",
+    label: "Timetable Grid",
+    mobileLabel: "Timetable",
     group: "Planning",
     icon: <Grid3X3 className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
     permissions: ["ocs_scheduler"],
   },
   {
     href: "/live",
-    label: "Live Classes Now",
+    label: "Live Classes",
     mobileLabel: "Live",
     showOnMobileBar: true,
     group: "Live Operations",
@@ -142,8 +143,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/faculty",
-    label: "Faculty DPR",
-    mobileLabel: "Faculty",
+    label: "Teacher Daily Record",
+    mobileLabel: "Teachers",
     showOnMobileBar: false,
     group: "Planning",
     icon: <Users className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
@@ -192,8 +193,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/broadcasts",
-    label: "Push Broadcasts",
-    mobileLabel: "Push",
+    label: "Announcements",
+    mobileLabel: "Alerts",
     showOnMobileBar: false,
     group: "Governance & Workflows",
     icon: <Bell className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
@@ -219,8 +220,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/governance",
-    label: "Governance & DSP",
-    mobileLabel: "Gov",
+    label: "Lecture Plans & Faults",
+    mobileLabel: "Plans",
     showOnMobileBar: false,
     group: "Governance & Workflows",
     icon: <Scale className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
@@ -234,7 +235,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/ca",
-    label: "CA / Accounts CL",
+    label: "CA / Payroll CL",
     mobileLabel: "CA",
     showOnMobileBar: true,
     group: "Governance & Workflows",
@@ -252,7 +253,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/reports",
-    label: "Visual & Table Reports",
+    label: "Reports",
     mobileLabel: "Reports",
     group: "Reports & Analytics",
     icon: <PieChart className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
@@ -268,7 +269,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/setup",
-    label: "Campus, Divisions & Setup",
+    label: "Wings & Setup",
     mobileLabel: "Setup",
     showOnMobileBar: false,
     group: "Account & Admin",
@@ -1063,11 +1064,12 @@ export function AppShell({
               <div>
                 <h2 className="text-sm font-bold text-[#010440] flex items-center gap-2">
                   <Bell className="w-4 h-4 text-[#3B4FBF]" />
-                  Push Notifications & Change Audit
+                  Notifications
+                  <InfoHint
+                    title="Notifications"
+                    text="Shows recent schedule updates, notices, and alerts with what changed and why."
+                  />
                 </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Complete record explaining why and what changed for every notification
-                </p>
               </div>
               <button
                 type="button"
@@ -1094,27 +1096,13 @@ export function AppShell({
                   {pushBusy ? "Enabling Push..." : pushReady ? "Mobile Push Active" : "Enable Mobile Push"}
                 </button>
                 {pushReady && (
-                  <button
-                    type="button"
-                    disabled={pushBusy}
-                    onClick={async () => {
-                      setPushBusy(true);
-                      try {
-                        const res = await apiRequest<{ message?: string }>("/push-subscriptions/test", {
-                          method: "POST",
-                        });
-                        setPushMsg(res.message || "Test push sent.");
-                        void loadNotifications();
-                      } catch (err) {
-                        setPushMsg(err instanceof Error ? err.message : "Test push failed.");
-                      } finally {
-                        setPushBusy(false);
-                      }
-                    }}
-                    className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#010440] btn-tactile disabled:opacity-50"
+                  <Link
+                    href="/profile?tab=security"
+                    onClick={() => setNotifOpen(false)}
+                    className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:border-[#3B4FBF]/45 bg-white text-xs font-semibold text-[#3B4FBF] btn-tactile"
                   >
-                    Send Test Push
-                  </button>
+                    Test in Profile →
+                  </Link>
                 )}
                 <button
                   type="button"

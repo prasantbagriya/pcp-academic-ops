@@ -2942,9 +2942,13 @@ export default function OcsMatrixPage() {
                       className="w-full flex-1 min-h-[240px] p-3 font-mono text-[11px] leading-relaxed border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA]/70 focus:bg-white text-[#010440] whitespace-pre overflow-auto ocs-scroll focus:outline-none"
                     />
                   )}
-                  <p className="text-[11px] text-slate-500 mt-1.5">
-                    Tip: Copy text to save/edit in any external Text Editor (Notepad/VS Code), modify faculty, room, time, batch, or subject, paste back here, apply as Draft, then Publish.
-                  </p>
+                  <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                    <span>Text Editor Format</span>
+                    <InfoHint
+                      title="Text Editor Tip"
+                      text="Copy to edit in Notepad or VS Code, change faculty, room, time, batch, or subject, paste back here, apply as Draft, then Publish."
+                    />
+                  </div>
                 </div>
 
                 {textFeedback && (

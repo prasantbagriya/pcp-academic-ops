@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
 use App\Models\AcademicCalendarDay;
+use App\Models\Campus;
 use App\Models\DspChangeRequest;
 use App\Models\DspLecture;
 use App\Models\DspLectureSession;
@@ -40,6 +41,32 @@ final class DspTrackingEngineService
     public function __construct(
         private readonly DualNotificationService $notificationService,
     ) {}
+
+    /**
+     * Resolve configured default period/lecture duration (minutes) for a wing,
+     * falling back to Global OperationalPolicy (`default_period_minutes`) then 80.
+     */
+    public static function defaultPeriodMinutesForCampus(?int $campusId = null): int
+    {
+        $globalDefault = 80;
+        $policy = null;
+        if (Schema::hasTable('operational_policies')) {
+            $policy = OperationalPolicy::current();
+            if (Schema::hasColumn('operational_policies', 'default_period_minutes')) {
+                $rawGlobal = (int) ($policy->default_period_minutes ?? 80);
+                $globalDefault = max(20, min(240, $rawGlobal > 0 ? $rawGlobal : 80));
+            }
+        }
+
+        if ($campusId !== null && $campusId > 0 && Schema::hasTable('campuses') && Schema::hasColumn('campuses', 'default_period_minutes')) {
+            $campus = Campus::query()->find($campusId);
+            if ($campus !== null) {
+                return $campus->effectiveDefaultPeriodMinutes($policy);
+            }
+        }
+
+        return $globalDefault;
+    }
 
     /**
      * Recompute planned dates, weekly milestones, and forecast end date using real OFFLINE_CLASS slots,
@@ -124,7 +151,8 @@ final class DspTrackingEngineService
             $guard++;
         }
 
-        $defaultMins = $hasPlanCols ? max(20, (int) ($plan->default_minutes_per_lecture ?: 80)) : 80;
+        $wingDefaultMins = self::defaultPeriodMinutesForCampus($plan->campus_id ? (int) $plan->campus_id : null);
+        $defaultMins = $hasPlanCols ? max(20, (int) ($plan->default_minutes_per_lecture ?: $wingDefaultMins)) : $wingDefaultMins;
         $sessionIdx = 0;
         $planStartCarbon = Carbon::parse($startStr, 'Asia/Kolkata');
         $lastPlannedDateStr = $startStr;
@@ -252,7 +280,16 @@ final class DspTrackingEngineService
                 ->orderBy('start_time');
         };
 
-        $computeSlotMins = static function ($row): int {
+        $globalDefaultMins = self::defaultPeriodMinutesForCampus(null);
+        $campusObj = (Schema::hasTable('campuses') && Schema::hasColumn('campuses', 'default_period_minutes'))
+            ? Campus::query()->find($campusId)
+            : null;
+        $isWingPeriodOverride = $campusObj !== null && $campusObj->default_period_minutes !== null && (int) $campusObj->default_period_minutes > 0;
+        $configuredDefaultMins = $campusObj !== null
+            ? $campusObj->effectiveDefaultPeriodMinutes(null)
+            : $globalDefaultMins;
+
+        $computeSlotMins = static function ($row) use ($configuredDefaultMins): int {
             $stored = (int) ($row->duration_minutes ?? 0);
             if ($stored >= 15 && $stored <= 240) {
                 return $stored;
@@ -268,7 +305,7 @@ final class DspTrackingEngineService
                 }
             }
 
-            return 80;
+            return $configuredDefaultMins;
         };
 
         $hasOcsSlots = Schema::hasTable('ocs_slots');
@@ -315,23 +352,32 @@ final class DspTrackingEngineService
 
         $classCount = $tasks->count();
         $totalMinutes = (int) $tasks->sum($computeSlotMins);
-        $avgMinutes = $classCount > 0 ? max(20, (int) round($totalMinutes / $classCount)) : 80;
+        $avgMinutes = $classCount > 0 ? max(20, (int) round($totalMinutes / $classCount)) : $configuredDefaultMins;
 
-        if ($classCount === 0 && Schema::hasTable('wing_time_slots')) {
-            $wingSlots = \App\Models\WingTimeSlot::query()
-                ->where('campus_id', $campusId)
-                ->where('is_active', true)
-                ->get(['start_time', 'end_time']);
-            $slotDurations = $wingSlots->map(static function ($ws): int {
-                $st = Carbon::parse(substr((string) $ws->start_time, 0, 5), 'Asia/Kolkata');
-                $en = Carbon::parse(substr((string) $ws->end_time, 0, 5), 'Asia/Kolkata');
-                $d = $st->diffInMinutes($en, false);
+        if ($classCount === 0) {
+            if ($isWingPeriodOverride) {
+                $avgMinutes = $configuredDefaultMins;
+                $source = 'WING_POLICY_DEFAULT';
+            } elseif (Schema::hasTable('wing_time_slots')) {
+                $wingSlots = \App\Models\WingTimeSlot::query()
+                    ->where('campus_id', $campusId)
+                    ->where('is_active', true)
+                    ->get(['start_time', 'end_time']);
+                $slotDurations = $wingSlots->map(static function ($ws): int {
+                    $st = Carbon::parse(substr((string) $ws->start_time, 0, 5), 'Asia/Kolkata');
+                    $en = Carbon::parse(substr((string) $ws->end_time, 0, 5), 'Asia/Kolkata');
+                    $d = $st->diffInMinutes($en, false);
 
-                return ($d >= 20 && $d <= 240) ? (int) $d : 0;
-            })->filter(static fn (int $d): bool => $d > 0);
-            if ($slotDurations->isNotEmpty()) {
-                $avgMinutes = (int) round($slotDurations->avg());
-                $source = 'WING_SLOT_DEFAULT';
+                    return ($d >= 20 && $d <= 240) ? (int) $d : 0;
+                })->filter(static fn (int $d): bool => $d > 0);
+                if ($slotDurations->isNotEmpty()) {
+                    $avgMinutes = (int) round($slotDurations->avg());
+                    $source = 'WING_SLOT_DEFAULT';
+                } else {
+                    $source = 'GLOBAL_POLICY_DEFAULT';
+                }
+            } else {
+                $source = 'GLOBAL_POLICY_DEFAULT';
             }
         }
 
@@ -350,6 +396,9 @@ final class DspTrackingEngineService
             'classes_in_week' => $isWeeklySource ? $classCount : ($classCount > 0 ? $weeklyClasses : 0),
             'total_minutes_in_week' => $isWeeklySource ? $totalMinutes : ($classCount > 0 ? $weeklyClasses * $avgMinutes : 0),
             'avg_minutes_per_class' => $avgMinutes,
+            'configured_default_minutes' => $configuredDefaultMins,
+            'global_default_minutes' => $globalDefaultMins,
+            'is_wing_period_override' => $isWingPeriodOverride,
             'source' => $source,
             'sample_dates' => $tasks->take(6)->map(static fn ($t): array => [
                 'date' => $t->schedule_date->toDateString(),
@@ -372,7 +421,8 @@ final class DspTrackingEngineService
         $weekEnd = $baseDate->copy()->startOfWeek(Carbon::MONDAY)->addDays(5)->toDateString();
         $normTarget = self::normalizeBatchKey($batchDisplay);
 
-        $computeMins = static function ($row): int {
+        $campusDefaultMins = self::defaultPeriodMinutesForCampus($campusId);
+        $computeMins = static function ($row) use ($campusDefaultMins): int {
             $stored = (int) ($row->duration_minutes ?? 0);
             if ($stored >= 15 && $stored <= 240) {
                 return $stored;
@@ -386,7 +436,7 @@ final class DspTrackingEngineService
                 }
             }
 
-            return 80;
+            return $campusDefaultMins;
         };
 
         $matchBatch = static fn ($row): bool => $normTarget !== '' && self::normalizeBatchKey((string) ($row->batch_display ?? '')) === $normTarget;
@@ -453,7 +503,7 @@ final class DspTrackingEngineService
                 ->values()
             : collect();
 
-        $serializePlan = static function (DspPlan $p) use ($hasOwnerCol): array {
+        $serializePlan = static function (DspPlan $p) use ($hasOwnerCol, $campusDefaultMins): array {
             $ordered = $p->lectures->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])->values();
             $activeLec = $ordered->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') === 'IN_PROGRESS')
                 ?? $ordered->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED')
@@ -463,6 +513,7 @@ final class DspTrackingEngineService
                 ? (int) round($ordered->sum(static fn (DspLecture $l): int => (int) ($l->completion_pct ?? 0)) / $ordered->count())
                 : 0;
             $owner = $hasOwnerCol ? $p->ownerFaculty : null;
+            $planDefault = (int) ($p->default_minutes_per_lecture ?: $campusDefaultMins);
 
             return [
                 'id' => (int) $p->id,
@@ -471,11 +522,11 @@ final class DspTrackingEngineService
                 'owner_faculty_id' => $owner?->id,
                 'owner_faculty_code' => $owner?->faculty_code,
                 'owner_faculty_name' => $owner?->name,
-                'default_minutes_per_lecture' => (int) ($p->default_minutes_per_lecture ?: 80),
+                'default_minutes_per_lecture' => $planDefault,
                 'total_lectures' => $ordered->count(),
                 'completed_lectures' => $completedCount,
                 'overall_completion_pct' => $overallPct,
-                'total_planned_minutes' => (int) $ordered->sum(static fn (DspLecture $l): int => (int) ($l->planned_minutes ?: 80)),
+                'total_planned_minutes' => (int) $ordered->sum(static fn (DspLecture $l): int => (int) ($l->planned_minutes ?: $planDefault)),
                 'total_actual_minutes' => (int) $ordered->sum(static fn (DspLecture $l): int => (int) ($l->actual_minutes_spent ?? 0)),
                 'forecast_end_date' => $p->forecast_end_date?->toDateString(),
                 'active_lecture' => $activeLec ? [
@@ -486,7 +537,7 @@ final class DspTrackingEngineService
                     'status' => (string) ($activeLec->status ?: 'PENDING'),
                     'completion_pct' => (int) ($activeLec->completion_pct ?? 0),
                     'planned_sessions' => max(1, (int) ($activeLec->planned_sessions ?: $activeLec->topic_planned_days ?: 1)),
-                    'planned_minutes' => (int) ($activeLec->planned_minutes ?: 80),
+                    'planned_minutes' => (int) ($activeLec->planned_minutes ?: $planDefault),
                     'actual_minutes_spent' => (int) ($activeLec->actual_minutes_spent ?? 0),
                 ] : null,
             ];
@@ -553,7 +604,7 @@ final class DspTrackingEngineService
                 'faculty_name' => $owner?->name,
                 'classes_count' => 0,
                 'total_minutes' => 0,
-                'avg_minutes_per_class' => (int) ($p->default_minutes_per_lecture ?: 80),
+                'avg_minutes_per_class' => (int) ($p->default_minutes_per_lecture ?: $campusDefaultMins),
                 'slot_samples' => [],
                 'assigned_plan' => $serializePlan($p),
             ];
@@ -683,6 +734,7 @@ final class DspTrackingEngineService
                 continue;
             }
             $owner = $hasOwnerCol ? $matched->ownerFaculty : null;
+            $matchedDefaultMins = (int) ($matched->default_minutes_per_lecture ?: self::defaultPeriodMinutesForCampus($matched->campus_id ? (int) $matched->campus_id : null));
             $out[(int) $task->id] = [
                 'plan_id' => (int) $matched->id,
                 'plan_title' => $matched->title,
@@ -690,14 +742,14 @@ final class DspTrackingEngineService
                 'owner_faculty_name' => $owner?->name,
                 'total_lectures' => $ordered->count(),
                 'completed_lectures' => $hasLecStatusCol ? $ordered->where('status', 'COMPLETED')->count() : 0,
-                'default_minutes_per_lecture' => (int) ($matched->default_minutes_per_lecture ?: 80),
+                'default_minutes_per_lecture' => $matchedDefaultMins,
                 'week_no' => $hasLecStatusCol ? (int) ($activeLec->week_no ?: 1) : 1,
                 'lecture_no' => (int) $activeLec->lecture_no,
                 'lecture_name' => $activeLec->lecture_name ?: $activeLec->topic_name,
                 'status' => $hasLecStatusCol ? (string) ($activeLec->status ?: 'PENDING') : 'PENDING',
                 'completion_pct' => $hasLecStatusCol ? (int) ($activeLec->completion_pct ?? 0) : 0,
                 'planned_sessions' => $hasLecStatusCol ? max(1, (int) ($activeLec->planned_sessions ?: $activeLec->topic_planned_days ?: 1)) : max(1, (int) ($activeLec->topic_planned_days ?: 1)),
-                'planned_minutes' => $hasLecStatusCol ? (int) ($activeLec->planned_minutes ?: 80) : 80,
+                'planned_minutes' => $hasLecStatusCol ? (int) ($activeLec->planned_minutes ?: $matchedDefaultMins) : $matchedDefaultMins,
                 'actual_minutes_spent' => $hasLecStatusCol ? (int) ($activeLec->actual_minutes_spent ?? 0) : 0,
             ];
         }
@@ -941,7 +993,7 @@ final class DspTrackingEngineService
                 $lec = $lecById->get($lecId);
                 $plannedEnd = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString() ?? $taskDateStr;
 
-                $lecPlannedMins = max(20, (int) ($lec->planned_minutes ?: $task->duration_minutes ?: 80));
+                $lecPlannedMins = max(20, (int) ($lec->planned_minutes ?: $task->duration_minutes ?: self::defaultPeriodMinutesForCampus($task->campus_id ? (int) $task->campus_id : null)));
                 $existingOtherMins = (int) DspLectureSession::query()
                     ->where('dsp_lecture_id', $lecId)
                     ->where('dpr_task_id', '!=', $task->id)
@@ -1330,12 +1382,13 @@ final class DspTrackingEngineService
                 ->get(['schedule_date'])
                 ->map(static fn ($t): string => $t->schedule_date->toDateString());
 
+            $planDefaultMins = (int) (($hasNewCols ? $plan->default_minutes_per_lecture : 0) ?: self::defaultPeriodMinutesForCampus($plan->campus_id ? (int) $plan->campus_id : null));
             foreach ($plan->lectures as $lec) {
                 $pStart = ($lec->planned_start_date ?? $lec->planned_date)?->toDateString();
                 $pEnd = ($lec->planned_end_date ?? $lec->planned_date)?->toDateString();
                 $plannedDays = max(1, (int) ($lec->topic_planned_days ?: 1));
                 $plannedSess = $hasNewCols ? max(1, (int) ($lec->planned_sessions ?: $plannedDays)) : $plannedDays;
-                $plannedMins = $hasNewCols ? (int) ($lec->planned_minutes ?: ($plannedSess * 80)) : ($plannedSess * 80);
+                $plannedMins = $hasNewCols ? (int) ($lec->planned_minutes ?: ($plannedSess * $planDefaultMins)) : ($plannedSess * $planDefaultMins);
                 $lecSessions = $sessByLec->get($lec->id, collect());
                 $actualSess = $hasNewCols ? (int) $lec->actual_sessions_count : $lecSessions->count();
                 $actualMins = $hasNewCols ? (int) $lec->actual_minutes_spent : (int) $lecSessions->sum('actual_minutes');
@@ -1720,7 +1773,7 @@ final class DspTrackingEngineService
             return ['minutes' => (int) $log->credit_minutes, 'source' => 'FLOOR_DPR_CREDIT'];
         }
 
-        return ['minutes' => max(0, (int) ($task->duration_minutes ?: 80)), 'source' => 'SLOT_DURATION'];
+        return ['minutes' => max(0, (int) ($task->duration_minutes ?: self::defaultPeriodMinutesForCampus($task->campus_id ? (int) $task->campus_id : null))), 'source' => 'SLOT_DURATION'];
     }
 
     /**

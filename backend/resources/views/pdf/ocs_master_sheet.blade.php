@@ -4,13 +4,13 @@
     <meta charset="UTF-8" />
     <title>PCP OCS Master Sheet - {{ $schedule_date }}</title>
     <style>
-        @page { margin: 9mm 10mm; }
+        @page { margin: 8mm 8mm; }
         body {
             font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
-            font-size: 8px;
+            font-size: 7.2px;
             color: #010440;
             margin: 0;
-            line-height: 1.3;
+            line-height: 1.25;
         }
         .sheet-banner {
             background: #010440;
@@ -67,8 +67,7 @@
         .div-card {
             border: 1px solid #94a3b8;
             border-radius: 4px;
-            margin-bottom: 12px;
-            page-break-inside: avoid;
+            margin-bottom: 10px;
         }
         .div-header {
             background: #010440;
@@ -241,62 +240,71 @@
                     @endif
                     @if (!empty($sWrap['shift']))
                         @php($shift = $sWrap['shift'])
-                        <div class="shift-title">{{ $divBlock['division_name'] }} — {{ $sWrap['label'] }} ({{ $shift['slots_count'] }} slots)</div>
-                        <table class="matrix">
-                            <thead>
-                                <tr>
-                                    <th class="th-bldg" style="width:72px;">DIV / BLDG</th>
-                                    @foreach ($shift['columns'] as $col)
-                                        <th class="th-bldg">{{ $divBlock['division_code'] }} · {{ $col['building_code'] }} ({{ $col['floor_label'] }})</th>
-                                    @endforeach
-                                </tr>
-                                <tr>
-                                    <th class="th-room">Room No.</th>
-                                    @foreach ($shift['columns'] as $col)
-                                        <th class="th-room">{{ $col['room_no'] }}</th>
-                                    @endforeach
-                                </tr>
-                                <tr>
-                                    <th class="th-batch">Batch</th>
-                                    @foreach ($shift['columns'] as $col)
-                                        <th class="th-batch">{{ $col['batch_display'] }}</th>
-                                    @endforeach
-                                </tr>
-                                <tr>
-                                    <th class="th-class">Time / Class</th>
-                                    @foreach ($shift['columns'] as $col)
-                                        <th class="th-class">{{ $col['short_class_label'] }}</th>
-                                    @endforeach
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($shift['time_rows'] as $timeKey)
+                        @php($colChunks = array_chunk($shift['columns'] ?? [], 5))
+                        @foreach ($colChunks as $chunkIdx => $colsChunk)
+                            <div class="shift-title">
+                                {{ $divBlock['division_name'] }} — {{ $sWrap['label'] }}
+                                @if (count($colChunks) > 1)
+                                    (Part {{ $chunkIdx + 1 }}/{{ count($colChunks) }})
+                                @endif
+                                ({{ $shift['slots_count'] }} slots)
+                            </div>
+                            <table class="matrix">
+                                <thead>
                                     <tr>
-                                        <td class="td-time">{{ $timeKey }}</td>
-                                        @foreach ($shift['columns'] as $col)
-                                            @php($items = $shift['cells'][$timeKey.'::'.$col['col_key']] ?? [])
-                                            <td>
-                                                @foreach ($items as $cell)
-                                                    @php($isClash = !empty($cell['has_fac_clash']) || !empty($cell['has_room_clash']) || !empty($cell['has_batch_clash']))
-                                                    @php($isDraft = !empty($cell['has_unpublished_changes']) || ($cell['status'] ?? '') === 'DRAFT')
-                                                    <div class="slot-box {{ $isClash ? 'slot-clash' : ($isDraft ? 'slot-draft' : '') }}"
-                                                         @if(!$isClash && !$isDraft && !empty($cell['task_color'])) style="background: {{ $cell['task_color'] }};" @endif>
-                                                        <div class="slot-fac">
-                                                            {{ $cell['faculty_code'] ?: 'UNASSIGNED' }}
-                                                            @if($isClash) [CLASH] @elseif($isDraft) [DRAFT] @endif
-                                                        </div>
-                                                        <div class="slot-sub">{{ $cell['subject'] ?: ($cell['task_label'] ?? 'Class') }}</div>
-                                                        @if(!empty($cell['batch_display']))
-                                                            <div class="slot-batch">{{ $cell['batch_display'] }}</div>
-                                                        @endif
-                                                    </div>
-                                                @endforeach
-                                            </td>
+                                        <th class="th-bldg" style="width:14%;">DIV / BLDG</th>
+                                        @foreach ($colsChunk as $col)
+                                            <th class="th-bldg" style="width:{{ round(86 / max(1, count($colsChunk)), 2) }}%;">{{ $divBlock['division_code'] }} · {{ $col['building_code'] }} ({{ $col['floor_label'] }})</th>
                                         @endforeach
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
+                                    <tr>
+                                        <th class="th-room">Room No.</th>
+                                        @foreach ($colsChunk as $col)
+                                            <th class="th-room">{{ $col['room_no'] }}</th>
+                                        @endforeach
+                                    </tr>
+                                    <tr>
+                                        <th class="th-batch">Batch</th>
+                                        @foreach ($colsChunk as $col)
+                                            <th class="th-batch">{{ $col['batch_display'] }}</th>
+                                        @endforeach
+                                    </tr>
+                                    <tr>
+                                        <th class="th-class">Time / Class</th>
+                                        @foreach ($colsChunk as $col)
+                                            <th class="th-class">{{ $col['short_class_label'] }}</th>
+                                        @endforeach
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($shift['time_rows'] as $timeKey)
+                                        <tr>
+                                            <td class="td-time" style="white-space:normal;font-size:6.6px;">{!! str_replace('-', '-<br />', e($timeKey)) !!}</td>
+                                            @foreach ($colsChunk as $col)
+                                                @php($items = $shift['cells'][$timeKey.'::'.$col['col_key']] ?? [])
+                                                <td>
+                                                    @foreach ($items as $cell)
+                                                        @php($isClash = !empty($cell['has_fac_clash']) || !empty($cell['has_room_clash']) || !empty($cell['has_batch_clash']))
+                                                        @php($isDraft = !empty($cell['has_unpublished_changes']) || ($cell['status'] ?? '') === 'DRAFT')
+                                                        <div class="slot-box {{ $isClash ? 'slot-clash' : ($isDraft ? 'slot-draft' : '') }}"
+                                                             @if(!$isClash && !$isDraft && !empty($cell['task_color'])) style="background: {{ $cell['task_color'] }};" @endif>
+                                                            <div class="slot-fac">
+                                                                {{ $cell['faculty_code'] ?: 'UNASSIGNED' }}
+                                                                @if($isClash) [CLASH] @elseif($isDraft) [DRAFT] @endif
+                                                            </div>
+                                                            <div class="slot-sub">{{ $cell['subject'] ?: ($cell['task_label'] ?? 'Class') }}</div>
+                                                            @if(!empty($cell['batch_display']))
+                                                                <div class="slot-batch">{{ $cell['batch_display'] }}</div>
+                                                            @endif
+                                                        </div>
+                                                    @endforeach
+                                                </td>
+                                            @endforeach
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        @endforeach
                     @endif
                 @endforeach
             </div>

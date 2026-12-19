@@ -15,6 +15,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { ApiError, apiRequest, downloadReportCsv } from "@/lib/api";
@@ -534,14 +535,14 @@ export default function AcademicCalendarPage() {
           </div>
         )}
 
-        {/* Guarantee Notice */}
-        <div className="px-3.5 py-2 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF1FA] text-[#010440] text-[11px] flex flex-wrap items-center gap-2">
+        {/* Compact Holiday Protection Badge + Info Box */}
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#010440]">
           <ShieldCheck className="w-4 h-4 text-[#3B4FBF] shrink-0" />
-          <span>
-            <strong>Zero-Delete Holiday Protection:</strong> Declaring a holiday never deletes any existing OCS slot or
-            DPR record. Locked holidays block accidental schedule edits, skip DPR missing penalties, and automatically
-            track Sunday Weekly Off plus any faculty called in for Sunday duty.
-          </span>
+          <span>Holiday Protection Enabled</span>
+          <InfoHint
+            title="Holiday Protection"
+            text="Declaring a holiday never deletes existing timetable slots or daily records. Locked holidays pause missing-entry flags and track Sunday duty separately."
+          />
         </div>
 
         {/* 4 Flat KPI Cards */}

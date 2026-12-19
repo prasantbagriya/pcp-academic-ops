@@ -439,7 +439,7 @@ final class LeaveAndCoverageService
             return [
                 'ok' => true,
                 'status' => 200,
-                'message' => 'Substitute assignment cleared cleanly.',
+                'message' => 'Substitute assignment cleared.',
                 'data' => [
                     'slot' => $slot->fresh(['faculty', 'substituteFaculty', 'campus', 'building', 'room', 'dprTask']),
                     'dpr_task' => $dprTask,
@@ -595,7 +595,7 @@ final class LeaveAndCoverageService
             return [
                 'ok' => true,
                 'status' => 200,
-                'message' => 'Substitute assignment cleared cleanly.',
+                'message' => 'Substitute assignment cleared.',
                 'data' => ['dpr_task' => $task->fresh(['faculty', 'substituteFaculty', 'campus', 'building', 'room'])],
             ];
         }
@@ -672,7 +672,7 @@ final class LeaveAndCoverageService
         return [
             'ok' => true,
             'status' => 200,
-            'message' => "Substitute {$substituteFaculty->faculty_code} assigned cleanly.",
+            'message' => "Substitute {$substituteFaculty->faculty_code} assigned.",
             'data' => ['dpr_task' => $task->fresh(['faculty', 'substituteFaculty', 'campus', 'building', 'room'])],
         ];
     }

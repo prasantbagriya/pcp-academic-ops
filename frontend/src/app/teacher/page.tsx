@@ -1021,14 +1021,7 @@ export default function TeacherPortalPage() {
   }
 
   function openResolutionModal(t: DprTaskItem) {
-    setResTask(t);
-    setResDrawerErr(null);
-    setResType(t.monitoring_log ? "TIMING_ERROR" : "SCHEDULE_ERROR");
-    setResReason("");
-    setReqStatus(t.monitoring_log?.status || "HELD");
-    setReqInTime(t.monitoring_log?.actual_in_time || t.start_time);
-    setReqOutTime(t.monitoring_log?.actual_out_time || t.end_time);
-    setBanner(null);
+    router.push(`/resolutions?task=${t.id}&date=${encodeURIComponent(date)}`);
   }
 
   async function submitResolution(e: React.FormEvent) {
@@ -2226,12 +2219,13 @@ export default function TeacherPortalPage() {
             <div className="card-clean rounded-xl overflow-hidden bg-white">
               <div className="bg-[#010440] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-semibold">
-                    Time Table cum DPR (Daily Progress Report)
+                  <h3 className="text-sm font-semibold inline-flex items-center gap-1.5">
+                    Daily Record (EOD)
+                    <InfoHint
+                      title="Daily Record"
+                      text="Schedule details are pre-filled. Fill only Status @ EOD and topic details."
+                    />
                   </h3>
-                  <p className="text-[11px] text-slate-300">
-                    Schedule columns are pre-filled automatically — complete only the highlighted Status @ EOD &amp; Details cells
-                  </p>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="px-2.5 py-1 rounded-[4px] bg-[#99A637] text-[#010440] text-[11px] font-bold whitespace-nowrap">
@@ -2913,12 +2907,13 @@ export default function TeacherPortalPage() {
             <div className="card-clean rounded-xl p-4 bg-white space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-[#010440]">
-                    Question Paper Preparation Tasks (Independent of Timetable)
+                  <h3 className="text-sm font-bold text-[#010440] inline-flex items-center gap-1.5">
+                    Question Paper Tasks
+                    <InfoHint
+                      title="Question Papers"
+                      text="Papers assigned by Academic Head with submission deadlines. Overdue papers appear in Paper Delay review."
+                    />
                   </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Papers assigned by Academic Head with exact submission deadlines — late or missed deadlines link automatically with Paper Delay review &amp; notices.
-                  </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
                   <span className="px-2 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] font-bold text-[#010440]">

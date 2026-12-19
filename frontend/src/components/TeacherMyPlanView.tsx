@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowLeft, BookOpenCheck, Plus, Search } from "lucide-react";
+import { InfoHint } from "@/components/InfoHint";
 import { SideDrawer } from "@/components/SideDrawer";
 import { SessionHistoryStrip, TopicProgressList } from "@/components/TopicProgressList";
 import { type DspTopicNode } from "@/lib/dspTopics";
@@ -41,6 +42,7 @@ export interface TeacherPlanItem {
   batch_display: string;
   subject: string;
   title: string;
+  default_minutes_per_lecture?: number;
   start_date: string;
   target_end_date?: string | null;
   forecast_end_date?: string | null;
@@ -210,12 +212,15 @@ export function TeacherMyPlanView({
           <div>
             <h2 className="text-sm font-bold text-[#010440] flex items-center gap-1.5">
               <BookOpenCheck className="w-4 h-4 text-[#3B4FBF]" />
-              {headerTitle || "My Lecture Plan (Lecture-by-Lecture Sheet)"}
+              {headerTitle || "My Lecture Plan"}
+              <InfoHint
+                title="Lecture Plan"
+                text={
+                  headerSubtitle ||
+                  "Shows all planned lectures on one page with topic progress, completion %, and planned dates."
+                }
+              />
             </h2>
-            <p className="text-[11px] text-slate-500">
-              {headerSubtitle ||
-                "View all planned lectures cleanly on one page with subtopic status, completion % & planned dates."}
-            </p>
           </div>
         </div>
 
@@ -426,7 +431,7 @@ export function TeacherMyPlanView({
                                         : l.planned_start_date
                                       : "—"}
                                     {` · Classes: ${l.actual_sessions_count ?? 0}/${l.planned_sessions ?? 1}`}
-                                    {` · Time: ${l.actual_minutes_spent ?? 0}/${l.planned_minutes ?? 80}m`}
+                                    {` · Time: ${l.actual_minutes_spent ?? 0}/${l.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80}m`}
                                     {l.actual_start_date ? ` · Taken: ${l.actual_start_date}` : ""}
                                   </div>
                                 </div>
@@ -479,9 +484,9 @@ export function TeacherMyPlanView({
                                 </div>
                               )}
 
-                              {(l.actual_minutes_spent ?? 0) > (l.planned_minutes ?? 80) && (
+                              {(l.actual_minutes_spent ?? 0) > (l.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80) && (
                                 <div className="text-[11px] font-bold text-rose-700">
-                                  Extra Time Taken: +{(l.actual_minutes_spent ?? 0) - (l.planned_minutes ?? 80)}m over plan ({l.actual_minutes_spent}m / {l.planned_minutes ?? 80}m)
+                                  Extra Time Taken: +{(l.actual_minutes_spent ?? 0) - (l.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80)}m over plan ({l.actual_minutes_spent}m / {l.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80}m)
                                 </div>
                               )}
 

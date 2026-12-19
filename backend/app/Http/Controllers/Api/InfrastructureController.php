@@ -164,7 +164,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Campus '{$campus->code}' created cleanly.",
+            'message' => "Campus '{$campus->code}' created.",
             'data' => ['campus' => $campus],
         ], 201);
     }
@@ -280,7 +280,7 @@ final class InfrastructureController extends Controller
         return response()->json([
             'success' => true,
             'archived' => false,
-            'message' => "Campus '{$code}' removed cleanly.",
+            'message' => "Campus '{$code}' removed.",
         ]);
     }
 
@@ -383,7 +383,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "OCS Division '{$division->name}' created cleanly.",
+            'message' => "OCS Division '{$division->name}' created.",
             'data' => ['division' => $division->load('campus:id,code,name')],
         ], 201);
     }
@@ -484,7 +484,7 @@ final class InfrastructureController extends Controller
         return response()->json([
             'success' => true,
             'archived' => false,
-            'message' => "OCS Division '{$code}' removed cleanly.",
+            'message' => "OCS Division '{$code}' removed.",
         ]);
     }
 
@@ -644,7 +644,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Building '{$building->code} — {$building->name}' created cleanly.",
+            'message' => "Building '{$building->code} — {$building->name}' created.",
             'data' => [
                 'building' => array_merge($building->toArray(), [
                     'floor_options' => $building->resolvedFloorOptions(),
@@ -769,7 +769,7 @@ final class InfrastructureController extends Controller
         return response()->json([
             'success' => true,
             'archived' => false,
-            'message' => "Building '{$code}' removed cleanly.",
+            'message' => "Building '{$code}' removed.",
         ]);
     }
 
@@ -1053,7 +1053,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Room '{$room->room_no}' ({$floorInfo['floor_label']}) updated cleanly.",
+            'message' => "Room '{$room->room_no}' ({$floorInfo['floor_label']}) updated.",
             'data' => ['room' => $room->fresh(['campus:id,code', 'building:id,code,name'])],
         ]);
     }
@@ -1080,7 +1080,7 @@ final class InfrastructureController extends Controller
             return response()->json([
                 'success' => true,
                 'archived' => true,
-                'message' => "Room '{$room->room_no}' has {$usedCount} linked record(s), so it was archived cleanly.",
+                'message' => "Room '{$room->room_no}' has {$usedCount} linked record(s), so it was archived.",
             ]);
         }
 
@@ -1101,7 +1101,7 @@ final class InfrastructureController extends Controller
         return response()->json([
             'success' => true,
             'archived' => false,
-            'message' => "Room '{$roomNo}' removed cleanly.",
+            'message' => "Room '{$roomNo}' removed.",
         ]);
     }
 
@@ -1338,7 +1338,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Room type '{$roomType->name}' ({$roomType->code}) created cleanly.",
+            'message' => "Room type '{$roomType->name}' ({$roomType->code}) created.",
             'data' => [
                 'room_type' => $this->serializeRoomType($roomType, 0),
             ],
@@ -1421,7 +1421,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Room type '{$fresh->name}' updated cleanly.",
+            'message' => "Room type '{$fresh->name}' updated.",
             'data' => [
                 'room_type' => $this->serializeRoomType($fresh, $roomsCount),
             ],
@@ -1467,7 +1467,7 @@ final class InfrastructureController extends Controller
             return response()->json([
                 'success' => true,
                 'archived' => true,
-                'message' => "Room type '{$roomType->name}' is linked to {$roomsCount} room(s) — archived cleanly.",
+                'message' => "Room type '{$roomType->name}' is linked to {$roomsCount} room(s) — archived.",
             ]);
         }
 
@@ -1487,7 +1487,7 @@ final class InfrastructureController extends Controller
         return response()->json([
             'success' => true,
             'archived' => false,
-            'message' => "Room type '{$name}' removed cleanly.",
+            'message' => "Room type '{$name}' removed.",
         ]);
     }
 
@@ -1598,7 +1598,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Task type '{$taskType->name}' ({$taskType->code}) created cleanly.",
+            'message' => "Task type '{$taskType->name}' ({$taskType->code}) created.",
             'data' => [
                 'task_type' => $this->serializeTaskType($taskType, 0, 0),
             ],
@@ -1703,7 +1703,7 @@ final class InfrastructureController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Task type '{$fresh->name}' updated cleanly.",
+            'message' => "Task type '{$fresh->name}' updated.",
             'data' => [
                 'task_type' => $this->serializeTaskType($fresh, $slotsCount, $dprCount),
             ],
@@ -1751,7 +1751,7 @@ final class InfrastructureController extends Controller
             return response()->json([
                 'success' => true,
                 'archived' => true,
-                'message' => "Task type '{$taskTypeOption->name}' is used in {$usageCount} schedule record(s) — archived cleanly.",
+                'message' => "Task type '{$taskTypeOption->name}' is used in {$usageCount} schedule record(s) — archived.",
             ]);
         }
 
@@ -1771,7 +1771,7 @@ final class InfrastructureController extends Controller
         return response()->json([
             'success' => true,
             'archived' => false,
-            'message' => "Task type '{$name}' removed cleanly.",
+            'message' => "Task type '{$name}' removed.",
         ]);
     }
 

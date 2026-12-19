@@ -14,6 +14,7 @@ import {
   UserX,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { InfoHint } from "@/components/InfoHint";
 import {
   type ActionOtpProof,
   type ActionOtpSpec,
@@ -1157,10 +1158,11 @@ export default function UsersAccessControlPage() {
                   />
                   Grant Full Super Admin Privileges
                 </label>
+                <InfoHint
+                  title="Account Access"
+                  text="Only active members added here can sign in. Deactivating a user blocks login immediately while keeping past schedules and records saved."
+                />
               </div>
-              <p className="text-[11px] text-slate-500">
-                Only members explicitly added and active here can log in. Deactivating any teacher, floor manager, or staff member blocks login &amp; active sessions immediately while keeping all past schedules, DPRs, and reports saved.
-              </p>
             </div>
           </div>
 
@@ -1170,11 +1172,12 @@ export default function UsersAccessControlPage() {
               <div>
                 <h3 className="font-semibold text-[#010440] text-[13px] flex items-center gap-1.5">
                   <Shield className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.6} />
-                  Module &amp; Feature View Permissions
+                  Page &amp; Feature Permissions
+                  <InfoHint
+                    title="Permissions"
+                    text="Choose which pages this user can open. Teachers only see their own data unless directory or report permissions are enabled."
+                  />
                 </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Select exactly which pages and features this user can access. Teachers remain restricted to their own data unless directory/reports are granted.
-                </p>
               </div>
               {!formIsSuperAdmin && (
                 <button

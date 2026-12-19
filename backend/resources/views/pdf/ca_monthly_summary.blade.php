@@ -4,20 +4,20 @@
     <meta charset="UTF-8" />
     <title>CA Monthly CL Deduction Statement</title>
     <style>
-        @page { margin: 10mm 12mm; }
-        body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 8.5px; color: #010440; margin: 0; line-height: 1.38; }
-        .header { background: #010440; color: #ffffff; padding: 12px 14px; border-radius: 4px; margin-bottom: 10px; }
-        .tag { color: #99a637; font-size: 7.5px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
-        .title { font-size: 13.5px; font-weight: bold; margin: 2px 0; }
-        .kpi { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        .kpi td { border: 1px solid #ccd3d9; background: #f6f8fa; padding: 6px 8px; }
-        .lbl { font-size: 7px; color: #4b71bf; text-transform: uppercase; font-weight: bold; }
-        .val { font-size: 11px; font-weight: bold; margin-top: 2px; }
-        table.data { width: 100%; border-collapse: collapse; }
+        @page { margin: 8mm 8mm; }
+        body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 7.5px; color: #010440; margin: 0; line-height: 1.3; }
+        .header { background: #010440; color: #ffffff; padding: 9px 12px; border-radius: 4px; margin-bottom: 8px; }
+        .tag { color: #99a637; font-size: 6.8px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.8px; }
+        .title { font-size: 12px; font-weight: bold; margin: 2px 0; }
+        .kpi { width: 100%; border-collapse: collapse; margin-bottom: 8px; table-layout: fixed; }
+        .kpi td { border: 0.8px solid #ccd3d9; background: #f6f8fa; padding: 4px 6px; word-wrap: break-word; }
+        .lbl { font-size: 6.2px; color: #4b71bf; text-transform: uppercase; font-weight: bold; }
+        .val { font-size: 9.5px; font-weight: bold; margin-top: 1px; }
+        table.data { width: 100%; border-collapse: collapse; table-layout: fixed; }
         table.data thead { display: table-header-group; }
         table.data tr { page-break-inside: avoid; }
-        table.data th { background: #010440; color: #ffffff; font-size: 7.5px; text-align: left; padding: 4.5px 6px; border: 1px solid #010440; }
-        table.data td { font-size: 7.8px; padding: 4px 6px; border: 1px solid #ccd3d9; vertical-align: top; }
+        table.data th { background: #010440; color: #ffffff; font-size: 6.3px; text-align: left; padding: 3.5px 3.5px; border: 0.7px solid #010440; word-wrap: break-word; overflow-wrap: break-word; }
+        table.data td { font-size: 6.4px; padding: 3px 3.5px; border: 0.7px solid #ccd3d9; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
         .badge-ok { background: #eef3d3; color: #010440; padding: 1px 4px; font-weight: bold; }
         .badge-warn { background: #fee2e2; color: #7f1d1d; padding: 1px 4px; font-weight: bold; }
         .badge-info { background: #e0e7ff; color: #1e3a8a; padding: 1px 4px; font-weight: bold; }

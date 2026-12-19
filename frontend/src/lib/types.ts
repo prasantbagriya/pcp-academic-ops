@@ -33,6 +33,8 @@ export interface Campus {
   effective_lunch_window_end?: string;
   effective_mid_break_max_minutes?: number;
   effective_lunch_break_late_alert_minutes?: number;
+  default_period_minutes?: number | null;
+  effective_default_period_minutes?: number;
   is_wing_override?: boolean;
 }
 
@@ -273,6 +275,7 @@ export interface BootstrapData {
   wing_time_slots?: WingTimeSlotItem[];
   room_types?: RoomTypeItem[];
   task_types?: TaskTypeItem[];
+  default_period_minutes?: number;
   available_dates: string[];
 }
 
@@ -1820,12 +1823,14 @@ export interface WingPolicyOverride {
   mid_break_max_minutes: number | null;
   cross_wing_transit_max_minutes?: number | null;
   lunch_break_late_alert_minutes: number | null;
+  default_period_minutes?: number | null;
   effective_lunch_window_start: string;
   effective_lunch_window_end: string;
   effective_lunch_break_enabled?: boolean;
   effective_mid_break_max_minutes: number;
   effective_cross_wing_transit_max_minutes?: number;
   effective_lunch_break_late_alert_minutes: number;
+  effective_default_period_minutes?: number;
   is_wing_override: boolean;
 }
 
@@ -1856,6 +1861,7 @@ export interface OperationalPolicySettings {
   auto_notice_on_late_approval?: boolean;
   dsp_slip_alert_lectures?: number;
   dsp_slip_alert_days?: number;
+  default_period_minutes?: number;
   dsp_require_delay_reason?: boolean;
   dsp_auto_shift_holiday?: boolean;
   dsp_auto_shift_leave?: boolean;
@@ -2036,6 +2042,8 @@ export interface CampusManagedItem {
   effective_lunch_window_end?: string;
   effective_mid_break_max_minutes?: number;
   effective_lunch_break_late_alert_minutes?: number;
+  default_period_minutes?: number | null;
+  effective_default_period_minutes?: number;
   is_wing_override?: boolean;
 }
 

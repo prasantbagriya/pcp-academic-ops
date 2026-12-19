@@ -99,6 +99,8 @@ final class MetaController extends Controller
                     'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],
                     'effective_cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                     'effective_lunch_break_late_alert_minutes' => $eff['lunch_break_late_alert_minutes'],
+                    'default_period_minutes' => $c->default_period_minutes,
+                    'effective_default_period_minutes' => $eff['default_period_minutes'],
                     'is_wing_policy_override' => $eff['is_wing_override'],
                 ]);
             })
@@ -310,6 +312,7 @@ final class MetaController extends Controller
                 'batches' => $batches,
                 'faculty' => $faculty,
                 'active_dsp_plans' => $activeDspPlans,
+                'default_period_minutes' => max(20, min(240, (int) ($globalPolicy->default_period_minutes ?? 80))),
                 'available_dates' => $availableDates,
             ],
         ]);

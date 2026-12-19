@@ -48,20 +48,20 @@ function normalizeIndiaPhone(raw: string): string {
 
 const QUICK_ACCOUNTS = [
   {
-    label: "Academic Lead (RKR)",
-    sub: "OCS Grids & Audits",
+    label: "Academic Head",
+    sub: "Timetable & Audits",
     identifier: "rkr@pcp.edu",
     badge: "ADMIN",
   },
   {
-    label: "Pandey Ji (OCS Admin)",
+    label: "Super Admin",
     sub: "Timetable & Publish",
     identifier: "pandey@pcp.edu",
     badge: "ADMIN",
   },
   {
-    label: "PaRC Floor Incharge",
-    sub: "Live Campus Queue",
+    label: "PaRC Floor Manager",
+    sub: "Live Wing Queue",
     identifier: "floor.parc@pcp.edu",
     badge: "FLOOR",
   },
@@ -73,7 +73,7 @@ const QUICK_ACCOUNTS = [
   },
   {
     label: "MKPC · PiRC / Studio",
-    sub: "Studio & DPR View",
+    sub: "Studio & Daily Record",
     identifier: "MKPC",
     badge: "TEACHER",
   },
@@ -494,21 +494,20 @@ export default function LoginPage() {
               Academic Schedule &amp; Operations Portal
             </h1>
             <p className="text-xs text-[#CCD3D9]/90 mt-3 leading-relaxed">
-              Track room arrivals, manage institutional timetables, daily DPR reports, and printable
-              performance records in one workspace.
+              Timetables, room tracking, daily records, and printable reports in one place.
             </p>
             <div className="mt-8 space-y-3 text-xs text-[#CCD3D9]">
               <div className="flex items-center gap-2.5">
                 <CalendarRange className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
-                <span>OCS Timetable Matrix &amp; Clash Shield</span>
+                <span>Timetable Grid &amp; Clash Check</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#4B71BF] shrink-0" strokeWidth={1.6} />
-                <span>Live Floor Queue &amp; Duty Credit Accounting</span>
+                <span>Live Floor Queue &amp; Duty Credit</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <ClipboardCheck className="w-4 h-4 text-[#99A637] shrink-0" strokeWidth={1.6} />
-                <span>Daily Time Table cum DPR &amp; PDF Reports</span>
+                <span>Daily Record &amp; PDF Reports</span>
               </div>
             </div>
           </div>

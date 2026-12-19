@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -471,33 +472,6 @@ export default function FloorQueuePage() {
     }
   }, [covDate]);
 
-  async function handleFloorLeaveDecision(leaveId: number, nextStatus: "APPROVED" | "REJECTED") {
-    let decisionNote: string | null = null;
-    if (nextStatus === "REJECTED") {
-      const note = window.prompt("Optional note for rejecting this floor leave request:", "");
-      if (note === null) return;
-      decisionNote = note.trim() || null;
-    }
-    setCovActionBusyKey(`lv-${leaveId}`);
-    try {
-      const res = await apiRequest<{ message?: string }>(`/governance/leaves/${leaveId}/status`, {
-        method: "PUT",
-        body: JSON.stringify({ status: nextStatus, decision_note: decisionNote }),
-      });
-      setBannerMsg(
-        res.message ||
-          (nextStatus === "APPROVED"
-            ? "Leave approved — please assign a replacement Floor Incharge below."
-            : "Leave request rejected.")
-      );
-      await loadCoverageDesk();
-    } catch (err) {
-      setBannerMsg(err instanceof Error ? err.message : "Failed to update leave status.");
-    } finally {
-      setCovActionBusyKey(null);
-    }
-  }
-
   async function handleAssignFloorReplacementFromDesk(item: (typeof covUncoveredLeaves)[number]) {
     const replId = covPickMap[item.floor_user_id] || 0;
     if (!replId || !item.building_id) {
@@ -967,8 +941,8 @@ export default function FloorQueuePage() {
   return (
     <AppShell
       user={user}
-      title={isBuildingRole ? "Building & Floor Live Monitor" : "Floor Manager Home — Room Monitor"}
-      subtitle="10-min pre-start live queue, mandatory class exit submission & weekly accountability"
+      title={isBuildingRole ? "Building & Floor Live Monitor" : "Floor Manager Home"}
+      subtitle="Live room queue, exit tracking & floor coverage"
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
           {liveTimeIst && (
@@ -1904,23 +1878,15 @@ export default function FloorQueuePage() {
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={covActionBusyKey === `lv-${lv.id}`}
-                        onClick={() => void handleFloorLeaveDecision(lv.id, "APPROVED")}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] font-semibold btn-tactile disabled:opacity-60"
+                      <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-bold">
+                        Pending
+                      </span>
+                      <Link
+                        href="/governance?tab=leaves"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#3B4FBF] text-[11px] font-semibold btn-tactile"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        disabled={covActionBusyKey === `lv-${lv.id}`}
-                        onClick={() => void handleFloorLeaveDecision(lv.id, "REJECTED")}
-                        className="px-3 py-1.5 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold btn-tactile disabled:opacity-60"
-                      >
-                        Reject
-                      </button>
+                        Manage in Leaves →
+                      </Link>
                     </div>
                   </div>
                 ))}
@@ -1930,10 +1896,11 @@ export default function FloorQueuePage() {
 
           <div className="card-clean rounded-md bg-white overflow-hidden">
             <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-              <span>Uncovered Floor Incharges — Mandatory Replacement ({covUncoveredLeaves.length})</span>
-              <span className="text-[10px] text-[#CCD3D9]">
-                Auto-checked every 30 min (08:30–20:00 IST) · Unassigned floors log a BI fault
-              </span>
+              <span>Uncovered Floor Managers ({covUncoveredLeaves.length})</span>
+              <InfoHint
+                title="Floor Coverage"
+                text="Checked every 30 min (08:30–20:00 IST). Assign a replacement here to keep floor tracking active."
+              />
             </div>
             {covBusy && covUncoveredLeaves.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">Loading coverage status...</div>

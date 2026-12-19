@@ -88,12 +88,17 @@ interface OcsSchedulePreview {
   classes_in_week: number;
   total_minutes_in_week: number;
   avg_minutes_per_class: number;
+  configured_default_minutes?: number;
+  global_default_minutes?: number;
+  is_wing_period_override?: boolean;
   source:
     | "OCS_WEEK"
     | "OCS_SLOTS_WEEK"
     | "OCS_RECENT"
     | "OCS_TEACHER_RECENT"
+    | "WING_POLICY_DEFAULT"
     | "WING_SLOT_DEFAULT"
+    | "GLOBAL_POLICY_DEFAULT"
     | "DEFAULT_FALLBACK"
     | string;
   sample_dates?: Array<{
@@ -320,10 +325,36 @@ export function DspPlanDrawer({
     : campusId > 0
       ? campusId
       : defaultCampusId || meta?.campuses?.[0]?.id || 0;
+  const wingDefaultMin = Math.max(
+    20,
+    Math.min(
+      240,
+      meta?.campuses?.find((c) => c.id === effectiveCampusId)?.effective_default_period_minutes ??
+        meta?.default_period_minutes ??
+        80
+    )
+  );
   const effectiveOwnerFacultyId = lockFaculty && presetFacultyId
     ? String(presetFacultyId)
     : ownerFacultyId;
-  const autoMin = Math.max(20, Math.min(240, Number(defaultMins) || 80));
+  const autoMin = Math.max(20, Math.min(240, Number(defaultMins) || wingDefaultMin));
+
+  useEffect(() => {
+    if (!open || defaultMinsManual) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setDefaultMins(String(wingDefaultMin));
+      setRows((prev) =>
+        prev.map((r) =>
+          r.minutes_manual ? r : { ...r, planned_minutes: r.planned_classes * wingDefaultMin }
+        )
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, wingDefaultMin, defaultMinsManual]);
 
   useEffect(() => {
     if (!open || effectiveCampusId <= 0) return;
@@ -701,7 +732,7 @@ export function DspPlanDrawer({
                       const raw = e.target.value;
                       setDefaultMins(raw);
                       setDefaultMinsManual(true);
-                      const nextM = Math.max(20, Math.min(240, Number(raw) || 80));
+                      const nextM = Math.max(20, Math.min(240, Number(raw) || wingDefaultMin));
                       setRows((prev) =>
                         prev.map((r) =>
                           r.minutes_manual ? r : { ...r, planned_minutes: r.planned_classes * nextM }
@@ -771,9 +802,11 @@ export function DspPlanDrawer({
                 </div>
               ) : (
                 <div className="text-[11px] text-slate-500">
-                  {ocsPreview?.source === "WING_SLOT_DEFAULT"
-                    ? `No OCS classes scheduled yet for this batch/subject — using Wing Standard Slot duration (${autoMin} min/class). You can edit Min / Class above.`
-                    : `No OCS classes scheduled yet for this batch/subject — using ${autoMin} min/class. Define Min / Class above or publish OCS classes.`}
+                  {ocsPreview?.source === "WING_POLICY_DEFAULT"
+                    ? `No OCS classes scheduled yet for this batch/subject — using this Wing's configured Period Duration (${autoMin} min/class from Settings). You can edit Min / Class above.`
+                    : ocsPreview?.source === "WING_SLOT_DEFAULT"
+                      ? `No OCS classes scheduled yet for this batch/subject — using Wing Standard Slot average (${autoMin} min/class). You can edit Min / Class above.`
+                      : `No OCS classes scheduled yet for this batch/subject — using Global Default Period Duration (${autoMin} min/class from Settings). Define Min / Class above or publish OCS classes.`}
                 </div>
               )}
             </div>

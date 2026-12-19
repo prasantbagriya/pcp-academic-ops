@@ -81,7 +81,7 @@ export function RoleAppHomeHero({
       {/* Unified Light Mobile/Desktop App Identity Header */}
       <div className="bg-white border-b border-slate-200/80 px-3.5 py-3 sm:px-5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-[#EEF2FF] border border-[#3B4FBF]/20 flex items-center justify-center font-mono text-sm font-semibold text-[#3B4FBF] shrink-0 overflow-hidden">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-[#EEF2FF] ring-1 ring-black/10 ring-inset flex items-center justify-center font-mono text-sm font-semibold text-[#3B4FBF] shrink-0 overflow-hidden">
             {avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={avatarUrl} alt={title} className="w-full h-full object-cover" />

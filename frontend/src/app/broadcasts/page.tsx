@@ -98,7 +98,7 @@ const TARGET_LINKS: Array<{ path: string; label: string; sublabel: string; roles
   { path: "/notices", label: "Notices & PDF", sublabel: "/notices", roles: ["ALL"] },
   { path: "/resolutions", label: "Resolutions", sublabel: "/resolutions", roles: ["TEACHER", "FLOOR_INCHARGE", "BUILDING_INCHARGE", "ADMIN_HEAD"] },
   { path: "/reports", label: "Reports", sublabel: "/reports", roles: ["TEACHER", "FLOOR_INCHARGE", "BUILDING_INCHARGE", "SCHEDULER", "ADMIN_HEAD"] },
-  { path: "/governance", label: "Governance & DSP", sublabel: "/governance", roles: ["SCHEDULER", "ADMIN_HEAD"] },
+  { path: "/governance", label: "Lecture Plans & Faults", sublabel: "/governance", roles: ["SCHEDULER", "ADMIN_HEAD"] },
   { path: "/ca", label: "CA / Accounts", sublabel: "/ca", roles: ["CA_ACCOUNTS", "ADMIN_HEAD"] },
   { path: "/profile", label: "My Profile", sublabel: "/profile", roles: ["ALL"] },
 ];
@@ -319,8 +319,8 @@ export default function PushBroadcastsPage() {
   return (
     <AppShell
       user={user}
-      title="Custom Push Broadcasts (Firebase & PWA)"
-      subtitle="Compose custom announcements, target your wing or specific roles/users, schedule exact IST date & time, and track delivery"
+      title="Announcements"
+      subtitle="Send instant or scheduled alerts to wings, roles, or selected staff"
       headerActions={
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -375,13 +375,13 @@ export default function PushBroadcastsPage() {
               }`}
             >
               {health?.is_fcm_configured
-                ? `Firebase FCM v1 Ready${health.project_id ? ` (${health.project_id})` : ""}`
-                : "Web Push Active · FCM Service Account Pending"}
+                ? "Mobile Alerts Ready"
+                : "Web Alerts Active · Mobile Pending"}
             </span>
             <span className="text-slate-600 inline-flex items-center gap-1">
               <Smartphone className="w-3.5 h-3.5 text-[#3B4FBF]" />
               <strong>{health?.total_active_devices ?? 0}</strong> devices ({health?.fcm_devices ?? 0}{" "}
-              FCM · {health?.web_push_devices ?? 0} PWA Web Push)
+              Mobile · {health?.web_push_devices ?? 0} Browser)
             </span>
             <span className="text-slate-500">
               · <strong>{health?.users_with_push ?? 0}</strong> push-enabled users
@@ -610,8 +610,8 @@ export default function PushBroadcastsPage() {
       <SideDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        title="Compose Custom Push Notification"
-        subtitle="Delivers via Firebase FCM HTTP v1, PWA Web Push & In-App Bell"
+        title="New Announcement"
+        subtitle="Delivers via mobile alert, browser alert & in-app bell"
         widthClass="max-w-2xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">

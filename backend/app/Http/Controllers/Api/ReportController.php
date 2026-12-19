@@ -43,7 +43,7 @@ final class ReportController extends Controller
         $pdf = Pdf::loadView('pdf.floor_building_report', [
             'report' => $report,
             'generatedAt' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
-        ])->setPaper('a4', 'landscape');
+        ])->setPaper('a4', 'portrait');
 
         $filename = sprintf(
             'PCP_Floor_Building_Oversight_%s_to_%s.pdf',
@@ -307,7 +307,7 @@ final class ReportController extends Controller
             'overview' => $overview,
             'floorOversight' => $floorOversight,
             'generatedAt' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
-        ])->setPaper('a4', 'landscape');
+        ])->setPaper('a4', 'portrait');
 
         $filename = "PCP_Master_Operations_Report_{$overview['date_from']}_to_{$overview['date_to']}.pdf";
 

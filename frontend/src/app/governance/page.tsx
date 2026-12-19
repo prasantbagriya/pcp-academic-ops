@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { DspPlanDrawer } from "@/components/DspPlanDrawer";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import {
@@ -265,18 +266,24 @@ export default function GovernancePage() {
   const [leaves, setLeaves] = useState<LeaveItem[]>([]);
   const [uncovered, setUncovered] = useState<UncoveredFloorItem[]>([]);
   const [overrides, setOverrides] = useState<FloorCoverageOverrideItem[]>([]);
-  const [floorIncharges, setFloorIncharges] = useState<FloorInchargeOption[]>([]);
   const [uncoveredStaffLeaves, setUncoveredStaffLeaves] = useState<UncoveredStaffLeaveItem[]>([]);
   const [uncoveredTeacherSlots, setUncoveredTeacherSlots] = useState<UncoveredTeacherSlotItem[]>([]);
   const [coveredTeacherSlots, setCoveredTeacherSlots] = useState<UncoveredTeacherSlotItem[]>([]);
   const [staffOverrides, setStaffOverrides] = useState<StaffCoverageOverrideItem[]>([]);
   const [staffUsers, setStaffUsers] = useState<StaffUserOption[]>([]);
-  const [replMap, setReplMap] = useState<Record<number, number>>({});
   const [staffReplMap, setStaffReplMap] = useState<Record<number, number>>({});
   const [slotSubMap, setSlotSubMap] = useState<Record<number, number>>({});
 
   // Compliance
   const [complianceLogs, setComplianceLogs] = useState<ComplianceLogItem[]>([]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "dsp" || t === "penalties" || t === "leaves" || t === "compliance") {
+      Promise.resolve().then(() => setTab(t));
+    }
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -356,7 +363,6 @@ export default function GovernancePage() {
         setLeaves(lvRes.data.leaves || []);
         setUncovered(covRes.data.uncovered_floor_leaves || lvRes.data.uncovered_floor_leaves || []);
         setOverrides(covRes.data.overrides || []);
-        setFloorIncharges(covRes.data.floor_incharges || []);
         setUncoveredStaffLeaves(lvRes.data.uncovered_staff_leaves || []);
         setUncoveredTeacherSlots(lvRes.data.uncovered_teacher_slots || []);
         setCoveredTeacherSlots(lvRes.data.covered_teacher_slots || []);
@@ -418,23 +424,6 @@ export default function GovernancePage() {
       await loadActiveTab();
     } catch (err) {
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Approve failed." });
-    }
-  }
-
-  async function handleSendMonthToCa() {
-    setBanner(null);
-    try {
-      const res = await apiRequest<{ message?: string }>("/governance/penalties/send-to-ca", {
-        method: "POST",
-        body: JSON.stringify({
-          billing_month: billingMonth,
-          dispatch_notices: dispatchNotices,
-        }),
-      });
-      setBanner({ type: "ok", text: res.message || `Sent ${billingMonth} statements to CA.` });
-      await loadActiveTab();
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to send to CA." });
     }
   }
 
@@ -614,57 +603,21 @@ export default function GovernancePage() {
     }
   }
 
-  async function handleAssignReplacement(item: UncoveredFloorItem) {
-    const replacementId = replMap[item.floor_user_id];
-    if (!replacementId || !item.building_id) {
-      setBanner({ type: "err", text: "Select a replacement Floor Incharge first." });
-      return;
-    }
-    try {
-      const res = await apiRequest<{ message?: string }>("/governance/floor-coverage", {
-        method: "POST",
-        body: JSON.stringify({
-          coverage_date: item.leave_date,
-          building_id: item.building_id,
-          floor_label: item.assigned_floor || "ALL",
-          original_floor_user_id: item.floor_user_id,
-          replacement_floor_user_id: replacementId,
-        }),
-      });
-      setBanner({ type: "ok", text: res.message || "Floor replacement assigned." });
-      await loadActiveTab();
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Replacement assignment failed." });
-    }
-  }
-
-  async function handleFlagUncovered() {
-    try {
-      const res = await apiRequest<{ message?: string }>("/governance/floor-coverage/flag-uncovered", {
-        method: "POST",
-        body: JSON.stringify({ date: leaveDate }),
-      });
-      setBanner({ type: "ok", text: res.message || "Checked uncovered floor leaves." });
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Alert trigger failed." });
-    }
-  }
-
   if (loading || !user) {
     return <LoadingState label="Loading Governance & DSP Hub..." />;
   }
 
   const tabs: Array<{ id: GovTab; label: string; icon: React.ReactNode; show: boolean }> = [
-    { id: "dsp", label: "DSP Plans", icon: <BookOpen className="w-3.5 h-3.5" />, show: true },
+    { id: "dsp", label: "Lecture Plans", icon: <BookOpen className="w-3.5 h-3.5" />, show: true },
     {
       id: "penalties",
-      label: "Penalty & CL Ledger",
+      label: "Fault Points & CL",
       icon: <Scale className="w-3.5 h-3.5" />,
       show: canManagePenalties,
     },
     {
       id: "leaves",
-      label: "Leaves & Floor Coverage",
+      label: "Leaves & Coverage",
       icon: <CalendarOff className="w-3.5 h-3.5" />,
       show: canAccessLeaves,
     },
@@ -679,8 +632,8 @@ export default function GovernancePage() {
   return (
     <AppShell
       user={user}
-      title="Governance, DSP & Penalty Hub"
-      subtitle="Detailed Study Plans, Negative-Only Fault Ledger (9 pts = 0.5 CL), Leave Locks, Floor Coverage & Publish Compliance"
+      title="Lecture Plans & Faults"
+      subtitle="Lecture plans, fault points ledger, leave approvals & scheduler timing"
       headerActions={
         <div className="flex flex-wrap items-center gap-1.5">
           {tab === "dsp" && canCreateDsp && (
@@ -1059,8 +1012,12 @@ export default function GovernancePage() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4">
               <div className="card-clean rounded-md bg-white overflow-hidden flex flex-col justify-between">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
-                  Monthly Half-CL Deduction &amp; Carry-Forward Run
+                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center gap-1.5">
+                  Monthly CL Deduction Run
+                  <InfoHint
+                    title="Monthly CL Calculation"
+                    text="Carries forward leftover points from the previous month (example: 17 pts ÷ 9 = 0.5 CL + 8 pts carry)."
+                  />
                 </div>
                 <div className="p-4 space-y-3 text-xs">
                   <label className="space-y-1 block">
@@ -1080,9 +1037,6 @@ export default function GovernancePage() {
                     />
                     <span>Send official CL Deduction notice (CC: Accounts) to affected teachers</span>
                   </label>
-                  <p className="text-[11px] text-slate-500">
-                    Carries forward previous month remainder (e.g. 17 pts / 9 = <strong>0.5 CL</strong> + <strong>8 pts carry</strong>).
-                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1091,13 +1045,12 @@ export default function GovernancePage() {
                     >
                       Generate {billingMonth} Ledger
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSendMonthToCa()}
-                      className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#7d882c] text-white text-xs font-semibold btn-tactile"
+                    <Link
+                      href="/ca"
+                      className="w-full inline-flex items-center justify-center px-3 py-2 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
                     >
-                      Send {billingMonth} to CA
-                    </button>
+                      Review &amp; Send in CA →
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -1410,14 +1363,13 @@ export default function GovernancePage() {
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => void handleFlagUncovered()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 text-amber-950 text-xs font-semibold btn-tactile"
+              <Link
+                href="/floor"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
-                Check &amp; Alert Uncovered Floors
-              </button>
+                Assign Floor Coverage in Floor Queue →
+              </Link>
             </div>
 
             {leaves.some((l) => l.status === "PENDING") && (
@@ -1554,9 +1506,17 @@ export default function GovernancePage() {
 
             {uncovered.length > 0 && (
               <div className="card-clean rounded-md border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
-                <div className="font-bold text-rose-900 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4" />
-                  Uncovered Floor Incharge Leave(s) — Replacement Mandatory
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-rose-900 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4" />
+                    Uncovered Floor Manager Leave(s) ({uncovered.length})
+                  </div>
+                  <Link
+                    href="/floor"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-white hover:bg-[#3B4FBF] hover:text-white text-[#3B4FBF] text-[11px] font-semibold btn-tactile"
+                  >
+                    Assign in Floor Queue →
+                  </Link>
                 </div>
                 {uncovered.map((item) => (
                   <div
@@ -1567,35 +1527,9 @@ export default function GovernancePage() {
                       <strong>{item.floor_user_name}</strong> ({item.building_code || "Building"} ·{" "}
                       {item.assigned_floor}) is on leave on <span className="font-mono">{item.leave_date}</span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        value={replMap[item.floor_user_id] || 0}
-                        onChange={(e) =>
-                          setReplMap((prev) => ({
-                            ...prev,
-                            [item.floor_user_id]: Number(e.target.value),
-                          }))
-                        }
-                        className="px-2 py-1 border border-slate-200 rounded-[4px] bg-white"
-                      >
-                        <option value={0}>Select replacement FI...</option>
-                        {floorIncharges
-                          .filter((fi) => fi.id !== item.floor_user_id)
-                          .map((fi) => (
-                            <option key={fi.id} value={fi.id}>
-                              {fi.name} ({fi.building_code || ""} {fi.assigned_floor})
-                            </option>
-                          ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => void handleAssignReplacement(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] text-white font-semibold"
-                      >
-                        <UserCheck className="w-3.5 h-3.5" />
-                        Assign
-                      </button>
-                    </div>
+                    <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                      Needs Coverage
+                    </span>
                   </div>
                 ))}
               </div>
@@ -1996,7 +1930,7 @@ export default function GovernancePage() {
                                   {lec.planned_end_date && lec.planned_end_date !== lec.planned_start_date
                                     ? ` → ${lec.planned_end_date}`
                                     : ""}
-                                  {` · Time: ${lec.actual_minutes_spent ?? 0}m / ${lec.planned_minutes ?? 80}m`}
+                                  {` · Time: ${lec.actual_minutes_spent ?? 0}m / ${lec.planned_minutes ?? pl.default_minutes_per_lecture ?? 80}m`}
                                 </div>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
@@ -2032,9 +1966,9 @@ export default function GovernancePage() {
                               </div>
                             )}
 
-                            {(lec.actual_minutes_spent ?? 0) > (lec.planned_minutes ?? 80) && (
+                            {(lec.actual_minutes_spent ?? 0) > (lec.planned_minutes ?? pl.default_minutes_per_lecture ?? 80) && (
                               <div className="px-2.5 py-1 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
-                                Extra Time Taken: +{(lec.actual_minutes_spent ?? 0) - (lec.planned_minutes ?? 80)}m over plan ({lec.actual_minutes_spent}m / {lec.planned_minutes ?? 80}m)
+                                Extra Time Taken: +{(lec.actual_minutes_spent ?? 0) - (lec.planned_minutes ?? pl.default_minutes_per_lecture ?? 80)}m over plan ({lec.actual_minutes_spent}m / {lec.planned_minutes ?? pl.default_minutes_per_lecture ?? 80}m)
                               </div>
                             )}
 

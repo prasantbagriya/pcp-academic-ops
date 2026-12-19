@@ -1973,18 +1973,9 @@ final class OcsMatrixController extends Controller
         }
 
         $filtered = $this->filterMatrixPayloadForExport($payload, $request);
-        $maxCols = 0;
-        foreach ($filtered['pdf_divisions'] as $divBlock) {
-            $maxCols = max(
-                $maxCols,
-                count($divBlock['morning']['columns'] ?? []),
-                count($divBlock['evening']['columns'] ?? []),
-            );
-        }
 
-        $paperSize = $maxCols > 9 ? 'a3' : 'a4';
         $pdf = Pdf::loadView('pdf.ocs_master_sheet', $filtered)
-            ->setPaper($paperSize, 'landscape');
+            ->setPaper('a4', 'portrait');
 
         $dateStr = (string) ($filtered['schedule_date'] ?? now('Asia/Kolkata')->toDateString());
         $filename = "PCP_OCS_Master_Sheet_{$dateStr}.pdf";

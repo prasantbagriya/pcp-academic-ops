@@ -358,7 +358,7 @@ final class ProfileController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Member bio-data saved cleanly.',
+            'message' => 'Member bio-data saved.',
             'data' => [
                 'profile' => $freshProfile,
             ],

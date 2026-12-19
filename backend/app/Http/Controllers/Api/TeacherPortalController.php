@@ -1626,8 +1626,12 @@ final class TeacherPortalController extends Controller
                     $matchedCount = 0;
                     $flaggedCount = 0;
 
-                    $lecturesArr = $p->lectures->map(static function ($l) use ($hasLecCols, $hasLecTopicProgCol, $sessionsByLec, &$matchedCount, &$flaggedCount): array {
-                        $plannedMins = $hasLecCols ? (int) ($l->planned_minutes ?: 80) : 80;
+                    $planDefaultMins = ($hasPlanCols && (int) ($p->default_minutes_per_lecture ?? 0) > 0)
+                        ? (int) $p->default_minutes_per_lecture
+                        : \App\Services\DspTrackingEngineService::defaultPeriodMinutesForCampus($p->campus_id ? (int) $p->campus_id : null);
+
+                    $lecturesArr = $p->lectures->map(static function ($l) use ($hasLecCols, $hasLecTopicProgCol, $sessionsByLec, &$matchedCount, &$flaggedCount, $planDefaultMins): array {
+                        $plannedMins = $hasLecCols ? (int) ($l->planned_minutes ?: $planDefaultMins) : $planDefaultMins;
                         $actualMins = $hasLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0;
                         $delayDays = $hasLecCols ? (int) ($l->delay_days ?? 0) : 0;
                         $status = $hasLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING';
@@ -1713,6 +1717,7 @@ final class TeacherPortalController extends Controller
                         'batch_display' => $p->batch_display,
                         'subject' => $p->subject,
                         'title' => $p->title,
+                        'default_minutes_per_lecture' => $planDefaultMins,
                         'owner_faculty_code' => $ownerFac?->faculty_code,
                         'owner_faculty_name' => $ownerFac?->name,
                         'is_owner' => $hasPlanCols && (int) $p->owner_faculty_id === (int) $faculty->id,
@@ -1724,7 +1729,7 @@ final class TeacherPortalController extends Controller
                         'all_lectures_completed' => $hasLecCols && $p->lectures->isNotEmpty() && $p->lectures->where('status', 'COMPLETED')->count() === $p->lectures->count(),
                         'matched_lectures' => $matchedCount,
                         'flagged_lectures' => $flaggedCount,
-                        'planned_minutes' => $hasLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * 80),
+                        'planned_minutes' => $hasLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * $planDefaultMins),
                         'actual_minutes' => $hasLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
                         'status' => $p->status,
                         'is_mine' => $hasSubCol && (int) $p->submitted_by_faculty_id === (int) $faculty->id,

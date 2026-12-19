@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -19,7 +21,6 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { DspPlanDrawer } from "@/components/DspPlanDrawer";
 import {
   DspTeacherPlansDrawer,
   type TeacherScopedPlanItem,
@@ -27,7 +28,6 @@ import {
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
-import { NoticeStudioDrawer, type QuestionPaperNoticePrefill } from "@/components/NoticeStudioDrawer";
 import { QuestionPaperTaskDrawer } from "@/components/QuestionPaperTaskDrawer";
 import { SideDrawer } from "@/components/SideDrawer";
 import { SlotFormDrawer } from "@/components/SlotFormDrawer";
@@ -87,6 +87,7 @@ function toMins(hhmm: string): number {
 
 export default function FacultyDprPage() {
   const { user, loading } = useAuthGuard({ permissions: ["faculty_dpr"] });
+  const router = useRouter();
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [search, setSearch] = useState("");
   const [dirFilter, setDirFilter] = useState<"ALL" | "MULTI" | "SPECIAL" | "BIRTHDAY">("ALL");
@@ -96,15 +97,11 @@ export default function FacultyDprPage() {
   const [busy, setBusy] = useState(false);
 
   const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
-  const [noticeDrawerOpen, setNoticeDrawerOpen] = useState(false);
-  const [noticePaperPrefill, setNoticePaperPrefill] = useState<QuestionPaperNoticePrefill | null>(null);
   const [paperDrawerOpen, setPaperDrawerOpen] = useState(false);
   const [paperSummaryOverride, setPaperSummaryOverride] = useState<QuestionPaperSummary | null>(null);
   const [teacherPlansOpen, setTeacherPlansOpen] = useState(false);
-  const [teacherPlanCreateOpen, setTeacherPlanCreateOpen] = useState(false);
   const [teacherPlans, setTeacherPlans] = useState<TeacherScopedPlanItem[]>([]);
   const [teacherPlansLoading, setTeacherPlansLoading] = useState(false);
-  const [recomputingPlanId, setRecomputingPlanId] = useState<number | null>(null);
   const [noticesListOpen, setNoticesListOpen] = useState(false);
   const [noticesListTab, setNoticesListTab] = useState<"active" | "rejected">("active");
   const [facultyNotices, setFacultyNotices] = useState<TeacherNoticeItem[]>([]);
@@ -228,10 +225,6 @@ export default function FacultyDprPage() {
     userHasPermission(user, "ocs_scheduler") ||
     userHasPermission(user, "user_access_management") ||
     userHasPermission(user, "reports_all_faculty");
-  const canManagePlans =
-    userHasPermission(user, "faculty_dpr") ||
-    userHasPermission(user, "ocs_scheduler") ||
-    userHasPermission(user, "user_access_management");
 
   const loadTeacherPlans = useCallback(
     async (targetFacultyId: number) => {
@@ -264,23 +257,6 @@ export default function FacultyDprPage() {
       cancelled = true;
     };
   }, [user, canViewPlans, selectedFacultyId, loadTeacherPlans]);
-
-  async function handleRecomputePlan(planId: number) {
-    setRecomputingPlanId(planId);
-    try {
-      const res = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/recompute`, {
-        method: "POST",
-      });
-      setFormMsg(res.message || "Lecture plan dates synced.");
-      if (dpr?.faculty.id) {
-        await loadTeacherPlans(dpr.faculty.id);
-      }
-    } catch (err) {
-      setFormMsg(err instanceof ApiError ? err.message : "Failed to sync lecture plan dates.");
-    } finally {
-      setRecomputingPlanId(null);
-    }
-  }
 
   const canViewNotices =
     userHasPermission(user, "notices_dispatch") ||
@@ -545,7 +521,7 @@ export default function FacultyDprPage() {
       const boot = await apiRequest<{ success: boolean; data: BootstrapData }>("/meta/bootstrap");
       setMeta(boot.data);
       setVisEditing(false);
-      setFormMsg(res.message || "Teacher wing visibility updated cleanly.");
+      setFormMsg(res.message || "Teacher wing visibility updated.");
       await loadDpr();
     } catch (err) {
       setFormMsg(err instanceof ApiError ? err.message : "Failed to update wing visibility.");
@@ -587,8 +563,8 @@ export default function FacultyDprPage() {
   return (
     <AppShell
       user={user}
-      title="Merged Faculty DPR Timeline"
-      subtitle="Single human timeline anchored by emp_code — detects cross-campus overlaps & credits execution campuses"
+      title="Teacher Daily Record"
+      subtitle="Daily teacher schedule, attendance & record"
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
           <input
@@ -798,9 +774,15 @@ export default function FacultyDprPage() {
                               .join(", ") || dprHomeCampusCode || "Scoped"}`}
                       </span>
                       <InfoHint
-                        label="Explain Wing-Scoped vs Global"
-                        text="Global (All Wings): Visible and schedulable across every campus/wing. Wing-Scoped: Visible and schedulable only inside the listed wing(s) — the Primary Branch can share a teacher with another wing."
+                        title="Wing Access"
+                        text="Global: visible across all wings. Wing-Scoped: visible only in the listed wings. Change access in Users & Access."
                       />
+                      <Link
+                        href="/users"
+                        className="text-[10px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
+                      >
+                        Edit Access →
+                      </Link>
                       {(() => {
                         const matched = meta?.faculty.find((f) => f.id === dpr.faculty.id);
                         const isSuper = Boolean(user.is_super_admin || user.role === "ADMIN_HEAD");
@@ -997,7 +979,7 @@ export default function FacultyDprPage() {
                           )
                           .finally(() => setDownloadingPdf(null));
                       }}
-                      title="Download printable A4 Landscape Rectangular Weekly Timetable PDF"
+                      title="Download printable A4 Portrait Rectangular Weekly Timetable PDF"
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile disabled:opacity-60"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -1030,17 +1012,13 @@ export default function FacultyDprPage() {
                     >
                       {downloadingPdf === "full" ? "Preparing..." : "Full PDF"}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLeaveToDate(date);
-                        setLeaveModalOpen((v) => !v);
-                      }}
+                    <Link
+                      href="/governance?tab=leaves"
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold whitespace-nowrap btn-tactile"
                     >
                       <CalendarOff className="w-3.5 h-3.5" />
-                      {leaveModalOpen ? "Close Leave Form" : "Mark On Leave"}
-                    </button>
+                      Manage Leaves →
+                    </Link>
                     {(userHasPermission(user, "faculty_dpr") ||
                       userHasPermission(user, "ocs_scheduler")) && (
                       <button
@@ -1049,7 +1027,7 @@ export default function FacultyDprPage() {
                           setNotifyNote("");
                           setNotifyModalOpen(true);
                         }}
-                        title="Manually notify this teacher about their schedule for the selected date (slot edits no longer auto-notify)"
+                        title="Send schedule update alert for this date"
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:border-[#3B4FBF]/60 hover:bg-[#F6F8FA] text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
                       >
                         <BellRing className="w-3.5 h-3.5 text-[#3B4FBF]" />
@@ -1080,7 +1058,7 @@ export default function FacultyDprPage() {
                       <button
                         type="button"
                         onClick={() => setTeacherPlansOpen(true)}
-                        title="View or create this teacher's complete Lecture Plan (DSP) directly from DPR"
+                        title="View this teacher's Lecture Plans"
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
                           teacherPlans.some((p) => (p.flagged_lectures || 0) > 0)
                             ? "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950"
@@ -1097,7 +1075,7 @@ export default function FacultyDprPage() {
                       <button
                         type="button"
                         onClick={() => setPaperDrawerOpen(true)}
-                        title="Assign & review standalone Question Paper preparation tasks (independent of timetable)"
+                        title="Assign & review Question Paper tasks"
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-bold whitespace-nowrap btn-tactile ${
                           (paperSummaryOverride?.overdue ??
                             dpr.profile?.stats?.question_papers_overdue ??
@@ -1124,18 +1102,14 @@ export default function FacultyDprPage() {
                       </button>
                     )}
                     {userHasPermission(user, "notices_dispatch") && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNoticePaperPrefill(null);
-                          setNoticeDrawerOpen(true);
-                        }}
-                        title="Send editable formal notice, complaint, or saved PCP format directly from DPR"
+                      <Link
+                        href={`/notices?compose=1&faculty_id=${dpr.faculty.id}`}
+                        title="Open Notice Studio for this teacher"
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-bold whitespace-nowrap btn-tactile"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        Send Notice
-                      </button>
+                        Send Notice →
+                      </Link>
                     )}
                   </div>
                 </div>
@@ -1725,26 +1699,6 @@ export default function FacultyDprPage() {
                 }}
               />
 
-              <NoticeStudioDrawer
-                open={noticeDrawerOpen}
-                onClose={() => {
-                  setNoticeDrawerOpen(false);
-                  setNoticePaperPrefill(null);
-                }}
-                meta={meta}
-                user={user}
-                defaultDate={date}
-                presetFacultyId={dpr.faculty.id}
-                paperPrefill={noticePaperPrefill}
-                dprTasks={dpr.tasks}
-                onIssued={(msg) => {
-                  setFormMsg(msg);
-                  if (canViewNotices) {
-                    void loadFacultyNotices(dpr.faculty.id);
-                  }
-                }}
-              />
-
               <DspTeacherPlansDrawer
                 key={`dsp-view-${dpr.faculty.id}`}
                 open={teacherPlansOpen}
@@ -1754,38 +1708,9 @@ export default function FacultyDprPage() {
                 facultyName={dpr.faculty.name}
                 plans={teacherPlans}
                 loading={teacherPlansLoading}
-                canCreate={canManagePlans}
-                onOpenCreate={() => {
-                  setTeacherPlansOpen(false);
-                  setTeacherPlanCreateOpen(true);
-                }}
-                onRecompute={canManagePlans ? (pid) => void handleRecomputePlan(pid) : undefined}
-                recomputingId={recomputingPlanId}
+                canCreate={false}
+                onOpenCreate={() => {}}
               />
-
-              {canManagePlans && (
-                <DspPlanDrawer
-                  key={`dsp-create-${dpr.faculty.id}-${dpr.faculty.home_campus_id || 0}`}
-                  open={teacherPlanCreateOpen}
-                  onClose={() => setTeacherPlanCreateOpen(false)}
-                  meta={meta}
-                  defaultCampusId={
-                    user.wing_restricted_campus_id ??
-                    dpr.faculty.home_campus_id ??
-                    meta?.campuses?.[0]?.id ??
-                    0
-                  }
-                  restrictedCampusId={user.wing_restricted_campus_id ?? null}
-                  presetFacultyId={dpr.faculty.id}
-                  presetSubject={dpr.faculty.subject}
-                  lockFaculty
-                  onSaved={async (msg) => {
-                    setFormMsg(msg);
-                    await loadTeacherPlans(dpr.faculty.id);
-                    setTeacherPlansOpen(true);
-                  }}
-                />
-              )}
 
               <QuestionPaperTaskDrawer
                 open={paperDrawerOpen}
@@ -1798,10 +1723,9 @@ export default function FacultyDprPage() {
                 homeCampusId={dpr.faculty.home_campus_id}
                 defaultSubject={dpr.faculty.subject}
                 canIssueNotice={userHasPermission(user, "notices_dispatch")}
-                onOpenNoticeStudio={(prefill) => {
+                onOpenNoticeStudio={() => {
                   setPaperDrawerOpen(false);
-                  setNoticePaperPrefill(prefill);
-                  setNoticeDrawerOpen(true);
+                  router.push(`/notices?compose=1&faculty_id=${dpr.faculty.id}`);
                 }}
                 onSummaryChanged={setPaperSummaryOverride}
               />
@@ -1843,17 +1767,13 @@ export default function FacultyDprPage() {
                           </button>
                         </div>
                         {userHasPermission(user, "notices_dispatch") && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNoticesListOpen(false);
-                              setNoticeDrawerOpen(true);
-                            }}
+                          <Link
+                            href={`/notices?compose=1&faculty_id=${dpr.faculty.id}`}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
                           >
                             <Send className="w-3 h-3" />
-                            Send Notice
-                          </button>
+                            Send Notice →
+                          </Link>
                         )}
                       </div>
 
@@ -1957,13 +1877,16 @@ export default function FacultyDprPage() {
                         <div className="font-bold text-[#010440]">
                           {dpr.faculty.faculty_code} — {dpr.faculty.name}
                         </div>
-                        <div className="text-[11px] text-slate-600 tabular-nums">
-                          Date: <strong className="font-mono text-[#010440]">{date}</strong> · Active tasks:{" "}
-                          <strong className="font-mono text-[#010440]">{dpr.tasks.length}</strong>
+                        <div className="text-[11px] text-slate-600 tabular-nums inline-flex items-center gap-1.5">
+                          <span>
+                            Date: <strong className="font-mono text-[#010440]">{date}</strong> · Active tasks:{" "}
+                            <strong className="font-mono text-[#010440]">{dpr.tasks.length}</strong>
+                          </span>
+                          <InfoHint
+                            title="Manual Alert"
+                            text="Sends one push and in-app summary of this teacher's schedule. Routine slot edits do not auto-notify."
+                          />
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
-                          Sends one push &amp; in-app update with this teacher&apos;s current schedule summary. Routine slot edits never auto-notify teachers.
-                        </p>
                       </div>
 
                       <label className="block space-y-1">

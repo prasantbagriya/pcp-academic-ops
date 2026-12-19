@@ -237,7 +237,7 @@ export function AdminPunctualityFlagsPanel({
           }),
         }
       );
-      setStatusMsg(res.message || "Teacher flagged cleanly.");
+      setStatusMsg(res.message || "Teacher flagged.");
       await onReload();
     } catch (err) {
       setStatusMsg(err instanceof ApiError ? err.message : "Failed to save punctuality flag.");

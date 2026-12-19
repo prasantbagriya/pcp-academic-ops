@@ -77,6 +77,7 @@ final class SettingsAndGovernanceController extends Controller
             'auto_notice_on_late_approval' => ['sometimes', 'boolean'],
             'dsp_slip_alert_lectures' => ['sometimes', 'integer', 'min:1', 'max:20'],
             'dsp_slip_alert_days' => ['sometimes', 'integer', 'min:1', 'max:30'],
+            'default_period_minutes' => ['sometimes', 'integer', 'min:20', 'max:240'],
             'dsp_require_delay_reason' => ['sometimes', 'boolean'],
             'dsp_auto_shift_holiday' => ['sometimes', 'boolean'],
             'dsp_auto_shift_leave' => ['sometimes', 'boolean'],
@@ -91,6 +92,7 @@ final class SettingsAndGovernanceController extends Controller
             'wing_policies.*.mid_break_max_minutes' => ['nullable', 'integer', 'min:0', 'max:180'],
             'wing_policies.*.cross_wing_transit_max_minutes' => ['nullable', 'integer', 'min:0', 'max:120'],
             'wing_policies.*.lunch_break_late_alert_minutes' => ['nullable', 'integer', 'min:1', 'max:60'],
+            'wing_policies.*.default_period_minutes' => ['nullable', 'integer', 'min:20', 'max:240'],
         ]);
 
         $wingInputs = $data['wing_policies'] ?? [];
@@ -197,6 +199,11 @@ final class SettingsAndGovernanceController extends Controller
                         ? (int) $data['dsp_slip_alert_days']
                         : (int) ($policy->dsp_slip_alert_days ?? 2))
                     : 2,
+                'default_period_minutes' => Schema::hasColumn('operational_policies', 'default_period_minutes')
+                    ? (array_key_exists('default_period_minutes', $data)
+                        ? (int) $data['default_period_minutes']
+                        : (int) ($policy->default_period_minutes ?? 80))
+                    : 80,
                 'dsp_require_delay_reason' => Schema::hasColumn('operational_policies', 'dsp_require_delay_reason')
                     ? (array_key_exists('dsp_require_delay_reason', $data)
                         ? filter_var($data['dsp_require_delay_reason'], FILTER_VALIDATE_BOOLEAN)
@@ -246,6 +253,9 @@ final class SettingsAndGovernanceController extends Controller
                     'lunch_break_late_alert_minutes' => array_key_exists('lunch_break_late_alert_minutes', $wp) && $wp['lunch_break_late_alert_minutes'] !== null
                         ? (int) $wp['lunch_break_late_alert_minutes']
                         : null,
+                    ...(Schema::hasColumn('campuses', 'default_period_minutes') && array_key_exists('default_period_minutes', $wp)
+                        ? ['default_period_minutes' => $wp['default_period_minutes'] !== null ? (int) $wp['default_period_minutes'] : null]
+                        : []),
                 ]);
             }
 
@@ -264,7 +274,7 @@ final class SettingsAndGovernanceController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Policy & per-wing lunch/threshold settings saved cleanly.',
+            'message' => 'Policy & per-wing lunch/threshold settings saved.',
             'data' => $this->serializePolicyResponse($policy->fresh('updatedBy:id,name')),
         ]);
     }
@@ -479,12 +489,14 @@ final class SettingsAndGovernanceController extends Controller
                     'mid_break_max_minutes' => $c->mid_break_max_minutes,
                     'cross_wing_transit_max_minutes' => $c->cross_wing_transit_max_minutes,
                     'lunch_break_late_alert_minutes' => $c->lunch_break_late_alert_minutes,
+                    'default_period_minutes' => $c->default_period_minutes,
                     'effective_lunch_window_start' => $eff['lunch_window_start'],
                     'effective_lunch_window_end' => $eff['lunch_window_end'],
                     'effective_lunch_break_enabled' => $eff['lunch_break_enabled'],
                     'effective_mid_break_max_minutes' => $eff['mid_break_max_minutes'],
                     'effective_cross_wing_transit_max_minutes' => $eff['cross_wing_transit_max_minutes'],
                     'effective_lunch_break_late_alert_minutes' => $eff['lunch_break_late_alert_minutes'],
+                    'effective_default_period_minutes' => $eff['default_period_minutes'],
                     'is_wing_override' => $eff['is_wing_override'],
                 ];
             })
@@ -502,6 +514,7 @@ final class SettingsAndGovernanceController extends Controller
             'auto_notice_on_late_approval' => (bool) ($policy->auto_notice_on_late_approval ?? false),
             'dsp_slip_alert_lectures' => (int) ($policy->dsp_slip_alert_lectures ?? 2),
             'dsp_slip_alert_days' => (int) ($policy->dsp_slip_alert_days ?? 2),
+            'default_period_minutes' => max(20, min(240, (int) ($policy->default_period_minutes ?? 80))),
             'dsp_require_delay_reason' => (bool) ($policy->dsp_require_delay_reason ?? true),
             'dsp_auto_shift_holiday' => (bool) ($policy->dsp_auto_shift_holiday ?? true),
             'dsp_auto_shift_leave' => (bool) ($policy->dsp_auto_shift_leave ?? true),
@@ -569,12 +582,15 @@ final class SettingsAndGovernanceController extends Controller
                     'lunch_window_start' => $c->lunch_window_start,
                     'lunch_window_end' => $c->lunch_window_end,
                     'lunch_break_enabled' => $c->lunch_break_enabled,
+                    'default_period_minutes' => $c->default_period_minutes,
                     'effective_lunch_window_start' => $eff['lunch_window_start'],
                     'effective_lunch_window_end' => $eff['lunch_window_end'],
                     'effective_lunch_break_enabled' => $eff['lunch_break_enabled'],
+                    'effective_default_period_minutes' => $eff['default_period_minutes'],
                     'global_lunch_window_start' => $globalPolicy->lunch_window_start,
                     'global_lunch_window_end' => $globalPolicy->lunch_window_end,
                     'global_lunch_break_enabled' => (bool) ($globalPolicy->lunch_break_enabled ?? true),
+                    'global_default_period_minutes' => max(20, min(240, (int) ($globalPolicy->default_period_minutes ?? 80))),
                     'is_wing_override' => $eff['is_wing_override'],
                     'time_slots' => $slots,
                 ];
@@ -683,6 +699,7 @@ final class SettingsAndGovernanceController extends Controller
             'lunch_window_start' => ['nullable', 'date_format:H:i'],
             'lunch_window_end' => ['nullable', 'date_format:H:i'],
             'lunch_break_enabled' => ['nullable', 'boolean'],
+            'default_period_minutes' => ['nullable', 'integer', 'min:20', 'max:240'],
         ]);
 
         $campusId = (int) $validated['campus_id'];
@@ -709,14 +726,23 @@ final class SettingsAndGovernanceController extends Controller
         }
 
         $campus = Campus::query()->findOrFail($campusId);
-        $oldValues = $campus->only(['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled']);
-        $campus->update([
-            'lunch_window_start' => $ws ?: null,
-            'lunch_window_end' => $we ?: null,
+        $hasPeriodCol = Schema::hasColumn('campuses', 'default_period_minutes');
+        $oldValues = $campus->only($hasPeriodCol ? ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled', 'default_period_minutes'] : ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled']);
+        $updates = [
             'lunch_break_enabled' => array_key_exists('lunch_break_enabled', $validated)
                 ? ($validated['lunch_break_enabled'] === null ? null : filter_var($validated['lunch_break_enabled'], FILTER_VALIDATE_BOOLEAN))
                 : $campus->lunch_break_enabled,
-        ]);
+        ];
+        if (array_key_exists('lunch_window_start', $validated) || array_key_exists('lunch_window_end', $validated)) {
+            $updates['lunch_window_start'] = $ws ?: null;
+            $updates['lunch_window_end'] = $we ?: null;
+        }
+        if ($hasPeriodCol && array_key_exists('default_period_minutes', $validated)) {
+            $updates['default_period_minutes'] = $validated['default_period_minutes'] !== null
+                ? (int) $validated['default_period_minutes']
+                : null;
+        }
+        $campus->update($updates);
 
         AuditTrail::query()->create([
             'actor_user_id' => $user->id,
@@ -724,7 +750,7 @@ final class SettingsAndGovernanceController extends Controller
             'entity_id' => $campus->id,
             'action' => 'UPDATE_WING_LUNCH',
             'old_values' => $oldValues,
-            'new_values' => $campus->only(['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled']),
+            'new_values' => $campus->only($hasPeriodCol ? ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled', 'default_period_minutes'] : ['lunch_window_start', 'lunch_window_end', 'lunch_break_enabled']),
             'created_at' => now(),
         ]);
 
@@ -735,17 +761,19 @@ final class SettingsAndGovernanceController extends Controller
             'message' => ! $eff['lunch_break_enabled']
                 ? "{$campus->code} automatic wing lunch banner turned OFF (explicit LUNCH_BREAK slots still apply)."
                 : ($ws
-                    ? "{$campus->code} lunch break updated to {$ws}–{$we}."
-                    : "{$campus->code} lunch break reset to Global Policy ({$eff['lunch_window_start']}–{$eff['lunch_window_end']})."),
+                    ? "{$campus->code} wing config updated (lunch {$ws}–{$we}, period {$eff['default_period_minutes']} min)."
+                    : "{$campus->code} wing config reset to Global Policy (lunch {$eff['lunch_window_start']}–{$eff['lunch_window_end']}, period {$eff['default_period_minutes']} min)."),
             'data' => [
                 'campus_id' => $campus->id,
                 'code' => $campus->code,
                 'lunch_window_start' => $campus->lunch_window_start,
                 'lunch_window_end' => $campus->lunch_window_end,
                 'lunch_break_enabled' => $campus->lunch_break_enabled,
+                'default_period_minutes' => $campus->default_period_minutes,
                 'effective_lunch_window_start' => $eff['lunch_window_start'],
                 'effective_lunch_window_end' => $eff['lunch_window_end'],
                 'effective_lunch_break_enabled' => $eff['lunch_break_enabled'],
+                'effective_default_period_minutes' => $eff['default_period_minutes'],
                 'is_wing_override' => $eff['is_wing_override'],
             ],
         ]);

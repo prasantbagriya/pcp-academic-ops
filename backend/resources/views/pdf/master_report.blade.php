@@ -4,21 +4,21 @@
     <meta charset="UTF-8" />
     <title>PCP Academic Operations Master Report</title>
     <style>
-        @page { margin: 10mm 12mm; }
-        body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 9px; color: #010440; margin: 0; line-height: 1.38; }
-        .header { background: #010440; color: #ffffff; padding: 11px 15px; border-radius: 4px; margin-bottom: 10px; }
-        .header-tag { color: #99a637; font-size: 8px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
-        .header-title { font-size: 14px; font-weight: bold; margin: 2px 0; }
-        .kpi-grid { width: 100%; border-collapse: collapse; margin-bottom: 10px; page-break-inside: avoid; }
-        .kpi-grid td { border: 1px solid #ccd3d9; background: #f6f8fa; padding: 6px 8px; width: 16.6%; vertical-align: top; }
-        .kpi-lbl { font-size: 7px; color: #4b71bf; text-transform: uppercase; font-weight: bold; }
-        .kpi-val { font-size: 11px; font-weight: bold; color: #010440; margin-top: 2px; }
-        h2 { font-size: 10.5px; color: #010440; border-bottom: 1.5px solid #3b4fbf; padding-bottom: 3px; margin: 11px 0 5px; page-break-after: avoid; }
-        table.data { width: 100%; border-collapse: collapse; margin-bottom: 9px; }
+        @page { margin: 8mm 8mm; }
+        body { font-family: DejaVu Sans, Helvetica, Arial, sans-serif; font-size: 7.5px; color: #010440; margin: 0; line-height: 1.28; }
+        .header { background: #010440; color: #ffffff; padding: 9px 12px; border-radius: 4px; margin-bottom: 8px; }
+        .header-tag { color: #99a637; font-size: 6.8px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.8px; }
+        .header-title { font-size: 12px; font-weight: bold; margin: 2px 0; }
+        .kpi-grid { width: 100%; border-collapse: collapse; margin-bottom: 8px; page-break-inside: avoid; table-layout: fixed; }
+        .kpi-grid td { border: 0.8px solid #ccd3d9; background: #f6f8fa; padding: 4px 5px; width: 16.6%; vertical-align: top; word-wrap: break-word; }
+        .kpi-lbl { font-size: 6px; color: #4b71bf; text-transform: uppercase; font-weight: bold; }
+        .kpi-val { font-size: 9px; font-weight: bold; color: #010440; margin-top: 1px; }
+        h2 { font-size: 9.2px; color: #010440; border-bottom: 1.2px solid #3b4fbf; padding-bottom: 2px; margin: 9px 0 4px; page-break-after: avoid; }
+        table.data { width: 100%; border-collapse: collapse; margin-bottom: 7px; table-layout: fixed; }
         table.data thead { display: table-header-group; }
         table.data tr { page-break-inside: avoid; }
-        table.data th { background: #010440; color: #ffffff; font-size: 7.5px; text-align: left; padding: 4.5px 6px; border: 1px solid #010440; }
-        table.data td { font-size: 8px; padding: 4px 6px; border: 1px solid #ccd3d9; vertical-align: top; }
+        table.data th { background: #010440; color: #ffffff; font-size: 6px; text-align: left; padding: 3px 3px; border: 0.7px solid #010440; word-wrap: break-word; overflow-wrap: break-word; }
+        table.data td { font-size: 6.2px; padding: 2.5px 3px; border: 0.7px solid #ccd3d9; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
         .badge-ok { background: #eef3d3; color: #010440; padding: 1px 4px; font-weight: bold; }
         .badge-warn { background: #fee2e2; color: #7f1d1d; padding: 1px 4px; font-weight: bold; }
     </style>

@@ -691,7 +691,7 @@ final class ResolutionAndNoticeController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Notice format updated cleanly.',
+            'message' => 'Notice format updated.',
             'data' => $template->fresh(['campus:id,code,name', 'penaltyRule:id,code,name,category,default_points,is_active']),
         ]);
     }
@@ -717,7 +717,7 @@ final class ResolutionAndNoticeController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Notice template archived cleanly.',
+            'message' => 'Notice template archived.',
         ]);
     }
 

@@ -384,7 +384,7 @@ final class AuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Password updated cleanly.',
+            'message' => 'Password updated.',
             'data' => [
                 'user' => $this->serializeUser($user->fresh(['campus', 'faculty.homeCampus'])),
             ],

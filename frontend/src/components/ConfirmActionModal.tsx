@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ConfirmationResult } from "firebase/auth";
 import { AlertTriangle, KeyRound, ShieldAlert, Smartphone, X } from "lucide-react";
+import { InfoHint } from "@/components/InfoHint";
 import { apiRequest } from "@/lib/api";
 import type { ActionOtpProof, ActionOtpSpec } from "@/lib/actionOtp";
 import { clearFirebaseRecaptcha, startFirebasePhoneOtp } from "@/lib/firebaseClient";
@@ -338,7 +339,11 @@ function ConfirmActionModalInner({
               <div className="flex items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#010440]">
                   <Smartphone className="w-3.5 h-3.5 text-[#3B4FBF]" strokeWidth={1.7} />
-                  Mobile OTP Authorization Required
+                  Mobile OTP Required
+                  <InfoHint
+                    title="Security Check"
+                    text={`A 6-digit SMS OTP is sent to your registered admin mobile number to confirm this ${otpVerification.actionType === "DELETE" ? "archive/remove" : "deactivation"}.`}
+                  />
                 </div>
                 {maskedPhone && (
                   <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[#EEF2FF] text-[#3B4FBF]">
@@ -346,11 +351,6 @@ function ConfirmActionModalInner({
                   </span>
                 )}
               </div>
-
-              <p className="text-[11px] text-slate-600 leading-relaxed">
-                Send a 6-digit SMS OTP to your registered Account &amp; Admin mobile number before
-                completing this {otpVerification.actionType === "DELETE" ? "delete/archive" : "deactivation"} action.
-              </p>
 
               {!challengeId ? (
                 <button

@@ -213,7 +213,7 @@ final class CaAccountsController extends Controller
             'includeCarry' => $includeCarry,
             'includeRemarks' => $includeRemarks,
             'generatedAt' => now('Asia/Kolkata')->format('d M Y, h:i A').' IST',
-        ])->setPaper('a4', 'landscape');
+        ])->setPaper('a4', 'portrait');
 
         return $pdf->download("PCP_CA_CL_Statement_{$billingMonth}.pdf");
     }

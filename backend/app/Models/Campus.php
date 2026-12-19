@@ -30,6 +30,7 @@ final class Campus extends Model
         'mid_break_max_minutes',
         'cross_wing_transit_max_minutes',
         'lunch_break_late_alert_minutes',
+        'default_period_minutes',
     ];
 
     protected function casts(): array
@@ -42,6 +43,7 @@ final class Campus extends Model
             'mid_break_max_minutes' => 'integer',
             'cross_wing_transit_max_minutes' => 'integer',
             'lunch_break_late_alert_minutes' => 'integer',
+            'default_period_minutes' => 'integer',
         ];
     }
 
@@ -117,6 +119,22 @@ final class Campus extends Model
     }
 
     /**
+     * Resolve effective default period/lecture duration in minutes for this wing.
+     */
+    public function effectiveDefaultPeriodMinutes(?OperationalPolicy $globalPolicy = null): int
+    {
+        $globalPolicy ??= OperationalPolicy::current();
+        $globalDefault = (int) ($globalPolicy->default_period_minutes ?? 80);
+        $globalBounded = max(20, min(240, $globalDefault > 0 ? $globalDefault : 80));
+
+        if ($this->default_period_minutes !== null && (int) $this->default_period_minutes > 0) {
+            return max(20, min(240, (int) $this->default_period_minutes));
+        }
+
+        return $globalBounded;
+    }
+
+    /**
      * Resolve effective break / lunch thresholds for this wing (falling back to global OperationalPolicy).
      *
      * @return array{
@@ -126,6 +144,7 @@ final class Campus extends Model
      *   mid_break_max_minutes: int,
      *   cross_wing_transit_max_minutes: int,
      *   lunch_break_late_alert_minutes: int,
+     *   default_period_minutes: int,
      *   is_wing_override: bool
      * }
      */
@@ -138,7 +157,8 @@ final class Campus extends Model
             || $this->lunch_break_enabled !== null
             || $this->mid_break_max_minutes !== null
             || $this->cross_wing_transit_max_minutes !== null
-            || $this->lunch_break_late_alert_minutes !== null;
+            || $this->lunch_break_late_alert_minutes !== null
+            || $this->default_period_minutes !== null;
 
         return [
             'lunch_window_start' => ($this->lunch_window_start !== null && $this->lunch_window_start !== '')
@@ -159,6 +179,7 @@ final class Campus extends Model
             'lunch_break_late_alert_minutes' => $this->lunch_break_late_alert_minutes !== null
                 ? (int) $this->lunch_break_late_alert_minutes
                 : (int) $globalPolicy->lunch_break_late_alert_minutes,
+            'default_period_minutes' => $this->effectiveDefaultPeriodMinutes($globalPolicy),
             'is_wing_override' => $hasOverride,
         ];
     }

@@ -124,7 +124,6 @@ export default function AnalyticsPage() {
   const [imports, setImports] = useState<ImportRunItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [testPushBusy, setTestPushBusy] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   // Import form
@@ -245,8 +244,8 @@ export default function AnalyticsPage() {
       }
       subtitle={
         user.wing_restricted_campus_id && user.campus
-          ? `Wing-scoped duty audit, clashes & alerts strictly for ${user.campus.code} (${user.campus.name})`
-          : "Human-deduplicated duty audit, clash detection, push alerts & workbook import logs"
+          ? `Duty audit, clashes & alerts for ${user.campus.code}`
+          : "Daily audit, clash checks, alert history & Excel import logs"
       }
       headerActions={
         <div className="flex items-center gap-1.5 w-full xl:w-auto">
@@ -625,27 +624,13 @@ export default function AnalyticsPage() {
                   Publication History ({notifications.publications.length}) & Change-Audit Push Logs (
                   {notifications.notification_logs.length})
                 </div>
-                <button
-                  type="button"
-                  disabled={testPushBusy}
-                  onClick={async () => {
-                    if (testPushBusy) return;
-                    setTestPushBusy(true);
-                    setLoadErr(null);
-                    try {
-                      await apiRequest("/push-subscriptions/test", { method: "POST" });
-                      await loadAll();
-                    } catch (err) {
-                      setLoadErr(err instanceof Error ? err.message : "Test push failed.");
-                    } finally {
-                      setTestPushBusy(false);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4FBF] hover:bg-[#2e40a6] text-white text-xs font-semibold btn-tactile disabled:opacity-50"
+                <Link
+                  href="/profile?tab=security"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#3B4FBF] text-xs font-semibold btn-tactile"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  {testPushBusy ? "Sending..." : "Send Test Push Alert"}
-                </button>
+                  Test Alerts in Profile →
+                </Link>
               </div>
               <NotificationFeedList
                 items={notifications.notification_logs}
@@ -662,7 +647,7 @@ export default function AnalyticsPage() {
               >
                 <div className="min-w-0 max-w-full">
                   <label className="block text-[11px] font-semibold text-[#010440] mb-1">
-                    Upload Legacy DPR Workbook (.xlsx / .xlsm)
+                    Import Excel Schedule Sheet (.xlsx / .xlsm)
                   </label>
                   <input
                     type="file"

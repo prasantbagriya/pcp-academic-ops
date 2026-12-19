@@ -54,6 +54,36 @@ export default function ResolutionsPage() {
   const [resReason, setResReason] = useState("");
   const [resSubmitting, setResSubmitting] = useState(false);
   const [resSubmitErr, setResSubmitErr] = useState<string | null>(null);
+  const [autoTaskId, setAutoTaskId] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const tDate = sp.get("date");
+    const tId = Number(sp.get("task") || 0);
+    if (tDate && /^\d{4}-\d{2}-\d{2}$/.test(tDate)) {
+      Promise.resolve().then(() => setDate(tDate));
+    }
+    if (tId > 0) {
+      Promise.resolve().then(() => setAutoTaskId(tId));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!autoTaskId || tasks.length === 0) return;
+    const match = tasks.find((t) => t.id === autoTaskId);
+    if (!match) return;
+    Promise.resolve().then(() => {
+      setSelectedTaskId(String(match.id));
+      setResType(match.monitoring_log ? "TIMING_ERROR" : "SCHEDULE_ERROR");
+      setResReason("");
+      setReqStatus(match.monitoring_log?.status || "HELD");
+      setReqInTime(match.monitoring_log?.actual_in_time || match.start_time);
+      setReqOutTime(match.monitoring_log?.actual_out_time || match.end_time);
+      setSubmitDrawerOpen(true);
+      setAutoTaskId(0);
+    });
+  }, [autoTaskId, tasks]);
 
   const loadData = useCallback(async () => {
     if (!user) return;

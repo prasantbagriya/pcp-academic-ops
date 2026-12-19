@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import { stripHtmlToText } from "@/components/NoticeRichEditor";
@@ -63,7 +64,20 @@ export default function NoticesPage() {
   const [importingDocx, setImportingDocx] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTemplateId, setStudioTemplateId] = useState<number | null>(null);
+  const [studioFacultyId, setStudioFacultyId] = useState<number | null>(null);
   const [archiveBusyId, setArchiveBusyId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !canDispatch) return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("compose") === "1") {
+      const fid = Number(sp.get("faculty_id") || 0);
+      Promise.resolve().then(() => {
+        if (fid > 0) setStudioFacultyId(fid);
+        setStudioOpen(true);
+      });
+    }
+  }, [canDispatch]);
 
   // Admin Notice Detail Drawer & Objection Review state
   const [selectedNoticeId, setSelectedNoticeId] = useState<number | null>(null);
@@ -235,7 +249,7 @@ export default function NoticesPage() {
       );
       setBanner({
         type: "ok",
-        text: res.message || "Notice decision saved cleanly.",
+        text: res.message || "Notice decision saved.",
       });
       await loadAll();
       return true;
@@ -458,12 +472,13 @@ export default function NoticesPage() {
         {isTeacher && user.faculty && (
           <div className="card-clean rounded-md p-3.5 sm:p-4 bg-white flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 overflow-hidden min-w-0">
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-bold text-[#010440]">
-                Download Printable Rectangular Timetable &amp; Complete Notices PDF
+              <h2 className="text-sm font-bold text-[#010440] inline-flex items-center gap-1.5">
+                Timetable &amp; Notices PDF
+                <InfoHint
+                  title="PDF Downloads"
+                  text="Download a 1-page daily timetable, weekly grid with lunch windows, or full daily record & notices PDF (all A4 Portrait)."
+                />
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Choose a 1-page rectangular daily timetable, Mon–Sat weekly grid with lunch windows, or full DPR &amp; notices audit PDF.
-              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:flex-nowrap items-stretch lg:items-center gap-1.5 w-full lg:w-auto min-w-0">
               <button
@@ -641,10 +656,14 @@ export default function NoticesPage() {
       {canDispatch && (
         <NoticeStudioDrawer
           open={studioOpen}
-          onClose={() => setStudioOpen(false)}
+          onClose={() => {
+            setStudioOpen(false);
+            setStudioFacultyId(null);
+          }}
           meta={meta}
           user={user}
           defaultDate={date}
+          presetFacultyId={studioFacultyId ?? undefined}
           initialTemplateId={studioTemplateId}
           onIssued={async (msg) => {
             setBanner({ type: "ok", text: msg });

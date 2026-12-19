@@ -17,6 +17,7 @@ import {
   Upload,
   Users,
 } from "lucide-react";
+import { InfoHint } from "@/components/InfoHint";
 import { NoticeRichEditor, stripHtmlToText } from "@/components/NoticeRichEditor";
 import { SideDrawer } from "@/components/SideDrawer";
 import {
@@ -722,7 +723,7 @@ function NoticeStudioDrawerBody({
         method: "POST",
         body: JSON.stringify(buildSubmitPayload()),
       });
-      await onIssued(res.message || "Official notice dispatched cleanly.");
+      await onIssued(res.message || "Official notice dispatched.");
       onClose();
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "Failed to dispatch notice.");
@@ -1239,9 +1240,13 @@ function NoticeStudioDrawerBody({
                       className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[11px]"
                     />
                   )}
-                  <p className="text-[10px] text-rose-900/90 leading-snug">
-                    Queued as <strong>PENDING_APPROVAL</strong> while the reply timeline is open. Activates in the teacher&apos;s Fault Ledger &amp; CL once acknowledged, timeline expires without objection, or Academic Head approves the notice — automatically removed if AH rejects the notice.
-                  </p>
+                  <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-900">
+                    <span>Starts as Pending Approval</span>
+                    <InfoHint
+                      title="Pending Approval Points"
+                      text="Points wait while the reply window is open. They activate once acknowledged, when the window ends without objection, or when Academic Head approves. Removed automatically if rejected."
+                    />
+                  </div>
                 </div>
               )}
             </div>

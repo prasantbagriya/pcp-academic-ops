@@ -692,7 +692,7 @@ export default function SetupMasterPage() {
           headers: buildOtpHeaders(otpProof),
           body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
-        setFeedback({ type: "ok", text: "Campus / Wing updated cleanly." });
+        setFeedback({ type: "ok", text: "Campus / Wing updated." });
       } else {
         await apiRequest("/ocs/campuses", {
           method: "POST",
@@ -771,7 +771,7 @@ export default function SetupMasterPage() {
           setFeedback({
             type: "ok",
             text: nextActive
-              ? `Campus '${c.code}' activated cleanly.`
+              ? `Campus '${c.code}' activated.`
               : `Campus '${c.code}' deactivated — all past schedules, DPRs, and reports remain saved.`,
           });
           await loadAll();
@@ -804,7 +804,7 @@ export default function SetupMasterPage() {
             headers: buildOtpHeaders(otpProof),
             body: JSON.stringify(withOtpBody({}, otpProof)),
           });
-          setFeedback({ type: "ok", text: res.message || "Campus archived/removed cleanly." });
+          setFeedback({ type: "ok", text: res.message || "Campus archived/removed." });
           await loadAll();
         } catch (err) {
           if (isOtpRejection(err)) throw err;
@@ -971,7 +971,7 @@ export default function SetupMasterPage() {
           headers: buildOtpHeaders(otpProof),
           body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
-        setFeedback({ type: "ok", text: "OCS Division Sheet updated cleanly." });
+        setFeedback({ type: "ok", text: "OCS Division Sheet updated." });
       } else {
         await apiRequest("/ocs/divisions", {
           method: "POST",
@@ -1037,7 +1037,7 @@ export default function SetupMasterPage() {
       entityType: "DIVISION",
       entityId: d.id,
       title: `Remove / Archive Division ${d.code}?`,
-      description: `Confirm action for OCS Division "${d.name}" (${d.code}). Divisions with linked batches or schedules are archived cleanly.`,
+      description: `Confirm action for OCS Division "${d.name}" (${d.code}). Divisions with linked batches or schedules are archived.`,
       details: `${d.code} — ${d.name}`,
       safetyNote: "Historical timetables, DPR entries, and student batch records remain intact.",
       url: `/ocs/divisions/${d.id}`,
@@ -1266,7 +1266,7 @@ export default function SetupMasterPage() {
       entityType: "ROOM",
       entityId: r.id,
       title: `Remove / Archive Room ${r.room_no}?`,
-      description: `Confirm action for Room "${r.room_no}" (${r.floor_label}). Rooms with linked history are archived cleanly.`,
+      description: `Confirm action for Room "${r.room_no}" (${r.floor_label}). Rooms with linked history are archived.`,
       details: `${r.room_no} · ${r.floor_label}${r.building_code ? ` · ${r.building_code}` : ""}`,
       safetyNote: "Past classes, DPR entries, and floor monitor reports are never erased.",
       url: `/ocs/rooms/${r.id}`,
@@ -1309,13 +1309,13 @@ export default function SetupMasterPage() {
           headers: buildOtpHeaders(otpProof),
           body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
-        setFeedback({ type: "ok", text: "Room Type updated cleanly." });
+        setFeedback({ type: "ok", text: "Room Type updated." });
       } else {
         await apiRequest("/ocs/room-types", {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        setFeedback({ type: "ok", text: "Custom Room Type created cleanly." });
+        setFeedback({ type: "ok", text: "Custom Room Type created." });
       }
       setDrawerOpen(false);
       await loadAll();
@@ -1426,13 +1426,13 @@ export default function SetupMasterPage() {
           headers: buildOtpHeaders(otpProof),
           body: JSON.stringify(withOtpBody(payload, otpProof)),
         });
-        setFeedback({ type: "ok", text: "Task Type updated cleanly." });
+        setFeedback({ type: "ok", text: "Task Type updated." });
       } else {
         await apiRequest("/ocs/task-types", {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        setFeedback({ type: "ok", text: "Custom Task Type created cleanly." });
+        setFeedback({ type: "ok", text: "Custom Task Type created." });
       }
       setDrawerOpen(false);
       await loadAll();

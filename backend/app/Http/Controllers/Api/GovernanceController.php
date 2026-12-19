@@ -115,7 +115,11 @@ final class GovernanceController extends Controller
                         ? $p->lectures->filter(static fn ($l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED' && ((string) ($l->status ?: '') === 'IN_PROGRESS' || (int) ($l->completion_pct ?? 0) > 0))->count()
                         : 0;
 
-                    return [
+                    $planDefaultMins = ($hasDspPlanCols && (int) ($p->default_minutes_per_lecture ?? 0) > 0)
+                    ? (int) $p->default_minutes_per_lecture
+                    : \App\Services\DspTrackingEngineService::defaultPeriodMinutesForCampus($p->campus_id ? (int) $p->campus_id : null);
+
+                return [
                     'id' => $p->id,
                     'campus_id' => $p->campus_id,
                     'campus_code' => $p->campus?->code,
@@ -127,7 +131,7 @@ final class GovernanceController extends Controller
                     'owner_faculty_id' => $hasDspPlanCols ? $p->owner_faculty_id : null,
                     'owner_faculty_code' => $hasDspPlanCols ? $p->ownerFaculty?->faculty_code : null,
                     'owner_faculty_name' => $hasDspPlanCols ? $p->ownerFaculty?->name : null,
-                    'default_minutes_per_lecture' => $hasDspPlanCols ? (int) ($p->default_minutes_per_lecture ?: 80) : 80,
+                    'default_minutes_per_lecture' => $planDefaultMins,
                     'start_date' => $p->start_date->toDateString(),
                     'target_end_date' => $hasDspPlanCols ? $p->target_end_date?->toDateString() : null,
                     'forecast_end_date' => $hasDspPlanCols ? $p->forecast_end_date?->toDateString() : null,
@@ -137,7 +141,7 @@ final class GovernanceController extends Controller
                     'running_lectures' => $runningLecCount,
                     'all_lectures_completed' => $hasDspLecCols && $p->lectures->isNotEmpty() && $p->lectures->where('status', 'COMPLETED')->count() === $p->lectures->count(),
                     'overall_completion_pct' => $overallPct,
-                    'planned_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * 80),
+                    'planned_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * $planDefaultMins),
                     'actual_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
                     'flagged_lectures' => $hasDspLecCols ? $p->lectures->filter(static fn ($l): bool => ((int) $l->actual_minutes_spent > (int) $l->planned_minutes && (int) $l->planned_minutes > 0) || (int) $l->delay_days > 0)->count() : 0,
                     'status' => $p->status,
@@ -147,7 +151,7 @@ final class GovernanceController extends Controller
                     'approved_by_name' => $hasDspApprovalCols ? $p->approvedBy?->name : null,
                     'approved_at' => $hasDspApprovalCols ? $p->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($p->approved_at ? ' IST' : '') : null,
                     'approval_note' => $hasDspApprovalCols ? $p->approval_note : null,
-                    'lectures' => $p->lectures->map(static function ($l) use ($hasDspLecCols, $hasLecTopicProgCol, $hasSessCoveredCol, $sessByLec): array {
+                    'lectures' => $p->lectures->map(static function ($l) use ($hasDspLecCols, $hasLecTopicProgCol, $hasSessCoveredCol, $sessByLec, $planDefaultMins): array {
                         $lecSess = $sessByLec->get($l->id, collect());
                         $coveredPaths = [];
                         $lecPrefix = "L{$l->id}::";
@@ -171,7 +175,7 @@ final class GovernanceController extends Controller
                             ? null
                             : ($latestRem?->remaining_subtopic ?: ($hasDspLecCols ? ($l->delay_note ?: null) : null));
 
-                        $lecPlannedMins = $hasDspLecCols ? (int) ($l->planned_minutes ?: 80) : 80;
+                        $lecPlannedMins = $hasDspLecCols ? (int) ($l->planned_minutes ?: $planDefaultMins) : $planDefaultMins;
 
                         return [
                             'id' => $l->id,
@@ -298,7 +302,7 @@ final class GovernanceController extends Controller
             status: 'ACTIVE',
             submittedByFacultyId: null,
             ownerFacultyId: isset($data['owner_faculty_id']) ? (int) $data['owner_faculty_id'] : null,
-            defaultMinutesPerLecture: (int) ($data['default_minutes_per_lecture'] ?? 80),
+            defaultMinutesPerLecture: isset($data['default_minutes_per_lecture']) ? (int) $data['default_minutes_per_lecture'] : null,
             targetEndDate: $data['target_end_date'] ?? null,
         );
 

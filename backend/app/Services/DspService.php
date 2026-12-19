@@ -92,9 +92,12 @@ final class DspService
         string $status = 'ACTIVE',
         ?int $submittedByFacultyId = null,
         ?int $ownerFacultyId = null,
-        int $defaultMinutesPerLecture = 80,
+        ?int $defaultMinutesPerLecture = null,
         ?string $targetEndDate = null,
     ): DspPlan {
+        $resolvedDefaultMins = $defaultMinutesPerLecture !== null && $defaultMinutesPerLecture > 0
+            ? max(20, min(240, $defaultMinutesPerLecture))
+            : DspTrackingEngineService::defaultPeriodMinutesForCampus($campusId);
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture');
         $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasRichLecCols = Schema::hasColumn('dsp_lectures', 'topics_json') && Schema::hasColumn('dsp_lectures', 'lecture_name');
@@ -111,12 +114,13 @@ final class DspService
             $status,
             $submittedByFacultyId,
             $ownerFacultyId,
-            $defaultMinutesPerLecture,
+            $resolvedDefaultMins,
             $targetEndDate,
             $hasPlanCols,
             $hasLecCols,
             $hasRichLecCols
         ): DspPlan {
+            $defaultMinutesPerLecture = $resolvedDefaultMins;
             $payload = [
                 'campus_id' => $campusId,
                 'batch_id' => $batchId,
@@ -333,6 +337,10 @@ final class DspService
             ? $plan->loadMissing('ownerFaculty:id,faculty_code,name')->ownerFaculty
             : null;
 
+        $planDefaultMins = Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture')
+            ? (int) ($plan->default_minutes_per_lecture ?: DspTrackingEngineService::defaultPeriodMinutesForCampus($plan->campus_id ? (int) $plan->campus_id : null))
+            : DspTrackingEngineService::defaultPeriodMinutesForCampus($plan->campus_id ? (int) $plan->campus_id : null);
+
         return [
             'dsp_plan_id' => $plan->id,
             'title' => $plan->title,
@@ -341,9 +349,7 @@ final class DspService
             'owner_faculty_id' => $ownerFac?->id,
             'owner_faculty_code' => $ownerFac?->faculty_code,
             'owner_faculty_name' => $ownerFac?->name,
-            'default_minutes_per_lecture' => Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture')
-                ? (int) ($plan->default_minutes_per_lecture ?: 80)
-                : 80,
+            'default_minutes_per_lecture' => $planDefaultMins,
             'total_lectures' => $plan->total_lectures,
             'target_lecture_id' => $targetLecture?->id,
             'target_lecture_no' => $targetNo,
@@ -360,7 +366,7 @@ final class DspService
             'leaves_shifted_days' => $approvedLeaveDays,
             'revised_end_date' => $revisedEndDate->toDateString(),
             'adherence_status' => $adherenceStatus,
-            'selectable_lectures' => $selectableLectures->map(static function (DspLecture $l) use ($hasNewLecCols, $allPlanSessions, $task, $taskDateStr, $hasCoveredPathsCol, $hasSessTopicProgCol, $hasLecTopicProgCol): array {
+            'selectable_lectures' => $selectableLectures->map(static function (DspLecture $l) use ($hasNewLecCols, $allPlanSessions, $task, $taskDateStr, $hasCoveredPathsCol, $hasSessTopicProgCol, $hasLecTopicProgCol, $planDefaultMins): array {
                 $lecAllSessions = $allPlanSessions->where('dsp_lecture_id', $l->id)->values();
                 $currentTaskMinId = $lecAllSessions->where('dpr_task_id', $task->id)->min('id');
                 // Strictly chronological PRIOR sessions only so editing Day 1 never pulls Day 2 backward
@@ -382,7 +388,7 @@ final class DspService
                 $validOther = $otherSessions->reject(static fn (DspLectureSession $s): bool => (bool) $s->mismatch_flag && $s->dpr_status_snapshot !== 'HELD');
                 $prevMinutesSpent = (int) $validOther->sum('actual_minutes');
                 $prevSessionsCount = $validOther->whereIn('session_outcome', ['COMPLETED', 'PARTIAL', 'CONTINUED'])->count();
-                $lecPlannedMins = $hasNewLecCols ? (int) ($l->planned_minutes ?: 80) : 80;
+                $lecPlannedMins = $hasNewLecCols ? (int) ($l->planned_minutes ?: $planDefaultMins) : $planDefaultMins;
                 $lecPrefix = "L{$l->id}::";
                 $prevPaths = [];
                 $prevNodeSums = [];

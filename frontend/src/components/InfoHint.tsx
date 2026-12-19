@@ -5,15 +5,21 @@ import { Info } from "lucide-react";
 
 interface InfoHintProps {
   text: string;
+  title?: string;
   label?: string;
   align?: "left" | "right";
 }
 
 /**
- * Compact light-colored info icon that reveals detailed helper copy on hover or click/tap
- * without cluttering the main workspace.
+ * Compact info icon that reveals a clean structured notice box on hover, focus, or click/tap
+ * without cluttering the workspace with inline explanation text.
  */
-export function InfoHint({ text, label = "More info", align = "left" }: InfoHintProps) {
+export function InfoHint({
+  text,
+  title = "Quick Info",
+  label = "More info",
+  align = "left",
+}: InfoHintProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
 
@@ -48,21 +54,28 @@ export function InfoHint({ text, label = "More info", align = "left" }: InfoHint
           e.stopPropagation();
           setOpen((v) => !v);
         }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
         aria-label={label}
         aria-expanded={open}
-        className="p-0.5 rounded-full text-slate-400 hover:text-[#3B4FBF] hover:bg-slate-100 border-0 transition-colors inline-flex items-center justify-center"
+        className="p-0.5 rounded-full text-slate-400 hover:text-[#3B4FBF] hover:bg-slate-100 focus:text-[#3B4FBF] focus:outline-none border-0 transition-colors inline-flex items-center justify-center"
       >
-        <Info className="w-3.5 h-3.5" strokeWidth={1.75} />
+        <Info className="w-3.5 h-3.5" strokeWidth={1.85} />
       </button>
 
       {open && (
         <span
           role="tooltip"
-          className={`pointer-events-none absolute top-full mt-1.5 w-64 sm:w-72 p-2.5 rounded-md bg-white border border-slate-200 text-[11px] font-normal text-slate-600 leading-relaxed z-40 ${
-            align === "right" ? "right-0" : "left-0"
+          className={`pointer-events-none fixed sm:absolute left-4 right-4 sm:left-auto sm:right-auto bottom-4 sm:bottom-auto sm:top-full sm:mt-1.5 sm:w-72 rounded-md bg-white border border-slate-300 shadow-xl overflow-hidden text-left z-50 ${
+            align === "right" ? "sm:right-0" : "sm:left-0"
           }`}
         >
-          {text}
+          <span className="block px-2.5 py-1.5 bg-[#010440] text-white text-[10px] font-bold uppercase tracking-wide">
+            {title}
+          </span>
+          <span className="block px-2.5 py-2 text-[11px] font-normal text-slate-700 leading-relaxed normal-case tracking-normal">
+            {text}
+          </span>
         </span>
       )}
     </span>

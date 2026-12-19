@@ -336,7 +336,7 @@ final class TeacherReportPdfService
 
         if ($resolvedLayout !== 'full') {
             return Pdf::loadView('pdf.teacher_timetable_rect', $data)
-                ->setPaper('a4', 'landscape')
+                ->setPaper('a4', 'portrait')
                 ->output();
         }
 
@@ -655,7 +655,7 @@ final class TeacherReportPdfService
     }
 
     /**
-     * Build A4-Landscape Weekly Rectangular Timetable Grid (Time Slots × Mon–Sat/Sun + Wing Lunch Break Banner).
+     * Build A4-Portrait Weekly Rectangular Timetable Grid (Time Slots × Mon–Sat/Sun + Wing Lunch Break Banner).
      *
      * @param  Collection<int, FacultyDprTask>  $weekTasks
      * @param  list<array<string, mixed>>  $weeklyDays

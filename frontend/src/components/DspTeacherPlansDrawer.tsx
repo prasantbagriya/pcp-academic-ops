@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import { BookOpenCheck, ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
 import { SessionHistoryStrip, TopicProgressList } from "@/components/TopicProgressList";
@@ -44,6 +45,7 @@ export interface TeacherScopedPlanItem {
   owner_faculty_id?: number | null;
   owner_faculty_code?: string | null;
   owner_faculty_name?: string | null;
+  default_minutes_per_lecture?: number;
   start_date: string;
   target_end_date?: string | null;
   forecast_end_date?: string | null;
@@ -166,13 +168,14 @@ export function DspTeacherPlansDrawer({
         ) : plans.length === 0 ? (
           <div className="p-8 rounded-[6px] border border-slate-200 bg-[#F6F8FA] text-center space-y-3">
             <BookOpenCheck className="w-7 h-7 text-[#3B4FBF] mx-auto" />
-            <div className="text-sm font-bold text-[#010440]">
-              No Lecture Plan assigned to {facultyCode} yet
+            <div className="text-sm font-bold text-[#010440] inline-flex items-center justify-center gap-1.5">
+              <span>No Lecture Plan assigned to {facultyCode} yet</span>
+              <InfoHint
+                title="Lecture Plans"
+                text="Lecture Plans connect automatically with Teacher EOD updates, My Lecture Plan, and Daily Record tracking."
+              />
             </div>
-            <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-              Create this teacher&apos;s complete lecture &amp; topic plan right here — it connects automatically with Teacher EOD, My Plan, and DPR tracking.
-            </p>
-            {canCreate && (
+            {canCreate ? (
               <button
                 type="button"
                 onClick={onOpenCreate}
@@ -181,6 +184,13 @@ export function DspTeacherPlansDrawer({
                 <Plus className="w-3.5 h-3.5" />
                 Create First Lecture Plan for {facultyCode}
               </button>
+            ) : (
+              <Link
+                href="/governance?tab=dsp"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] font-bold btn-tactile"
+              >
+                Manage in Lecture Plans →
+              </Link>
             )}
           </div>
         ) : (
@@ -337,7 +347,7 @@ export function DspTeacherPlansDrawer({
                                     {lec.planned_end_date && lec.planned_end_date !== lec.planned_start_date
                                       ? ` → ${lec.planned_end_date}`
                                       : ""}
-                                    {` · Time: ${lec.actual_minutes_spent ?? 0}m / ${lec.planned_minutes ?? 80}m`}
+                                    {` · Time: ${lec.actual_minutes_spent ?? 0}m / ${lec.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80}m`}
                                   </div>
                                 </div>
                                 <span
@@ -377,12 +387,12 @@ export function DspTeacherPlansDrawer({
                                 </div>
                               )}
 
-                              {(lec.actual_minutes_spent ?? 0) > (lec.planned_minutes ?? 80) && (
+                              {(lec.actual_minutes_spent ?? 0) > (lec.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80) && (
                                 <div className="px-2.5 py-1 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
                                   Extra Time Taken: +
-                                  {(lec.actual_minutes_spent ?? 0) - (lec.planned_minutes ?? 80)}m
+                                  {(lec.actual_minutes_spent ?? 0) - (lec.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80)}m
                                   over plan ({lec.actual_minutes_spent}m /{" "}
-                                  {lec.planned_minutes ?? 80}m)
+                                  {lec.planned_minutes ?? activePlan.default_minutes_per_lecture ?? 80}m)
                                 </div>
                               )}
 

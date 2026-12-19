@@ -61,6 +61,19 @@ function hhmmToMinutes(hhmm: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
+function addMinutesToHhmm(hhmm: string, deltaMinutes: number): string {
+  const total = Math.max(0, Math.min(23 * 60 + 59, hhmmToMinutes(hhmm) + deltaMinutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function getWingDefaultPeriodMinutes(meta: BootstrapData | null, campusId?: number | null): number {
+  const campus = campusId ? meta?.campuses?.find((c) => c.id === campusId) : undefined;
+  const raw = campus?.effective_default_period_minutes ?? meta?.default_period_minutes ?? 80;
+  return Math.max(20, Math.min(240, Number(raw) || 80));
+}
+
 function resolveInitialFormValues(
   meta: BootstrapData,
   props: Pick<
@@ -129,12 +142,14 @@ function resolveInitialFormValues(
       )
     : undefined;
 
+  const wingDefaultPeriod = getWingDefaultPeriodMinutes(meta, activeCampusId);
+  const defaultPeriodEnd = addMinutesToHhmm("08:00", wingDefaultPeriod);
   const [startTime, endTime] =
     props.presetTimeKey && props.presetTimeKey.includes("-")
       ? props.presetTimeKey.split("-")
       : nextType === "LUNCH_BREAK"
         ? ["13:00", "13:40"]
-        : ["08:00", "09:20"];
+        : ["08:00", defaultPeriodEnd];
 
   return {
     divisionId: matchedDiv?.id || 0,
@@ -533,7 +548,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           window.dispatchEvent(new Event("pcp:notifications-refresh"));
         }
         onClose();
-        await onSaved(res.message || "Room break slot saved cleanly.");
+        await onSaved(res.message || "Room break slot saved.");
       } catch (err) {
         setSlotFormErr(err instanceof Error ? err.message : "Failed to save room break slot.");
       } finally {
@@ -754,13 +769,21 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                       setRbSelectedRoomIds([seedRoom]);
                     }
                     setFormFacultyId("");
-                    if (!props.presetTimeKey && !editingSlot && formStartTime === "08:00" && formEndTime === "09:20") {
+                    const defaultEnd = addMinutesToHhmm(
+                      "08:00",
+                      getWingDefaultPeriodMinutes(meta, Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id)
+                    );
+                    if (!props.presetTimeKey && !editingSlot && formStartTime === "08:00" && formEndTime === defaultEnd) {
                       setFormStartTime("10:20");
                       setFormEndTime("10:40");
                     }
                   } else {
                     setFormRoomId(0);
-                    if (!props.presetTimeKey && !editingSlot && formStartTime === "08:00" && formEndTime === "09:20") {
+                    const defaultEnd = addMinutesToHhmm(
+                      "08:00",
+                      getWingDefaultPeriodMinutes(meta, Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id)
+                    );
+                    if (!props.presetTimeKey && !editingSlot && formStartTime === "08:00" && formEndTime === defaultEnd) {
                       setFormStartTime("13:00");
                       setFormEndTime("13:40");
                     }
@@ -1025,11 +1048,29 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-semibold text-[#010440]">End Time</label>
-              {durationMinutes > 0 && (
-                <span className="text-[10px] font-bold text-[#3B4FBF] tabular-nums">
-                  {formatDurationMinutes(durationMinutes)} ({durationMinutes}m)
-                </span>
-              )}
+              <div className="flex items-center gap-1.5">
+                {durationMinutes > 0 && (
+                  <span className="text-[10px] font-bold text-[#3B4FBF] tabular-nums">
+                    {formatDurationMinutes(durationMinutes)} ({durationMinutes}m)
+                  </span>
+                )}
+                {!isLunchBreak && !isRoomBreak && formStartTime && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mins = getWingDefaultPeriodMinutes(
+                        meta,
+                        Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id
+                      );
+                      setFormEndTime(addMinutesToHhmm(formStartTime, mins));
+                    }}
+                    className="px-1.5 py-0.5 rounded-[3px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[10px] font-semibold text-[#010440] tabular-nums"
+                    title="Set End Time using this Wing's default period duration from Settings"
+                  >
+                    +{getWingDefaultPeriodMinutes(meta, Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id)}m
+                  </button>
+                )}
+              </div>
             </div>
             <input
               type="time"
