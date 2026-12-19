@@ -548,54 +548,55 @@ final class DspClosedLoopTrackingTest extends TestCase
             'status' => 'PUBLISHED',
         ]);
 
-        // Day 1: Leaf progress: Graphs=100%, Equations=50%, Relative Motion=0%
-        // Rollup: Kinematics 1D = round((100+50)/2) = 75%, Mechanics = round((75+0)/2) = 38%
+        // Day 1: Teacher marks ONLY root topic "Mechanics" = 100%.
+        // Independent tracking rule: child nodes MUST STAY at 0% (NO auto-cascading!).
+        // 5 total nodes: [Mechanics=100, Kinematics 1D=0, Graphs=0, Equations=0, Relative Motion=0] => 20%.
         Sanctum::actingAs($this->teacherUser);
         $this->postJson("/api/v1/teacher/dpr-tasks/{$taskDay1->id}/eod", [
             'eod_status' => 'IN_PROCESS',
-            'topic_name' => 'Graphs, Equations',
+            'topic_name' => 'Mechanics',
             'lecture_no' => 'L1',
             'dsp_lecture_ids' => [$lec1->id],
             'session_outcome' => 'PARTIAL',
-            'progress_pct_delta' => 38,
+            'progress_pct_delta' => 20,
             'topic_progress' => [
-                "L{$lec1->id}::Mechanics → Kinematics 1D → Graphs" => 100,
-                "L{$lec1->id}::Mechanics → Kinematics 1D → Equations" => 50,
+                "L{$lec1->id}::Mechanics" => 100,
             ],
         ])->assertOk();
 
         $lec1->refresh();
         $this->assertSame('IN_PROGRESS', $lec1->status);
-        $this->assertSame(38, $lec1->completion_pct);
-        $this->assertSame(75, $lec1->topic_progress_json['Mechanics → Kinematics 1D'] ?? null);
-        $this->assertSame(38, $lec1->topic_progress_json['Mechanics'] ?? null);
+        $this->assertSame(20, $lec1->completion_pct);
+        $this->assertSame(100, $lec1->topic_progress_json['Mechanics'] ?? null);
+        $this->assertSame(0, $lec1->topic_progress_json['Mechanics → Kinematics 1D'] ?? null);
+        $this->assertSame(0, $lec1->topic_progress_json['Mechanics → Kinematics 1D → Graphs'] ?? null);
+        $this->assertSame(0, $lec1->topic_progress_json['Mechanics → Kinematics 1D → Equations'] ?? null);
         $this->assertSame(0, $lec1->topic_progress_json['Mechanics → Relative Motion'] ?? null);
 
-        // Day 1 reload returns eod_dsp_selection.topic_progress; Day 2 exposes prev_topic_progress
+        // Day 1 reload returns eod_dsp_selection.topic_progress; Day 2 locks ONLY Mechanics=100%
         $day1Reload = $this->getJson("/api/v1/teacher/schedule?date={$day1}")->assertOk();
-        $this->assertSame(100, $day1Reload->json("data.tasks.0.eod_dsp_selection.topic_progress.L{$lec1->id}::Mechanics → Kinematics 1D → Graphs"));
-        $this->assertSame(50, $day1Reload->json("data.tasks.0.eod_dsp_selection.topic_progress.L{$lec1->id}::Mechanics → Kinematics 1D → Equations"));
+        $this->assertSame(100, $day1Reload->json("data.tasks.0.eod_dsp_selection.topic_progress.L{$lec1->id}::Mechanics"));
 
         $day2Sched = $this->getJson("/api/v1/teacher/schedule?date={$day2}")->assertOk();
         $selLec = collect($day2Sched->json('data.tasks.0.dsp_progress.selectable_lectures'))->firstWhere('id', $lec1->id);
-        $this->assertSame(38, $selLec['prev_completion_pct']);
-        $this->assertSame(75, $selLec['prev_topic_progress']['Mechanics → Kinematics 1D']);
+        $this->assertSame(20, $selLec['prev_completion_pct']);
+        $this->assertSame(100, $selLec['prev_topic_progress']['Mechanics']);
+        $this->assertSame(0, $selLec['prev_topic_progress']['Mechanics → Kinematics 1D']);
 
-        // Day 2: Finish remaining +50 on Equations (total 100) + partial +40 on Relative Motion => 70%
+        // Day 2: Mark ONLY "Kinematics 1D" = 50% (partial!). Other children stay 0% => round(150/5) = 30%.
         $this->postJson('/api/v1/teacher/eod-report', [
             'schedule_date' => $day2,
             'entries' => [
                 [
                     'dpr_task_id' => $taskDay2->id,
                     'eod_status' => 'IN_PROCESS',
-                    'topic_name' => 'Equations, Relative Motion',
+                    'topic_name' => 'Kinematics 1D',
                     'lecture_no' => 'L1',
                     'dsp_lecture_ids' => [$lec1->id],
                     'session_outcome' => 'PARTIAL',
-                    'progress_pct_delta' => 32,
+                    'progress_pct_delta' => 10,
                     'topic_progress' => [
-                        "L{$lec1->id}::Mechanics → Kinematics 1D → Equations" => 50,
-                        "L{$lec1->id}::Mechanics → Relative Motion" => 40,
+                        "L{$lec1->id}::Mechanics → Kinematics 1D" => 50,
                     ],
                 ],
             ],
@@ -603,24 +604,28 @@ final class DspClosedLoopTrackingTest extends TestCase
 
         $lec1->refresh();
         $this->assertSame('IN_PROGRESS', $lec1->status);
-        $this->assertSame(70, $lec1->completion_pct);
-        $this->assertSame(100, $lec1->topic_progress_json['Mechanics → Kinematics 1D'] ?? null);
-        $this->assertSame(40, $lec1->topic_progress_json['Mechanics → Relative Motion'] ?? null);
+        $this->assertSame(30, $lec1->completion_pct);
+        $this->assertSame(100, $lec1->topic_progress_json['Mechanics'] ?? null);
+        $this->assertSame(50, $lec1->topic_progress_json['Mechanics → Kinematics 1D'] ?? null);
+        $this->assertSame(0, $lec1->topic_progress_json['Mechanics → Kinematics 1D → Graphs'] ?? null);
+        $this->assertSame(0, $lec1->topic_progress_json['Mechanics → Relative Motion'] ?? null);
 
-        // Day 2 update: finish remaining +60 on Relative Motion => 100% Completed!
+        // Day 2 update: finish remaining nodes => 100% Completed!
         $this->postJson('/api/v1/teacher/eod-report', [
             'schedule_date' => $day2,
             'entries' => [
                 [
                     'dpr_task_id' => $taskDay2->id,
                     'eod_status' => 'COMPLETED',
-                    'topic_name' => 'Equations, Relative Motion',
+                    'topic_name' => 'All Remaining Topics',
                     'lecture_no' => 'L1',
                     'dsp_lecture_ids' => [$lec1->id],
                     'session_outcome' => 'COMPLETED',
-                    'progress_pct_delta' => 62,
+                    'progress_pct_delta' => 80,
                     'topic_progress' => [
-                        "L{$lec1->id}::Mechanics → Kinematics 1D → Equations" => 50,
+                        "L{$lec1->id}::Mechanics → Kinematics 1D" => 100,
+                        "L{$lec1->id}::Mechanics → Kinematics 1D → Graphs" => 100,
+                        "L{$lec1->id}::Mechanics → Kinematics 1D → Equations" => 100,
                         "L{$lec1->id}::Mechanics → Relative Motion" => 100,
                     ],
                 ],

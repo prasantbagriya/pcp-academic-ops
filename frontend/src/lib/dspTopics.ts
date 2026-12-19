@@ -300,68 +300,35 @@ export function computeLectureHierarchyRollup(
             ? Math.max(0, 100 - prevClamped)
             : 0;
       const todayClamped = Math.max(0, Math.min(100 - prevClamped, Math.round(rawToday)));
+      const totalPct = Math.min(100, prevClamped + todayClamped);
 
-      if (isLeaf) {
-        const totalPct = Math.min(100, prevClamped + todayClamped);
-        const stat: HierarchicalTopicNodeStat = {
-          label,
-          path,
-          depth,
-          isLeaf: true,
-          prevPct: prevClamped,
-          todayDelta: todayClamped,
-          totalPct,
-          leafPaths: [path],
-        };
-        flatOrdered.push(stat);
-        nodeByPath[path] = stat;
-        directTotalPcts.push(totalPct);
-        directPrevPcts.push(prevClamped);
-        subtreeLeaves.push(path);
+      // Every topic & sub-topic node tracks its OWN independent progress (0..100).
+      // Marking one row NEVER auto-selects or completes its parent or child rows!
+      const stat: HierarchicalTopicNodeStat = {
+        label,
+        path,
+        depth,
+        isLeaf,
+        prevPct: prevClamped,
+        todayDelta: todayClamped,
+        totalPct,
+        leafPaths: [path],
+      };
+      flatOrdered.push(stat);
+      nodeByPath[path] = stat;
+      directTotalPcts.push(totalPct);
+      directPrevPcts.push(prevClamped);
+      subtreeLeaves.push(path);
 
-        totalLeaves++;
-        if (totalPct >= 100) completedLeaves++;
-        else remainingLabels.push(totalPct > 0 ? `${label} (${100 - totalPct}% left)` : label);
-        if (todayClamped > 0) coveredTodayLabels.push(label);
-      } else {
-        const placeholderIndex = flatOrdered.length;
-        const placeholder: HierarchicalTopicNodeStat = {
-          label,
-          path,
-          depth,
-          isLeaf: false,
-          prevPct: prevClamped,
-          todayDelta: todayClamped,
-          totalPct: 0,
-          leafPaths: [],
-        };
-        flatOrdered.push(placeholder);
+      totalLeaves++;
+      if (totalPct >= 100) completedLeaves++;
+      else remainingLabels.push(totalPct > 0 ? `${label} (${100 - totalPct}% left)` : label);
+      if (todayClamped > 0) coveredTodayLabels.push(label);
 
+      if (!isLeaf) {
         const childRes = walk(kids, depth + 1, path);
-        const childTotalAvg =
-          childRes.directTotalPcts.length > 0
-            ? Math.round(
-                childRes.directTotalPcts.reduce((a, b) => a + b, 0) / childRes.directTotalPcts.length
-              )
-            : Math.min(100, prevClamped + todayClamped);
-        const childPrevAvg =
-          childRes.directPrevPcts.length > 0
-            ? Math.round(
-                childRes.directPrevPcts.reduce((a, b) => a + b, 0) / childRes.directPrevPcts.length
-              )
-            : prevClamped;
-
-        const finalized: HierarchicalTopicNodeStat = {
-          ...placeholder,
-          prevPct: childPrevAvg,
-          todayDelta: Math.max(0, childTotalAvg - childPrevAvg),
-          totalPct: childTotalAvg,
-          leafPaths: childRes.leafPaths,
-        };
-        flatOrdered[placeholderIndex] = finalized;
-        nodeByPath[path] = finalized;
-        directTotalPcts.push(childTotalAvg);
-        directPrevPcts.push(childPrevAvg);
+        directTotalPcts.push(...childRes.directTotalPcts);
+        directPrevPcts.push(...childRes.directPrevPcts);
         subtreeLeaves.push(...childRes.leafPaths);
       }
     }
@@ -456,7 +423,7 @@ export function buildDraftFromTopicState(
 }
 
 /**
- * Apply target total percentage (0..100) to a single leaf node or an entire parent subtree for a lecture.
+ * Apply target total percentage (0..100) to ONLY the selected topic/sub-topic node (never cascades to other rows).
  */
 export function applyHierarchicalNodeProgress(
   lectures: SelectableLectureShape[],
@@ -471,27 +438,22 @@ export function applyHierarchicalNodeProgress(
   const currentProg = { ...(base.topic_progress || {}) };
   const coveredSet = new Set(base.covered_topic_paths || []);
   const rollup = computeLectureHierarchyRollup(lec, base.covered_topic_paths, currentProg);
-  const targetNode = rollup.nodeByPath[nodePath];
-  const affectedLeafPaths = targetNode ? targetNode.leafPaths : [nodePath];
+  const stat = rollup.nodeByPath[nodePath];
+  const nodePrev = stat ? stat.prevPct : 0;
+  const clampedTarget = Math.max(nodePrev, Math.min(100, Math.round(targetTotalPct)));
+  const delta = Math.max(0, clampedTarget - nodePrev);
+  const sKey = scopedTopicKey(lecId, nodePath);
 
-  for (const lp of affectedLeafPaths) {
-    const stat = rollup.nodeByPath[lp];
-    const leafPrev = stat ? stat.prevPct : 0;
-    const clampedTarget = Math.max(leafPrev, Math.min(100, Math.round(targetTotalPct)));
-    const delta = Math.max(0, clampedTarget - leafPrev);
-    const sKey = scopedTopicKey(lecId, lp);
+  if (delta > 0) {
+    currentProg[sKey] = delta;
+  } else {
+    delete currentProg[sKey];
+  }
 
-    if (delta > 0) {
-      currentProg[sKey] = delta;
-    } else {
-      delete currentProg[sKey];
-    }
-
-    if (leafPrev < 100 && clampedTarget >= 100) {
-      coveredSet.add(sKey);
-    } else {
-      coveredSet.delete(sKey);
-    }
+  if (nodePrev < 100 && clampedTarget >= 100) {
+    coveredSet.add(sKey);
+  } else {
+    coveredSet.delete(sKey);
   }
 
   const nextIds = base.dsp_lecture_ids.includes(lecId)
@@ -640,11 +602,10 @@ export function applyQuickOutcome(
   if (mode === "COMPLETED") {
     let nextDraft: DspSelectionDraftState = { ...base };
     for (const lec of chosen) {
-      const tree = getNormalizedLectureTree(lec);
-      for (const root of tree) {
-        const label = (root.topic || "").trim();
-        if (label) {
-          nextDraft = applyHierarchicalNodeProgress(lectures, nextDraft, lec.id, label, 100);
+      const rollup = computeLectureHierarchyRollup(lec, nextDraft.covered_topic_paths, nextDraft.topic_progress || {});
+      for (const nd of rollup.nodes) {
+        if (nd.prevPct < 100) {
+          nextDraft = applyHierarchicalNodeProgress(lectures, nextDraft, lec.id, nd.path, 100);
         }
       }
     }
@@ -661,11 +622,10 @@ export function applyQuickOutcome(
   const bounded = Math.max(prevPct > 0 ? prevPct : 5, Math.min(95, targetTotalPct));
   let nextDraft: DspSelectionDraftState = { ...base };
   for (const lec of chosen) {
-    const tree = getNormalizedLectureTree(lec);
-    for (const root of tree) {
-      const label = (root.topic || "").trim();
-      if (label) {
-        nextDraft = applyHierarchicalNodeProgress(lectures, nextDraft, lec.id, label, bounded);
+    const rollup = computeLectureHierarchyRollup(lec, nextDraft.covered_topic_paths, nextDraft.topic_progress || {});
+    for (const nd of rollup.nodes) {
+      if (nd.prevPct < bounded) {
+        nextDraft = applyHierarchicalNodeProgress(lectures, nextDraft, lec.id, nd.path, bounded);
       }
     }
   }

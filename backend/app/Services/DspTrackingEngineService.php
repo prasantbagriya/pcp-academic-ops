@@ -1490,7 +1490,8 @@ final class DspTrackingEngineService
     }
 
     /**
-     * Compute bottom-up equal-average hierarchical topic progress (0..100) from accumulated node deltas.
+     * Compute independent per-node progress (0..100) across every Topic / Sub-topic node.
+     * Marking one node (parent OR child) NEVER auto-completes or cascades into any other node!
      *
      * @param  array<int, array<string, mixed>>  $nodes
      * @param  array<string, int>  $accumulatedSums
@@ -1503,7 +1504,7 @@ final class DspTrackingEngineService
         bool $forceComplete = false,
     ): array {
         $map = [];
-        $directPcts = [];
+        $allPcts = [];
         $remaining = [];
         $hasAnySum = false;
 
@@ -1516,51 +1517,40 @@ final class DspTrackingEngineService
                 continue;
             }
             $path = $prefix === '' ? $label : "{$prefix} → {$label}";
-            $childrenRaw = $node['children'] ?? ($node['subtopics'] ?? []);
-            $children = is_array($childrenRaw) ? $childrenRaw : [];
             $ownAccum = max(0, min(100, (int) ($accumulatedSums[$path] ?? 0)));
             if ($ownAccum > 0) {
                 $hasAnySum = true;
             }
 
-            if ($children === []) {
-                $pct = $forceComplete ? 100 : $ownAccum;
-                $map[$path] = $pct;
-                $directPcts[] = $pct;
-                if ($pct < 100) {
-                    $remaining[] = $pct > 0 ? "{$path} ({$pct}%)" : $path;
-                }
-                continue;
+            $pct = $forceComplete ? 100 : $ownAccum;
+            $map[$path] = $pct;
+            $allPcts[] = $pct;
+            if ($pct < 100) {
+                $remaining[] = $pct > 0 ? "{$path} ({$pct}%)" : $path;
             }
 
-            $childForceComplete = $forceComplete || $ownAccum >= 100;
-            $childStats = self::computeTreeProgressFromSums($children, $accumulatedSums, $path, $childForceComplete);
-            if ($childStats['has_any_child_sum']) {
-                $hasAnySum = true;
-            }
-
-            if (! $childForceComplete && ! $childStats['has_any_child_sum'] && $ownAccum > 0) {
-                $pct = $ownAccum;
-                foreach (array_keys($childStats['map']) as $cPath) {
-                    $childStats['map'][$cPath] = $ownAccum;
+            $rawKids = (is_array($node['children'] ?? null) && $node['children'] !== [])
+                ? $node['children']
+                : (is_array($node['subtopics'] ?? null) ? array_map(
+                    static fn ($s): array => is_array($s) ? $s : ['topic' => (string) $s],
+                    array_filter($node['subtopics'], static fn ($s): bool => is_array($s) || trim((string) $s) !== ''),
+                ) : []);
+            $children = array_values($rawKids);
+            if ($children !== []) {
+                $childStats = self::computeTreeProgressFromSums($children, $accumulatedSums, $path, $forceComplete);
+                if ($childStats['has_any_child_sum']) {
+                    $hasAnySum = true;
                 }
-                if ($pct < 100) {
-                    $remaining[] = "{$path} ({$pct}%)";
+                foreach ($childStats['map'] as $cPath => $cPct) {
+                    $map[$cPath] = $cPct;
+                    $allPcts[] = $cPct;
                 }
-            } else {
-                $pct = $childStats['direct_avg'];
                 array_push($remaining, ...$childStats['remaining']);
             }
-
-            foreach ($childStats['map'] as $cPath => $cPct) {
-                $map[$cPath] = $cPct;
-            }
-            $map[$path] = $pct;
-            $directPcts[] = $pct;
         }
 
-        $avg = $directPcts !== []
-            ? max(0, min(100, (int) round(array_sum($directPcts) / count($directPcts))))
+        $avg = $allPcts !== []
+            ? max(0, min(100, (int) round(array_sum($allPcts) / count($allPcts))))
             : 0;
 
         return [
