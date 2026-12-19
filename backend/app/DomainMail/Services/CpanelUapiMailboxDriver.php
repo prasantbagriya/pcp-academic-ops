@@ -347,12 +347,26 @@ final class CpanelUapiMailboxDriver implements MailboxProviderInterface
         $cleanEmail = strtolower(trim($email));
         $cleanDomain = strtolower(trim($domain));
 
-        if (! filter_var($cleanEmail, FILTER_VALIDATE_EMAIL) || ! $this->isValidDomain($cleanDomain)) {
-            return ['success' => false, 'url' => null, 'message' => 'Invalid mailbox email or domain.'];
+        if (! $this->isValidDomain($cleanDomain)) {
+            return ['success' => false, 'url' => null, 'message' => 'Invalid mailbox domain.'];
+        }
+
+        // cPanel UAPI expects local-part (before "@") in `login` when `domain` is supplied.
+        if (str_contains($cleanEmail, '@')) {
+            if (! filter_var($cleanEmail, FILTER_VALIDATE_EMAIL)) {
+                return ['success' => false, 'url' => null, 'message' => 'Invalid mailbox email address.'];
+            }
+            [$localPart] = explode('@', $cleanEmail, 2);
+        } else {
+            $localPart = $cleanEmail;
+        }
+
+        if (! $this->isValidLocalPart($localPart)) {
+            return ['success' => false, 'url' => null, 'message' => 'Invalid mailbox username.'];
         }
 
         $params = [
-            'login' => $cleanEmail,
+            'login' => $localPart,
             'domain' => $cleanDomain,
         ];
         if ($remoteIp !== null && filter_var($remoteIp, FILTER_VALIDATE_IP)) {

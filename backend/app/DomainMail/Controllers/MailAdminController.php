@@ -353,13 +353,24 @@ final class MailAdminController extends Controller
     {
         $validated = $request->validate([
             'password' => ['nullable', 'string', 'min:8', 'max:100'],
+            'auto_generate' => ['nullable', 'boolean'],
             'enable_inapp_inbox' => ['nullable', 'boolean'],
         ]);
+
+        $providedPassword = trim((string) ($validated['password'] ?? ''));
+        $autoGenerate = (bool) ($validated['auto_generate'] ?? false);
+
+        if ($providedPassword === '' && ! $autoGenerate) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Provide a new password (min 8 characters) or explicitly enable auto_generate=true.',
+            ], 422);
+        }
 
         try {
             $result = $this->provisioning->resetMailboxPassword(
                 mailbox: $mailbox,
-                newPassword: $validated['password'] ?? null,
+                newPassword: $providedPassword !== '' ? $providedPassword : null,
                 saveForInApp: (bool) ($validated['enable_inapp_inbox'] ?? false),
                 actor: $request->user(),
             );

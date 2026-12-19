@@ -340,8 +340,13 @@ final class DomainMailSystemTest extends TestCase
             'quota_mb' => 1024,
         ])->assertOk()->assertJsonPath('data.mailbox.quota_mb', 1024);
 
-        // Reset password without saving for in-app -> clears old encrypted credential
+        // Guardrail: empty reset-password request must fail with 422 (prevents accidental resets)
+        $this->postJson("/api/v1/mail-admin/mailboxes/{$mbId}/reset-password", [])
+            ->assertStatus(422);
+
+        // Reset password with explicit auto_generate=true and without saving for in-app -> clears old encrypted credential
         $resetRes = $this->postJson("/api/v1/mail-admin/mailboxes/{$mbId}/reset-password", [
+            'auto_generate' => true,
             'enable_inapp_inbox' => false,
         ])->assertOk();
         $this->assertNotEmpty($resetRes->json('data.generated_password'));
@@ -467,6 +472,9 @@ final class DomainMailSystemTest extends TestCase
         $this->assertStringContainsString('https://mail.coachingsinsikar.com:2096/cpsess999999/login/', (string) $sso['url']);
 
         Http::assertSent(fn ($req): bool => $req->hasHeader('Authorization', 'cpanel coachtim:fake-token-for-test'));
+        Http::assertSent(fn ($req): bool => str_contains($req->url(), 'create_webmail_session_for_mail_user')
+            && ($req->data()['login'] ?? null) === 'admin'
+            && ($req->data()['domain'] ?? null) === 'coachingsinsikar.com');
 
         // Verify DomainMailServiceProvider registered scheduled mail sync commands
         $events = collect(app(Schedule::class)->events())->map(fn ($e): string => (string) $e->command)->all();

@@ -251,7 +251,7 @@ export function MailInboxWorkspace() {
       if (selectedMb.mailbox_type === "SHARED") {
         const res = await apiRequest<{ success: boolean; message: string }>(
           `/mail/mailboxes/${selectedMb.id}/sync`,
-          { method: "POST" }
+          { method: "POST", body: JSON.stringify({}) }
         );
         setBanner({ kind: "ok", text: res.message });
         await Promise.all([loadSharedThreads(selectedMb.id), loadMailboxes()]);
@@ -270,7 +270,7 @@ export function MailInboxWorkspace() {
     try {
       const res = await apiRequest<{ success: boolean; data: { url: string } }>(
         `/mail/mailboxes/${mb.id}/webmail-sso`,
-        { method: "POST" }
+        { method: "POST", body: JSON.stringify({}) }
       );
       window.open(res.data.url, "_blank", "noopener,noreferrer");
     } catch (e) {

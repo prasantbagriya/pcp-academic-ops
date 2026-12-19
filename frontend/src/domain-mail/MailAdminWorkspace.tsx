@@ -537,6 +537,7 @@ export function MailAdminWorkspace() {
         method: "POST",
         body: JSON.stringify({
           password: resetPassword || undefined,
+          auto_generate: !resetPassword,
           enable_inapp_inbox: resetEnableInApp,
         }),
       });
@@ -604,7 +605,7 @@ export function MailAdminWorkspace() {
     try {
       const res = await apiRequest<{ success: boolean; data: { url: string } }>(
         `/mail-admin/mailboxes/${mb.id}/webmail-sso`,
-        { method: "POST" }
+        { method: "POST", body: JSON.stringify({}) }
       );
       window.open(res.data.url, "_blank", "noopener,noreferrer");
     } catch (err) {
@@ -619,7 +620,7 @@ export function MailAdminWorkspace() {
     try {
       const res = await apiRequest<{ success: boolean; message: string }>(
         `/mail-admin/mailboxes/${mb.id}/sync-inbox`,
-        { method: "POST" }
+        { method: "POST", body: JSON.stringify({}) }
       );
       showToast("ok", res.message);
       await loadMailboxes();
