@@ -78,7 +78,7 @@ final class GovernanceController extends Controller
                 'campus:id,code,name',
                 'uploadedBy:id,name',
                 'lectures',
-                ...($hasSessTable ? ['sessions:id,dsp_plan_id,dsp_lecture_id,remaining_subtopic,mismatch_flag,dpr_status_snapshot'.($hasSessCoveredCol ? ',covered_topic_paths_json' : '')] : []),
+                ...($hasSessTable ? ['sessions:id,dsp_plan_id,dsp_lecture_id,dpr_task_id,schedule_date,session_outcome,progress_pct_delta,actual_minutes,planned_minutes,remaining_subtopic,mismatch_flag,dpr_status_snapshot'.($hasSessCoveredCol ? ',covered_topic_paths_json' : '')] : []),
                 ...($hasDspPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
                 ...($hasDspApprovalCols ? ['submittedByFaculty:id,faculty_code,name', 'approvedBy:id,name'] : []),
             ])
@@ -124,6 +124,7 @@ final class GovernanceController extends Controller
                     'total_planned_days' => $p->total_planned_days,
                     'completed_lectures' => $hasDspLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
                     'running_lectures' => $runningLecCount,
+                    'all_lectures_completed' => $hasDspLecCols && $p->lectures->isNotEmpty() && $p->lectures->where('status', 'COMPLETED')->count() === $p->lectures->count(),
                     'overall_completion_pct' => $overallPct,
                     'planned_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * 80),
                     'actual_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
@@ -159,6 +160,8 @@ final class GovernanceController extends Controller
                             ? null
                             : ($latestRem?->remaining_subtopic ?: ($hasDspLecCols ? ($l->delay_note ?: null) : null));
 
+                        $lecPlannedMins = $hasDspLecCols ? (int) ($l->planned_minutes ?: 80) : 80;
+
                         return [
                             'id' => $l->id,
                             'lecture_no' => $l->lecture_no,
@@ -169,10 +172,11 @@ final class GovernanceController extends Controller
                             'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
                             'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
                             'covered_topic_paths' => array_values(array_unique($coveredPaths)),
+                            'session_history' => \App\Services\DspTrackingEngineService::buildSessionHistory($lecSess, null, $lecPlannedMins),
                             'remaining_subtopic' => $remainingSub,
                             'topic_planned_days' => $l->topic_planned_days,
                             'planned_sessions' => $hasDspLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
-                            'planned_minutes' => $hasDspLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
+                            'planned_minutes' => $lecPlannedMins,
                             'actual_sessions_count' => $hasDspLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
                             'actual_minutes_spent' => $hasDspLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
                             'completion_pct' => $hasDspLecCols ? (int) ($l->completion_pct ?? 0) : 0,

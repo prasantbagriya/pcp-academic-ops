@@ -1534,7 +1534,7 @@ final class TeacherPortalController extends Controller
         $hasSessTopicProgCol = Schema::hasTable('dsp_lecture_sessions')
             && Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
         $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
-        $sessCols = 'id,dsp_plan_id,dsp_lecture_id,schedule_date,session_outcome,remaining_subtopic,mismatch_flag,dpr_status_snapshot,timeline_match_status,actual_minutes,planned_minutes'
+        $sessCols = 'id,dsp_plan_id,dsp_lecture_id,dpr_task_id,schedule_date,session_outcome,progress_pct_delta,remaining_subtopic,mismatch_flag,dpr_status_snapshot,timeline_match_status,actual_minutes,planned_minutes'
             .($hasCoveredCol ? ',covered_topic_paths_json' : '')
             .($hasSessTopicProgCol ? ',topic_progress_json' : '');
         $plans = \App\Models\DspPlan::query()
@@ -1656,6 +1656,7 @@ final class TeacherPortalController extends Controller
                             'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
                             'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
                             'covered_topic_paths' => array_values(array_unique($coveredPaths)),
+                            'session_history' => \App\Services\DspTrackingEngineService::buildSessionHistory($lecSess, null, $plannedMins),
                             'remaining_subtopic' => $remainingSub,
                             'planned_sessions' => $hasLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
                             'planned_minutes' => $plannedMins,
@@ -1690,6 +1691,7 @@ final class TeacherPortalController extends Controller
                         'forecast_end_date' => $hasPlanCols ? $p->forecast_end_date?->toDateString() : null,
                         'total_lectures' => $p->total_lectures,
                         'completed_lectures' => $hasLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
+                        'all_lectures_completed' => $hasLecCols && $p->lectures->isNotEmpty() && $p->lectures->where('status', 'COMPLETED')->count() === $p->lectures->count(),
                         'matched_lectures' => $matchedCount,
                         'flagged_lectures' => $flaggedCount,
                         'planned_minutes' => $hasLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * 80),

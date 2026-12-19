@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { CheckCircle2, ChevronDown, Clock, Plus } from "lucide-react";
+import { SessionHistoryStrip } from "@/components/TopicProgressList";
 import {
   computeLectureHierarchyRollup,
   scopedTopicKey,
   type SelectableLectureShape,
 } from "@/lib/dspTopics";
+import type { DspSessionHistoryItem } from "@/lib/types";
 
 export interface DspSelectableLectureItem extends SelectableLectureShape {
   week_no: number;
@@ -15,11 +17,14 @@ export interface DspSelectableLectureItem extends SelectableLectureShape {
   planned_minutes: number;
   actual_sessions_count?: number;
   actual_minutes_spent?: number;
+  prev_sessions_count?: number;
+  prev_minutes_spent?: number;
   completion_pct: number;
   prev_completion_pct?: number;
   already_covered_paths?: string[];
   prev_topic_progress?: Record<string, number>;
   topic_progress?: Record<string, number>;
+  session_history?: DspSessionHistoryItem[];
   remaining_subtopic?: string | null;
 }
 
@@ -37,6 +42,8 @@ export function DspLectureTopicPicker({
   remainingSubtopic,
   delayReasonCode,
   delayReasons,
+  dprTimeSource,
+  allLecturesCompleted = false,
   disabled,
   onSelectPrimaryLecture,
   onToggleExtraLecture,
@@ -56,6 +63,8 @@ export function DspLectureTopicPicker({
   remainingSubtopic: string;
   delayReasonCode: string;
   delayReasons?: Record<string, string>;
+  dprTimeSource?: string;
+  allLecturesCompleted?: boolean;
   disabled: boolean;
   onSelectPrimaryLecture: (lecId: number | null) => void;
   onToggleExtraLecture: (lecId: number, checked: boolean) => void;
@@ -106,9 +115,26 @@ export function DspLectureTopicPicker({
         : Math.min(95, basePrevPct + todayDeltaNum);
 
   const displayPct = hasAnyNodeInput ? rolledOverallPct : scalarDisplayPct;
+  const addedTodayPct = Math.max(0, displayPct - basePrevPct);
   const isCompleted = displayPct >= 100 || (sessionOutcome === "COMPLETED" && !hasAnyNodeInput);
   const totalMinsAllotted = chosenLectures.reduce((a, l) => a + (l.planned_minutes || 80), 0);
-  const prevMinsSpent = chosenLectures.reduce((a, l) => a + (l.actual_minutes_spent || 0), 0);
+  // Use strictly prior minutes (prev_minutes_spent) so re-editing Day 2 NEVER double-counts Day 2!
+  const prevMinsSpent = chosenLectures.reduce(
+    (a, l) => a + (l.prev_minutes_spent ?? 0),
+    0
+  );
+  const todayMinsNum =
+    sessionOutcome === "NOT_TAKEN"
+      ? 0
+      : Math.max(0, Math.min(600, Number(actualMinutes) || 0));
+  const projectedTotalMins = prevMinsSpent + todayMinsNum;
+  const extraMinsOverPlan = Math.max(0, projectedTotalMins - totalMinsAllotted);
+  const dprTimeBadge =
+    dprTimeSource === "FLOOR_DPR_CLOCK"
+      ? "DPR Clock"
+      : dprTimeSource === "FLOOR_DPR_CREDIT"
+        ? "DPR Credit"
+        : "Slot Time";
 
   function triggerNodeChange(lecId: number, nodePath: string, targetTotalPct: number) {
     if (onChangeNodeProgress) {
@@ -210,6 +236,64 @@ export function DspLectureTopicPicker({
       {/* Row 2: Dead-Simple Clean Checklist Table (Topic | Status Bar | % Dropdown) */}
       {primaryLec && (
         <div className="space-y-2.5">
+          {allLecturesCompleted && (
+            <div className="px-3 py-1.5 rounded-[5px] bg-[#99A637]/15 border border-[#99A637] text-[11px] font-semibold text-[#495113]">
+              ✓ Is plan ke saare lectures 100% complete ho gaye hain. Academic Head next plan assign karenge.
+            </div>
+          )}
+
+          {/* Always-Visible Day-by-Day Progress & DPR Time Strip ("Aaj Ka Hisab") */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2 p-2.5 rounded-[6px] bg-white border border-slate-200 items-center">
+            <div className="md:col-span-6 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="px-2 py-0.5 rounded-[4px] bg-amber-50 border border-amber-200 font-mono font-bold text-amber-900">
+                Kal Tak: {basePrevPct}%
+              </span>
+              <span className="text-slate-400">+</span>
+              <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 font-mono font-bold text-[#3B4FBF]">
+                Aaj: +{addedTodayPct}%
+              </span>
+              <span className="text-slate-400">=</span>
+              <span
+                className={`px-2 py-0.5 rounded-[4px] border font-mono font-bold ${
+                  isCompleted
+                    ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                    : "bg-[#010440] border-[#010440] text-white"
+                }`}
+              >
+                Total: {displayPct}%
+              </span>
+            </div>
+
+            <div className="md:col-span-6 flex flex-wrap items-center md:justify-end gap-1.5 text-[11px]">
+              <span className="text-[10px] font-bold uppercase text-slate-500 flex items-center gap-1">
+                <Clock className="w-3 h-3" />
+                {dprTimeBadge}:
+              </span>
+              {prevMinsSpent > 0 && (
+                <span className="font-mono text-slate-600">{prevMinsSpent}m +</span>
+              )}
+              <input
+                type="number"
+                aria-label="Today class minutes"
+                min={0}
+                max={600}
+                step={5}
+                disabled={disabled || sessionOutcome === "NOT_TAKEN"}
+                value={sessionOutcome === "NOT_TAKEN" ? "0" : actualMinutes}
+                onChange={(ev) => onChangeMeta("actual_minutes", ev.target.value)}
+                className="w-16 px-1.5 py-0.5 text-xs font-mono font-bold border border-slate-300 rounded-[4px] bg-white text-[#010440] text-center disabled:bg-slate-100"
+              />
+              <span className="font-mono font-bold text-[#010440]">
+                = {projectedTotalMins}m / {totalMinsAllotted}m
+              </span>
+              {extraMinsOverPlan > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-300 font-mono text-[10px] font-bold text-rose-800">
+                  +{extraMinsOverPlan}m Extra
+                </span>
+              )}
+            </div>
+          </div>
+
           {rollupsByLec.map(({ lec, rollup }) => (
             <div
               key={`sub-${lec.id}`}
@@ -223,6 +307,16 @@ export function DspLectureTopicPicker({
                   {rollup.completedLeaves}/{rollup.totalLeaves} Done · {rollup.overallPct}%
                 </span>
               </div>
+
+              {(lec.session_history || []).some((h) => !h.is_current_task) && (
+                <div className="px-3 py-1.5 bg-amber-50/50 border-b border-amber-200/70">
+                  <SessionHistoryStrip
+                    history={lec.session_history}
+                    plannedMinutes={lec.planned_minutes}
+                    hideCurrentTask
+                  />
+                </div>
+              )}
 
               <div className="hidden sm:grid grid-cols-12 px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
                 <div className="col-span-6">Topic (Tick = Complete)</div>
@@ -398,8 +492,7 @@ export function DspLectureTopicPicker({
                 onClick={() => setShowExtra((s) => !s)}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-[#3B4FBF]"
               >
-                <Clock className="w-3 h-3" />
-                Time: {actualMinutes}m
+                Notes / Delay Reason
                 <ChevronDown
                   className={`w-3.5 h-3.5 transition-transform ${showExtra ? "rotate-180" : ""}`}
                 />
@@ -408,22 +501,7 @@ export function DspLectureTopicPicker({
           </div>
 
           {showExtra && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-[5px] bg-white border border-slate-200">
-              <label className="block">
-                <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
-                  Time Taken (min · Plan {totalMinsAllotted}m{prevMinsSpent > 0 ? `, Prev ${prevMinsSpent}m` : ""})
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  max={600}
-                  step={5}
-                  disabled={disabled}
-                  value={actualMinutes}
-                  onChange={(ev) => onChangeMeta("actual_minutes", ev.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded-[4px] bg-white"
-                />
-              </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-[5px] bg-white border border-slate-200">
               <label className="block">
                 <span className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
                   Pending Topic (Next Class)

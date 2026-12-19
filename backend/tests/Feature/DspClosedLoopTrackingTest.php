@@ -673,4 +673,158 @@ final class DspClosedLoopTrackingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.faculty.home_campus_code', 'PARC');
     }
+
+    public function test_multiday_chronological_progress_dpr_time_overrun_no_double_count_and_auto_next_lecture(): void
+    {
+        $day1 = now('Asia/Kolkata')->subDays(3)->toDateString();
+        $day2 = now('Asia/Kolkata')->subDays(2)->toDateString();
+        $day3 = now('Asia/Kolkata')->subDay()->toDateString();
+        $day4 = now('Asia/Kolkata')->toDateString();
+
+        Sanctum::actingAs($this->ah);
+        $planRes = $this->postJson('/api/v1/governance/dsp', [
+            'campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-MULTI',
+            'subject' => 'Chemistry',
+            'title' => 'Electrochemistry Multi-Day Plan',
+            'start_date' => $day1,
+            'owner_faculty_id' => $this->facPrimary->id,
+            'lectures' => [
+                [
+                    'lecture_no' => 1,
+                    'week_no' => 1,
+                    'topic_name' => 'Galvanic Cells',
+                    'planned_sessions' => 2,
+                    'planned_minutes' => 160,
+                ],
+                [
+                    'lecture_no' => 2,
+                    'week_no' => 1,
+                    'topic_name' => 'Nernst Equation',
+                    'planned_sessions' => 1,
+                    'planned_minutes' => 80,
+                ],
+            ],
+        ])->assertCreated();
+
+        $planId = (int) $planRes->json('data.id');
+        $lec1 = DspLecture::query()->where('dsp_plan_id', $planId)->where('lecture_no', 1)->firstOrFail();
+        $lec2 = DspLecture::query()->where('dsp_plan_id', $planId)->where('lecture_no', 2)->firstOrFail();
+
+        $makeTask = fn (string $d): FacultyDprTask => FacultyDprTask::query()->create([
+            'schedule_date' => $d,
+            'faculty_id' => $this->facPrimary->id,
+            'campus_id' => $this->parc->id,
+            'credit_campus_id' => $this->parc->id,
+            'batch_display' => 'NEET-MULTI',
+            'subject' => 'Chemistry',
+            'task_type' => TaskType::OFFLINE_CLASS->value,
+            'start_time' => '08:00:00',
+            'end_time' => '09:20:00',
+            'duration_minutes' => 80,
+            'status' => 'PUBLISHED',
+        ]);
+        $t1 = $makeTask($day1);
+        $t2 = $makeTask($day2);
+        $t3 = $makeTask($day3);
+
+        // Floor DPR logs actual clock time on Day 1: 08:00 -> 09:25 (85 minutes)
+        \App\Models\MonitoringLog::query()->create([
+            'dpr_task_id' => $t1->id,
+            'status' => 'HELD',
+            'hui_activity' => 'AS_SCHEDULED',
+            'actual_in_time' => '08:00:00',
+            'actual_out_time' => '09:25:00',
+            'credit_minutes' => 85,
+            'logged_by_user_id' => $this->ah->id,
+        ]);
+
+        // Day 1 EOD: auto-pulls 85m from Floor DPR clock, teacher finishes 30% of L1
+        Sanctum::actingAs($this->teacherUser);
+        $sched1 = $this->getJson("/api/v1/teacher/schedule?date={$day1}")->assertOk();
+        $this->assertSame(85, $sched1->json('data.tasks.0.dsp_progress.dpr_actual_minutes'));
+        $this->assertSame('FLOOR_DPR_CLOCK', $sched1->json('data.tasks.0.dsp_progress.dpr_time_source'));
+
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$t1->id}/eod", [
+            'eod_status' => 'IN_PROCESS',
+            'dsp_lecture_ids' => [$lec1->id],
+            'session_outcome' => 'PARTIAL',
+            'progress_pct_delta' => 30,
+        ])->assertOk();
+
+        $this->assertSame(30, $lec1->fresh()->completion_pct);
+        $this->assertSame(85, $lec1->fresh()->actual_minutes_spent);
+
+        // Day 2: auto-targets L1 (still incomplete at 30%), shows prev_minutes_spent=85 and Day 1 history
+        $sched2 = $this->getJson("/api/v1/teacher/schedule?date={$day2}")->assertOk();
+        $this->assertSame($lec1->id, $sched2->json('data.tasks.0.dsp_progress.target_lecture_id'));
+        $selLec2 = collect($sched2->json('data.tasks.0.dsp_progress.selectable_lectures'))->firstWhere('id', $lec1->id);
+        $this->assertSame(30, $selLec2['prev_completion_pct']);
+        $this->assertSame(85, $selLec2['prev_minutes_spent']);
+        $this->assertCount(1, $selLec2['session_history']);
+
+        // Day 2 takes 95m (extra time! total 85+95 = 180m > 160m planned) and adds +40% (total 70%)
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$t2->id}/eod", [
+            'eod_status' => 'IN_PROCESS',
+            'dsp_lecture_ids' => [$lec1->id],
+            'session_outcome' => 'PARTIAL',
+            'actual_minutes' => 95,
+            'progress_pct_delta' => 40,
+        ])->assertOk();
+
+        $this->assertSame(70, $lec1->fresh()->completion_pct);
+        $this->assertSame(180, $lec1->fresh()->actual_minutes_spent);
+
+        // Re-opening Day 2 MUST NOT double-count Day 2's 95m! prev_minutes_spent stays 85!
+        $sched2Reload = $this->getJson("/api/v1/teacher/schedule?date={$day2}")->assertOk();
+        $selLec2Reload = collect($sched2Reload->json('data.tasks.0.dsp_progress.selectable_lectures'))->firstWhere('id', $lec1->id);
+        $this->assertSame(85, $selLec2Reload['prev_minutes_spent']);
+        $this->assertSame(30, $selLec2Reload['prev_completion_pct']);
+        $this->assertSame(20, $selLec2Reload['session_history'][1]['extra_minutes']);
+
+        // Re-opening Day 1 MUST NOT pull Day 2 backward into Day 1's prev_completion_pct!
+        $sched1Reload = $this->getJson("/api/v1/teacher/schedule?date={$day1}")->assertOk();
+        $selLec1Reload = collect($sched1Reload->json('data.tasks.0.dsp_progress.selectable_lectures'))->firstWhere('id', $lec1->id);
+        $this->assertSame(0, $selLec1Reload['prev_completion_pct']);
+        $this->assertSame(0, $selLec1Reload['prev_minutes_spent']);
+
+        // Day 3 finishes L1 (remaining +30% -> 100%)
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$t3->id}/eod", [
+            'eod_status' => 'COMPLETED',
+            'dsp_lecture_ids' => [$lec1->id],
+            'session_outcome' => 'COMPLETED',
+            'actual_minutes' => 40,
+            'progress_pct_delta' => 30,
+        ])->assertOk();
+
+        $this->assertSame('COMPLETED', $lec1->fresh()->status);
+        $this->assertSame(220, $lec1->fresh()->actual_minutes_spent);
+
+        // Next slot automatically advances to L2!
+        $t4 = $makeTask($day4);
+        $sched4 = $this->getJson('/api/v1/teacher/schedule?date='.$t4->schedule_date->toDateString())->assertOk();
+        $this->assertSame($lec2->id, $sched4->json('data.tasks.0.dsp_progress.target_lecture_id'));
+
+        // Governance indexDsp & Teacher dsp-plans both return session_history cleanly
+        Sanctum::actingAs($this->ah);
+        $govRes = $this->getJson("/api/v1/governance/dsp?campus_id={$this->parc->id}")->assertOk();
+        $govPlan = collect($govRes->json('data.plans'))->firstWhere('id', $planId);
+        $this->assertCount(3, $govPlan['lectures'][0]['session_history']);
+        $this->assertFalse($govPlan['all_lectures_completed']);
+
+        // Completing L2 marks the whole plan completed & ready for next plan
+        Sanctum::actingAs($this->teacherUser);
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$t4->id}/eod", [
+            'eod_status' => 'COMPLETED',
+            'dsp_lecture_ids' => [$lec2->id],
+            'session_outcome' => 'COMPLETED',
+            'actual_minutes' => 80,
+            'progress_pct_delta' => 100,
+        ])->assertOk();
+
+        Sanctum::actingAs($this->ah);
+        $govRes2 = $this->getJson("/api/v1/governance/dsp?campus_id={$this->parc->id}")->assertOk();
+        $govPlan2 = collect($govRes2->json('data.plans'))->firstWhere('id', $planId);
+        $this->assertTrue($govPlan2['all_lectures_completed']);
+    }
 }

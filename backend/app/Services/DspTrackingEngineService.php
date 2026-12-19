@@ -1343,22 +1343,90 @@ final class DspTrackingEngineService
         ];
     }
 
-    private function resolveActualMinutes(FacultyDprTask $task, string $outcome, string $dprStatus): int
-    {
+    /**
+     * Resolve actual class minutes directly from Floor DPR clock timings first,
+     * falling back to Floor DPR credit_minutes, then scheduled slot duration.
+     *
+     * @return array{minutes: int, source: string}
+     */
+    public static function resolveTaskActualMinutesInfo(
+        FacultyDprTask $task,
+        string $outcome = 'PARTIAL',
+        string $dprStatus = 'PENDING',
+    ): array {
         if (in_array($dprStatus, ['NAHI_HUA', 'CHHUTTI'], true) || in_array($outcome, ['NOT_TAKEN', 'CANCELLED'], true)) {
-            return 0;
+            return ['minutes' => 0, 'source' => 'NOT_TAKEN'];
         }
-        $log = $task->monitoringLog;
+        $log = $task->relationLoaded('monitoringLog') ? $task->monitoringLog : $task->monitoringLog()->first();
         if ($log !== null && $log->actual_in_time !== null && $log->actual_out_time !== null) {
             $in = Carbon::parse(substr((string) $log->actual_in_time, 0, 5), 'Asia/Kolkata');
             $out = Carbon::parse(substr((string) $log->actual_out_time, 0, 5), 'Asia/Kolkata');
             $diff = $in->diffInMinutes($out, false);
             if ($diff > 0 && $diff <= 360) {
-                return (int) $diff;
+                return ['minutes' => (int) $diff, 'source' => 'FLOOR_DPR_CLOCK'];
             }
         }
+        if ($log !== null && (int) ($log->credit_minutes ?? 0) > 0 && (int) $log->credit_minutes <= 360 && in_array($dprStatus, ['HELD'], true)) {
+            return ['minutes' => (int) $log->credit_minutes, 'source' => 'FLOOR_DPR_CREDIT'];
+        }
 
-        return max(0, (int) ($task->duration_minutes ?: 80));
+        return ['minutes' => max(0, (int) ($task->duration_minutes ?: 80)), 'source' => 'SLOT_DURATION'];
+    }
+
+    /**
+     * Build ordered chronological day-by-day session history with running cumulative % for a lecture.
+     *
+     * @param  Collection<int, DspLectureSession>  $sessions
+     * @return list<array<string, mixed>>
+     */
+    public static function buildSessionHistory(
+        Collection $sessions,
+        ?int $currentTaskId = null,
+        int $plannedMinutes = 80,
+    ): array {
+        $sorted = $sessions
+            ->sortBy([
+                static fn (DspLectureSession $s): string => $s->schedule_date->toDateString(),
+                static fn (DspLectureSession $s): int => (int) $s->id,
+            ])
+            ->values();
+
+        $cumPct = 0;
+        $cumMins = 0;
+        $rows = [];
+        foreach ($sorted as $s) {
+            $isInvalid = (bool) $s->mismatch_flag && $s->dpr_status_snapshot !== 'HELD';
+            $delta = $isInvalid ? 0 : max(0, min(100, (int) ($s->progress_pct_delta ?? 0)));
+            $mins = max(0, (int) ($s->actual_minutes ?? 0));
+            if (! $isInvalid) {
+                $cumPct = $s->session_outcome === 'COMPLETED' ? 100 : min(100, $cumPct + $delta);
+            }
+            $cumMins += $mins;
+
+            $rows[] = [
+                'session_id' => (int) $s->id,
+                'dpr_task_id' => (int) $s->dpr_task_id,
+                'date' => $s->schedule_date->toDateString(),
+                'date_label' => $s->schedule_date->format('d M'),
+                'session_outcome' => (string) ($s->session_outcome ?: 'PARTIAL'),
+                'progress_pct_delta' => $delta,
+                'cumulative_pct' => $cumPct,
+                'actual_minutes' => $mins,
+                'cumulative_minutes' => $cumMins,
+                'extra_minutes' => max(0, $cumMins - max(1, $plannedMinutes)),
+                'dpr_status' => (string) ($s->dpr_status_snapshot ?: 'PENDING'),
+                'mismatch_flag' => (bool) $s->mismatch_flag,
+                'remaining_subtopic' => $s->remaining_subtopic,
+                'is_current_task' => $currentTaskId !== null && (int) $s->dpr_task_id === $currentTaskId,
+            ];
+        }
+
+        return $rows;
+    }
+
+    private function resolveActualMinutes(FacultyDprTask $task, string $outcome, string $dprStatus): int
+    {
+        return self::resolveTaskActualMinutesInfo($task, $outcome, $dprStatus)['minutes'];
     }
 
     private function isOwnerOnUnsubstitutedLeave(FacultyDprTask $task, ?int $subFacId): bool

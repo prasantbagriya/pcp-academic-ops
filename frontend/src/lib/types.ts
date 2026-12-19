@@ -519,6 +519,10 @@ export interface DspProgressMeta {
   target_subtopic?: string | null;
   completed_lecture_no: number;
   completed_lectures_count?: number;
+  all_lectures_completed?: boolean;
+  dpr_status?: string;
+  dpr_actual_minutes?: number;
+  dpr_time_source?: "FLOOR_DPR_CLOCK" | "FLOOR_DPR_CREDIT" | "SLOT_DURATION" | "NOT_TAKEN" | string;
   lag_lectures: number;
   ahead_lectures: number;
   leaves_shifted_days: number;
@@ -1396,6 +1400,23 @@ export interface DspTopicItem {
   children?: DspTopicItem[];
 }
 
+export interface DspSessionHistoryItem {
+  session_id: number;
+  dpr_task_id: number;
+  date: string;
+  date_label: string;
+  session_outcome: string;
+  progress_pct_delta: number;
+  cumulative_pct: number;
+  actual_minutes: number;
+  cumulative_minutes: number;
+  extra_minutes: number;
+  dpr_status: string;
+  mismatch_flag: boolean;
+  remaining_subtopic?: string | null;
+  is_current_task?: boolean;
+}
+
 export interface DspSelectableLecture {
   id: number;
   lecture_no: number;
@@ -1409,12 +1430,15 @@ export interface DspSelectableLecture {
   planned_minutes: number;
   actual_sessions_count?: number;
   actual_minutes_spent?: number;
+  prev_sessions_count?: number;
+  prev_minutes_spent?: number;
   delay_days?: number;
   completion_pct: number;
   prev_completion_pct?: number;
   already_covered_paths?: string[];
   prev_topic_progress?: Record<string, number>;
   topic_progress?: Record<string, number>;
+  session_history?: DspSessionHistoryItem[];
   remaining_subtopic?: string | null;
   status: string;
   planned_start_date: string | null;

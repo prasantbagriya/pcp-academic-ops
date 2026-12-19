@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, BookOpenCheck, Plus, Search } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
-import { TopicProgressList } from "@/components/TopicProgressList";
+import { SessionHistoryStrip, TopicProgressList } from "@/components/TopicProgressList";
 import { type DspTopicNode } from "@/lib/dspTopics";
+import type { DspSessionHistoryItem } from "@/lib/types";
 
 export interface TeacherPlanLectureRow {
   id: number;
@@ -16,6 +17,7 @@ export interface TeacherPlanLectureRow {
   topics?: DspTopicNode[];
   topic_progress?: Record<string, number>;
   covered_topic_paths?: string[];
+  session_history?: DspSessionHistoryItem[];
   remaining_subtopic?: string | null;
   planned_sessions?: number;
   planned_minutes?: number;
@@ -44,6 +46,7 @@ export interface TeacherPlanItem {
   forecast_end_date?: string | null;
   total_lectures: number;
   completed_lectures?: number;
+  all_lectures_completed?: boolean;
   matched_lectures?: number;
   flagged_lectures?: number;
   planned_minutes?: number;
@@ -293,6 +296,11 @@ export function TeacherMyPlanView({
                   <div className="px-3 py-1 rounded-[4px] bg-white/10 text-xs font-mono font-bold">
                     {counts.completed}/{counts.all} Lectures ({overallPct}%)
                   </div>
+                  {(activePlan.all_lectures_completed || (counts.all > 0 && counts.completed >= counts.all)) && (
+                    <div className="px-2.5 py-1 rounded-[4px] bg-[#99A637] text-[#010440] text-[11px] font-bold">
+                      ✓ Plan Complete — Next Plan Ready
+                    </div>
+                  )}
                   {(activePlan.flagged_lectures ?? 0) > 0 && (
                     <div className="px-2.5 py-1 rounded-[4px] bg-rose-100 text-rose-800 text-[11px] font-bold">
                       {activePlan.flagged_lectures} Flagged
@@ -443,6 +451,21 @@ export function TeacherMyPlanView({
                               </div>
 
                               <TopicProgressList lecture={l} filter={nodeFilter} />
+
+                              {(l.session_history || []).length > 0 && (
+                                <div className="pt-1">
+                                  <SessionHistoryStrip
+                                    history={l.session_history}
+                                    plannedMinutes={l.planned_minutes}
+                                  />
+                                </div>
+                              )}
+
+                              {(l.actual_minutes_spent ?? 0) > (l.planned_minutes ?? 80) && (
+                                <div className="text-[11px] font-bold text-rose-700">
+                                  Extra Time Taken: +{(l.actual_minutes_spent ?? 0) - (l.planned_minutes ?? 80)}m over plan ({l.actual_minutes_spent}m / {l.planned_minutes ?? 80}m)
+                                </div>
+                              )}
 
                               {l.remaining_subtopic && !isDone && (
                                 <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">

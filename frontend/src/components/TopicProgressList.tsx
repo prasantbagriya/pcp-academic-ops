@@ -6,6 +6,54 @@ import {
   getLectureLeafPaths,
   type DspTopicNode,
 } from "@/lib/dspTopics";
+import type { DspSessionHistoryItem } from "@/lib/types";
+
+export function SessionHistoryStrip({
+  history,
+  plannedMinutes,
+  hideCurrentTask = false,
+}: {
+  history?: DspSessionHistoryItem[];
+  plannedMinutes?: number;
+  hideCurrentTask?: boolean;
+}) {
+  const rows = (history || []).filter((h) => !(hideCurrentTask && h.is_current_task));
+  if (rows.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+      <span className="font-bold text-slate-500 uppercase tracking-wide">
+        Day-by-Day Log:
+      </span>
+      {rows.map((h, i) => {
+        const isOver = h.extra_minutes > 0 || (plannedMinutes !== undefined && h.cumulative_minutes > plannedMinutes);
+        return (
+          <span
+            key={h.session_id}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border font-mono ${
+              h.mismatch_flag
+                ? "bg-rose-50 border-rose-300 text-rose-800"
+                : h.cumulative_pct >= 100
+                  ? "bg-[#99A637]/15 border-[#99A637] text-[#495113]"
+                  : "bg-white border-slate-200 text-[#010440]"
+            }`}
+            title={`DPR: ${h.dpr_status}${h.remaining_subtopic ? ` · Left: ${h.remaining_subtopic}` : ""}`}
+          >
+            <strong>{h.date_label}</strong>:
+            <span className="text-[#3B4FBF] font-bold">
+              {h.progress_pct_delta > 0 ? `+${h.progress_pct_delta}%` : "0%"}
+            </span>
+            <span className="text-slate-400">→{h.cumulative_pct}%</span>
+            <span className={isOver ? "text-rose-700 font-bold" : "text-slate-600"}>
+              ({h.actual_minutes}m)
+            </span>
+            {i < rows.length - 1 && <span className="text-slate-300 ml-0.5">›</span>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 export interface TopicProgressLectureInput {
   id: number;
@@ -17,6 +65,7 @@ export interface TopicProgressLectureInput {
   topics?: DspTopicNode[];
   topic_progress?: Record<string, number>;
   covered_topic_paths?: string[];
+  session_history?: DspSessionHistoryItem[];
   completion_pct?: number;
   status?: string;
 }

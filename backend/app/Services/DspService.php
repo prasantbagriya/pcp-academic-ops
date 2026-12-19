@@ -253,8 +253,26 @@ final class DspService
 
         $effectiveDayIndex = max(1, $workingDaysElapsed - $approvedLeaveDays);
         $maxLectureNo = (int) $plan->lectures->max('lecture_no');
-        $targetLecture = $plan->lectures->firstWhere('planned_day_index', $effectiveDayIndex)
-            ?? $plan->lectures->last();
+        $hasNewLecCols = Schema::hasColumn('dsp_lectures', 'status');
+        $orderedLectures = $plan->lectures->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])->values();
+        $inProgressLecture = $hasNewLecCols
+            ? $orderedLectures->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') === 'IN_PROGRESS')
+            : null;
+        $firstIncompleteLecture = $hasNewLecCols
+            ? $orderedLectures->first(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED')
+            : null;
+        $calendarTarget = $orderedLectures->firstWhere('planned_day_index', $effectiveDayIndex)
+            ?? $orderedLectures->last();
+        $allLecturesCompleted = $hasNewLecCols
+            && $orderedLectures->isNotEmpty()
+            && $firstIncompleteLecture === null;
+        // 1) If a lecture is actively IN_PROGRESS across multiple days (e.g. 30%), stay on it until 100%.
+        // 2) Else keep the leave-shifted calendar target if still PENDING (preserves leave auto-shift).
+        // 3) Else if that calendar target is already COMPLETED, auto-advance to the next incomplete lecture.
+        $targetLecture = $inProgressLecture
+            ?? ($calendarTarget !== null && (! $hasNewLecCols || (string) ($calendarTarget->status ?: 'PENDING') !== 'COMPLETED')
+                ? $calendarTarget
+                : ($firstIncompleteLecture ?? $calendarTarget));
 
         $completedLectureNo = (int) (EodTeachingLog::query()
             ->where('dsp_plan_id', $plan->id)
@@ -270,23 +288,26 @@ final class DspService
             }
         }
 
+        $completedFromSessions = $hasNewLecCols
+            ? $plan->lectures->where('status', 'COMPLETED')->count()
+            : 0;
+        $effectiveCompletedCount = $hasNewLecCols ? max($completedLectureNo, $completedFromSessions) : $completedLectureNo;
         $targetNo = (int) ($targetLecture?->lecture_no ?? 1);
-        $lag = $targetNo - $completedLectureNo;
+        $lag = $allLecturesCompleted ? 0 : ($targetNo - $effectiveCompletedCount);
         $adherenceStatus = match (true) {
-            $completedLectureNo >= $maxLectureNo => 'COMPLETED',
+            $allLecturesCompleted || $completedLectureNo >= $maxLectureNo => 'COMPLETED',
             $lag <= 0 => 'ON_TRACK',
             $lag === 1 => 'SLIGHT_LAG',
             default => 'BEHIND',
         };
 
-        $hasNewLecCols = Schema::hasColumn('dsp_lectures', 'status');
-        $completedFromSessions = $hasNewLecCols
-            ? $plan->lectures->where('status', 'COMPLETED')->count()
-            : 0;
+        $task->loadMissing('monitoringLog');
+        $dprStatus = $task->monitoringLog?->status?->value ?? 'PENDING';
+        $dprTimeInfo = DspTrackingEngineService::resolveTaskActualMinutesInfo($task, 'PARTIAL', $dprStatus);
 
         $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
         $allPlanSessions = $hasSessTable
-            ? DspLectureSession::query()->where('dsp_plan_id', $plan->id)->orderBy('id')->get()
+            ? DspLectureSession::query()->where('dsp_plan_id', $plan->id)->orderBy('schedule_date')->orderBy('id')->get()
             : collect();
         $currentTaskLecIds = $allPlanSessions
             ->where('dpr_task_id', $task->id)
@@ -298,8 +319,7 @@ final class DspService
         $hasSessTopicProgCol = $hasSessTable && Schema::hasColumn('dsp_lecture_sessions', 'topic_progress_json');
         $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
 
-        $selectableLectures = $plan->lectures
-            ->sortBy([['week_no', 'asc'], ['lecture_no', 'asc']])
+        $selectableLectures = $orderedLectures
             ->reject(static fn (DspLecture $l): bool => $hasNewLecCols
                 && ($l->status ?? 'PENDING') === 'COMPLETED'
                 && ! in_array((int) $l->id, $currentTaskLecIds, true))
@@ -329,16 +349,40 @@ final class DspService
             'target_lecture_no' => $targetNo,
             'target_topic' => $targetLecture?->topic_name,
             'target_subtopic' => $targetLecture?->subtopic,
-            'completed_lecture_no' => $completedLectureNo,
+            'completed_lecture_no' => $effectiveCompletedCount,
             'completed_lectures_count' => $hasNewLecCols ? $completedFromSessions : $completedLectureNo,
+            'all_lectures_completed' => $allLecturesCompleted,
+            'dpr_status' => $dprStatus,
+            'dpr_actual_minutes' => $dprTimeInfo['minutes'],
+            'dpr_time_source' => $dprTimeInfo['source'],
             'lag_lectures' => max(0, $lag),
             'ahead_lectures' => max(0, -$lag),
             'leaves_shifted_days' => $approvedLeaveDays,
             'revised_end_date' => $revisedEndDate->toDateString(),
             'adherence_status' => $adherenceStatus,
-            'selectable_lectures' => $selectableLectures->map(static function (DspLecture $l) use ($hasNewLecCols, $allPlanSessions, $task, $hasCoveredPathsCol, $hasSessTopicProgCol, $hasLecTopicProgCol): array {
-                $otherSessions = $allPlanSessions->where('dsp_lecture_id', $l->id)->where('dpr_task_id', '!=', $task->id);
+            'selectable_lectures' => $selectableLectures->map(static function (DspLecture $l) use ($hasNewLecCols, $allPlanSessions, $task, $taskDateStr, $hasCoveredPathsCol, $hasSessTopicProgCol, $hasLecTopicProgCol): array {
+                $lecAllSessions = $allPlanSessions->where('dsp_lecture_id', $l->id)->values();
+                $currentTaskMinId = $lecAllSessions->where('dpr_task_id', $task->id)->min('id');
+                // Strictly chronological PRIOR sessions only so editing Day 1 never pulls Day 2 backward
+                // and re-editing Day 2 never double-counts Day 2 minutes/progress!
+                $otherSessions = $lecAllSessions->filter(static function (DspLectureSession $s) use ($task, $taskDateStr, $currentTaskMinId): bool {
+                    if ((int) $s->dpr_task_id === (int) $task->id) {
+                        return false;
+                    }
+                    $sDate = $s->schedule_date->toDateString();
+                    if ($sDate < $taskDateStr) {
+                        return true;
+                    }
+                    if ($sDate === $taskDateStr) {
+                        return $currentTaskMinId === null || (int) $s->id < (int) $currentTaskMinId;
+                    }
+
+                    return false;
+                })->values();
                 $validOther = $otherSessions->reject(static fn (DspLectureSession $s): bool => (bool) $s->mismatch_flag && $s->dpr_status_snapshot !== 'HELD');
+                $prevMinutesSpent = (int) $validOther->sum('actual_minutes');
+                $prevSessionsCount = $validOther->whereIn('session_outcome', ['COMPLETED', 'PARTIAL', 'CONTINUED'])->count();
+                $lecPlannedMins = $hasNewLecCols ? (int) ($l->planned_minutes ?: 80) : 80;
                 $lecPrefix = "L{$l->id}::";
                 $prevPaths = [];
                 $prevNodeSums = [];
@@ -411,15 +455,18 @@ final class DspService
                     'topics' => $topicsArr,
                     'planned_days' => max(1, (int) ($l->topic_planned_days ?: 1)),
                     'planned_sessions' => $hasNewLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
-                    'planned_minutes' => $hasNewLecCols ? (int) ($l->planned_minutes ?: 80) : 80,
+                    'planned_minutes' => $lecPlannedMins,
                     'actual_sessions_count' => $hasNewLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
                     'actual_minutes_spent' => $hasNewLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
+                    'prev_sessions_count' => $prevSessionsCount,
+                    'prev_minutes_spent' => $prevMinutesSpent,
                     'delay_days' => $hasNewLecCols ? (int) ($l->delay_days ?? 0) : 0,
                     'completion_pct' => $hasNewLecCols ? (int) ($l->completion_pct ?? 0) : 0,
                     'prev_completion_pct' => $prevPct,
                     'already_covered_paths' => array_values(array_unique($prevPaths)),
                     'prev_topic_progress' => $prevTopicProgress,
                     'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
+                    'session_history' => DspTrackingEngineService::buildSessionHistory($lecAllSessions, (int) $task->id, $lecPlannedMins),
                     'remaining_subtopic' => $remSub,
                     'status' => $hasNewLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING',
                     'planned_start_date' => $hasNewLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),

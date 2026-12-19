@@ -20,7 +20,11 @@ import { AppShell } from "@/components/AppShell";
 import { DspPlanDrawer } from "@/components/DspPlanDrawer";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
-import { TopicProgressList, type TopicProgressLectureInput } from "@/components/TopicProgressList";
+import {
+  SessionHistoryStrip,
+  TopicProgressList,
+  type TopicProgressLectureInput,
+} from "@/components/TopicProgressList";
 import { ApiError, apiRequest, downloadClNoticePdf } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard, userHasPermission } from "@/lib/useAuthGuard";
@@ -63,6 +67,7 @@ interface DspPlanItem {
   total_lectures: number;
   completed_lectures?: number;
   running_lectures?: number;
+  all_lectures_completed?: boolean;
   overall_completion_pct?: number;
   planned_minutes?: number;
   actual_minutes?: number;
@@ -1906,29 +1911,45 @@ export default function GovernancePage() {
                 </div>
               </div>
 
-              {/* Filter Pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    ["ALL", "All Topics"],
-                    ["PENDING", "Pending"],
-                    ["RUNNING", "Running"],
-                    ["DONE", "Done ✓"],
-                  ] as const
-                ).map(([k, lbl]) => (
+              {/* Filter Pills + Assign Next Plan Action */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ["ALL", "All Topics"],
+                      ["PENDING", "Pending"],
+                      ["RUNNING", "Running"],
+                      ["DONE", "Done ✓"],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setTopicFilter(k)}
+                      className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold ${
+                        topicFilter === k
+                          ? "bg-[#010440] border-[#010440] text-white"
+                          : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                {canCreateDsp && (pl.all_lectures_completed || (lecs.length > 0 && doneCount >= lecs.length)) && (
                   <button
-                    key={k}
                     type="button"
-                    onClick={() => setTopicFilter(k)}
-                    className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold ${
-                      topicFilter === k
-                        ? "bg-[#010440] border-[#010440] text-white"
-                        : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
-                    }`}
+                    onClick={() => {
+                      setInspectPlanId(null);
+                      setDspCampusId(pl.campus_id);
+                      setDspDrawerOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
                   >
-                    {lbl}
+                    <Plus className="w-3.5 h-3.5" />
+                    Plan Complete · Assign Next Plan
                   </button>
-                ))}
+                )}
               </div>
 
               {/* Week-by-Week Lecture Cards */}
@@ -1998,6 +2019,21 @@ export default function GovernancePage() {
                             </div>
 
                             <TopicProgressList lecture={lec} filter={topicFilter} />
+
+                            {(lec.session_history || []).length > 0 && (
+                              <div className="pt-1">
+                                <SessionHistoryStrip
+                                  history={lec.session_history}
+                                  plannedMinutes={lec.planned_minutes}
+                                />
+                              </div>
+                            )}
+
+                            {(lec.actual_minutes_spent ?? 0) > (lec.planned_minutes ?? 80) && (
+                              <div className="px-2.5 py-1 rounded-[4px] bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-800">
+                                Extra Time Taken: +{(lec.actual_minutes_spent ?? 0) - (lec.planned_minutes ?? 80)}m over plan ({lec.actual_minutes_spent}m / {lec.planned_minutes ?? 80}m)
+                              </div>
+                            )}
 
                             {lec.remaining_subtopic && !lDone && (
                               <div className="px-2.5 py-1.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[11px] text-amber-950">

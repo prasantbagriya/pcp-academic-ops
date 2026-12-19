@@ -244,7 +244,15 @@ function makeDefaultDraft(task: DprTaskItem): DraftEodEntry {
     actual_minutes:
       savedSel !== null && savedSel !== undefined
         ? String(savedSel.actual_minutes)
-        : String(task.duration_minutes > 0 ? task.duration_minutes : 80),
+        : String(
+            task.dsp_progress?.dpr_actual_minutes && task.dsp_progress.dpr_actual_minutes > 0
+              ? task.dsp_progress.dpr_actual_minutes
+              : task.monitoring_log?.credit_minutes && task.monitoring_log.credit_minutes > 0
+                ? task.monitoring_log.credit_minutes
+                : task.duration_minutes > 0
+                  ? task.duration_minutes
+                  : 80
+          ),
     progress_pct_delta:
       savedSel !== null && savedSel !== undefined
         ? String(savedSel.progress_pct_delta)
@@ -709,6 +717,8 @@ export default function TeacherPortalPage() {
         remainingSubtopic={draft.remaining_subtopic}
         delayReasonCode={draft.delay_reason_code}
         delayReasons={t.dsp_progress.delay_reasons}
+        dprTimeSource={t.dsp_progress.dpr_time_source}
+        allLecturesCompleted={Boolean(t.dsp_progress.all_lectures_completed)}
         disabled={!canEditEod}
         onSelectPrimaryLecture={(lecId) =>
           updateDraftDsp(t, (base) => ({
@@ -3235,6 +3245,8 @@ export default function TeacherPortalPage() {
                 remainingSubtopic={eodRemainingSubtopic}
                 delayReasonCode={eodDelayReasonCode}
                 delayReasons={eodTask.dsp_progress.delay_reasons}
+                dprTimeSource={eodTask.dsp_progress.dpr_time_source}
+                allLecturesCompleted={Boolean(eodTask.dsp_progress.all_lectures_completed)}
                 disabled={!canEditEod}
                 onSelectPrimaryLecture={(lecId) => {
                   const selectable = eodTask.dsp_progress?.selectable_lectures || [];
