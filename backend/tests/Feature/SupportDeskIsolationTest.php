@@ -100,4 +100,27 @@ final class SupportDeskIsolationTest extends TestCase
         $this->assertSame('1.5h', DurationFormatter::formatMinutes(90));
         $this->assertSame('30m', DurationFormatter::formatHours(0.5));
     }
+
+    public function test_phone_lookup_prefers_active_non_owner_account_when_phone_overlaps_platform_owner(): void
+    {
+        $owner = app(SupportDeskService::class)->ensureOwnerAccount();
+        $this->assertSame(UserRole::PLATFORM_OWNER, $owner->role);
+
+        // Phone belongs ONLY to PLATFORM_OWNER right now -> forgot-password phone lookup returns 404
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '7877217768',
+        ])->assertStatus(404);
+
+        // Now an active institutional ADMIN_HEAD also shares the same mobile number
+        $admin = User::query()->where('email', 'pandey@pcp.edu')->firstOrFail();
+        $admin->phone = '7877217768';
+        $admin->save();
+
+        // Phone lookup must skip PLATFORM_OWNER and find the active ADMIN_HEAD account cleanly
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '7877217768',
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.masked_phone', '+91 ******7768');
+    }
 }

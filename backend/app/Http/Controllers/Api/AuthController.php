@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
 use App\Models\Faculty;
@@ -531,7 +532,7 @@ final class AuthController extends Controller
             ], 422);
         }
 
-        $user = $this->resolveUserByPhone($rawPhone);
+        $user = $this->resolveUserByPhone($rawPhone, excludeSupportOwner: true, activeOnly: true);
 
         if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
@@ -571,7 +572,7 @@ final class AuthController extends Controller
 
         $rawPhone = trim((string) $validated['phone']);
         $digits = preg_replace('/\D+/', '', $rawPhone) ?: '';
-        $user = strlen($digits) >= 10 ? $this->resolveUserByPhone($rawPhone) : null;
+        $user = strlen($digits) >= 10 ? $this->resolveUserByPhone($rawPhone, excludeSupportOwner: true, activeOnly: true) : null;
         if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
@@ -816,8 +817,11 @@ final class AuthController extends Controller
         return $faculty?->user?->loadMissing(['campus', 'faculty.homeCampus']);
     }
 
-    private function resolveUserByPhone(string $raw): ?User
-    {
+    private function resolveUserByPhone(
+        string $raw,
+        bool $excludeSupportOwner = false,
+        bool $activeOnly = false,
+    ): ?User {
         $last10 = $this->firebasePhoneService->lastTenDigits($raw);
         if (strlen($last10) < 10) {
             return null;
@@ -825,34 +829,53 @@ final class AuthController extends Controller
 
         $candidates = [$last10, '+91'.$last10, '91'.$last10, '0'.$last10];
 
-        $user = User::query()
+        $applyUserFilters = static function ($query) use ($excludeSupportOwner, $activeOnly): void {
+            if ($activeOnly) {
+                $query->where('is_active', true);
+            }
+            if ($excludeSupportOwner) {
+                $query->where('role', '!=', UserRole::PLATFORM_OWNER->value);
+            }
+        };
+
+        $userQuery = User::query()
             ->with(['campus', 'faculty.homeCampus'])
             ->whereIn('phone', $candidates)
-            ->first();
+            ->orderByDesc('is_active');
+        $applyUserFilters($userQuery);
+        $user = $userQuery->first();
 
         if ($user === null) {
-            $user = User::query()
+            $fallbackUserQuery = User::query()
                 ->with(['campus', 'faculty.homeCampus'])
                 ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10])
-                ->first();
+                ->orderByDesc('is_active');
+            $applyUserFilters($fallbackUserQuery);
+            $user = $fallbackUserQuery->first();
         }
 
         if ($user !== null) {
             return $user;
         }
 
-        $faculty = Faculty::query()
+        $facultyQuery = Faculty::query()
             ->with('user.campus')
             ->whereIn('phone', $candidates)
-            ->whereNotNull('user_id')
-            ->first();
+            ->whereNotNull('user_id');
+        if ($activeOnly || $excludeSupportOwner) {
+            $facultyQuery->whereHas('user', $applyUserFilters);
+        }
+        $faculty = $facultyQuery->first();
 
         if ($faculty === null) {
-            $faculty = Faculty::query()
+            $fallbackFacultyQuery = Faculty::query()
                 ->with('user.campus')
                 ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10])
-                ->whereNotNull('user_id')
-                ->first();
+                ->whereNotNull('user_id');
+            if ($activeOnly || $excludeSupportOwner) {
+                $fallbackFacultyQuery->whereHas('user', $applyUserFilters);
+            }
+            $faculty = $fallbackFacultyQuery->first();
         }
 
         return $faculty?->user?->loadMissing(['campus', 'faculty.homeCampus']);
