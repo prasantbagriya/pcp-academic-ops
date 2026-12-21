@@ -377,7 +377,7 @@ final class ImapSocketClient
 
     public function friendlyFolderLabel(string $name): string
     {
-        $clean = preg_replace('/^INBOX[./]/i', '', $name) ?? $name;
+        $clean = preg_replace('~^INBOX[./]~i', '', $name) ?? $name;
         $lower = strtolower(trim($clean));
 
         return match (true) {

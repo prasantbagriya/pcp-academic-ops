@@ -11,6 +11,7 @@ use App\DomainMail\Models\MailThread;
 use App\DomainMail\Models\StaffMailbox;
 use App\DomainMail\Services\CpanelUapiMailboxDriver;
 use App\DomainMail\Services\EmailHtmlSanitizer;
+use App\DomainMail\Services\ImapSocketClient;
 use App\DomainMail\Services\MailSyncAndSendService;
 use App\DomainMail\Services\MimeMessageParser;
 use App\Enums\UserRole;
@@ -272,6 +273,14 @@ final class DomainMailSystemTest extends TestCase
         $this->assertSame('fee_query.pdf', $parsed['attachments'][0]['name']);
         $this->assertSame('%PDF-1.4 fake pdf bytes', $parsed['attachments'][0]['content']);
         $this->assertSame('admission enquiry', MimeMessageParser::normalizeSubject('Re: Fwd: Admission Enquiry'));
+
+        // Regression: ImapSocketClient::friendlyFolderLabel must not throw Unknown modifier on INBOX.Sent / INBOX/Archive
+        $imapClient = new ImapSocketClient;
+        $this->assertSame('INBOX', $imapClient->friendlyFolderLabel('INBOX'));
+        $this->assertSame('Sent', $imapClient->friendlyFolderLabel('INBOX.Sent'));
+        $this->assertSame('Archive', $imapClient->friendlyFolderLabel('INBOX/Archive'));
+        $this->assertSame('Trash', $imapClient->friendlyFolderLabel('INBOX.Trash'));
+        $this->assertSame('Spam', $imapClient->friendlyFolderLabel('INBOX.Junk'));
     }
 
     public function test_mail_admin_rbac_provisioning_lifecycle_and_zero_plaintext_leaks(): void
