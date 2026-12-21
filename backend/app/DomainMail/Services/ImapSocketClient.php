@@ -80,7 +80,11 @@ final class ImapSocketClient
 
         $loginRes = $this->command('LOGIN '.$this->quote($username).' '.$this->quote($password));
         if (! $loginRes['ok']) {
+            $statusUpper = strtoupper($loginRes['status_line']);
             $this->disconnect();
+            if (str_contains($statusUpper, 'UNAVAILABLE') || str_contains($statusUpper, 'TEMPORARY AUTHENTICATION')) {
+                throw new RuntimeException('Mail server rejected login temporarily (mailbox login may be suspended in cPanel or rate-limited). Resume login in Email Accounts (/mail-admin) and retry.');
+            }
             throw new RuntimeException('IMAP authentication failed. Check mailbox email or password.');
         }
     }

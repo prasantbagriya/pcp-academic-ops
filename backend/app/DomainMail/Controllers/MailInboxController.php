@@ -156,6 +156,12 @@ final class MailInboxController extends Controller
         if (! $this->hasMailboxAccess($request->user(), $mailbox, 'can_manage')) {
             return response()->json(['success' => false, 'message' => 'Only the mailbox owner or authorized manager can connect IMAP credentials.'], 403);
         }
+        if ($mailbox->suspended_login) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Login access for this mailbox is currently suspended. Ask admin to click Resume in Email Accounts (/mail-admin) first.',
+            ], 422);
+        }
 
         $validated = $request->validate([
             'password' => ['required', 'string', 'min:1', 'max:200'],

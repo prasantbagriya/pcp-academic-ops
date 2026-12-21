@@ -37,6 +37,13 @@ final class MailSyncAndSendService
      */
     public function syncSharedMailbox(StaffMailbox $mailbox, ?User $actor = null): array
     {
+        if ($mailbox->suspended_login) {
+            return [
+                'fetched' => 0,
+                'skipped' => 0,
+                'errors' => ['Login access for this mailbox is suspended. Click Resume in Email Accounts (/mail-admin) before syncing.'],
+            ];
+        }
         if (! $mailbox->hasInAppCredentials()) {
             return [
                 'fetched' => 0,
@@ -820,6 +827,9 @@ final class MailSyncAndSendService
 
     private function assertInAppConnected(StaffMailbox $mailbox): void
     {
+        if ($mailbox->suspended_login) {
+            throw new RuntimeException('Login access for this mailbox is currently suspended. Click Resume in Email Accounts (/mail-admin) first.');
+        }
         if (! $mailbox->hasInAppCredentials()) {
             throw new RuntimeException('In-app IMAP inbox is not connected yet. Enter the mailbox password once or open Webmail via 1-click SSO.');
         }

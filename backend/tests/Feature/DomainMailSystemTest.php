@@ -598,5 +598,21 @@ final class DomainMailSystemTest extends TestCase
 
         $this->postJson("/api/v1/mail/mailboxes/{$personalId}/disconnect-inapp")
             ->assertOk()->assertJsonPath('data.has_inapp_credentials', false);
+
+        // Suspended mailbox must return clear suspended-login message instead of generic IMAP auth error
+        $personalMb = StaffMailbox::query()->findOrFail($personalId);
+        $personalMb->suspended_login = true;
+        $personalMb->status = 'LOGIN_SUSPENDED';
+        $personalMb->save();
+
+        $this->postJson("/api/v1/mail/mailboxes/{$personalId}/connect-inapp", [
+            'password' => 'ValidMailbox@2026',
+        ])->assertStatus(422)->assertJsonFragment([
+            'message' => 'Login access for this mailbox is currently suspended. Ask admin to click Resume in Email Accounts (/mail-admin) first.',
+        ]);
+        $this->getJson("/api/v1/mail/live/{$personalId}/folders")
+            ->assertStatus(422)->assertJsonFragment([
+                'message' => 'Login access for this mailbox is currently suspended. Click Resume in Email Accounts (/mail-admin) first.',
+            ]);
     }
 }
