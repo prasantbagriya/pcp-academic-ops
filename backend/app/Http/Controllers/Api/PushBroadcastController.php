@@ -130,7 +130,7 @@ final class PushBroadcastController extends Controller
             'category' => ['required', 'string', Rule::in(['ANNOUNCEMENT', 'URGENT', 'SCHEDULE', 'REMINDER', 'MEETING', 'POLICY'])],
             'target_mode' => ['required', 'string', Rule::in(['ALL_WING', 'ROLES', 'SELECTED_USERS'])],
             'target_roles' => ['nullable', 'array'],
-            'target_roles.*' => ['string', Rule::in(['TEACHER', 'FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'ADMIN_HEAD', 'CA_ACCOUNTS'])],
+            'target_roles.*' => ['string', Rule::in(['TEACHER', 'FLOOR_INCHARGE', 'BUILDING_INCHARGE', 'SCHEDULER', 'ACADEMIC_HEAD', 'ADMIN_HEAD', 'CA_ACCOUNTS'])],
             'target_user_ids' => ['nullable', 'array'],
             'target_user_ids.*' => ['integer', 'exists:users,id'],
             'target_url' => ['nullable', 'string', Rule::in(CustomBroadcastService::ALLOWED_TARGET_URLS)],

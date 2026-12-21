@@ -1,5 +1,6 @@
 export type UserRole =
   | "ADMIN_HEAD"
+  | "ACADEMIC_HEAD"
   | "SCHEDULER"
   | "BUILDING_INCHARGE"
   | "FLOOR_INCHARGE"

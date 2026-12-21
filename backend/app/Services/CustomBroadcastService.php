@@ -80,7 +80,7 @@ final class CustomBroadcastService
         return match ($role) {
             UserRole::TEACHER->value => '/teacher',
             UserRole::FLOOR_INCHARGE->value, UserRole::BUILDING_INCHARGE->value => '/floor',
-            UserRole::SCHEDULER->value => '/ocs',
+            UserRole::SCHEDULER->value, UserRole::ACADEMIC_HEAD->value => '/ocs',
             UserRole::CA_ACCOUNTS->value => '/ca',
             UserRole::ADMIN_HEAD->value => '/governance',
             default => '/',

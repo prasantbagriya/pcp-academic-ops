@@ -45,7 +45,7 @@ final class InfrastructureController extends Controller
 
         $wingManagers = User::query()
             ->where('is_active', true)
-            ->whereIn('role', [UserRole::ADMIN_HEAD->value, UserRole::SCHEDULER->value])
+            ->whereIn('role', [UserRole::ACADEMIC_HEAD->value, UserRole::ADMIN_HEAD->value, UserRole::SCHEDULER->value])
             ->whereNotNull('campus_id')
             ->orderBy('id')
             ->get(['id', 'name', 'phone', 'email', 'role', 'campus_id']);

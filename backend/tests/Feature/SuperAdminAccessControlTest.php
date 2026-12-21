@@ -175,6 +175,134 @@ final class SuperAdminAccessControlTest extends TestCase
             ->assertJsonPath('data.user.visibility_mode', 'GLOBAL');
     }
 
+    public function test_academic_head_is_wing_scoped_and_manages_only_subordinate_wing_roles(): void
+    {
+        $pirc = Campus::query()->create(['code' => 'PIRC', 'name' => 'Piprali Road', 'short_name' => 'PiRC', 'sort_order' => 2]);
+
+        $otherWingTeacher = User::query()->create([
+            'name' => 'PiRC Teacher',
+            'email' => 'pirc.teacher@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $otherWingTeacher->role = UserRole::TEACHER;
+        $otherWingTeacher->campus_id = $pirc->id;
+        $otherWingTeacher->visibility_mode = 'WING_SCOPED';
+        $otherWingTeacher->visible_campus_ids = [$pirc->id];
+        $otherWingTeacher->save();
+
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        // Rejects GLOBAL or Super Admin Academic Head
+        $this->postJson('/api/v1/admin/users', [
+            'name' => 'Bad AH Global',
+            'email' => 'bad.ah1@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'ACADEMIC_HEAD',
+            'visibility_mode' => 'GLOBAL',
+        ])->assertStatus(422);
+
+        $this->postJson('/api/v1/admin/users', [
+            'name' => 'Bad AH Super',
+            'email' => 'bad.ah2@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'ACADEMIC_HEAD',
+            'campus_id' => $this->parc->id,
+            'is_super_admin' => true,
+        ])->assertStatus(422);
+
+        // Super Admin creates dedicated wing-scoped Academic Head for PaRC
+        $ahRes = $this->postJson('/api/v1/admin/users', [
+            'name' => 'PaRC Academic Head',
+            'email' => 'ah.parc@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'ACADEMIC_HEAD',
+            'campus_id' => $this->parc->id,
+            'visibility_mode' => 'WING_SCOPED',
+            'visible_campus_ids' => [$this->parc->id],
+            'use_role_defaults' => true,
+        ])->assertCreated()
+            ->assertJsonPath('data.user.role', 'ACADEMIC_HEAD')
+            ->assertJsonPath('data.user.is_super_admin', false)
+            ->assertJsonPath('data.user.visibility_mode', 'WING_SCOPED');
+
+        $ahUser = User::query()->findOrFail((int) $ahRes->json('data.user.id'));
+        $this->assertSame($this->parc->id, $ahUser->wingRestrictedCampusId());
+        $this->assertFalse($ahUser->hasPermission('mailbox_management'));
+        $this->assertFalse($ahUser->hasPermission('ca_payroll_approval'));
+        $this->assertTrue($ahUser->hasPermission('user_access_management'));
+        $this->assertTrue($ahUser->hasPermission('ocs_scheduler'));
+
+        // Switch to PaRC Academic Head
+        Sanctum::actingAs($ahUser, [UserRole::ACADEMIC_HEAD->value]);
+
+        // Sees only PaRC wing subordinate roles in dropdown and only PaRC non-admin users in list
+        $listRes = $this->getJson('/api/v1/admin/users')->assertOk();
+        $roleValues = collect($listRes->json('data.roles'))->pluck('value')->all();
+        $this->assertSame(['SCHEDULER', 'BUILDING_INCHARGE', 'FLOOR_INCHARGE', 'TEACHER'], $roleValues);
+        $visibleIds = collect($listRes->json('data.users'))->pluck('id')->all();
+        $this->assertContains($this->teacherUser->id, $visibleIds);
+        $this->assertNotContains($otherWingTeacher->id, $visibleIds);
+        $this->assertNotContains($this->superAdmin->id, $visibleIds);
+
+        // Cannot create Super Admin, another Academic Head, CA, or cross-wing user
+        $this->postJson('/api/v1/admin/users', [
+            'name' => 'Escalate Super',
+            'email' => 'esc.sa@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'ADMIN_HEAD',
+            'campus_id' => $this->parc->id,
+        ])->assertStatus(403);
+
+        $this->postJson('/api/v1/admin/users', [
+            'name' => 'Escalate AH',
+            'email' => 'esc.ah@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'ACADEMIC_HEAD',
+            'campus_id' => $this->parc->id,
+        ])->assertStatus(403);
+
+        $this->postJson('/api/v1/admin/users', [
+            'name' => 'Cross Wing Teacher',
+            'email' => 'cross.t@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'TEACHER',
+            'campus_id' => $pirc->id,
+        ])->assertStatus(403);
+
+        // Cannot grant restricted mailbox_management permission
+        $this->postJson('/api/v1/admin/users', [
+            'name' => 'Mail Escalation',
+            'email' => 'mail.esc@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'SCHEDULER',
+            'campus_id' => $this->parc->id,
+            'use_role_defaults' => false,
+            'permissions' => ['ocs_scheduler', 'mailbox_management'],
+        ])->assertStatus(403);
+
+        // Can create & update a subordinate Scheduler strictly inside PaRC
+        $wingSchedRes = $this->postJson('/api/v1/admin/users', [
+            'name' => 'PaRC Wing Scheduler',
+            'email' => 'parc.sched@pcp.edu',
+            'password' => 'Pcp@2026',
+            'role' => 'SCHEDULER',
+            'campus_id' => $this->parc->id,
+            'visibility_mode' => 'WING_SCOPED',
+            'visible_campus_ids' => [$this->parc->id],
+            'use_role_defaults' => true,
+        ])->assertCreated()
+            ->assertJsonPath('data.user.role', 'SCHEDULER');
+
+        $this->putJson('/api/v1/admin/users/'.(int) $wingSchedRes->json('data.user.id'), [
+            'role' => 'FLOOR_INCHARGE',
+            'campus_id' => $this->parc->id,
+            'visibility_mode' => 'WING_SCOPED',
+            'visible_campus_ids' => [$this->parc->id],
+            'use_role_defaults' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.user.role', 'FLOOR_INCHARGE');
+    }
+
     /**
      * @return array{otp_challenge_id: string, action_otp: string}
      */

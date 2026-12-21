@@ -96,9 +96,9 @@ final class PermissionCatalog
             ],
             [
                 'key' => 'user_access_management',
-                'label' => 'Users & Access Control (Super Admin)',
+                'label' => 'Users & Access Control',
                 'category' => 'Administration',
-                'description' => 'Add or remove users, assign roles, and configure module access permissions.',
+                'description' => 'Add or remove users, assign roles, and configure module access permissions (wing-scoped for Academic Head).',
             ],
             [
                 'key' => 'ca_payroll_approval',
@@ -139,6 +139,23 @@ final class PermissionCatalog
         }
 
         return match ($role) {
+            UserRole::ACADEMIC_HEAD => [
+                'ocs_scheduler',
+                'faculty_dpr',
+                'building_incharge',
+                'floor_manager',
+                'teacher_portal',
+                'resolutions_self',
+                'resolutions_approval',
+                'notices_self',
+                'notices_dispatch',
+                'reports_self',
+                'reports_all_faculty',
+                'audit_alerts',
+                'profile_directory',
+                'user_access_management',
+                'mail_inbox',
+            ],
             UserRole::SCHEDULER => [
                 'ocs_scheduler',
                 'faculty_dpr',

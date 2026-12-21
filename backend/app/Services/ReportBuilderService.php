@@ -812,7 +812,8 @@ final class ReportBuilderService
                 UserRole::FLOOR_INCHARGE->value => 'Floor Person',
                 UserRole::SCHEDULER->value => 'Scheduler',
                 UserRole::BUILDING_INCHARGE->value => 'Building Incharge',
-                UserRole::ADMIN_HEAD->value => 'Academic Head',
+                UserRole::ACADEMIC_HEAD->value => 'Academic Head',
+                UserRole::ADMIN_HEAD->value => 'Super Admin',
                 default => $roleVal,
             };
 

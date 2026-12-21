@@ -95,13 +95,14 @@ export default function ProfileAndDirectoryPage() {
   const [counts, setCounts] = useState({
     ALL: 0,
     ADMIN_HEAD: 0,
+    ACADEMIC_HEAD: 0,
     SCHEDULER: 0,
     BUILDING_INCHARGE: 0,
     FLOOR_INCHARGE: 0,
     TEACHER: 0,
   });
   const [roleGroup, setRoleGroup] = useState<
-    "ALL" | "TEACHER" | "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER" | "ADMIN_HEAD"
+    "ALL" | "TEACHER" | "FLOOR_INCHARGE" | "BUILDING_INCHARGE" | "SCHEDULER" | "ACADEMIC_HEAD" | "ADMIN_HEAD"
   >("ALL");
   const [campusId, setCampusId] = useState<string>("");
   const [search, setSearch] = useState("");
@@ -572,7 +573,8 @@ export default function ProfileAndDirectoryPage() {
                       label: `Building Incharges (${counts.BUILDING_INCHARGE || 0})`,
                     },
                     { id: "SCHEDULER", label: `Schedulers (${counts.SCHEDULER})` },
-                    { id: "ADMIN_HEAD", label: `Admin Heads (${counts.ADMIN_HEAD})` },
+                    { id: "ACADEMIC_HEAD", label: `Academic Heads (${counts.ACADEMIC_HEAD || 0})` },
+                    { id: "ADMIN_HEAD", label: `Super Admins (${counts.ADMIN_HEAD})` },
                   ].map((r) => (
                     <button
                       key={r.id}
@@ -657,6 +659,8 @@ export default function ProfileAndDirectoryPage() {
                     const roleMonogram =
                       p.faculty_code ||
                       (p.role === "ADMIN_HEAD"
+                        ? "SA"
+                        : p.role === "ACADEMIC_HEAD"
                         ? "AH"
                         : p.role === "BUILDING_INCHARGE"
                         ? "BI"
@@ -697,7 +701,9 @@ export default function ProfileAndDirectoryPage() {
                                   ) : (
                                     <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-[3px] bg-[#010440] text-white">
                                       {p.role === "ADMIN_HEAD"
-                                        ? "ADMIN"
+                                        ? "SUPER"
+                                        : p.role === "ACADEMIC_HEAD"
+                                        ? "HEAD"
                                         : p.role === "BUILDING_INCHARGE"
                                         ? "BLDG"
                                         : p.role === "SCHEDULER"

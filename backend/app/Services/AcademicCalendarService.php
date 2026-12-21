@@ -716,7 +716,8 @@ final class AcademicCalendarService
                 UserRole::FLOOR_INCHARGE->value => 'Floor Manager',
                 UserRole::BUILDING_INCHARGE->value => 'Building Incharge',
                 UserRole::SCHEDULER->value => 'Scheduler',
-                UserRole::ADMIN_HEAD->value => 'Academic Head',
+                UserRole::ACADEMIC_HEAD->value => 'Academic Head',
+                UserRole::ADMIN_HEAD->value => 'Super Admin',
                 UserRole::CA_ACCOUNTS->value => 'CA / Accounts',
                 default => $roleVal,
             };

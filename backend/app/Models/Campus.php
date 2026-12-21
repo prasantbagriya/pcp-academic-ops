@@ -74,7 +74,7 @@ final class Campus extends Model
             $managers = User::query()
                 ->where('campus_id', $this->id)
                 ->where('is_active', true)
-                ->whereIn('role', [UserRole::ADMIN_HEAD->value, UserRole::SCHEDULER->value])
+                ->whereIn('role', [UserRole::ACADEMIC_HEAD->value, UserRole::ADMIN_HEAD->value, UserRole::SCHEDULER->value])
                 ->orderBy('id')
                 ->get(['id', 'name', 'phone', 'email', 'role', 'campus_id']);
         } else {
@@ -85,16 +85,17 @@ final class Campus extends Model
             ? ($this->relationLoaded('academicHeadUser') ? $this->academicHeadUser : User::query()->find($this->academic_head_user_id))
             : null;
 
-        // Prefer wing ADMIN_HEAD with a real non-placeholder phone over legacy seed accounts (9800000001/02)
+        // Prefer dedicated wing ACADEMIC_HEAD, then wing ADMIN_HEAD, with a real non-placeholder phone over legacy seed accounts (9800000001/02)
         $fallbackAh = $managers
-            ->filter(static fn (User $u): bool => $u->role === UserRole::ADMIN_HEAD)
-            ->sortBy(static function (User $u): int {
+            ->filter(static fn (User $u): bool => in_array($u->role, [UserRole::ACADEMIC_HEAD, UserRole::ADMIN_HEAD], true))
+            ->sortBy(static function (User $u): array {
                 $phone = trim((string) ($u->phone ?? ''));
-                if ($phone !== '' && ! str_starts_with($phone, '980000000')) {
-                    return 0;
-                }
+                $roleRank = $u->role === UserRole::ACADEMIC_HEAD ? 0 : 1;
+                $phoneRank = ($phone !== '' && ! str_starts_with($phone, '980000000'))
+                    ? 0
+                    : ($phone !== '' ? 1 : 2);
 
-                return $phone !== '' ? 1 : 2;
+                return [$roleRank, $phoneRank];
             })
             ->first()
             ?? $managers->first(static fn (User $u): bool => trim((string) ($u->phone ?? '')) !== '');

@@ -415,8 +415,10 @@ export function ProfileBioCard({
       ? "FLR"
       : profile.role === "SCHEDULER"
       ? "SCH"
-      : profile.role === "ADMIN_HEAD"
+      : profile.role === "ACADEMIC_HEAD"
       ? "AH"
+      : profile.role === "ADMIN_HEAD"
+      ? "SA"
       : undefined);
 
   const scopeBadgeLabel =

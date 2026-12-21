@@ -56,7 +56,7 @@ final class AdminUserController extends Controller
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
-            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'BUILDING_INCHARGE' THEN 2 WHEN 'FLOOR_INCHARGE' THEN 3 ELSE 4 END")
+            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'BUILDING_INCHARGE' THEN 3 WHEN 'FLOOR_INCHARGE' THEN 4 ELSE 5 END")
             ->orderBy('name')
             ->get()
             ->filter(function (User $u) use ($actorWingId, $campusFilterId, $search, $roleFilter, $statusFilter): bool {
@@ -113,7 +113,21 @@ final class AdminUserController extends Controller
         if ($includeLookups) {
             $manageableRoles = array_values(array_filter(
                 UserRole::cases(),
-                fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER,
+                static function (UserRole $r) use ($actorWingId): bool {
+                    if ($r === UserRole::PLATFORM_OWNER) {
+                        return false;
+                    }
+                    if ($actorWingId !== null) {
+                        return in_array($r, [
+                            UserRole::SCHEDULER,
+                            UserRole::BUILDING_INCHARGE,
+                            UserRole::FLOOR_INCHARGE,
+                            UserRole::TEACHER,
+                        ], true);
+                    }
+
+                    return true;
+                },
             ));
             $roleDefaults = [];
             foreach ($manageableRoles as $roleCase) {
@@ -205,14 +219,20 @@ final class AdminUserController extends Controller
         if ($role === UserRole::ADMIN_HEAD && array_key_exists('is_super_admin', $validated) && ! (bool) $validated['is_super_admin']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Primary Role "Super Admin / Academic Head" always includes full Super Admin privileges. Choose Academic Scheduler, Building Incharge, Floor Manager, Teacher, or CA / Accounts to assign limited permissions.',
+                'message' => 'Primary Role "Super Admin (All Wings)" always includes full Super Admin privileges. Choose Academic Head (Wing Head) or another role for scoped access.',
+            ], 422);
+        }
+        if ($role === UserRole::ACADEMIC_HEAD && ! empty($validated['is_super_admin'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Academic Head is a wing-scoped post. Pick "Super Admin (All Wings)" if this user should manage all branches.',
             ], 422);
         }
         $isSuperAdmin = (bool) ($validated['is_super_admin'] ?? ($role === UserRole::ADMIN_HEAD));
-        if (! $actor->isSuperAdmin() && ($isSuperAdmin || $role === UserRole::ADMIN_HEAD)) {
+        if (! $actor->isSuperAdmin() && ($isSuperAdmin || in_array($role, [UserRole::ADMIN_HEAD, UserRole::ACADEMIC_HEAD, UserRole::CA_ACCOUNTS], true))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: only Super Admin can create Super Admin or Academic Head accounts.',
+                'message' => 'Forbidden: only Super Admin can create Super Admin, Academic Head, or CA / Accounts roles.',
             ], 403);
         }
         $useDefaults = (bool) ($validated['use_role_defaults'] ?? true);
@@ -260,17 +280,29 @@ final class AdminUserController extends Controller
         if ($campusId === null && $userVisibility['mode'] === 'WING_SCOPED' && $userVisibility['campus_ids'] !== []) {
             $campusId = $userVisibility['campus_ids'][0];
         }
+        if ($role === UserRole::ACADEMIC_HEAD && ($userVisibility['mode'] === 'GLOBAL' || $userVisibility['campus_ids'] === [])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Academic Head manages a specific wing. Select at least one Wing / Campus (use Super Admin for all wings).',
+            ], 422);
+        }
         if ($actorWingId !== null && ($userVisibility['mode'] === 'GLOBAL' || $campusId !== $actorWingId || array_diff($userVisibility['campus_ids'], [$actorWingId]) !== [])) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: Wing Admin accounts cannot grant Global or cross-wing access.',
             ], 403);
         }
-        if ($actorWingId !== null && ! $useDefaults && in_array('user_access_management', $validated['permissions'] ?? [], true)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Forbidden: only Super Admin can delegate User & Setup management permission.',
-            ], 403);
+        if ($actorWingId !== null && ! $useDefaults) {
+            $restrictedPerms = array_intersect(
+                ['user_access_management', 'mailbox_management', 'ca_payroll_approval'],
+                $validated['permissions'] ?? [],
+            );
+            if ($restrictedPerms !== []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: only Super Admin can delegate User Management, Domain Email Manager, or CA Payroll permissions.',
+                ], 403);
+            }
         }
 
         if ($actorWingId !== null && ! empty($validated['faculty_id'])) {
@@ -492,7 +524,13 @@ final class AdminUserController extends Controller
         if ($nextRole === UserRole::ADMIN_HEAD && array_key_exists('is_super_admin', $validated) && ! (bool) $validated['is_super_admin']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Primary Role "Super Admin / Academic Head" always includes full Super Admin privileges. Choose Academic Scheduler, Building Incharge, Floor Manager, Teacher, or CA / Accounts to assign limited permissions.',
+                'message' => 'Primary Role "Super Admin (All Wings)" always includes full Super Admin privileges. Choose Academic Head (Wing Head) or another role for scoped access.',
+            ], 422);
+        }
+        if ($nextRole === UserRole::ACADEMIC_HEAD && $nextSuperAdmin) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Academic Head is a wing-scoped post. Pick "Super Admin (All Wings)" if this user should manage all branches.',
             ], 422);
         }
         $nextActive = array_key_exists('is_active', $validated)
@@ -511,8 +549,35 @@ final class AdminUserController extends Controller
             return $guardError;
         }
 
+        if ($nextRole === UserRole::ACADEMIC_HEAD) {
+            $effVis = $this->resolveUserVisibilityScope(
+                role: $nextRole,
+                isSuperAdmin: false,
+                rawMode: $validated['visibility_mode']
+                    ?? $validated['faculty_visibility_mode']
+                    ?? $targetUser->visibility_mode,
+                rawCampusIds: $validated['visible_campus_ids']
+                    ?? $validated['faculty_visible_campus_ids']
+                    ?? (is_array($targetUser->visible_campus_ids) ? $targetUser->visible_campus_ids : []),
+                fallbackCampusId: $nextCampusId,
+                buildingIds: $nextBuildingIds,
+            );
+            if ($effVis['mode'] === 'GLOBAL' || $effVis['campus_ids'] === []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Academic Head manages a specific wing. Select at least one Wing / Campus (use Super Admin for all wings).',
+                ], 422);
+            }
+        }
+
         $actorWingId = $actor->wingRestrictedCampusId();
         if ($actorWingId !== null) {
+            if (! in_array($nextRole, [UserRole::SCHEDULER, UserRole::BUILDING_INCHARGE, UserRole::FLOOR_INCHARGE, UserRole::TEACHER], true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Academic Head can only assign Scheduler, Building Incharge, Floor Manager, or Teacher roles.',
+                ], 403);
+            }
             if ($nextCampusId !== $actorWingId) {
                 return response()->json([
                     'success' => false,
@@ -540,11 +605,15 @@ final class AdminUserController extends Controller
                     'message' => 'Forbidden: Wing Admin accounts cannot grant cross-wing campus visibility.',
                 ], 403);
             }
-            if (array_key_exists('permissions', $validated) && in_array('user_access_management', $validated['permissions'] ?? [], true) && ! $targetUser->hasPermission('user_access_management')) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Forbidden: only Super Admin can delegate User & Setup management permission.',
-                ], 403);
+            if (array_key_exists('permissions', $validated)) {
+                foreach (['user_access_management', 'mailbox_management', 'ca_payroll_approval'] as $restrictedKey) {
+                    if (in_array($restrictedKey, $validated['permissions'] ?? [], true) && ! $targetUser->hasPermission($restrictedKey)) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Forbidden: only Super Admin can delegate User Management, Domain Email Manager, or CA Payroll permissions.',
+                        ], 403);
+                    }
+                }
             }
         }
 
@@ -976,18 +1045,26 @@ final class AdminUserController extends Controller
             ], 403);
         }
 
-        if (! $actor->isSuperAdmin() && ($nextSuperAdmin || $nextRole === UserRole::ADMIN_HEAD)) {
+        if (! $actor->isSuperAdmin() && ($nextSuperAdmin || in_array($nextRole, [UserRole::ADMIN_HEAD, UserRole::ACADEMIC_HEAD, UserRole::CA_ACCOUNTS], true))) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: only Super Admin can grant Super Admin or Academic Head privileges.',
+                'message' => 'Forbidden: only Super Admin can grant Super Admin, Academic Head, or CA / Accounts privileges.',
             ], 403);
         }
 
         $actorWingId = $actor->wingRestrictedCampusId();
-        if ($actorWingId !== null && ($targetUser->isSuperAdmin() || $targetUser->isGlobalVisibility() || ! $targetUser->isVisibleInCampus($actorWingId))) {
+        if (
+            $actorWingId !== null
+            && (
+                $targetUser->isSuperAdmin()
+                || in_array($targetUser->role, [UserRole::ACADEMIC_HEAD, UserRole::CA_ACCOUNTS], true)
+                || $targetUser->isGlobalVisibility()
+                || ! $targetUser->isVisibleInCampus($actorWingId)
+            )
+        ) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: Wing Admin can only manage wing-scoped users within their assigned wing.',
+                'message' => 'Forbidden: Wing Academic Head can only manage wing-scoped staff inside their assigned wing.',
             ], 403);
         }
 
@@ -1041,6 +1118,7 @@ final class AdminUserController extends Controller
         }
 
         $isWingDefaultRole = in_array($role, [
+            UserRole::ACADEMIC_HEAD,
             UserRole::TEACHER,
             UserRole::FLOOR_INCHARGE,
             UserRole::BUILDING_INCHARGE,

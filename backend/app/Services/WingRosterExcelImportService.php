@@ -190,8 +190,8 @@ final class WingRosterExcelImportService
                         $user->phone = $row['phone'];
                     }
                     $user->department = $row['department'];
-                    // Never downgrade an ADMIN_HEAD or PLATFORM_OWNER account.
-                    if (! in_array($user->role, [UserRole::ADMIN_HEAD, UserRole::PLATFORM_OWNER], true)) {
+                    // Never downgrade an ADMIN_HEAD, ACADEMIC_HEAD, or PLATFORM_OWNER account.
+                    if (! in_array($user->role, [UserRole::ADMIN_HEAD, UserRole::ACADEMIC_HEAD, UserRole::PLATFORM_OWNER], true)) {
                         $user->role = $row['role'];
                     }
                     $updated++;

@@ -71,7 +71,7 @@ final class ProfileDirectoryService
             ->where('is_active', true)
             ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->when($isBuildingTeamOnly, fn ($q) => $q->where('role', UserRole::FLOOR_INCHARGE->value))
-            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'SCHEDULER' THEN 1 WHEN 'BUILDING_INCHARGE' THEN 2 WHEN 'FLOOR_INCHARGE' THEN 3 ELSE 4 END")
+            ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'BUILDING_INCHARGE' THEN 3 WHEN 'FLOOR_INCHARGE' THEN 4 ELSE 5 END")
             ->orderBy('name')
             ->get();
 
@@ -123,6 +123,7 @@ final class ProfileDirectoryService
         $counts = [
             'ALL' => $allProfiles->count(),
             'ADMIN_HEAD' => $allProfiles->where('role', UserRole::ADMIN_HEAD->value)->count(),
+            'ACADEMIC_HEAD' => $allProfiles->where('role', UserRole::ACADEMIC_HEAD->value)->count(),
             'SCHEDULER' => $allProfiles->where('role', UserRole::SCHEDULER->value)->count(),
             'BUILDING_INCHARGE' => $allProfiles->where('role', UserRole::BUILDING_INCHARGE->value)->count(),
             'FLOOR_INCHARGE' => $allProfiles->where('role', UserRole::FLOOR_INCHARGE->value)->count(),
@@ -140,6 +141,7 @@ final class ProfileDirectoryService
                     UserRole::FLOOR_INCHARGE->value,
                     UserRole::BUILDING_INCHARGE->value,
                     UserRole::SCHEDULER->value,
+                    UserRole::ACADEMIC_HEAD->value,
                 ], true) && strtoupper((string) ($p['visibility_mode'] ?? 'WING_SCOPED')) === 'GLOBAL';
                 $visibleIds = array_map('intval', $p['visible_campus_ids'] ?? []);
                 $homeMatch = ($p['home_campus']['id'] ?? null) === $campusId;
@@ -219,7 +221,8 @@ final class ProfileDirectoryService
             'department' => $faculty?->department
                 ?: $user->department
                 ?: ($faculty?->subject ?: match ($user->role) {
-                    UserRole::ADMIN_HEAD => 'Academic Administration',
+                    UserRole::ADMIN_HEAD => 'Super Admin (All Wings)',
+                    UserRole::ACADEMIC_HEAD => 'Wing Academic Head',
                     UserRole::SCHEDULER => 'Timetable & Scheduling',
                     UserRole::BUILDING_INCHARGE => 'Building & Campus Oversight',
                     UserRole::FLOOR_INCHARGE => 'Floor & Campus Operations',

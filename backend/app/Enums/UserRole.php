@@ -7,6 +7,7 @@ namespace App\Enums;
 enum UserRole: string
 {
     case ADMIN_HEAD = 'ADMIN_HEAD';
+    case ACADEMIC_HEAD = 'ACADEMIC_HEAD';
     case SCHEDULER = 'SCHEDULER';
     case BUILDING_INCHARGE = 'BUILDING_INCHARGE';
     case FLOOR_INCHARGE = 'FLOOR_INCHARGE';
@@ -17,7 +18,8 @@ enum UserRole: string
     public function label(): string
     {
         return match ($this) {
-            self::ADMIN_HEAD => 'Super Admin / Academic Head',
+            self::ADMIN_HEAD => 'Super Admin (All Wings)',
+            self::ACADEMIC_HEAD => 'Academic Head (Wing Head)',
             self::SCHEDULER => 'Academic Scheduler',
             self::BUILDING_INCHARGE => 'Building Incharge',
             self::FLOOR_INCHARGE => 'Floor / House Manager',

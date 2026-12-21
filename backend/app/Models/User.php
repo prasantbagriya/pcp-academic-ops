@@ -142,6 +142,11 @@ final class User extends Authenticatable
         return (bool) $this->is_super_admin || $this->role === UserRole::ADMIN_HEAD;
     }
 
+    public function isAcademicHead(): bool
+    {
+        return $this->role === UserRole::ACADEMIC_HEAD;
+    }
+
     public function isScheduler(): bool
     {
         return $this->role === UserRole::SCHEDULER;

@@ -226,19 +226,22 @@ export default function UsersAccessControlPage() {
     setFormRole(nextRole);
     const nextSuper = nextRole === "ADMIN_HEAD";
     setFormIsSuperAdmin(nextSuper);
-    if (useRoleDefaults || nextSuper) {
-      setSelectedPerms(payload?.role_defaults?.[nextRole] || []);
-    }
-    if (
-      !editingUser &&
-      (nextRole === "TEACHER" ||
-        nextRole === "FLOOR_INCHARGE" ||
-        nextRole === "BUILDING_INCHARGE" ||
-        nextRole === "SCHEDULER")
+    // Reset to the target role's defaults when switching Primary Role so stale Super Admin permissions never leak onto a downgraded role.
+    setUseRoleDefaults(true);
+    setSelectedPerms(payload?.role_defaults?.[nextRole] || []);
+    if (nextRole === "ADMIN_HEAD") {
+      setFormFacVisibilityMode("GLOBAL");
+      setFormFacVisibleCampusIds([]);
+    } else if (
+      nextRole === "ACADEMIC_HEAD" ||
+      nextRole === "TEACHER" ||
+      nextRole === "FLOOR_INCHARGE" ||
+      nextRole === "BUILDING_INCHARGE" ||
+      nextRole === "SCHEDULER"
     ) {
       setFormFacVisibilityMode("WING_SCOPED");
-      if (formFacVisibleCampusIds.length === 0 && formCampusId) {
-        setFormFacVisibleCampusIds([Number(formCampusId)]);
+      if (formCampusId) {
+        setFormFacVisibleCampusIds((prev) => (prev.length > 0 ? prev : [Number(formCampusId)]));
       }
     }
   }
@@ -290,6 +293,7 @@ export default function UsersAccessControlPage() {
         }
       }
       if (
+        formRole === "ACADEMIC_HEAD" ||
         formRole === "TEACHER" ||
         formRole === "FLOOR_INCHARGE" ||
         formRole === "BUILDING_INCHARGE" ||
@@ -497,6 +501,7 @@ export default function UsersAccessControlPage() {
               {[
                 { id: "ALL", label: `All (${payload?.meta?.total ?? usersList.length})` },
                 { id: "ADMIN_HEAD", label: "Super Admins" },
+                { id: "ACADEMIC_HEAD", label: "Academic Heads" },
                 { id: "SCHEDULER", label: "Schedulers" },
                 { id: "BUILDING_INCHARGE", label: "Building Incharges" },
                 { id: "FLOOR_INCHARGE", label: "Floor Managers" },
@@ -651,6 +656,8 @@ export default function UsersAccessControlPage() {
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
                             u.is_super_admin
                               ? "bg-[#010440] text-white border-[#010440]"
+                              : u.role === "ACADEMIC_HEAD"
+                              ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                               : u.role === "SCHEDULER"
                               ? "bg-[#3B4FBF]/15 text-[#010440] border-[#3B4FBF]"
                               : u.role === "BUILDING_INCHARGE"
@@ -667,6 +674,7 @@ export default function UsersAccessControlPage() {
                       <td className="px-2.5 py-2 font-mono whitespace-nowrap">
                         <div>{u.campus?.code || "ALL"}</div>
                         {(u.faculty ||
+                          u.role === "ACADEMIC_HEAD" ||
                           u.role === "FLOOR_INCHARGE" ||
                           u.role === "BUILDING_INCHARGE" ||
                           u.role === "SCHEDULER") && (
@@ -1020,7 +1028,8 @@ export default function UsersAccessControlPage() {
               </label>
             </div>
 
-            {(formRole === "TEACHER" ||
+            {(formRole === "ACADEMIC_HEAD" ||
+              formRole === "TEACHER" ||
               formRole === "FLOOR_INCHARGE" ||
               formRole === "BUILDING_INCHARGE" ||
               formRole === "SCHEDULER" ||
@@ -1077,7 +1086,12 @@ export default function UsersAccessControlPage() {
                     </span>
                     <div className="flex items-center gap-1.5">
                       {(["GLOBAL", "WING_SCOPED"] as const)
-                        .filter((mode) => mode === "WING_SCOPED" || Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD"))
+                        .filter(
+                          (mode) =>
+                            mode === "WING_SCOPED" ||
+                            (formRole !== "ACADEMIC_HEAD" &&
+                              Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD"))
+                        )
                         .map((mode) => (
                         <button
                           key={mode}
@@ -1149,25 +1163,35 @@ export default function UsersAccessControlPage() {
                   Account Active (Member Added &amp; Permitted to Sign In)
                 </label>
 
-                <label
-                  className={`inline-flex items-center gap-2 font-semibold text-[#3B4FBF] ${
-                    formRole === "ADMIN_HEAD" ? "cursor-not-allowed opacity-75" : "cursor-pointer"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={formRole === "ADMIN_HEAD" ? true : formIsSuperAdmin}
-                    disabled={formRole === "ADMIN_HEAD"}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setFormIsSuperAdmin(checked);
-                      if (checked) {
-                        setSelectedPerms(payload?.role_defaults?.ADMIN_HEAD || []);
+                {Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD") && (
+                  <label
+                    className={`inline-flex items-center gap-2 font-semibold text-[#3B4FBF] ${
+                      formRole === "ADMIN_HEAD" || formRole === "ACADEMIC_HEAD"
+                        ? "cursor-not-allowed opacity-75"
+                        : "cursor-pointer"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={
+                        formRole === "ADMIN_HEAD"
+                          ? true
+                          : formRole === "ACADEMIC_HEAD"
+                          ? false
+                          : formIsSuperAdmin
                       }
-                    }}
-                  />
-                  Grant Full Super Admin Privileges
-                </label>
+                      disabled={formRole === "ADMIN_HEAD" || formRole === "ACADEMIC_HEAD"}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setFormIsSuperAdmin(checked);
+                        if (checked) {
+                          setSelectedPerms(payload?.role_defaults?.ADMIN_HEAD || []);
+                        }
+                      }}
+                    />
+                    Elevate to Global Super Admin (All Wings)
+                  </label>
+                )}
                 <InfoHint
                   title="Account Access"
                   text="Only active members added here can sign in. Deactivating a user blocks login immediately while keeping past schedules and records saved."
@@ -1175,7 +1199,12 @@ export default function UsersAccessControlPage() {
               </div>
               {formRole === "ADMIN_HEAD" && (
                 <p className="text-[11px] text-slate-500">
-                  Locked on because <strong>Super Admin / Academic Head</strong> always holds full access. To downgrade or customize module permissions, change <strong>Primary Role</strong> above first.
+                  <strong>Super Admin (All Wings)</strong> manages all branches with full access. For a single-branch head, select <strong>Academic Head (Wing Head)</strong> above.
+                </p>
+              )}
+              {formRole === "ACADEMIC_HEAD" && (
+                <p className="text-[11px] text-slate-500">
+                  <strong>Academic Head (Wing Head)</strong> manages only their assigned wing(s) and the roles under them (Scheduler, Building Incharge, Floor Manager, Teacher). Pick <strong>Super Admin (All Wings)</strong> for all branches.
                 </p>
               )}
             </div>
@@ -1214,15 +1243,24 @@ export default function UsersAccessControlPage() {
               </div>
             ) : (
               <div className="space-y-3">
-                {categories.map((cat) => (
-                  <div key={cat} className="space-y-1.5">
-                    <div className="text-xs font-medium text-slate-500">
-                      {cat}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {(payload?.permission_catalog || [])
-                        .filter((p) => p.category === cat)
-                        .map((perm) => {
+                {categories.map((cat) => {
+                  const isViewerSuper = Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD");
+                  const catPerms = (payload?.permission_catalog || []).filter(
+                    (p) =>
+                      p.category === cat &&
+                      (isViewerSuper ||
+                        !["user_access_management", "mailbox_management", "ca_payroll_approval"].includes(
+                          p.key
+                        ))
+                  );
+                  if (catPerms.length === 0) return null;
+                  return (
+                    <div key={cat} className="space-y-1.5">
+                      <div className="text-xs font-medium text-slate-500">
+                        {cat}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {catPerms.map((perm) => {
                           const checked = selectedPerms.includes(perm.key);
                           return (
                             <label
@@ -1250,9 +1288,10 @@ export default function UsersAccessControlPage() {
                             </label>
                           );
                         })}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
