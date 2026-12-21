@@ -8,15 +8,18 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Forward,
   Inbox,
   KeyRound,
   Lock,
   Mail,
+  MailOpen,
   MessageSquarePlus,
   Paperclip,
   PenSquare,
   RefreshCw,
   Reply,
+  ReplyAll,
   Search,
   Send,
   Settings,
@@ -98,9 +101,12 @@ export function MailInboxWorkspace() {
   const [connecting, setConnecting] = useState(false);
   const [liveFolders, setLiveFolders] = useState<LiveFolderItem[]>([]);
   const [liveFolder, setLiveFolder] = useState("INBOX");
+  const [livePage, setLivePage] = useState(1);
+  const [liveTotal, setLiveTotal] = useState(0);
   const [liveHeaders, setLiveHeaders] = useState<LiveMessageHeader[]>([]);
   const [liveDetail, setLiveDetail] = useState<LiveMessageDetail | null>(null);
   const [liveAllowImages, setLiveAllowImages] = useState(false);
+  const [livePlainMode, setLivePlainMode] = useState(false);
   const [liveLoading, setLiveLoading] = useState(false);
 
   // Compose Drawer
@@ -189,17 +195,19 @@ export function MailInboxWorkspace() {
     }
   }, []);
 
-  const loadLiveFoldersAndList = useCallback(async (mbId: number, folder: string, q = "") => {
+  const loadLiveFoldersAndList = useCallback(async (mbId: number, folder: string, q = "", page = 1) => {
     setLiveLoading(true);
     try {
       const [fRes, mRes] = await Promise.all([
         apiRequest<{ success: boolean; data: { folders: LiveFolderItem[] } }>(`/mail/live/${mbId}/folders`),
-        apiRequest<{ success: boolean; data: { items: LiveMessageHeader[] } }>(
-          `/mail/live/${mbId}/messages?folder=${encodeURIComponent(folder)}&page=1&search=${encodeURIComponent(q)}`
+        apiRequest<{ success: boolean; data: { items: LiveMessageHeader[]; total: number; page: number } }>(
+          `/mail/live/${mbId}/messages?folder=${encodeURIComponent(folder)}&page=${page}&search=${encodeURIComponent(q)}`
         ),
       ]);
       setLiveFolders(fRes.data.folders);
       setLiveHeaders(mRes.data.items);
+      setLiveTotal(mRes.data.total ?? mRes.data.items.length);
+      setLivePage(mRes.data.page ?? page);
     } catch (e) {
       setBanner({ kind: "err", text: e instanceof Error ? e.message : "Failed to connect to IMAP mailbox." });
     } finally {
@@ -227,14 +235,14 @@ export function MailInboxWorkspace() {
       void loadSharedContext(selectedMb.id);
       if (selectedMb.mailbox_type === "SHARED") {
         void loadSharedThreads(selectedMb.id);
-      } else if (selectedMb.has_inapp_credentials) {
-        void loadLiveFoldersAndList(selectedMb.id, liveFolder, search);
+      } else if (selectedMb.has_inapp_credentials && !selectedMb.suspended_login) {
+        void loadLiveFoldersAndList(selectedMb.id, liveFolder, search, livePage);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [selectedMb, loadSharedContext, loadSharedThreads, loadLiveFoldersAndList, liveFolder, search]);
+  }, [selectedMb, loadSharedContext, loadSharedThreads, loadLiveFoldersAndList, liveFolder, search, livePage]);
 
   function handleSelectMailbox(mbId: number) {
     setSelectedMbId(mbId);
@@ -242,6 +250,8 @@ export function MailInboxWorkspace() {
     setActiveThread(null);
     setThreadMessages([]);
     setLiveDetail(null);
+    setLiveFolder("INBOX");
+    setLivePage(1);
   }
 
   async function handleSyncCurrent() {
@@ -255,8 +265,8 @@ export function MailInboxWorkspace() {
         );
         setBanner({ kind: "ok", text: res.message });
         await Promise.all([loadSharedThreads(selectedMb.id), loadMailboxes()]);
-      } else if (selectedMb.has_inapp_credentials) {
-        await loadLiveFoldersAndList(selectedMb.id, liveFolder, search);
+      } else if (selectedMb.has_inapp_credentials && !selectedMb.suspended_login) {
+        await loadLiveFoldersAndList(selectedMb.id, liveFolder, search, livePage);
         setBanner({ kind: "ok", text: "Mailbox refreshed from server." });
       }
     } catch (e) {
@@ -381,6 +391,7 @@ export function MailInboxWorkspace() {
     if (!selectedMb) return;
     setLiveLoading(true);
     setLiveAllowImages(false);
+    setLivePlainMode(false);
     try {
       const res = await apiRequest<{ success: boolean; data: { message: LiveMessageDetail } }>(
         `/mail/live/${selectedMb.id}/message?folder=${encodeURIComponent(header.folder)}&uid=${header.uid}`
@@ -403,7 +414,7 @@ export function MailInboxWorkspace() {
       });
       if (action === "ARCHIVE" || action === "TRASH" || action === "INBOX") {
         setLiveDetail(null);
-        await loadLiveFoldersAndList(selectedMb.id, liveFolder, search);
+        await loadLiveFoldersAndList(selectedMb.id, liveFolder, search, livePage);
       } else {
         const starVal = action === "STAR" ? true : action === "UNSTAR" ? false : header.is_starred;
         const readVal = action === "MARK_READ" ? true : action === "MARK_UNREAD" ? false : header.is_read;
@@ -415,17 +426,44 @@ export function MailInboxWorkspace() {
     }
   }
 
-  function openCompose(prefill?: { to?: string; subject?: string; inReplyTo?: string; references?: string }) {
+  function openCompose(prefill?: {
+    to?: string;
+    cc?: string;
+    subject?: string;
+    body?: string;
+    inReplyTo?: string;
+    references?: string;
+  }) {
     setComposeMbId(selectedMb ? String(selectedMb.id) : mailboxes[0] ? String(mailboxes[0].id) : "");
     setComposeTo(prefill?.to || "");
-    setComposeCc("");
+    setComposeCc(prefill?.cc || "");
     setComposeBcc("");
     setComposeSubject(prefill?.subject || "");
-    setComposeBody("");
+    setComposeBody(prefill?.body || "");
     setComposeInReplyTo(prefill?.inReplyTo || "");
     setComposeReferences(prefill?.references || "");
     setComposeFiles([]);
     setComposeOpen(true);
+  }
+
+  function buildQuotedBlock(msg: {
+    from_name?: string | null;
+    from_email?: string | null;
+    to?: Array<{ email: string }>;
+    subject: string;
+    sent_at?: string | null;
+    body_text?: string | null;
+  }, isForward: boolean): string {
+    const header = [
+      isForward ? "---------- Forwarded message ---------" : "---------- Original message ---------",
+      `From: ${msg.from_name ? `${msg.from_name} <${msg.from_email || ""}>` : msg.from_email || ""}`,
+      msg.sent_at ? `Date: ${formatMailDate(msg.sent_at)}` : "",
+      `Subject: ${msg.subject}`,
+      msg.to && msg.to.length > 0 ? `To: ${msg.to.map((r) => r.email).join(", ")}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return `\n\n${header}\n\n${(msg.body_text || "").trim()}`;
   }
 
   async function handleSendCompose(e: React.FormEvent) {
@@ -454,6 +492,10 @@ export function MailInboxWorkspace() {
       setBanner({ kind: "ok", text: res.message });
       if (selectedMb?.mailbox_type === "SHARED") {
         await loadSharedThreads(selectedMb.id);
+      } else if (selectedMb?.has_inapp_credentials && !selectedMb.suspended_login) {
+        if (liveFolder.toLowerCase().includes("sent")) {
+          await loadLiveFoldersAndList(selectedMb.id, liveFolder, search, 1);
+        }
       }
     } catch (err) {
       setBanner({ kind: "err", text: err instanceof Error ? err.message : "Failed to send email." });
@@ -661,7 +703,11 @@ export function MailInboxWorkspace() {
                           <button
                             key={f.name}
                             type="button"
-                            onClick={() => setLiveFolder(f.name)}
+                            onClick={() => {
+                              setLiveFolder(f.name);
+                              setLivePage(1);
+                              setLiveDetail(null);
+                            }}
                             className={`w-full text-left px-2.5 py-1.5 rounded-[4px] text-xs font-medium border btn-tactile ${
                               liveFolder === f.name
                                 ? "bg-[#F6F8FA] border-[#3B4FBF] text-[#3B4FBF] font-semibold"
@@ -724,7 +770,10 @@ export function MailInboxWorkspace() {
                   <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setLivePage(1);
+                    }}
                     placeholder="Search subject or sender..."
                     className="w-full pl-8 pr-3 py-1.5 text-xs rounded-[4px] border border-slate-200 bg-white"
                   />
@@ -793,6 +842,21 @@ export function MailInboxWorkspace() {
                       );
                     })
                   )
+                ) : selectedMb?.suspended_login ? (
+                  <div className="p-6 text-center text-xs text-amber-900 bg-amber-50/70 space-y-2">
+                    <div className="font-semibold">Mailbox login is currently suspended</div>
+                    <p className="text-[11px]">
+                      Resume login in{" "}
+                      {canManageAccounts ? (
+                        <Link href="/mail-admin" className="underline font-semibold text-[#3B4FBF]">
+                          Email Accounts (/mail-admin)
+                        </Link>
+                      ) : (
+                        <span>Email Accounts (/mail-admin)</span>
+                      )}{" "}
+                      to read or sync emails.
+                    </p>
+                  </div>
                 ) : !selectedMb?.has_inapp_credentials ? (
                   <div className="p-6 text-center text-xs text-[#64748B]">
                     Connect your mailbox password on the right panel to view live IMAP messages in-app, or use <strong>Open Webmail (SSO)</strong>.
@@ -831,6 +895,32 @@ export function MailInboxWorkspace() {
                   })
                 )}
               </div>
+
+              {selectedMb?.mailbox_type === "PERSONAL" && selectedMb.has_inapp_credentials && !selectedMb.suspended_login && liveTotal > 25 && (
+                <div className="px-3 py-2 border-t border-slate-200 bg-[#F6F8FA] flex items-center justify-between text-[11px]">
+                  <span className="text-[#475569] tabular-nums">
+                    Page {livePage} of {Math.max(1, Math.ceil(liveTotal / 25))} · {liveTotal} mails
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={livePage <= 1 || liveLoading}
+                      onClick={() => setLivePage((p) => Math.max(1, p - 1))}
+                      className="px-2 py-0.5 rounded-[3px] border border-slate-200 bg-white disabled:opacity-50"
+                    >
+                      Prev
+                    </button>
+                    <button
+                      type="button"
+                      disabled={livePage >= Math.ceil(liveTotal / 25) || liveLoading}
+                      onClick={() => setLivePage((p) => p + 1)}
+                      className="px-2 py-0.5 rounded-[3px] border border-slate-200 bg-white disabled:opacity-50"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* RIGHT PANE: Reading & Actions */}
@@ -839,7 +929,24 @@ export function MailInboxWorkspace() {
                 !hasSelection && selectedMb?.has_inapp_credentials ? "hidden lg:flex" : "flex"
               }`}
             >
-              {selectedMb && !selectedMb.has_inapp_credentials && !activeThread ? (
+              {selectedMb && selectedMb.suspended_login && !activeThread ? (
+                <div className="p-6 m-auto max-w-sm text-center space-y-3">
+                  <Lock className="w-8 h-8 text-amber-600 mx-auto" />
+                  <h3 className="text-sm font-bold text-[#010440]">Login Access Suspended</h3>
+                  <p className="text-[11.5px] text-[#64748B]">
+                    <strong className="font-mono text-[#010440]">{selectedMb.email_address}</strong> is currently login-suspended on cPanel. Resume login first to connect IMAP, read, or send mail.
+                  </p>
+                  {canManageAccounts && (
+                    <Link
+                      href="/mail-admin"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] text-white text-xs font-semibold border border-[#3B4FBF]"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      <span>Go to Email Accounts &amp; Resume</span>
+                    </Link>
+                  )}
+                </div>
+              ) : selectedMb && !selectedMb.has_inapp_credentials && !activeThread ? (
                 <div className="p-6 m-auto max-w-sm space-y-4">
                   <div className="text-center space-y-1">
                     <Lock className="w-8 h-8 text-[#3B4FBF] mx-auto" />
@@ -904,6 +1011,22 @@ export function MailInboxWorkspace() {
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const lastMsg = [...threadMessages].reverse().find((m) => m.direction !== "INTERNAL_NOTE");
+                            if (!lastMsg) return;
+                            openCompose({
+                              to: "",
+                              subject: activeThread.subject.toLowerCase().startsWith("fwd:") ? activeThread.subject : `Fwd: ${activeThread.subject}`,
+                              body: buildQuotedBlock(lastMsg, true),
+                            });
+                          }}
+                          className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
+                          title="Forward latest message"
+                        >
+                          <Forward className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => void handlePatchThread({ is_starred: !activeThread.is_starred })}
@@ -1265,6 +1388,7 @@ export function MailInboxWorkspace() {
                           openCompose({
                             to: liveDetail.from_email || "",
                             subject: liveDetail.subject.toLowerCase().startsWith("re:") ? liveDetail.subject : `Re: ${liveDetail.subject}`,
+                            body: buildQuotedBlock(liveDetail, false),
                             inReplyTo: liveDetail.message_id || "",
                             references: liveDetail.references || liveDetail.message_id || "",
                           })
@@ -1276,12 +1400,79 @@ export function MailInboxWorkspace() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => {
+                          const selfAddr = (selectedMb?.email_address || "").toLowerCase();
+                          const allTo = Array.from(
+                            new Set(
+                              [
+                                liveDetail.from_email || "",
+                                ...(liveDetail.to || []).map((r) => r.email),
+                              ]
+                                .map((x) => x.toLowerCase().trim())
+                                .filter((x) => x && x !== selfAddr)
+                            )
+                          );
+                          const allCc = Array.from(
+                            new Set(
+                              (liveDetail.cc || [])
+                                .map((r) => r.email.toLowerCase().trim())
+                                .filter((x) => x && x !== selfAddr && !allTo.includes(x))
+                            )
+                          );
+                          openCompose({
+                            to: allTo.join(", "),
+                            cc: allCc.join(", "),
+                            subject: liveDetail.subject.toLowerCase().startsWith("re:") ? liveDetail.subject : `Re: ${liveDetail.subject}`,
+                            body: buildQuotedBlock(liveDetail, false),
+                            inReplyTo: liveDetail.message_id || "",
+                            references: liveDetail.references || liveDetail.message_id || "",
+                          });
+                        }}
+                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-medium text-[#010440] inline-flex items-center gap-1"
+                      >
+                        <ReplyAll className="w-3 h-3" />
+                        Reply All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openCompose({
+                            to: "",
+                            subject: liveDetail.subject.toLowerCase().startsWith("fwd:") ? liveDetail.subject : `Fwd: ${liveDetail.subject}`,
+                            body: buildQuotedBlock(liveDetail, true),
+                          })
+                        }
+                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-medium text-[#3B4FBF] inline-flex items-center gap-1"
+                      >
+                        <Forward className="w-3 h-3" />
+                        Forward
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleLiveAction("MARK_UNREAD", liveDetail)}
+                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] inline-flex items-center gap-1"
+                      >
+                        <MailOpen className="w-3 h-3" />
+                        Unread
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleLiveAction(liveDetail.is_starred ? "UNSTAR" : "STAR", liveDetail)}
                         className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] inline-flex items-center gap-1"
                       >
                         <Star className={`w-3 h-3 ${liveDetail.is_starred ? "text-amber-500 fill-amber-400" : ""}`} />
                         {liveDetail.is_starred ? "Unstar" : "Star"}
                       </button>
+                      {liveDetail.folder.toUpperCase() !== "INBOX" && (
+                        <button
+                          type="button"
+                          onClick={() => void handleLiveAction("INBOX", liveDetail)}
+                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] inline-flex items-center gap-1"
+                        >
+                          <Inbox className="w-3 h-3" />
+                          To Inbox
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleLiveAction("ARCHIVE", liveDetail)}
@@ -1301,7 +1492,7 @@ export function MailInboxWorkspace() {
                     </div>
                   </div>
 
-                  {liveDetail.has_remote_images && !liveAllowImages && (
+                  {liveDetail.has_remote_images && !liveAllowImages && !livePlainMode && (
                     <div className="px-3 py-1.5 bg-[#F6F8FA] border-b border-slate-200 flex items-center justify-between text-[11px]">
                       <span className="text-[#475569]">Remote images blocked for privacy</span>
                       <button
@@ -1314,12 +1505,28 @@ export function MailInboxWorkspace() {
                     </div>
                   )}
 
-                  <iframe
-                    title={`Live email ${liveDetail.uid}`}
-                    sandbox=""
-                    srcDoc={buildSandboxedEmailSrcDoc(liveDetail.body_html_sanitized || "", liveAllowImages)}
-                    className="flex-1 w-full min-h-[300px] border-0 bg-white"
-                  />
+                  {livePlainMode ? (
+                    <pre className="flex-1 p-3 text-xs whitespace-pre-wrap font-sans text-[#0f172a] leading-relaxed overflow-y-auto bg-white">
+                      {liveDetail.body_text || "(Empty)"}
+                    </pre>
+                  ) : (
+                    <iframe
+                      title={`Live email ${liveDetail.uid}`}
+                      sandbox=""
+                      srcDoc={buildSandboxedEmailSrcDoc(liveDetail.body_html_sanitized || "", liveAllowImages)}
+                      className="flex-1 w-full min-h-[300px] border-0 bg-white"
+                    />
+                  )}
+                  <div className="px-3 py-1 border-t border-slate-100 bg-[#F6F8FA] flex items-center justify-between text-[10px] text-[#64748B]">
+                    <button
+                      type="button"
+                      onClick={() => setLivePlainMode((v) => !v)}
+                      className="underline"
+                    >
+                      {livePlainMode ? "Show HTML" : "Show plain text"}
+                    </button>
+                    <span>Folder: {liveDetail.folder}</span>
+                  </div>
 
                   {liveDetail.attachments.length > 0 && selectedMb && (
                     <div className="p-3 border-t border-slate-200 bg-[#F6F8FA] flex flex-wrap gap-1.5">
