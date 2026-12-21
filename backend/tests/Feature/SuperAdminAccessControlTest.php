@@ -131,6 +131,50 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->assertDatabaseMissing('users', ['id' => $schedulerId]);
     }
 
+    public function test_admin_head_downgrade_requires_changing_primary_role_and_supports_ca_accounts(): void
+    {
+        $secondAdmin = User::query()->create([
+            'name' => 'Second Admin',
+            'email' => 'admin2@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $secondAdmin->role = UserRole::ADMIN_HEAD;
+        $secondAdmin->is_super_admin = true;
+        $secondAdmin->is_active = true;
+        $secondAdmin->save();
+
+        Sanctum::actingAs($this->superAdmin, [UserRole::ADMIN_HEAD->value]);
+
+        // Rejects silently ignored attempt to turn off is_super_admin while keeping ADMIN_HEAD role
+        $this->putJson("/api/v1/admin/users/{$secondAdmin->id}", [
+            'role' => 'ADMIN_HEAD',
+            'is_super_admin' => false,
+            'use_role_defaults' => false,
+            'permissions' => ['reports_self'],
+        ])->assertStatus(422);
+
+        // Changing Primary Role from ADMIN_HEAD to SCHEDULER works and persists
+        $this->putJson("/api/v1/admin/users/{$secondAdmin->id}", [
+            'role' => 'SCHEDULER',
+            'is_super_admin' => false,
+            'use_role_defaults' => true,
+            'campus_id' => $this->parc->id,
+        ])->assertOk()
+            ->assertJsonPath('data.user.role', 'SCHEDULER')
+            ->assertJsonPath('data.user.is_super_admin', false);
+
+        // Changing role to CA_ACCOUNTS with null campus_id works (regression for undefined $campusId)
+        $this->putJson("/api/v1/admin/users/{$secondAdmin->id}", [
+            'role' => 'CA_ACCOUNTS',
+            'is_super_admin' => false,
+            'use_role_defaults' => true,
+            'campus_id' => null,
+        ])->assertOk()
+            ->assertJsonPath('data.user.role', 'CA_ACCOUNTS')
+            ->assertJsonPath('data.user.is_super_admin', false)
+            ->assertJsonPath('data.user.visibility_mode', 'GLOBAL');
+    }
+
     /**
      * @return array{otp_challenge_id: string, action_otp: string}
      */

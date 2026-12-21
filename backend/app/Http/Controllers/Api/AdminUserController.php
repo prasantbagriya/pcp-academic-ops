@@ -202,6 +202,12 @@ final class AdminUserController extends Controller
         ]);
 
         $role = UserRole::from($validated['role']);
+        if ($role === UserRole::ADMIN_HEAD && array_key_exists('is_super_admin', $validated) && ! (bool) $validated['is_super_admin']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Primary Role "Super Admin / Academic Head" always includes full Super Admin privileges. Choose Academic Scheduler, Building Incharge, Floor Manager, Teacher, or CA / Accounts to assign limited permissions.',
+            ], 422);
+        }
         $isSuperAdmin = (bool) ($validated['is_super_admin'] ?? ($role === UserRole::ADMIN_HEAD));
         if (! $actor->isSuperAdmin() && ($isSuperAdmin || $role === UserRole::ADMIN_HEAD)) {
             return response()->json([
@@ -483,6 +489,12 @@ final class AdminUserController extends Controller
         $nextSuperAdmin = array_key_exists('is_super_admin', $validated)
             ? (bool) $validated['is_super_admin']
             : (bool) $targetUser->is_super_admin;
+        if ($nextRole === UserRole::ADMIN_HEAD && array_key_exists('is_super_admin', $validated) && ! (bool) $validated['is_super_admin']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Primary Role "Super Admin / Academic Head" always includes full Super Admin privileges. Choose Academic Scheduler, Building Incharge, Floor Manager, Teacher, or CA / Accounts to assign limited permissions.',
+            ], 422);
+        }
         $nextActive = array_key_exists('is_active', $validated)
             ? (bool) $validated['is_active']
             : (bool) $targetUser->is_active;
@@ -1024,7 +1036,7 @@ final class AdminUserController extends Controller
         ?int $fallbackCampusId,
         array $buildingIds,
     ): array {
-        if ($isSuperAdmin || $role === UserRole::ADMIN_HEAD || $role === UserRole::PLATFORM_OWNER || ($role === UserRole::CA_ACCOUNTS && $campusId === null)) {
+        if ($isSuperAdmin || $role === UserRole::ADMIN_HEAD || $role === UserRole::PLATFORM_OWNER || ($role === UserRole::CA_ACCOUNTS && $fallbackCampusId === null)) {
             return ['mode' => 'GLOBAL', 'campus_ids' => []];
         }
 

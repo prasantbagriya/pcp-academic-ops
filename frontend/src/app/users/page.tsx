@@ -879,6 +879,11 @@ export default function UsersAccessControlPage() {
                     </option>
                   ))}
                 </select>
+                {editingUser?.is_super_admin && formRole === "ADMIN_HEAD" && (
+                  <span className="text-[11px] text-slate-500 block">
+                    To remove Super Admin access or customize modules, change Primary Role first.
+                  </span>
+                )}
               </label>
 
               <label className="space-y-1">
@@ -1144,10 +1149,15 @@ export default function UsersAccessControlPage() {
                   Account Active (Member Added &amp; Permitted to Sign In)
                 </label>
 
-                <label className="inline-flex items-center gap-2 font-semibold text-[#3B4FBF] cursor-pointer">
+                <label
+                  className={`inline-flex items-center gap-2 font-semibold text-[#3B4FBF] ${
+                    formRole === "ADMIN_HEAD" ? "cursor-not-allowed opacity-75" : "cursor-pointer"
+                  }`}
+                >
                   <input
                     type="checkbox"
-                    checked={formIsSuperAdmin}
+                    checked={formRole === "ADMIN_HEAD" ? true : formIsSuperAdmin}
+                    disabled={formRole === "ADMIN_HEAD"}
                     onChange={(e) => {
                       const checked = e.target.checked;
                       setFormIsSuperAdmin(checked);
@@ -1163,6 +1173,11 @@ export default function UsersAccessControlPage() {
                   text="Only active members added here can sign in. Deactivating a user blocks login immediately while keeping past schedules and records saved."
                 />
               </div>
+              {formRole === "ADMIN_HEAD" && (
+                <p className="text-[11px] text-slate-500">
+                  Locked on because <strong>Super Admin / Academic Head</strong> always holds full access. To downgrade or customize module permissions, change <strong>Primary Role</strong> above first.
+                </p>
+              )}
             </div>
           </div>
 
