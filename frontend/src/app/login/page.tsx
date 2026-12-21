@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  ArrowRight,
   CalendarRange,
   CheckCircle2,
   ClipboardCheck,
@@ -13,7 +12,6 @@ import {
   EyeOff,
   KeyRound,
   LogIn,
-  Mail,
   Phone,
   ShieldCheck,
 } from "lucide-react";
@@ -35,8 +33,6 @@ import {
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
 import type { AuthUser, FirebasePublicConfig } from "@/lib/types";
 
-const ENABLE_DEMO_LOGIN = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
-
 function normalizeIndiaPhone(raw: string): string {
   const digits = raw.replace(/\D+/g, "");
   if (digits.length === 10) return `+91${digits}`;
@@ -46,38 +42,9 @@ function normalizeIndiaPhone(raw: string): string {
   return `+${digits}`;
 }
 
-const QUICK_ACCOUNTS = [
-  {
-    label: "Academic Head",
-    sub: "Timetable & Audits",
-    identifier: "rkr@pcp.edu",
-    badge: "ADMIN",
-  },
-  {
-    label: "Super Admin",
-    sub: "Timetable & Publish",
-    identifier: "pandey@pcp.edu",
-    badge: "ADMIN",
-  },
-  {
-    label: "PaRC Floor Manager",
-    sub: "Live Wing Queue",
-    identifier: "floor.parc@pcp.edu",
-    badge: "FLOOR",
-  },
-  {
-    label: "RSZ · EMP 9322",
-    sub: "PaRC + PiRC Teacher",
-    identifier: "RSZ",
-    badge: "TEACHER",
-  },
-  {
-    label: "MKPC · PiRC / Studio",
-    sub: "Studio & Daily Record",
-    identifier: "MKPC",
-    badge: "TEACHER",
-  },
-];
+function sanitizePhoneInput(raw: string): string {
+  return raw.replace(/[^\d+\s-]/g, "");
+}
 
 function PortalCrest({ size = "md" }: { size?: "sm" | "md" }) {
   const dim = size === "sm" ? "w-7 h-7" : "w-9 h-9";
@@ -95,32 +62,20 @@ function PortalCrest({ size = "md" }: { size?: "sm" | "md" }) {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "otp_login" | "two_factor" | "forgot">("login");
-  const [resetMethod, setResetMethod] = useState<"email" | "phone">("email");
+  const [mode, setMode] = useState<"login" | "two_factor" | "forgot">("login");
 
-  // Sign-in state (never pre-fill default credentials in production builds)
-  const [identifier, setIdentifier] = useState("");
+  // Sign-in state (mobile number only; never pre-fill credentials in production builds)
+  const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loginSuccessMsg, setLoginSuccessMsg] = useState<string | null>(null);
 
-  // Passwordless Email OTP Login state
-  const [loginOtpStep, setLoginOtpStep] = useState<"request" | "verify">("request");
-  const [loginOtpCode, setLoginOtpCode] = useState("");
-  const [loginOtpInfo, setLoginOtpInfo] = useState<string | null>(null);
-
   // Super Admin 2FA Challenge state
   const [twoFactorToken, setTwoFactorToken] = useState("");
   const [twoFactorOtp, setTwoFactorOtp] = useState("");
   const [twoFactorInfo, setTwoFactorInfo] = useState<string | null>(null);
-
-  // Email OTP Reset state
-  const [emailInput, setEmailInput] = useState("");
-  const [emailStep, setEmailStep] = useState<"request" | "verify">("request");
-  const [emailOtp, setEmailOtp] = useState("");
-  const [emailInfo, setEmailInfo] = useState<string | null>(null);
 
   // Mobile SMS OTP Reset state
   const [phoneInput, setPhoneInput] = useState("");
@@ -148,22 +103,17 @@ export default function LoginPage() {
       void fetchClientConfig()
         .then((cfg) => initFirebaseClient(cfg.firebase))
         .catch(() => {});
-
-      const params = new URLSearchParams(window.location.search);
-      const idFromEmail = params.get("identifier");
-      if (idFromEmail) {
-        Promise.resolve().then(() => {
-          setMode("forgot");
-          setResetMethod("email");
-          setEmailInput(idFromEmail);
-          setEmailStep("verify");
-          setEmailInfo("Enter the 6-digit OTP from your email and choose a new password below.");
-        });
-      }
     }
   }, [router]);
 
-  async function doLogin(idValue: string, passValue: string) {
+  async function doLogin(mobileValue: string, passValue: string) {
+    const cleaned = mobileValue.trim();
+    const digits = cleaned.replace(/\D+/g, "");
+    if (/[a-zA-Z@]/.test(cleaned) || digits.length < 10) {
+      setError("Please enter your registered 10-digit mobile number.");
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     setLoginSuccessMsg(null);
@@ -182,7 +132,7 @@ export default function LoginPage() {
       }>("/auth/login", {
         method: "POST",
         body: JSON.stringify({
-          identifier: idValue.trim(),
+          identifier: cleaned,
           password: passValue,
           device_name: "pcp-web-pwa",
         }),
@@ -193,7 +143,7 @@ export default function LoginPage() {
         setTwoFactorToken(res.data.challenge_token);
         setTwoFactorOtp("");
         setTwoFactorInfo(
-          `${res.message || `Verification OTP sent to ${res.data.masked_email || "your email"}.`}${debugNote}`
+          `${res.message || "Verification OTP sent to your registered contact."}${debugNote}`
         );
         setMode("two_factor");
         return;
@@ -216,7 +166,7 @@ export default function LoginPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    void doLogin(identifier, password);
+    void doLogin(mobile, password);
   }
 
   async function handleVerifyTwoFactor(e: React.FormEvent) {
@@ -244,128 +194,11 @@ export default function LoginPage() {
     }
   }
 
-  async function handleSendLoginOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    setLoginOtpInfo(null);
-    try {
-      const res = await apiRequest<{
-        success: boolean;
-        message: string;
-        data: { masked_email: string; debug_otp: string | null };
-      }>("/auth/login-otp/send", {
-        method: "POST",
-        body: JSON.stringify({ identifier: identifier.trim() }),
-      });
-      const debugNote = res.data?.debug_otp ? ` (Dev OTP: ${res.data.debug_otp})` : "";
-      setLoginOtpInfo(`${res.message}${debugNote}`);
-      setLoginOtpStep("verify");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send sign-in OTP.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleVerifyLoginOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    try {
-      const res = await apiRequest<{
-        success: boolean;
-        data: { token: string; user: AuthUser };
-      }>("/auth/login-otp/verify", {
-        method: "POST",
-        body: JSON.stringify({
-          identifier: identifier.trim(),
-          otp: loginOtpCode.trim(),
-          device_name: "pcp-web-pwa",
-        }),
-      });
-      setAuthSession(res.data.token, res.data.user);
-      navigateClientHref(defaultRouteForUser(res.data.user), router);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "OTP sign-in verification failed.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleSendEmailOtp(e: React.FormEvent) {
-    e.preventDefault();
-    setResetBusy(true);
-    setResetError(null);
-    setEmailInfo(null);
-    try {
-      const res = await apiRequest<{
-        success: boolean;
-        message: string;
-        data: {
-          masked_email: string;
-          delivery_provider: string;
-          debug_otp: string | null;
-        };
-      }>("/auth/forgot-password/send-email-otp", {
-        method: "POST",
-        body: JSON.stringify({ identifier: emailInput.trim() }),
-      });
-
-      const debugNote = res.data?.debug_otp ? ` (Dev OTP: ${res.data.debug_otp})` : "";
-      setEmailInfo(`${res.message}${debugNote}`);
-      setEmailStep("verify");
-    } catch (err) {
-      setResetError(err instanceof Error ? err.message : "Failed to send Email OTP.");
-    } finally {
-      setResetBusy(false);
-    }
-  }
-
-  async function handleVerifyEmailReset(e: React.FormEvent) {
-    e.preventDefault();
-    if (newPassword.length < 8) {
-      setResetError("Password must be at least 8 characters long.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setResetError("New password and confirm password do not match.");
-      return;
-    }
-    setResetBusy(true);
-    setResetError(null);
-    try {
-      const res = await apiRequest<{ success: boolean; message: string }>(
-        "/auth/forgot-password/verify-email-reset",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            identifier: emailInput.trim(),
-            otp: emailOtp.trim(),
-            password: newPassword,
-            password_confirmation: confirmPassword,
-          }),
-        }
-      );
-      setLoginSuccessMsg(res.message);
-      setIdentifier(emailInput.trim());
-      setPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setEmailOtp("");
-      setEmailStep("request");
-      setMode("login");
-    } catch (err) {
-      setResetError(err instanceof Error ? err.message : "OTP verification failed.");
-    } finally {
-      setResetBusy(false);
-    }
-  }
-
   async function handleStartPhoneOtp(e: React.FormEvent) {
     e.preventDefault();
-    const digits = phoneInput.replace(/\D+/g, "");
-    if (digits.length < 10) {
+    const cleaned = phoneInput.trim();
+    const digits = cleaned.replace(/\D+/g, "");
+    if (/[a-zA-Z@]/.test(cleaned) || digits.length < 10) {
       setResetError("Please enter your registered 10-digit mobile number.");
       return;
     }
@@ -383,14 +216,14 @@ export default function LoginPage() {
         };
       }>("/auth/forgot-password/phone-lookup", {
         method: "POST",
-        body: JSON.stringify({ phone: phoneInput.trim() }),
+        body: JSON.stringify({ phone: cleaned }),
       });
 
-      const targetE164 = normalizeIndiaPhone(phoneInput);
+      const targetE164 = normalizeIndiaPhone(cleaned);
       setPhoneE164(targetE164);
       if (!lookup.data.firebase_phone_ready) {
         setResetError(
-          `Registered number ${lookup.data.masked_phone} confirmed. Mobile SMS OTP is not active on server yet — please use Email OTP reset.`
+          `Registered number ${lookup.data.masked_phone} confirmed. Mobile SMS OTP is not active on server yet — please contact Super Admin.`
         );
         return;
       }
@@ -445,7 +278,7 @@ export default function LoginPage() {
 
       clearFirebaseRecaptcha();
       setLoginSuccessMsg(res.message);
-      setIdentifier(phoneInput.trim());
+      setMobile(phoneInput.trim());
       setPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -538,7 +371,7 @@ export default function LoginPage() {
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-[#010440]">Sign in to account</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Sign in with your email, faculty code, or registered mobile number.
+                  Sign in with your registered 10-digit mobile number and password.
                 </p>
               </div>
 
@@ -551,16 +384,25 @@ export default function LoginPage() {
               <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 space-y-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-[#010440] mb-1">
-                    Email, Faculty Code, or Mobile
+                    Registered Mobile Number
                   </label>
-                  <input
-                    type="text"
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    required
-                    placeholder="Enter email, faculty code, or 10-digit mobile"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                  />
+                  <div className="relative">
+                    <Phone
+                      className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      strokeWidth={1.6}
+                    />
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel"
+                      maxLength={14}
+                      value={mobile}
+                      onChange={(e) => setMobile(sanitizePhoneInput(e.target.value))}
+                      required
+                      placeholder="Enter 10-digit mobile number"
+                      className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -572,6 +414,8 @@ export default function LoginPage() {
                       type="button"
                       onClick={() => {
                         setMode("forgot");
+                        setPhoneStep("lookup");
+                        setPhoneInput((prev) => prev || mobile);
                         setResetError(null);
                       }}
                       className="text-xs font-semibold text-[#3B4FBF] hover:underline"
@@ -612,154 +456,7 @@ export default function LoginPage() {
                   <LogIn className="w-4 h-4" strokeWidth={1.6} />
                   {submitting ? "Signing in" : "Sign In"}
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setLoginOtpInfo(null);
-                    setLoginOtpStep("request");
-                    setLoginOtpCode("");
-                    setMode("otp_login");
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2 px-4 bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 text-xs font-semibold rounded-md btn-tactile"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[#3B4FBF]" strokeWidth={1.6} />
-                  Sign in with OTP instead
-                </button>
               </form>
-
-              {ENABLE_DEMO_LOGIN && (
-                <div className="mt-5 pt-4 border-t border-slate-200/70">
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-xs font-medium text-slate-500">Quick demo access</span>
-                    <span className="text-[11px] font-mono text-slate-400">Local Dev Only</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {QUICK_ACCOUNTS.map((acc) => (
-                      <button
-                        key={acc.identifier}
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => {
-                          setIdentifier(acc.identifier);
-                          setPassword("");
-                        }}
-                        className="group text-left px-2.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 hover:bg-[#F6F8FA] btn-tactile disabled:opacity-50"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[#010440] truncate flex items-center gap-1">
-                            {acc.label}
-                            <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-[#3B4FBF]" />
-                          </span>
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#4B71BF] shrink-0">
-                            {acc.badge}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate mt-0.5">{acc.sub}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {mode === "otp_login" && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg sm:text-xl font-bold text-[#010440] flex items-center gap-2">
-                  <Mail className="w-5 h-5 text-[#3B4FBF]" />
-                  Sign in with Email OTP
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("login");
-                    setError(null);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Back
-                </button>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Receive a 6-digit one-time code on your registered email address to sign in without a password.
-              </p>
-
-              {error && (
-                <div className="mt-4 p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
-                  {error}
-                </div>
-              )}
-
-              {loginOtpStep === "request" ? (
-                <form onSubmit={handleSendLoginOtp} className="mt-4 space-y-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1.5">
-                      Email, Faculty Code, or Registered Mobile
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="Enter email, faculty code, or 10-digit mobile"
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
-                  >
-                    {submitting ? "Sending OTP..." : "Send Sign-In OTP"}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyLoginOtp} className="mt-4 space-y-3.5">
-                  {loginOtpInfo && (
-                    <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
-                      {loginOtpInfo}
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1">
-                      6-Digit Sign-In OTP
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={6}
-                      value={loginOtpCode}
-                      onChange={(e) => setLoginOtpCode(e.target.value)}
-                      placeholder="6-digit OTP"
-                      className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLoginOtpStep("request");
-                        setError(null);
-                      }}
-                      className="px-4 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
-                    >
-                      Resend / Change
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
-                    >
-                      {submitting ? "Verifying..." : "Verify & Sign In"}
-                    </button>
-                  </div>
-                </form>
-              )}
             </>
           )}
 
@@ -829,6 +526,9 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    clearFirebaseRecaptcha();
+                    setPhoneConfirm(null);
+                    setPhoneStep("lookup");
                     setMode("login");
                     setResetError(null);
                   }}
@@ -839,46 +539,8 @@ export default function LoginPage() {
                 </button>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Reset your password using either Email OTP or Mobile SMS OTP.
+                Verify your registered 10-digit mobile number with SMS OTP to set a new password.
               </p>
-
-              {/* Channel Switcher */}
-              <div className="grid grid-cols-2 gap-2 mt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetMethod("email");
-                    setResetError(null);
-                    setNewPassword("");
-                    setConfirmPassword("");
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-md text-xs font-semibold border btn-tactile ${
-                    resetMethod === "email"
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-white text-[#010440] border-slate-200 hover:bg-[#F6F8FA]"
-                  }`}
-                >
-                  <Mail className="w-3.5 h-3.5" strokeWidth={1.6} />
-                  Email OTP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetMethod("phone");
-                    setResetError(null);
-                    setNewPassword("");
-                    setConfirmPassword("");
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-md text-xs font-semibold border btn-tactile ${
-                    resetMethod === "phone"
-                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                      : "bg-white text-[#010440] border-slate-200 hover:bg-[#F6F8FA]"
-                  }`}
-                >
-                  <Phone className="w-3.5 h-3.5" strokeWidth={1.6} />
-                  Mobile SMS OTP
-                </button>
-              </div>
 
               {resetError && (
                 <div className="mt-4 p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
@@ -886,112 +548,29 @@ export default function LoginPage() {
                 </div>
               )}
 
-              {resetMethod === "email" ? (
-                emailStep === "request" ? (
-                  <form onSubmit={handleSendEmailOtp} className="mt-4 space-y-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-[#010440] mb-1.5">
-                        Registered Email or Faculty Code
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={emailInput}
-                        onChange={(e) => setEmailInput(e.target.value)}
-                        placeholder="Enter registered email or faculty code"
-                        className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={resetBusy}
-                      className="w-full py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
-                    >
-                      {resetBusy ? "Sending Email OTP" : "Send 6-Digit Email OTP"}
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleVerifyEmailReset} className="mt-4 space-y-3.5">
-                    {emailInfo && (
-                      <div className="p-3 rounded-md bg-[#F6F8FA] border border-[#99A637] text-xs font-medium text-[#010440]">
-                        {emailInfo}
-                      </div>
-                    )}
-                    <div>
-                      <label className="block text-xs font-semibold text-[#010440] mb-1">
-                        6-Digit Email OTP
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={6}
-                        value={emailOtp}
-                        onChange={(e) => setEmailOtp(e.target.value)}
-                        placeholder="6-digit OTP"
-                        className="w-full px-3.5 py-2 text-sm font-mono tracking-widest border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#010440] mb-1">
-                        New Password
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#010440] mb-1">
-                        Confirm Password
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                      />
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmailStep("request");
-                          setResetError(null);
-                        }}
-                        className="px-4 py-2.5 rounded-md border border-slate-200 bg-white hover:bg-[#F6F8FA] text-xs font-semibold text-[#010440] btn-tactile"
-                      >
-                        Change Email
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={resetBusy}
-                        className="flex-1 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#2d3fa6] text-white text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
-                      >
-                        {resetBusy ? "Resetting" : "Verify & Update Password"}
-                      </button>
-                    </div>
-                  </form>
-                )
-              ) : phoneStep === "lookup" ? (
+              {phoneStep === "lookup" ? (
                 <form onSubmit={handleStartPhoneOtp} className="mt-4 space-y-4">
                   <div>
                     <label className="block text-xs font-semibold text-[#010440] mb-1.5">
                       Registered 10-Digit Mobile Number
                     </label>
-                    <input
-                      type="tel"
-                      required
-                      value={phoneInput}
-                      onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="10-digit mobile number"
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
-                    />
+                    <div className="relative">
+                      <Phone
+                        className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        strokeWidth={1.6}
+                      />
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel"
+                        maxLength={14}
+                        required
+                        value={phoneInput}
+                        onChange={(e) => setPhoneInput(sanitizePhoneInput(e.target.value))}
+                        placeholder="10-digit mobile number"
+                        className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      />
+                    </div>
                   </div>
                   <button
                     type="submit"
