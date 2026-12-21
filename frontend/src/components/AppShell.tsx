@@ -605,7 +605,8 @@ export function AppShell({
     };
   }, [loadNotifications]);
 
-  const canQuickJump = userHasPermission(user, "faculty_dpr", "ocs_scheduler");
+  const canQuickJump =
+    pathname !== "/faculty" && userHasPermission(user, "faculty_dpr", "ocs_scheduler");
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
