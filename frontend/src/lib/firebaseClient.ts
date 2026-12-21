@@ -384,7 +384,7 @@ export async function startFirebasePhoneOtp(
   const fbApp = getOrInitFirebaseApp(serverCfg);
   if (!fbApp) {
     throw new Error(
-      "Firebase mobile authentication is not enabled on the server yet. Please use Email OTP reset."
+      "Firebase mobile authentication is not enabled on the server yet. Please contact Super Admin."
     );
   }
   clearFirebaseRecaptcha();

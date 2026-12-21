@@ -17,6 +17,7 @@ use App\Services\FirebasePhoneAuthService;
 use App\Services\WebPushService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -52,7 +53,7 @@ final class AuthController extends Controller
         $password = (string) $request->validated('password');
         $deviceName = (string) ($request->validated('device_name') ?: 'web-client');
 
-        $user = $this->resolveUserByIdentifier($identifier);
+        $user = $this->resolveLoginCandidate($identifier, $password);
         $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
 
         if ($user !== null && $hasSecurityCols && $user->locked_until !== null && $user->locked_until->isFuture()) {
@@ -802,6 +803,52 @@ final class AuthController extends Controller
         return $this->resolveUserByPhone($identifier);
     }
 
+    private function resolveLoginCandidate(string $identifier, string $password): ?User
+    {
+        if ($identifier === '') {
+            return null;
+        }
+
+        $user = User::query()
+            ->with(['campus', 'faculty.homeCampus'])
+            ->whereRaw('LOWER(email) = ?', [strtolower($identifier)])
+            ->first();
+
+        if ($user !== null) {
+            return $user;
+        }
+
+        $faculty = Faculty::query()
+            ->with('user.campus')
+            ->whereRaw('UPPER(faculty_code) = ?', [strtoupper($identifier)])
+            ->first();
+
+        if ($faculty?->user !== null) {
+            return $faculty->user->loadMissing(['campus', 'faculty.homeCampus']);
+        }
+
+        $candidates = $this->resolveUsersByPhone($identifier);
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+        if ($candidates->count() === 1) {
+            return $candidates->first();
+        }
+
+        $activeMatch = $candidates->first(
+            static fn (User $candidate): bool => $candidate->is_active && Hash::check($password, (string) $candidate->password)
+        );
+        if ($activeMatch !== null) {
+            return $activeMatch;
+        }
+
+        $anyMatch = $candidates->first(
+            static fn (User $candidate): bool => Hash::check($password, (string) $candidate->password)
+        );
+
+        return $anyMatch ?? $candidates->first();
+    }
+
     private function resolveUserByPhoneOrCode(string $input): ?User
     {
         $byPhone = $this->resolveUserByPhone($input);
@@ -822,9 +869,20 @@ final class AuthController extends Controller
         bool $excludeSupportOwner = false,
         bool $activeOnly = false,
     ): ?User {
+        return $this->resolveUsersByPhone($raw, $excludeSupportOwner, $activeOnly)->first();
+    }
+
+    /**
+     * @return Collection<int, User>
+     */
+    private function resolveUsersByPhone(
+        string $raw,
+        bool $excludeSupportOwner = false,
+        bool $activeOnly = false,
+    ): Collection {
         $last10 = $this->firebasePhoneService->lastTenDigits($raw);
         if (strlen($last10) < 10) {
-            return null;
+            return collect();
         }
 
         $candidates = [$last10, '+91'.$last10, '91'.$last10, '0'.$last10];
@@ -838,47 +896,38 @@ final class AuthController extends Controller
             }
         };
 
-        $userQuery = User::query()
+        $directQuery = User::query()
             ->with(['campus', 'faculty.homeCampus'])
-            ->whereIn('phone', $candidates)
-            ->orderByDesc('is_active');
-        $applyUserFilters($userQuery);
-        $user = $userQuery->first();
-
-        if ($user === null) {
-            $fallbackUserQuery = User::query()
-                ->with(['campus', 'faculty.homeCampus'])
-                ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10])
-                ->orderByDesc('is_active');
-            $applyUserFilters($fallbackUserQuery);
-            $user = $fallbackUserQuery->first();
-        }
-
-        if ($user !== null) {
-            return $user;
-        }
+            ->where(static function ($q) use ($candidates, $last10): void {
+                $q->whereIn('phone', $candidates)
+                    ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10]);
+            });
+        $applyUserFilters($directQuery);
+        $directUsers = $directQuery->get();
 
         $facultyQuery = Faculty::query()
             ->with('user.campus')
-            ->whereIn('phone', $candidates)
+            ->where(static function ($q) use ($candidates, $last10): void {
+                $q->whereIn('phone', $candidates)
+                    ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10]);
+            })
             ->whereNotNull('user_id');
         if ($activeOnly || $excludeSupportOwner) {
             $facultyQuery->whereHas('user', $applyUserFilters);
         }
-        $faculty = $facultyQuery->first();
+        $facultyUsers = $facultyQuery->get()
+            ->map(static fn (Faculty $f): ?User => $f->user?->loadMissing(['campus', 'faculty.homeCampus']))
+            ->filter();
 
-        if ($faculty === null) {
-            $fallbackFacultyQuery = Faculty::query()
-                ->with('user.campus')
-                ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10])
-                ->whereNotNull('user_id');
-            if ($activeOnly || $excludeSupportOwner) {
-                $fallbackFacultyQuery->whereHas('user', $applyUserFilters);
-            }
-            $faculty = $fallbackFacultyQuery->first();
-        }
-
-        return $faculty?->user?->loadMissing(['campus', 'faculty.homeCampus']);
+        return $directUsers
+            ->concat($facultyUsers)
+            ->unique('id')
+            ->sortBy(static fn (User $u): array => [
+                $u->is_active ? 0 : 1,
+                $u->role === UserRole::PLATFORM_OWNER ? 1 : 0,
+                $u->id,
+            ])
+            ->values();
     }
 
     /**

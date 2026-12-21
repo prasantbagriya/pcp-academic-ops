@@ -656,11 +656,11 @@ export default function LoginPage() {
           <div className="mt-5 pt-3 border-t border-slate-200/70 text-[11px] text-slate-500 text-center space-y-1.5">
             <div>Member Access Only — accounts must be added &amp; activated by Super Admin.</div>
             <div className="flex items-center justify-center gap-3 text-[11px] font-medium">
-              <Link href="/privacy-policy" className="text-[#3B4FBF] hover:underline">
+              <Link href="/privacy-policy" prefetch={false} className="text-[#3B4FBF] hover:underline">
                 Privacy Policy
               </Link>
               <span className="text-slate-300">·</span>
-              <Link href="/terms-of-service" className="text-[#3B4FBF] hover:underline">
+              <Link href="/terms-of-service" prefetch={false} className="text-[#3B4FBF] hover:underline">
                 Terms of Service
               </Link>
             </div>

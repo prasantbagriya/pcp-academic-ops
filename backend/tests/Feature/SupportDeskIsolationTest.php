@@ -122,5 +122,23 @@ final class SupportDeskIsolationTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.masked_phone', '+91 ******7768');
+
+        // Both accounts sharing the same mobile number must be able to log in with their own passwords
+        $admin->password = 'AdminHeadNewPassword!99';
+        $admin->save();
+
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => '7877217768',
+            'password' => 'AdminHeadNewPassword!99',
+        ])->assertOk()
+            ->assertJsonPath('data.user.id', $admin->id)
+            ->assertJsonPath('data.user.role', UserRole::ADMIN_HEAD->value);
+
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => '7877217768',
+            'password' => (string) config('services.support_desk.owner_password'),
+        ])->assertOk()
+            ->assertJsonPath('data.user.id', $owner->id)
+            ->assertJsonPath('data.user.role', UserRole::PLATFORM_OWNER->value);
     }
 }
