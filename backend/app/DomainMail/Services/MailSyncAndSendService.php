@@ -12,7 +12,6 @@ use App\DomainMail\Models\StaffMailbox;
 use App\Models\NotificationLog;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -243,7 +242,7 @@ final class MailSyncAndSendService
     }
 
     /**
-     * Send an email/reply from a mailbox (SMTP using mailbox's own domain auth first, then Brevo fallback).
+     * Send an email/reply strictly via the mailbox's own domain SMTP (no Brevo fallback).
      *
      * @param  list<string>  $to
      * @param  list<string>  $cc
@@ -288,12 +287,42 @@ final class MailSyncAndSendService
             ];
         }
 
+        if ($mailbox->suspended_login) {
+            return [
+                'success' => false,
+                'provider' => 'blocked_suspended',
+                'message_id' => $messageId,
+                'message' => 'Login access for this mailbox is suspended. Click Resume in Email Accounts (/mail-admin) before sending.',
+                'attachments_meta' => $attachmentsMeta,
+            ];
+        }
+
+        if ($mailbox->suspended_outgoing) {
+            return [
+                'success' => false,
+                'provider' => 'blocked_outgoing',
+                'message_id' => $messageId,
+                'message' => 'Outgoing email is currently suspended/held for this mailbox in Email Accounts (/mail-admin).',
+                'attachments_meta' => $attachmentsMeta,
+            ];
+        }
+
         if (app()->environment('testing')) {
             return [
                 'success' => true,
                 'provider' => 'test_sandbox',
                 'message_id' => $messageId,
                 'message' => 'Email queued in test mode.',
+                'attachments_meta' => $attachmentsMeta,
+            ];
+        }
+
+        if (! $mailbox->hasInAppCredentials()) {
+            return [
+                'success' => false,
+                'provider' => 'unconfigured_smtp',
+                'message_id' => $messageId,
+                'message' => 'Domain SMTP credentials are not connected for this mailbox. Enter the mailbox password in /mail or update it via Reset in /mail-admin.',
                 'attachments_meta' => $attachmentsMeta,
             ];
         }
@@ -314,105 +343,39 @@ final class MailSyncAndSendService
             attachmentsMeta: $attachmentsMeta,
         );
 
-        // 1. Prefer mailbox's own domain SMTP when connected
-        if ($mailbox->hasInAppCredentials() && ! $mailbox->suspended_outgoing) {
-            try {
-                $host = trim((string) config('services.mail_ops.smtp.host', 'mail.coachingsinsikar.com'));
-                $port = (int) config('services.mail_ops.smtp.port', 465);
-                $tls = strtolower((string) config('services.mail_ops.smtp.encryption', 'ssl')) === 'ssl';
+        try {
+            $host = trim((string) config('services.mail_ops.smtp.host', 'mail.coachingsinsikar.com'));
+            $port = (int) config('services.mail_ops.smtp.port', 465);
+            $tls = strtolower((string) config('services.mail_ops.smtp.encryption', 'ssl')) === 'ssl';
 
-                $transport = new EsmtpTransport($host, $port, $tls);
-                $transport->setUsername($mailbox->email_address);
-                $transport->setPassword((string) $mailbox->encrypted_imap_password);
+            $transport = new EsmtpTransport($host, $port, $tls);
+            $transport->setUsername($mailbox->email_address);
+            $transport->setPassword((string) $mailbox->encrypted_imap_password);
 
-                $mailer = new Mailer($transport);
-                $mailer->send($rawMime);
+            $mailer = new Mailer($transport);
+            $mailer->send($rawMime);
 
-                // Append sent copy to IMAP Sent folder (best effort)
-                $this->appendSentCopyBestEffort($mailbox, $rawMime->toString());
+            // Append sent copy to IMAP Sent folder (best effort)
+            $this->appendSentCopyBestEffort($mailbox, $rawMime->toString());
 
-                return [
-                    'success' => true,
-                    'provider' => 'domain_smtp',
-                    'message_id' => $messageId,
-                    'message' => 'Email sent via domain SMTP.',
-                    'attachments_meta' => $attachmentsMeta,
-                ];
-            } catch (\Throwable $e) {
-                Log::warning("Domain SMTP failed for {$mailbox->email_address}, checking Brevo fallback: {$e->getMessage()}");
-            }
+            return [
+                'success' => true,
+                'provider' => 'domain_smtp',
+                'message_id' => $messageId,
+                'message' => 'Email sent via domain SMTP.',
+                'attachments_meta' => $attachmentsMeta,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning("Domain SMTP send failed for {$mailbox->email_address}: {$e->getMessage()}");
+
+            return [
+                'success' => false,
+                'provider' => 'domain_smtp_failed',
+                'message_id' => $messageId,
+                'message' => 'Domain SMTP failed: '.mb_substr($e->getMessage(), 0, 220),
+                'attachments_meta' => $attachmentsMeta,
+            ];
         }
-
-        // 2. Fallback to Brevo Transactional API with Reply-To + thread headers
-        $brevoKey = trim((string) config('services.brevo.api_key', ''));
-        if ($brevoKey !== '') {
-            try {
-                $senderEmail = trim((string) config('services.brevo.sender_email', $mailbox->email_address));
-                $headers = ['X-PCP-Mailbox' => $mailbox->email_address];
-                if ($inReplyTo !== null && trim($inReplyTo) !== '') {
-                    $cleanRef = '<'.trim($inReplyTo, '<> ').'>';
-                    $headers['In-Reply-To'] = $cleanRef;
-                    $headers['References'] = $references !== null && trim($references) !== '' ? trim($references) : $cleanRef;
-                }
-
-                $payload = [
-                    'sender' => [
-                        'name' => $mailbox->display_name ?: 'PCP Academic Ops',
-                        'email' => $senderEmail !== '' ? $senderEmail : $mailbox->email_address,
-                    ],
-                    'replyTo' => [
-                        'name' => $mailbox->display_name ?: $mailbox->email_address,
-                        'email' => $mailbox->email_address,
-                    ],
-                    'to' => array_map(static fn (string $e): array => ['email' => $e], $to),
-                    'subject' => $subject,
-                    'htmlContent' => $htmlBody,
-                    'textContent' => $finalBody,
-                    'headers' => $headers,
-                ];
-
-                if ($cc !== []) {
-                    $payload['cc'] = array_map(static fn (string $e): array => ['email' => $e], $cc);
-                }
-                if ($bcc !== []) {
-                    $payload['bcc'] = array_map(static fn (string $e): array => ['email' => $e], $bcc);
-                }
-                if ($attachmentsMeta !== []) {
-                    $payload['attachment'] = array_map(static fn (array $att): array => [
-                        'name' => $att['name'],
-                        'content' => base64_encode($att['content']),
-                    ], $attachmentsMeta);
-                }
-
-                $resp = Http::withHeaders([
-                    'api-key' => $brevoKey,
-                    'accept' => 'application/json',
-                    'content-type' => 'application/json',
-                ])->timeout(15)->post('https://api.brevo.com/v3/smtp/email', $payload);
-
-                if ($resp->successful()) {
-                    return [
-                        'success' => true,
-                        'provider' => 'brevo_api',
-                        'message_id' => $messageId,
-                        'message' => 'Email sent via Brevo relay.',
-                        'attachments_meta' => $attachmentsMeta,
-                    ];
-                }
-
-                Log::warning("Brevo relay failed for {$mailbox->email_address}: HTTP {$resp->status()}");
-            } catch (\Throwable $e) {
-                Log::warning("Brevo relay exception for {$mailbox->email_address}: {$e->getMessage()}");
-            }
-        }
-
-        return [
-            'success' => false,
-            'provider' => 'failed',
-            'message_id' => $messageId,
-            'message' => 'Unable to send email. Connect mailbox SMTP credentials or verify Brevo relay settings.',
-            'attachments_meta' => $attachmentsMeta,
-        ];
     }
 
     public function connectImap(string $email, string $password): ImapSocketClient

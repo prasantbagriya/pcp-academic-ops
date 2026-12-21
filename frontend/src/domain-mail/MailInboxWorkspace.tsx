@@ -1568,7 +1568,7 @@ export function MailInboxWorkspace() {
         open={composeOpen}
         onClose={() => setComposeOpen(false)}
         title="Compose New Email"
-        subtitle="Send from your domain mailbox via SMTP (or Brevo relay fallback)"
+        subtitle="Send strictly from your domain mailbox via SMTP"
         widthClass="max-w-xl"
       >
         <form onSubmit={handleSendCompose} className="p-4 space-y-3 text-xs">

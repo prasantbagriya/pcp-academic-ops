@@ -1859,7 +1859,7 @@ export function MailAdminWorkspace() {
             />
           </div>
           <p className="text-[11px] text-[#64748B]">
-            Uses this mailbox&apos;s domain SMTP when In-App credentials are connected, otherwise falls back to Brevo relay with Reply-To.
+            Sends strictly via this mailbox&apos;s own domain SMTP (no Brevo fallback). Connect In-App credentials first if not already connected.
           </p>
           <button
             type="submit"

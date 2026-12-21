@@ -623,5 +623,27 @@ final class DomainMailSystemTest extends TestCase
             ->assertStatus(422)->assertJsonFragment([
                 'message' => 'Login access for this mailbox is currently suspended. Click Resume in Email Accounts (/mail-admin) first.',
             ]);
+
+        // Strict domain SMTP mode: suspended login or outgoing must NOT fall back to Brevo
+        $outboundSuspended = app(MailSyncAndSendService::class)->sendOutbound(
+            mailbox: $personalMb,
+            to: ['someone@example.com'],
+            subject: 'Blocked test',
+            bodyText: 'Should not send via Brevo.',
+        );
+        $this->assertFalse($outboundSuspended['success']);
+        $this->assertSame('blocked_suspended', $outboundSuspended['provider']);
+
+        $personalMb->suspended_login = false;
+        $personalMb->suspended_outgoing = true;
+        $personalMb->save();
+        $outboundHeld = app(MailSyncAndSendService::class)->sendOutbound(
+            mailbox: $personalMb,
+            to: ['someone@example.com'],
+            subject: 'Held test',
+            bodyText: 'Should not send via Brevo.',
+        );
+        $this->assertFalse($outboundHeld['success']);
+        $this->assertSame('blocked_outgoing', $outboundHeld['provider']);
     }
 }
