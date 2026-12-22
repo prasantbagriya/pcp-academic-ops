@@ -129,7 +129,7 @@ final class OcsMatrixController extends Controller
                 $emptyCampusId = ($allowedWingIds !== null && $campusId === 0)
                     ? $allowedWingIds[0]
                     : ($campusId > 0 ? $campusId : $wingCampusId);
-                $emptyWingTimeSlots = $this->loadWingTimeSlotsForCampus($emptyCampusId);
+                $emptyWingTimeSlots = $this->loadWingTimeSlotsForCampus($emptyCampusId, $date);
                 $globalPolicy = OperationalPolicy::current();
                 $emptyLunchPolicies = $emptyCampusId !== null
                     ? Campus::query()->whereKey($emptyCampusId)->get()->map(function (Campus $c) use ($globalPolicy): array {
@@ -364,7 +364,7 @@ final class OcsMatrixController extends Controller
         unset($col);
 
         $scopedWingCampusId = $wingCampusId ?? ($division?->campus_id ?? ($campusId > 0 ? $campusId : null));
-        $wingTimeSlots = $this->loadWingTimeSlotsForCampus($scopedWingCampusId);
+        $wingTimeSlots = $this->loadWingTimeSlotsForCampus($scopedWingCampusId, $date);
 
         $timeRows = collect($slots->all())
             ->map(fn (OcsSlot $s): string => substr((string) $s->start_time, 0, 5).'-'.substr((string) $s->end_time, 0, 5))
@@ -2257,22 +2257,39 @@ final class OcsMatrixController extends Controller
      *
      * @return list<array<string, mixed>>
      */
-    private function loadWingTimeSlotsForCampus(?int $campusId): array
+    private function loadWingTimeSlotsForCampus(?int $campusId, ?string $forDate = null): array
     {
         if ($campusId === null || $campusId <= 0 || ! Schema::hasTable('wing_time_slots')) {
             return [];
         }
 
+        $hasEffCols = Schema::hasColumn('wing_time_slots', 'effective_from');
+        $effectiveDate = $forDate && preg_match('/^\d{4}-\d{2}-\d{2}$/', $forDate) === 1
+            ? $forDate
+            : now('Asia/Kolkata')->toDateString();
+
         return WingTimeSlot::query()
             ->where('campus_id', $campusId)
-            ->where('is_active', true)
+            ->when(! $hasEffCols, static fn ($q) => $q->where('is_active', true))
+            ->when($hasEffCols, static function ($q) use ($effectiveDate): void {
+                $q->where(static function ($fq) use ($effectiveDate): void {
+                    $fq->where(static function ($activeNoBound): void {
+                        $activeNoBound->where('is_active', true)->whereNull('effective_from')->whereNull('effective_to');
+                    })->orWhere(static function ($dated) use ($effectiveDate): void {
+                        $dated->where(static fn ($x) => $x->whereNull('effective_from')->orWhereDate('effective_from', '<=', $effectiveDate))
+                            ->where(static fn ($x) => $x->whereNull('effective_to')->orWhereDate('effective_to', '>=', $effectiveDate));
+                    });
+                });
+            })
             ->orderBy('sort_order')
             ->orderBy('start_time')
             ->orderBy('end_time')
             ->get()
-            ->map(static function (WingTimeSlot $wts): array {
+            ->map(static function (WingTimeSlot $wts) use ($hasEffCols): array {
                 $start = substr((string) $wts->start_time, 0, 5);
                 $end = substr((string) $wts->end_time, 0, 5);
+                $sMins = (int) substr($start, 0, 2) * 60 + (int) substr($start, 3, 2);
+                $eMins = (int) substr($end, 0, 2) * 60 + (int) substr($end, 3, 2);
 
                 return [
                     'id' => $wts->id,
@@ -2281,7 +2298,10 @@ final class OcsMatrixController extends Controller
                     'start_time' => $start,
                     'end_time' => $end,
                     'time_key' => "{$start}-{$end}",
+                    'duration_minutes' => max(0, $eMins - $sMins),
                     'sort_order' => $wts->sort_order,
+                    'effective_from' => $hasEffCols ? $wts->effective_from?->toDateString() : null,
+                    'effective_to' => $hasEffCols ? $wts->effective_to?->toDateString() : null,
                     'is_active' => (bool) $wts->is_active,
                 ];
             })

@@ -7,19 +7,23 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  Plus,
   RotateCcw,
   Save,
   Send,
   Settings,
+  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { ApiError, apiRequest } from "@/lib/api";
+import { getTodayIstYmd } from "@/lib/dateIst";
 import { useAuthGuard } from "@/lib/useAuthGuard";
 import type {
   OperationalPolicySettings,
   WingPolicyOverride,
+  WingSlotReplacementItem,
   WingTimeSlotItem,
 } from "@/lib/types";
 
@@ -42,6 +46,21 @@ interface WingConfigCampus {
   global_default_period_minutes?: number;
   is_wing_override: boolean;
   time_slots: WingTimeSlotItem[];
+  slot_replacements?: WingSlotReplacementItem[];
+}
+
+function getSlotDurationMins(start: string, end: string): number {
+  const [sh, sm] = (start || "0:0").split(":").map(Number);
+  const [eh, em] = (end || "0:0").split(":").map(Number);
+  const diff = (eh * 60 + em) - (sh * 60 + sm);
+  return diff > 0 ? diff : 0;
+}
+
+function getTomorrowIstYmd(): string {
+  const today = getTodayIstYmd();
+  const [y, m, d] = today.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + 1));
+  return dt.toISOString().slice(0, 10);
 }
 
 export default function SettingsPage() {
@@ -59,6 +78,8 @@ export default function SettingsPage() {
   const [dailyPublishTime, setDailyPublishTime] = useState("18:00");
   const [schedulerSubmissionCutoff, setSchedulerSubmissionCutoff] = useState("17:00");
   const [eodOnTimeCutoff, setEodOnTimeCutoff] = useState("23:59");
+  const [eodDeadlineMode, setEodDeadlineMode] = useState<"FIXED_CUTOFF" | "AFTER_LAST_CLASS">("FIXED_CUTOFF");
+  const [eodAfterLastClassMinutes, setEodAfterLastClassMinutes] = useState("60");
   const [autoPublishEnabled, setAutoPublishEnabled] = useState(true);
   const [lunchStart, setLunchStart] = useState("13:00");
   const [lunchEnd, setLunchEnd] = useState("13:40");
@@ -118,6 +139,17 @@ export default function SettingsPage() {
   const [wingLunchStart, setWingLunchStart] = useState("13:15");
   const [wingLunchEnd, setWingLunchEnd] = useState("14:00");
   const [wingPeriodMinutes, setWingPeriodMinutes] = useState("");
+  const [newSlotLabel, setNewSlotLabel] = useState("");
+  const [newSlotStart, setNewSlotStart] = useState("08:00");
+  const [newSlotEnd, setNewSlotEnd] = useState("09:20");
+  const [newSlotEffectiveFrom, setNewSlotEffectiveFrom] = useState("");
+  const [replacingSlot, setReplacingSlot] = useState<WingTimeSlotItem | null>(null);
+  const [repNewStart, setRepNewStart] = useState("");
+  const [repNewEnd, setRepNewEnd] = useState("");
+  const [repNewLabel, setRepNewLabel] = useState("");
+  const [repEffectiveFrom, setRepEffectiveFrom] = useState(getTomorrowIstYmd());
+  const [repReason, setRepReason] = useState("");
+  const [repApplyExisting, setRepApplyExisting] = useState(true);
 
   const syncActiveWingState = useCallback((list: WingConfigCampus[], preferredId?: number) => {
     const picked =
@@ -141,13 +173,15 @@ export default function SettingsPage() {
     try {
       const [polRes, wingRes] = await Promise.all([
         apiRequest<{ success: boolean; data: OperationalPolicySettings }>("/meta/policies"),
-        apiRequest<{ success: boolean; data: { campuses: WingConfigCampus[] } }>("/ocs/wing-config"),
+        apiRequest<{ success: boolean; data: { campuses: WingConfigCampus[] } }>("/ocs/wing-config?include_history=1"),
       ]);
       const p = polRes.data;
       setPolicy(p);
       setDailyPublishTime(p.daily_publish_time || "18:00");
       setSchedulerSubmissionCutoff(p.scheduler_submission_cutoff || "17:00");
       setEodOnTimeCutoff(p.eod_on_time_cutoff || "23:59");
+      setEodDeadlineMode(p.eod_deadline_mode === "AFTER_LAST_CLASS" ? "AFTER_LAST_CLASS" : "FIXED_CUTOFF");
+      setEodAfterLastClassMinutes(String(p.eod_after_last_class_minutes ?? 60));
       setAutoPublishEnabled(p.auto_publish_enabled !== false);
       setLunchStart(p.lunch_window_start);
       setLunchEnd(p.lunch_window_end);
@@ -218,7 +252,7 @@ export default function SettingsPage() {
       const res = await apiRequest<{
         success: boolean;
         data: { campuses: WingConfigCampus[] };
-      }>("/ocs/wing-config");
+      }>("/ocs/wing-config?include_history=1");
       const list = res.data.campuses || [];
       setWingConfigs(list);
       syncActiveWingState(list, keepCampusId ?? activeWingId);
@@ -288,6 +322,8 @@ export default function SettingsPage() {
           daily_publish_time: dailyPublishTime,
           scheduler_submission_cutoff: schedulerSubmissionCutoff,
           eod_on_time_cutoff: eodOnTimeCutoff,
+          eod_deadline_mode: eodDeadlineMode,
+          eod_after_last_class_minutes: Math.max(5, Math.min(720, Number(eodAfterLastClassMinutes || 60))),
           auto_publish_enabled: autoPublishEnabled,
           lunch_window_start: lunchStart,
           lunch_window_end: lunchEnd,
@@ -407,6 +443,118 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleAddWingSlot(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeWingCfg || wingSlotsBusy) return;
+    if (newSlotEnd <= newSlotStart) {
+      setWingSlotMsg({ type: "err", text: "End time must be strictly after Start time." });
+      return;
+    }
+    setWingSlotsBusy(true);
+    setWingSlotMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>("/ocs/wing-time-slots", {
+        method: "POST",
+        body: JSON.stringify({
+          campus_id: activeWingCfg.campus_id,
+          label: newSlotLabel.trim() || null,
+          start_time: newSlotStart,
+          end_time: newSlotEnd,
+          effective_from: newSlotEffectiveFrom || null,
+          sort_order: (activeWingCfg.time_slots || []).filter((s) => s.is_active && !s.effective_to).length + 1,
+        }),
+      });
+      setNewSlotLabel("");
+      setNewSlotEffectiveFrom("");
+      setWingSlotMsg({ type: "ok", text: res.message || "Wing time slot added." });
+      await reloadWingConfig(activeWingCfg.campus_id);
+    } catch (err) {
+      setWingSlotMsg({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to add wing time slot.",
+      });
+    } finally {
+      setWingSlotsBusy(false);
+    }
+  }
+
+  function startReplaceWingSlot(slot: WingTimeSlotItem) {
+    setReplacingSlot(slot);
+    setRepNewStart(slot.start_time);
+    setRepNewEnd(slot.end_time);
+    setRepNewLabel(slot.label || "");
+    setRepEffectiveFrom(getTomorrowIstYmd());
+    setRepReason("");
+    setRepApplyExisting(true);
+    setWingSlotMsg(null);
+  }
+
+  async function handleConfirmReplaceWingSlot(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeWingCfg || !replacingSlot || wingSlotsBusy) return;
+    if (repNewEnd <= repNewStart) {
+      setWingSlotMsg({ type: "err", text: "New End time must be strictly after New Start time." });
+      return;
+    }
+    if (!repEffectiveFrom) {
+      setWingSlotMsg({ type: "err", text: "Select an Effective From date." });
+      return;
+    }
+    setWingSlotsBusy(true);
+    setWingSlotMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/ocs/wing-time-slots/${replacingSlot.id}/replace`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            new_start_time: repNewStart,
+            new_end_time: repNewEnd,
+            new_label: repNewLabel.trim() || null,
+            effective_from: repEffectiveFrom,
+            reason: repReason.trim() || null,
+            apply_to_existing_schedules: repApplyExisting,
+          }),
+        }
+      );
+      setReplacingSlot(null);
+      setWingSlotMsg({
+        type: "ok",
+        text: res.message || "Slot time replaced from selected date onward.",
+      });
+      await reloadWingConfig(activeWingCfg.campus_id);
+    } catch (err) {
+      setWingSlotMsg({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to replace slot time.",
+      });
+    } finally {
+      setWingSlotsBusy(false);
+    }
+  }
+
+  async function handleDeleteWingSlot(slot: WingTimeSlotItem) {
+    if (!activeWingCfg || wingSlotsBusy) return;
+    setWingSlotsBusy(true);
+    setWingSlotMsg(null);
+    try {
+      const res = await apiRequest<{ success: boolean; message?: string }>(
+        `/ocs/wing-time-slots/${slot.id}`,
+        { method: "DELETE" }
+      );
+      if (replacingSlot?.id === slot.id) setReplacingSlot(null);
+      setWingSlotMsg({ type: "ok", text: res.message || "Wing time slot removed." });
+      await reloadWingConfig(activeWingCfg.campus_id);
+    } catch (err) {
+      setWingSlotMsg({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to remove wing time slot.",
+      });
+    } finally {
+      setWingSlotsBusy(false);
+    }
+  }
+
   if (loading || !user) {
     return <LoadingState label="Loading Settings & Wing Configuration..." />;
   }
@@ -480,6 +628,14 @@ export default function SettingsPage() {
                   </div>
                   <div className="text-[11px] text-slate-500">
                     Scheduler due: <strong className="font-mono text-[#010440]">{schedulerSubmissionCutoff} IST</strong>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    DPR Late Rule:{" "}
+                    <strong className="text-[#3B4FBF]">
+                      {eodDeadlineMode === "AFTER_LAST_CLASS"
+                        ? `+${eodAfterLastClassMinutes || 60}m after last class`
+                        : `Fixed ${eodOnTimeCutoff} IST`}
+                    </strong>
                   </div>
                 </div>
 
@@ -645,6 +801,327 @@ export default function SettingsPage() {
             </div>
           )}
 
+          {/* Per-Wing Standard Time Slots & Effective-Date Replacement (Super Admin & Academic Head) */}
+          <div id="wing-time-slots" className="card-clean rounded-md bg-white overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[#99A637]" />
+                Wing-Wise Time Slots &amp; Date-Effective Slot Replacement
+                <InfoHint
+                  title="Wing Time Slots"
+                  text="Add Slot in OCS strictly uses this wing's configured time slots. Replacing a slot time updates schedules from your chosen date onward while preserving past dates untouched."
+                />
+              </div>
+              {activeWingCfg && (
+                <span className="text-[10px] font-mono text-[#99A637]">
+                  {activeWingCfg.code} · {(activeWingCfg.time_slots || []).filter((s) => s.is_active && !s.replaced_by_id).length} active slot(s)
+                </span>
+              )}
+            </div>
+
+            <div className="p-4 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {user.wing_restricted_campus_id ? (
+                  <div className="px-3 py-1.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-semibold text-[#010440]">
+                    Active Wing: {activeWingCfg ? `${activeWingCfg.code} — ${activeWingCfg.name}` : user.campus?.code || "Assigned Wing"}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {wingConfigs.map((wc) => (
+                      <button
+                        key={`wts-tab-${wc.campus_id}`}
+                        type="button"
+                        onClick={() => {
+                          setReplacingSlot(null);
+                          syncActiveWingState(wingConfigs, wc.campus_id);
+                        }}
+                        className={`px-3 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile ${
+                          activeWingCfg?.campus_id === wc.campus_id
+                            ? "bg-[#3B4FBF] !text-white border-[#3B4FBF]"
+                            : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                        }`}
+                      >
+                        {wc.code}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {wingSlotMsg && (
+                <div
+                  className={`p-2.5 rounded-[4px] border text-xs font-medium ${
+                    wingSlotMsg.type === "ok"
+                      ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
+                      : "bg-rose-50 border-rose-200 text-rose-900"
+                  }`}
+                >
+                  {wingSlotMsg.text}
+                </div>
+              )}
+
+              {activeWingCfg && (
+                <>
+                  {/* Add New Wing Slot Form */}
+                  <form
+                    onSubmit={handleAddWingSlot}
+                    className="p-3 rounded-[4px] border border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end"
+                  >
+                    <label className="space-y-1 sm:col-span-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Label</span>
+                      <input
+                        type="text"
+                        value={newSlotLabel}
+                        onChange={(e) => setNewSlotLabel(e.target.value)}
+                        placeholder="e.g. Slot 1"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Start Time *</span>
+                      <input
+                        type="time"
+                        required
+                        value={newSlotStart}
+                        onChange={(e) => setNewSlotStart(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">End Time *</span>
+                      <input
+                        type="time"
+                        required
+                        value={newSlotEnd}
+                        onChange={(e) => setNewSlotEnd(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Effective From</span>
+                      <input
+                        type="date"
+                        value={newSlotEffectiveFrom}
+                        onChange={(e) => setNewSlotEffectiveFrom(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white tabular-nums"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={wingSlotsBusy}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold btn-tactile disabled:opacity-60 h-[34px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Slot
+                    </button>
+                  </form>
+
+                  {/* Active Wing Slots Table */}
+                  <div className="overflow-x-auto border border-slate-200 rounded-[4px]">
+                    <table className="w-full text-xs text-left tabular-nums">
+                      <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
+                        <tr>
+                          <th className="px-3 py-2">Label</th>
+                          <th className="px-3 py-2">Time Range</th>
+                          <th className="px-3 py-2">Duration</th>
+                          <th className="px-3 py-2">Effective Window</th>
+                          <th className="px-3 py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(activeWingCfg.time_slots || []).map((slot) => {
+                          const dur = slot.duration_minutes ?? getSlotDurationMins(slot.start_time, slot.end_time);
+                          const isSuperseded = Boolean(slot.replaced_by_id || slot.effective_to);
+                          return (
+                            <tr key={slot.id} className={isSuperseded ? "bg-slate-50/70 text-slate-500" : "hover:bg-[#F6F8FA]/60"}>
+                              <td className="px-3 py-2 font-semibold text-[#010440]">
+                                {slot.label || `Slot #${slot.sort_order}`}
+                                {isSuperseded && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                    Replaced
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 font-mono font-bold text-[#010440]">
+                                {slot.start_time}–{slot.end_time}
+                              </td>
+                              <td className="px-3 py-2 font-mono">{dur}m</td>
+                              <td className="px-3 py-2 text-[11px]">
+                                {slot.effective_from ? `From ${slot.effective_from}` : "Always"}
+                                {slot.effective_to ? ` → ${slot.effective_to}` : ""}
+                              </td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap space-x-1.5">
+                                {!isSuperseded && (
+                                  <button
+                                    type="button"
+                                    disabled={wingSlotsBusy}
+                                    onClick={() => startReplaceWingSlot(slot)}
+                                    className="px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/40 bg-[#EEF2FF] text-[#3B4FBF] hover:bg-[#3B4FBF] hover:text-white text-[11px] font-semibold btn-tactile"
+                                  >
+                                    Replace Time (From Date)
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={wingSlotsBusy}
+                                  onClick={() => void handleDeleteWingSlot(slot)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-300 text-[11px] font-semibold"
+                                  title="Remove slot"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {(activeWingCfg.time_slots || []).length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
+                              No wing time slots added yet for {activeWingCfg.code}. Add slots above so OCS Add Slot enforces strict wing-slot timing.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Inline Replace Slot Time From Effective Date Panel */}
+                  {replacingSlot && (
+                    <form
+                      onSubmit={handleConfirmReplaceWingSlot}
+                      className="p-3.5 rounded-[4px] border-2 border-[#3B4FBF]/40 bg-[#EEF2FF]/45 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-[#010440]">
+                          Replace Slot Time: {replacingSlot.label || "Slot"} ({replacingSlot.start_time}–{replacingSlot.end_time})
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setReplacingSlot(null)}
+                          className="text-[11px] font-semibold text-slate-600 hover:text-[#010440]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">New Start *</span>
+                          <input
+                            type="time"
+                            required
+                            value={repNewStart}
+                            onChange={(e) => setRepNewStart(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white font-mono tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">New End *</span>
+                          <input
+                            type="time"
+                            required
+                            value={repNewEnd}
+                            onChange={(e) => setRepNewEnd(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white font-mono tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">New Label</span>
+                          <input
+                            type="text"
+                            value={repNewLabel}
+                            onChange={(e) => setRepNewLabel(e.target.value)}
+                            placeholder={replacingSlot.label || "Slot label"}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Effective From *</span>
+                          <input
+                            type="date"
+                            required
+                            value={repEffectiveFrom}
+                            onChange={(e) => setRepEffectiveFrom(e.target.value)}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white tabular-nums"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                        <input
+                          type="text"
+                          value={repReason}
+                          onChange={(e) => setRepReason(e.target.value)}
+                          placeholder="Reason (optional, e.g. Winter timetable shift)"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                        />
+                        <label className="flex items-center gap-2 cursor-pointer text-[11px] font-semibold text-[#010440]">
+                          <input
+                            type="checkbox"
+                            checked={repApplyExisting}
+                            onChange={(e) => setRepApplyExisting(e.target.checked)}
+                          />
+                          <span>Update existing OCS slots &amp; DPR tasks from {repEffectiveFrom} onward (history untouched)</span>
+                        </label>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={wingSlotsBusy}
+                          className="px-4 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                        >
+                          {wingSlotsBusy ? "Applying..." : `Apply Replacement From ${repEffectiveFrom}`}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Recent Slot Replacements Audit History */}
+                  {(activeWingCfg.slot_replacements || []).length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                        Recent Slot Replacements ({activeWingCfg.code})
+                      </div>
+                      <div className="overflow-x-auto border border-slate-200 rounded-[4px]">
+                        <table className="w-full text-[11px] text-left tabular-nums">
+                          <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
+                            <tr>
+                              <th className="px-2.5 py-1.5">Old Time</th>
+                              <th className="px-2.5 py-1.5">New Time</th>
+                              <th className="px-2.5 py-1.5">Effective From</th>
+                              <th className="px-2.5 py-1.5">Updated Rows</th>
+                              <th className="px-2.5 py-1.5">Reason / By</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {(activeWingCfg.slot_replacements || []).map((rep) => (
+                              <tr key={rep.id}>
+                                <td className="px-2.5 py-1.5 font-mono text-slate-600">
+                                  {rep.old_start_time}–{rep.old_end_time}
+                                </td>
+                                <td className="px-2.5 py-1.5 font-mono font-bold text-[#010440]">
+                                  {rep.new_start_time}–{rep.new_end_time}
+                                </td>
+                                <td className="px-2.5 py-1.5 font-semibold text-[#3B4FBF]">
+                                  {rep.effective_from}
+                                </td>
+                                <td className="px-2.5 py-1.5">
+                                  {rep.affected_ocs_slots_count} OCS · {rep.affected_dpr_tasks_count} DPR
+                                </td>
+                                <td className="px-2.5 py-1.5 text-slate-600">
+                                  {rep.reason || "—"}
+                                  {rep.created_by_name ? ` (${rep.created_by_name})` : ""}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
           {isSuperAdmin && (
             <form id="policy-settings-form" onSubmit={savePolicy} className="space-y-4">
               {/* Super Admin Daily Scheduled Publish Dispatch Time */}
@@ -705,9 +1182,82 @@ export default function SettingsPage() {
                           className="w-full px-2.5 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums font-mono font-bold text-[#010440]"
                         />
                         <span className="block text-[10px] text-slate-500">
-                          Used by Daily DPR Compliance to classify On Time vs Late Filled.
+                          {eodDeadlineMode === "AFTER_LAST_CLASS"
+                            ? "Fallback cutoff when a teacher has no classes on that day."
+                            : "Used by Daily DPR Compliance to classify On Time vs Late Filled."}
                         </span>
                       </label>
+                    </div>
+
+                    {/* DPR Filing Deadline Mode (Global: After Last Class Grace vs Fixed Cutoff) */}
+                    <div className="p-3 rounded-[4px] border border-[#3B4FBF]/25 bg-[#F6F8FA] space-y-2.5">
+                      <div className="text-[10px] font-bold uppercase text-[#4B71BF]">
+                        DPR Filing Deadline Mode (Global Late Rule)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label
+                          className={`flex items-start gap-2 p-2 rounded-[4px] border cursor-pointer ${
+                            eodDeadlineMode === "FIXED_CUTOFF"
+                              ? "border-[#3B4FBF] bg-white"
+                              : "border-slate-200 bg-white/60"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="eod_deadline_mode"
+                            value="FIXED_CUTOFF"
+                            checked={eodDeadlineMode === "FIXED_CUTOFF"}
+                            onChange={() => setEodDeadlineMode("FIXED_CUTOFF")}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            <strong className="text-[#010440] block">Fixed Daily Time</strong>
+                            <span className="text-[10px] text-slate-500">
+                              All teachers file before {eodOnTimeCutoff} IST.
+                            </span>
+                          </span>
+                        </label>
+                        <label
+                          className={`flex items-start gap-2 p-2 rounded-[4px] border cursor-pointer ${
+                            eodDeadlineMode === "AFTER_LAST_CLASS"
+                              ? "border-[#3B4FBF] bg-white"
+                              : "border-slate-200 bg-white/60"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="eod_deadline_mode"
+                            value="AFTER_LAST_CLASS"
+                            checked={eodDeadlineMode === "AFTER_LAST_CLASS"}
+                            onChange={() => setEodDeadlineMode("AFTER_LAST_CLASS")}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            <strong className="text-[#010440] block">After Teacher&apos;s Last Class</strong>
+                            <span className="text-[10px] text-slate-500">
+                              File within X min after last class ends, else LATE.
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+                      {eodDeadlineMode === "AFTER_LAST_CLASS" && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <label className="text-[11px] font-semibold text-[#010440]">
+                            Grace Window After Last Class (Minutes):
+                          </label>
+                          <input
+                            type="number"
+                            min={5}
+                            max={720}
+                            value={eodAfterLastClassMinutes}
+                            onChange={(e) => setEodAfterLastClassMinutes(e.target.value)}
+                            className="w-20 px-2 py-1 border border-slate-300 rounded-[4px] bg-white font-mono font-bold text-[#010440] tabular-nums"
+                          />
+                          <span className="text-[10px] text-slate-600">
+                            (e.g., last class ends 4:30 PM + {eodAfterLastClassMinutes || 60}m → deadline updates automatically)
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <label className="flex items-start gap-2 cursor-pointer">

@@ -289,6 +289,10 @@ export function DspPlanDrawer({
   presetFacultyId = null,
   presetSubject = null,
   lockFaculty = false,
+  initialMode = "BATCH",
+  masterPlanOptions = [],
+  classLabelOptions = [],
+  subjectOptionsOverride = [],
   onSaved,
 }: {
   open: boolean;
@@ -299,15 +303,22 @@ export function DspPlanDrawer({
   presetFacultyId?: number | null;
   presetSubject?: string | null;
   lockFaculty?: boolean;
+  initialMode?: "MASTER" | "BATCH";
+  masterPlanOptions?: Array<{ id: number; campus_id: number; subject: string; class_label?: string | null; title: string; total_lectures: number }>;
+  classLabelOptions?: string[];
+  subjectOptionsOverride?: string[];
   onSaved: (message: string) => Promise<void> | void;
 }) {
   const todayIst = getTodayIstYmd();
   const [step, setStep] = useState<1 | 2>(1);
+  const [planMode, setPlanMode] = useState<"MASTER" | "BATCH">(lockFaculty ? "BATCH" : initialMode);
   const [campusId, setCampusId] = useState<number>(defaultCampusId);
   const [ownerFacultyId, setOwnerFacultyId] = useState<string>(
     presetFacultyId ? String(presetFacultyId) : ""
   );
   const [batchDisplay, setBatchDisplay] = useState("");
+  const [classLabel, setClassLabel] = useState("");
+  const [selectedMasterPlanId, setSelectedMasterPlanId] = useState("");
   const [subject, setSubject] = useState(presetSubject || "");
   const [title, setTitle] = useState("");
   const [startDate, setStartDate] = useState(todayIst);
@@ -397,8 +408,11 @@ export function DspPlanDrawer({
   function resetAndClose() {
     setStep(1);
     setErr(null);
+    setPlanMode(lockFaculty ? "BATCH" : initialMode);
     setOwnerFacultyId(presetFacultyId ? String(presetFacultyId) : "");
     setBatchDisplay("");
+    setClassLabel("");
+    setSelectedMasterPlanId("");
     setSubject(presetSubject || "");
     setTitle("");
     setStartDate(todayIst);
@@ -413,16 +427,20 @@ export function DspPlanDrawer({
       setErr("Please select Wing.");
       return;
     }
-    if (!effectiveOwnerFacultyId) {
+    if (planMode === "BATCH" && !effectiveOwnerFacultyId) {
       setErr("Please select Assigned Teacher first.");
       return;
     }
-    if (!batchDisplay.trim()) {
+    if (planMode === "BATCH" && !batchDisplay.trim()) {
       setErr("Please enter or select Batch.");
       return;
     }
+    if (planMode === "MASTER" && !classLabel.trim()) {
+      setErr("Please select or enter Class Label (e.g. 11th NEET, 12th JEE).");
+      return;
+    }
     if (!subject.trim()) {
-      setErr("Please enter Subject.");
+      setErr("Please select or enter Subject.");
       return;
     }
     if (!title.trim()) {
@@ -438,11 +456,49 @@ export function DspPlanDrawer({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (step === 1) {
+    const isLinkingExistingMaster = planMode === "BATCH" && Boolean(selectedMasterPlanId);
+    if (step === 1 && !isLinkingExistingMaster) {
       handleNextStep();
       return;
     }
     setErr(null);
+
+    if (isLinkingExistingMaster) {
+      if (!effectiveCampusId || !batchDisplay.trim() || !startDate) {
+        setErr("Select Wing, Batch, and Start Date to assign from the Master Plan.");
+        return;
+      }
+      const matchedBatchRow = (meta?.batches || []).find(
+        (b) =>
+          b.campus_id === effectiveCampusId &&
+          b.name.trim().toLowerCase() === batchDisplay.trim().toLowerCase()
+      );
+      setSaving(true);
+      try {
+        const res = await apiRequest<{ message?: string }>(
+          `/governance/dsp/${selectedMasterPlanId}/assign-batch`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              batch_id: matchedBatchRow?.id ?? null,
+              batch_display: batchDisplay.trim(),
+              owner_faculty_id: effectiveOwnerFacultyId ? Number(effectiveOwnerFacultyId) : null,
+              start_date: startDate,
+              class_label: classLabel.trim() || null,
+              default_minutes_per_lecture: autoMin,
+            }),
+          }
+        );
+        const msg = res.message || "Batch assigned from Master Lecture Plan.";
+        resetAndClose();
+        await onSaved(msg);
+      } catch (error) {
+        setErr(error instanceof ApiError ? error.message : "Failed to assign Master Plan to batch.");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
 
     const payloadLectures = rows
       .map((r, idx) => {
@@ -472,11 +528,14 @@ export function DspPlanDrawer({
       return;
     }
 
-    const matchedBatchRow = (meta?.batches || []).find(
-      (b) =>
-        b.campus_id === effectiveCampusId &&
-        b.name.trim().toLowerCase() === batchDisplay.trim().toLowerCase()
-    );
+    const matchedBatchRow =
+      planMode === "BATCH"
+        ? (meta?.batches || []).find(
+            (b) =>
+              b.campus_id === effectiveCampusId &&
+              b.name.trim().toLowerCase() === batchDisplay.trim().toLowerCase()
+          )
+        : undefined;
 
     setSaving(true);
     try {
@@ -484,9 +543,14 @@ export function DspPlanDrawer({
         method: "POST",
         body: JSON.stringify({
           campus_id: effectiveCampusId,
-          batch_id: matchedBatchRow?.id ?? null,
-          owner_faculty_id: Number(effectiveOwnerFacultyId),
-          batch_display: batchDisplay.trim(),
+          is_master_plan: planMode === "MASTER",
+          class_label: classLabel.trim() || matchedBatchRow?.short_class_label || null,
+          batch_id: planMode === "BATCH" ? (matchedBatchRow?.id ?? null) : null,
+          owner_faculty_id: planMode === "BATCH" && effectiveOwnerFacultyId ? Number(effectiveOwnerFacultyId) : null,
+          batch_display:
+            planMode === "MASTER"
+              ? `${classLabel.trim()} · ${subject.trim()} (Master)`
+              : batchDisplay.trim(),
           subject: subject.trim(),
           title: title.trim(),
           start_date: startDate,
@@ -494,11 +558,11 @@ export function DspPlanDrawer({
           lectures: payloadLectures,
         }),
       });
-      const msg = res.message || "Master Lecture Plan (DSP) created.";
+      const msg = res.message || (planMode === "MASTER" ? "Subject + Class Master Lecture Plan created." : "Lecture Plan (DSP) created.");
       resetAndClose();
       await onSaved(msg);
     } catch (error) {
-      setErr(error instanceof ApiError ? error.message : "Failed to create Master Lecture Plan.");
+      setErr(error instanceof ApiError ? error.message : "Failed to create Lecture Plan.");
     } finally {
       setSaving(false);
     }
@@ -533,6 +597,13 @@ export function DspPlanDrawer({
   const subjectOptions = Array.from(
     new Set(
       [
+        "Physics",
+        "Chemistry",
+        "Mathematics",
+        "Biology",
+        "Botany",
+        "Zoology",
+        ...subjectOptionsOverride,
         ...wingFaculty.map((f) => f.subject?.trim()).filter(Boolean),
         ...(meta?.faculty || []).map((f) => f.subject?.trim()).filter(Boolean),
       ] as string[]
@@ -540,6 +611,28 @@ export function DspPlanDrawer({
   )
     .sort((a, b) => a.localeCompare(b))
     .map((subj) => ({ value: subj, label: subj }));
+  const mergedClassLabelOptions = Array.from(
+    new Set(
+      [
+        "11th NEET",
+        "12th NEET",
+        "11th JEE",
+        "12th JEE",
+        "Target",
+        "Foundation",
+        ...classLabelOptions,
+        ...(meta?.batches || [])
+          .filter((b) => effectiveCampusId <= 0 || b.campus_id === effectiveCampusId)
+          .map((b) => b.short_class_label?.trim())
+          .filter(Boolean),
+      ] as string[]
+    )
+  )
+    .sort((a, b) => a.localeCompare(b))
+    .map((lbl) => ({ value: lbl, label: lbl }));
+  const eligibleMasterPlans = masterPlanOptions.filter(
+    (m) => effectiveCampusId <= 0 || m.campus_id === effectiveCampusId
+  );
   const selectedTeacher = (meta?.faculty || []).find(
     (f) => String(f.id) === effectiveOwnerFacultyId
   );
@@ -549,10 +642,12 @@ export function DspPlanDrawer({
     <SideDrawer
       open={open}
       onClose={onClose}
-      title="Create Master Lecture Plan (DSP)"
+      title={planMode === "MASTER" ? "Create Subject + Class Master Lecture Plan" : "Create Batch Execution Plan (DSP)"}
       subtitle={
         step === 1
-          ? "Step 1 of 2 — Select Wing, Teacher & Auto-Connect to OCS Weekly Classes"
+          ? planMode === "MASTER"
+            ? "Step 1 of 2 — Define Wing, Class & Subject for Reusable Master Plan"
+            : "Step 1 of 2 — Select Wing, Teacher & Auto-Connect to OCS Weekly Classes"
           : "Step 2 of 2 — Add Lectures with Nested Topics & Subtopics"
       }
       widthClass={isWide ? "max-w-5xl" : "max-w-3xl"}
@@ -569,7 +664,7 @@ export function DspPlanDrawer({
             }`}
           >
             <span className="text-[10px] tabular-nums block opacity-80">STEP 1</span>
-            Teacher &amp; OCS Connection
+            {planMode === "MASTER" ? "Class & Subject Setup" : "Teacher & OCS Connection"}
           </button>
           <button
             type="button"
@@ -593,6 +688,42 @@ export function DspPlanDrawer({
 
         {step === 1 ? (
           <div className="card-clean rounded-[4px] bg-white p-4 space-y-3">
+            {!lockFaculty && (
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlanMode("MASTER");
+                    setSelectedMasterPlanId("");
+                  }}
+                  className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-bold transition-colors ${
+                    planMode === "MASTER"
+                      ? "bg-[#010440] text-white"
+                      : "bg-transparent text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  Subject + Class Master Plan (Shared)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlanMode("BATCH")}
+                  className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-bold transition-colors ${
+                    planMode === "BATCH"
+                      ? "bg-[#010440] text-white"
+                      : "bg-transparent text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  Batch Execution Plan
+                </button>
+              </div>
+            )}
+
+            {planMode === "MASTER" && (
+              <div className="p-2.5 rounded-[4px] border border-[#3B4FBF]/25 bg-[#EEF2FF]/60 text-[11px] text-[#010440]">
+                <strong>One Master Plan per Subject + Class:</strong> Build the canonical lectures once, then assign to multiple batches &amp; teachers with separate class/batch/teacher progress reports.
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
@@ -608,6 +739,7 @@ export function DspPlanDrawer({
                   required
                   onChange={(val) => {
                     setCampusId(Number(val));
+                    setSelectedMasterPlanId("");
                     if (!lockFaculty) setOwnerFacultyId("");
                   }}
                 />
@@ -615,58 +747,118 @@ export function DspPlanDrawer({
 
               <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                  Assigned Teacher *
-                </span>
-                {lockFaculty && selectedTeacher ? (
-                  <div className="w-full px-2.5 py-2 border border-[#3B4FBF]/30 rounded-[4px] bg-[#EEF2FF]/70 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
-                    <span className="truncate">
-                      <span className="inline-block px-1.5 py-0.5 mr-1.5 rounded-[3px] bg-[#010440] text-white text-[10px] font-bold">
-                        {selectedTeacher.faculty_code}
-                      </span>
-                      {selectedTeacher.name}
-                    </span>
-                    <span className="text-[10px] font-bold uppercase text-[#3B4FBF] shrink-0">
-                      Locked
-                    </span>
-                  </div>
-                ) : (
-                  <FlatSelect
-                    value={effectiveOwnerFacultyId}
-                    options={teacherOptions}
-                    placeholder="Select Teacher..."
-                    searchPlaceholder="Search by code, name or subject..."
-                    searchable
-                    clearable
-                    required
-                    emptyText="No teacher found in this wing"
-                    onChange={(val) => {
-                      setOwnerFacultyId(val);
-                      const f = (meta?.faculty || []).find((x) => String(x.id) === val);
-                      if (f?.subject && !subject.trim()) {
-                        setSubject(f.subject);
-                      }
-                    }}
-                  />
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
-                  Batch *
+                  Class Label {planMode === "MASTER" ? "*" : "(optional)"}
                 </span>
                 <FlatSelect
-                  value={batchDisplay}
-                  options={batchOptions}
-                  placeholder="Select or type batch (e.g. NEET-A1)"
-                  searchPlaceholder="Search or type new batch..."
+                  value={classLabel}
+                  options={mergedClassLabelOptions}
+                  placeholder="e.g. 11th NEET, 12th JEE"
+                  searchPlaceholder="Search or type class..."
                   allowCustom
                   searchable
                   clearable
-                  required
-                  emptyText="No saved batches — type custom name above"
-                  onChange={(val) => setBatchDisplay(val)}
+                  required={planMode === "MASTER"}
+                  emptyText="Type class label above"
+                  onChange={(val) => setClassLabel(val)}
                 />
               </div>
+
+              {planMode === "BATCH" && eligibleMasterPlans.length > 0 && (
+                <div className="sm:col-span-2 space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                    Link to Existing Subject + Class Master Plan (optional — skips manual lectures)
+                  </span>
+                  <select
+                    value={selectedMasterPlanId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedMasterPlanId(val);
+                      const picked = eligibleMasterPlans.find((m) => String(m.id) === val);
+                      if (picked) {
+                        setSubject(picked.subject);
+                        if (picked.class_label) setClassLabel(picked.class_label);
+                        if (!title.trim()) setTitle(picked.title);
+                      }
+                    }}
+                    className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
+                  >
+                    <option value="">-- Create Custom Lectures Manually --</option>
+                    {eligibleMasterPlans.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.class_label ? `${m.class_label} · ` : ""}
+                        {m.subject} — {m.title} ({m.total_lectures} lec)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {planMode === "BATCH" && (
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                    Assigned Teacher *
+                  </span>
+                  {lockFaculty && selectedTeacher ? (
+                    <div className="w-full px-2.5 py-2 border border-[#3B4FBF]/30 rounded-[4px] bg-[#EEF2FF]/70 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        <span className="inline-block px-1.5 py-0.5 mr-1.5 rounded-[3px] bg-[#010440] text-white text-[10px] font-bold">
+                          {selectedTeacher.faculty_code}
+                        </span>
+                        {selectedTeacher.name}
+                      </span>
+                      <span className="text-[10px] font-bold uppercase text-[#3B4FBF] shrink-0">
+                        Locked
+                      </span>
+                    </div>
+                  ) : (
+                    <FlatSelect
+                      value={effectiveOwnerFacultyId}
+                      options={teacherOptions}
+                      placeholder="Select Teacher..."
+                      searchPlaceholder="Search by code, name or subject..."
+                      searchable
+                      clearable
+                      required
+                      emptyText="No teacher found in this wing"
+                      onChange={(val) => {
+                        setOwnerFacultyId(val);
+                        const f = (meta?.faculty || []).find((x) => String(x.id) === val);
+                        if (f?.subject && !subject.trim()) {
+                          setSubject(f.subject);
+                        }
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+
+              {planMode === "BATCH" && (
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
+                    Batch *
+                  </span>
+                  <FlatSelect
+                    value={batchDisplay}
+                    options={batchOptions}
+                    placeholder="Select or type batch (e.g. NEET-A1)"
+                    searchPlaceholder="Search or type new batch..."
+                    allowCustom
+                    searchable
+                    clearable
+                    required
+                    emptyText="No saved batches — type custom name above"
+                    onChange={(val) => {
+                      setBatchDisplay(val);
+                      const matched = (meta?.batches || []).find(
+                        (b) => b.campus_id === effectiveCampusId && b.name.toLowerCase() === val.toLowerCase()
+                      );
+                      if (matched?.short_class_label && !classLabel.trim()) {
+                        setClassLabel(matched.short_class_label);
+                      }
+                    }}
+                  />
+                </div>
+              )}
 
               <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">
@@ -695,7 +887,7 @@ export function DspPlanDrawer({
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Mechanics DSP Q4"
+                  placeholder={planMode === "MASTER" ? "11th NEET Physics Master Plan" : "Mechanics DSP Q4"}
                   className="w-full px-2.5 py-2 border border-slate-200 rounded-[4px] bg-white text-[#010440]"
                 />
               </label>
@@ -713,6 +905,19 @@ export function DspPlanDrawer({
                 />
               </label>
             </div>
+
+            {planMode === "BATCH" && selectedMasterPlanId && (
+              <div className="flex justify-end pt-2 border-t border-slate-200">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {saving ? "Assigning..." : "Clone & Assign Master Plan to Batch"}
+                </button>
+              </div>
+            )}
 
             <div className="p-3 rounded-[4px] bg-[#F6F8FA] border border-slate-200 space-y-2 tabular-nums">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1358,7 +1563,11 @@ export function DspPlanDrawer({
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {saving ? "Saving..." : "Save Master Lecture Plan"}
+                  {saving
+                    ? "Saving..."
+                    : planMode === "MASTER"
+                      ? "Save Subject + Class Master Plan"
+                      : "Save Batch Execution Plan"}
                 </button>
               </div>
             </div>

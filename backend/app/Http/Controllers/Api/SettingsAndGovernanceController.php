@@ -10,9 +10,12 @@ use App\Models\AuditTrail;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\OcsSlot;
 use App\Models\OperationalPolicy;
 use App\Models\TeacherPunctualityFlag;
 use App\Models\WingTimeSlot;
+use App\Models\WingTimeSlotReplacement;
+use App\Services\ClashDetectionService;
 use App\Services\DualNotificationService;
 use App\Services\PunctualityGovernanceService;
 use App\Services\ResolutionWindowService;
@@ -66,6 +69,8 @@ final class SettingsAndGovernanceController extends Controller
             'daily_publish_time' => ['sometimes', 'date_format:H:i'],
             'scheduler_submission_cutoff' => ['sometimes', 'date_format:H:i'],
             'eod_on_time_cutoff' => ['sometimes', 'date_format:H:i'],
+            'eod_deadline_mode' => ['sometimes', 'string', \Illuminate\Validation\Rule::in(['FIXED_CUTOFF', 'AFTER_LAST_CLASS'])],
+            'eod_after_last_class_minutes' => ['sometimes', 'integer', 'min:5', 'max:720'],
             'auto_publish_enabled' => ['sometimes', 'boolean'],
             'penalty_points_per_half_cl' => ['sometimes', 'integer', 'min:1', 'max:50'],
             'penalty_cl_step' => ['sometimes', 'numeric', 'min:0.25', 'max:5'],
@@ -150,6 +155,16 @@ final class SettingsAndGovernanceController extends Controller
                         ? (string) $data['eod_on_time_cutoff']
                         : ($policy->eod_on_time_cutoff ?? '23:59'))
                     : ($policy->eod_on_time_cutoff ?? '23:59'),
+                'eod_deadline_mode' => Schema::hasColumn('operational_policies', 'eod_deadline_mode')
+                    ? (array_key_exists('eod_deadline_mode', $data)
+                        ? strtoupper((string) $data['eod_deadline_mode'])
+                        : ($policy->eod_deadline_mode ?? 'FIXED_CUTOFF'))
+                    : 'FIXED_CUTOFF',
+                'eod_after_last_class_minutes' => Schema::hasColumn('operational_policies', 'eod_after_last_class_minutes')
+                    ? (array_key_exists('eod_after_last_class_minutes', $data)
+                        ? (int) $data['eod_after_last_class_minutes']
+                        : (int) ($policy->eod_after_last_class_minutes ?? 60))
+                    : 60,
                 'auto_publish_enabled' => array_key_exists('auto_publish_enabled', $data)
                     ? filter_var($data['auto_publish_enabled'], FILTER_VALIDATE_BOOLEAN)
                     : ($policy->auto_publish_enabled ?? true),
@@ -506,6 +521,8 @@ final class SettingsAndGovernanceController extends Controller
         return array_merge($policy->toArray(), [
             'scheduler_submission_cutoff' => $policy->scheduler_submission_cutoff ?? '17:00',
             'eod_on_time_cutoff' => $policy->eod_on_time_cutoff ?? '23:59',
+            'eod_deadline_mode' => $policy->eod_deadline_mode ?? 'FIXED_CUTOFF',
+            'eod_after_last_class_minutes' => max(5, min(720, (int) ($policy->eod_after_last_class_minutes ?? 60))),
             'penalty_cl_step' => (float) ($policy->penalty_cl_step ?? 0.50),
             'penalty_carry_forward_enabled' => (bool) ($policy->penalty_carry_forward_enabled ?? true),
             'ca_dispatch_day' => (int) ($policy->ca_dispatch_day ?? 1),
@@ -546,20 +563,35 @@ final class SettingsAndGovernanceController extends Controller
         $effectiveCampusId = $wingCampusId ?? $requestedCampusId;
         $globalPolicy = OperationalPolicy::current();
         $hasSlotsTable = Schema::hasTable('wing_time_slots');
+        $hasSlotEffCols = $hasSlotsTable && Schema::hasColumn('wing_time_slots', 'effective_from');
+        $hasReplTable = Schema::hasTable('wing_time_slot_replacements');
+        $includeHistory = filter_var($request->query('include_history', false), FILTER_VALIDATE_BOOLEAN);
+
+        $replacementsByCampus = ($hasReplTable)
+            ? WingTimeSlotReplacement::query()
+                ->with('createdBy:id,name')
+                ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('campus_id', $effectiveCampusId))
+                ->orderByDesc('id')
+                ->limit(100)
+                ->get()
+                ->groupBy('campus_id')
+            : collect();
 
         $campuses = Campus::query()
             ->where('is_active', true)
             ->when($effectiveCampusId !== null && $effectiveCampusId > 0, fn ($q) => $q->where('id', $effectiveCampusId))
-            ->when($hasSlotsTable, fn ($q) => $q->with(['wingTimeSlots' => fn ($sq) => $sq->where('is_active', true)]))
+            ->when($hasSlotsTable, fn ($q) => $q->with(['wingTimeSlots' => fn ($sq) => $includeHistory ? $sq : $sq->where('is_active', true)]))
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get()
-            ->map(function (Campus $c) use ($globalPolicy, $hasSlotsTable): array {
+            ->map(function (Campus $c) use ($globalPolicy, $hasSlotsTable, $hasSlotEffCols, $replacementsByCampus): array {
                 $eff = $c->effectiveBreakPolicy($globalPolicy);
                 $slots = $hasSlotsTable
-                    ? $c->wingTimeSlots->map(function (WingTimeSlot $s): array {
+                    ? $c->wingTimeSlots->map(function (WingTimeSlot $s) use ($hasSlotEffCols): array {
                         $start = substr((string) $s->start_time, 0, 5);
                         $end = substr((string) $s->end_time, 0, 5);
+                        $sMins = (int) substr($start, 0, 2) * 60 + (int) substr($start, 3, 2);
+                        $eMins = (int) substr($end, 0, 2) * 60 + (int) substr($end, 3, 2);
 
                         return [
                             'id' => $s->id,
@@ -568,11 +600,34 @@ final class SettingsAndGovernanceController extends Controller
                             'start_time' => $start,
                             'end_time' => $end,
                             'time_key' => "{$start}-{$end}",
+                            'duration_minutes' => max(0, $eMins - $sMins),
                             'sort_order' => (int) $s->sort_order,
+                            'effective_from' => $hasSlotEffCols ? $s->effective_from?->toDateString() : null,
+                            'effective_to' => $hasSlotEffCols ? $s->effective_to?->toDateString() : null,
+                            'replaced_by_id' => $hasSlotEffCols ? $s->replaced_by_id : null,
                             'is_active' => (bool) $s->is_active,
                         ];
                     })->values()->all()
                     : [];
+
+                $replacements = ($replacementsByCampus->get($c->id) ?? collect())
+                    ->take(20)
+                    ->map(static fn (WingTimeSlotReplacement $r): array => [
+                        'id' => $r->id,
+                        'campus_id' => $r->campus_id,
+                        'old_start_time' => $r->old_start_time,
+                        'old_end_time' => $r->old_end_time,
+                        'new_start_time' => $r->new_start_time,
+                        'new_end_time' => $r->new_end_time,
+                        'effective_from' => $r->effective_from?->toDateString(),
+                        'affected_ocs_slots_count' => (int) $r->affected_ocs_slots_count,
+                        'affected_dpr_tasks_count' => (int) $r->affected_dpr_tasks_count,
+                        'reason' => $r->reason,
+                        'created_by_name' => $r->createdBy?->name,
+                        'created_at' => $r->created_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').' IST',
+                    ])
+                    ->values()
+                    ->all();
 
                 return [
                     'campus_id' => $c->id,
@@ -593,6 +648,7 @@ final class SettingsAndGovernanceController extends Controller
                     'global_default_period_minutes' => max(20, min(240, (int) ($globalPolicy->default_period_minutes ?? 80))),
                     'is_wing_override' => $eff['is_wing_override'],
                     'time_slots' => $slots,
+                    'slot_replacements' => $replacements,
                 ];
             })
             ->values()
@@ -616,6 +672,7 @@ final class SettingsAndGovernanceController extends Controller
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'label' => ['nullable', 'string', 'max:64'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+            'effective_from' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
         $campusId = (int) $validated['campus_id'];
@@ -630,17 +687,24 @@ final class SettingsAndGovernanceController extends Controller
             ? trim((string) $validated['label'])
             : null;
 
+        $attrs = [
+            'label' => $label,
+            'sort_order' => (int) ($validated['sort_order'] ?? 50),
+            'is_active' => true,
+        ];
+        if (Schema::hasColumn('wing_time_slots', 'effective_from')) {
+            $attrs['effective_from'] = $validated['effective_from'] ?? null;
+            $attrs['effective_to'] = null;
+            $attrs['replaced_by_id'] = null;
+        }
+
         $slot = WingTimeSlot::query()->updateOrCreate(
             [
                 'campus_id' => $campusId,
                 'start_time' => $validated['start_time'],
                 'end_time' => $validated['end_time'],
             ],
-            [
-                'label' => $label,
-                'sort_order' => (int) ($validated['sort_order'] ?? 50),
-                'is_active' => true,
-            ],
+            $attrs,
         );
 
         AuditTrail::query()->create([
@@ -657,6 +721,254 @@ final class SettingsAndGovernanceController extends Controller
             'message' => "Wing time slot {$slot->start_time}–{$slot->end_time} saved.",
             'data' => $slot,
         ], 201);
+    }
+
+    public function updateWingTimeSlot(Request $request, WingTimeSlot $wingTimeSlot): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $wingTimeSlot->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can edit slots only in their assigned wing.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'label' => ['nullable', 'string', 'max:64'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+
+        $oldValues = $wingTimeSlot->toArray();
+        $wingTimeSlot->fill([
+            'label' => array_key_exists('label', $validated)
+                ? (trim((string) ($validated['label'] ?? '')) !== '' ? trim((string) $validated['label']) : null)
+                : $wingTimeSlot->label,
+            'sort_order' => array_key_exists('sort_order', $validated) ? (int) $validated['sort_order'] : $wingTimeSlot->sort_order,
+            'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $wingTimeSlot->is_active,
+        ])->save();
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'WingTimeSlot',
+            'entity_id' => $wingTimeSlot->id,
+            'action' => 'UPDATE_WING_TIME_SLOT',
+            'old_values' => $oldValues,
+            'new_values' => $wingTimeSlot->toArray(),
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Wing time slot {$wingTimeSlot->start_time}–{$wingTimeSlot->end_time} updated.",
+            'data' => $wingTimeSlot,
+        ]);
+    }
+
+    public function replaceWingTimeSlot(Request $request, WingTimeSlot $wingTimeSlot): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $wingTimeSlot->campus_id !== $wingCampusId) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can replace slots only in their assigned wing.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'new_start_time' => ['required', 'date_format:H:i'],
+            'new_end_time' => ['required', 'date_format:H:i', 'after:new_start_time'],
+            'new_label' => ['nullable', 'string', 'max:64'],
+            'effective_from' => ['required', 'date_format:Y-m-d'],
+            'reason' => ['nullable', 'string', 'max:255'],
+            'apply_to_existing_schedules' => ['sometimes', 'boolean'],
+        ]);
+
+        $oldStart = substr((string) $wingTimeSlot->start_time, 0, 5);
+        $oldEnd = substr((string) $wingTimeSlot->end_time, 0, 5);
+        $newStart = (string) $validated['new_start_time'];
+        $newEnd = (string) $validated['new_end_time'];
+        $effectiveFrom = (string) $validated['effective_from'];
+        $applyExisting = array_key_exists('apply_to_existing_schedules', $validated)
+            ? filter_var($validated['apply_to_existing_schedules'], FILTER_VALIDATE_BOOLEAN)
+            : true;
+
+        if ($oldStart === $newStart && $oldEnd === $newEnd) {
+            return response()->json([
+                'success' => false,
+                'message' => 'New slot time must be different from the current time window.',
+            ], 422);
+        }
+
+        $newStartMins = (int) substr($newStart, 0, 2) * 60 + (int) substr($newStart, 3, 2);
+        $newEndMins = (int) substr($newEnd, 0, 2) * 60 + (int) substr($newEnd, 3, 2);
+        $newDuration = max(1, $newEndMins - $newStartMins);
+        $todayIst = now('Asia/Kolkata')->toDateString();
+        $prevDay = Carbon::createFromFormat('Y-m-d', $effectiveFrom, 'Asia/Kolkata')->subDay()->toDateString();
+        $newLabel = array_key_exists('new_label', $validated) && trim((string) ($validated['new_label'] ?? '')) !== ''
+            ? trim((string) $validated['new_label'])
+            : $wingTimeSlot->label;
+        $reason = isset($validated['reason']) && trim((string) $validated['reason']) !== ''
+            ? trim((string) $validated['reason'])
+            : "Slot time replaced {$oldStart}–{$oldEnd} → {$newStart}–{$newEnd} effective {$effectiveFrom}";
+
+        $oldStartVariants = [$oldStart, "{$oldStart}:00"];
+        $oldEndVariants = [$oldEnd, "{$oldEnd}:00"];
+
+        $result = DB::transaction(function () use (
+            $wingTimeSlot,
+            $user,
+            $oldStart,
+            $oldEnd,
+            $newStart,
+            $newEnd,
+            $newLabel,
+            $newDuration,
+            $effectiveFrom,
+            $prevDay,
+            $todayIst,
+            $applyExisting,
+            $reason,
+            $oldStartVariants,
+            $oldEndVariants
+        ): array {
+            $hasEffCols = Schema::hasColumn('wing_time_slots', 'effective_from');
+            $newAttrs = [
+                'label' => $newLabel,
+                'sort_order' => (int) $wingTimeSlot->sort_order,
+                'is_active' => true,
+            ];
+            if ($hasEffCols) {
+                $newAttrs['effective_from'] = $effectiveFrom;
+                $newAttrs['effective_to'] = null;
+                $newAttrs['replaced_by_id'] = null;
+            }
+
+            $newSlot = WingTimeSlot::query()->updateOrCreate(
+                [
+                    'campus_id' => $wingTimeSlot->campus_id,
+                    'start_time' => $newStart,
+                    'end_time' => $newEnd,
+                ],
+                $newAttrs,
+            );
+
+            $oldUpdates = [
+                'is_active' => $effectiveFrom > $todayIst,
+            ];
+            if ($hasEffCols) {
+                $oldUpdates['effective_to'] = $prevDay;
+                $oldUpdates['replaced_by_id'] = $newSlot->id;
+            }
+            $wingTimeSlot->update($oldUpdates);
+
+            $affectedOcsCount = 0;
+            $affectedDprCount = 0;
+            $affectedDates = [];
+
+            if ($applyExisting) {
+                $ocsQuery = OcsSlot::query()
+                    ->where('campus_id', $wingTimeSlot->campus_id)
+                    ->whereIn('start_time', $oldStartVariants)
+                    ->whereIn('end_time', $oldEndVariants)
+                    ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+                $ocsSlots = DateFilter::gte($ocsQuery, 'schedule_date', $effectiveFrom)->get();
+
+                foreach ($ocsSlots as $slot) {
+                    $slotDate = $slot->schedule_date->toDateString();
+                    $affectedDates[$slotDate] = true;
+                    $slot->start_time = $newStart;
+                    $slot->end_time = $newEnd;
+                    $slot->duration_minutes = $newDuration;
+                    $slot->last_change_note = $reason;
+                    if ($slot->published_at !== null) {
+                        $slot->has_unpublished_changes = true;
+                        $slot->last_published_changed_at = now();
+                    }
+                    $slot->save();
+                    $affectedOcsCount++;
+                }
+
+                $dprQuery = FacultyDprTask::query()
+                    ->where('campus_id', $wingTimeSlot->campus_id)
+                    ->whereIn('start_time', $oldStartVariants)
+                    ->whereIn('end_time', $oldEndVariants)
+                    ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+                $dprTasks = DateFilter::gte($dprQuery, 'schedule_date', $effectiveFrom)->get();
+
+                foreach ($dprTasks as $task) {
+                    $taskDate = $task->schedule_date->toDateString();
+                    $affectedDates[$taskDate] = true;
+                    $task->start_time = $newStart;
+                    $task->end_time = $newEnd;
+                    $task->duration_minutes = $newDuration;
+                    if ($task->published_at !== null) {
+                        $task->last_published_changed_at = now();
+                    }
+                    $task->save();
+                    $affectedDprCount++;
+                }
+
+                $clashService = app(ClashDetectionService::class);
+                foreach (array_keys($affectedDates) as $d) {
+                    $clashService->recomputeForDate($d);
+                }
+            }
+
+            $replacement = null;
+            if (Schema::hasTable('wing_time_slot_replacements')) {
+                $replacement = WingTimeSlotReplacement::query()->create([
+                    'campus_id' => $wingTimeSlot->campus_id,
+                    'old_wing_time_slot_id' => $wingTimeSlot->id,
+                    'new_wing_time_slot_id' => $newSlot->id,
+                    'old_start_time' => $oldStart,
+                    'old_end_time' => $oldEnd,
+                    'new_start_time' => $newStart,
+                    'new_end_time' => $newEnd,
+                    'effective_from' => $effectiveFrom,
+                    'affected_ocs_slots_count' => $affectedOcsCount,
+                    'affected_dpr_tasks_count' => $affectedDprCount,
+                    'reason' => $reason,
+                    'created_by_user_id' => $user->id,
+                ]);
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'WingTimeSlot',
+                'entity_id' => $newSlot->id,
+                'action' => 'REPLACE_WING_TIME_SLOT',
+                'old_values' => ['id' => $wingTimeSlot->id, 'start_time' => $oldStart, 'end_time' => $oldEnd],
+                'new_values' => [
+                    'id' => $newSlot->id,
+                    'start_time' => $newStart,
+                    'end_time' => $newEnd,
+                    'effective_from' => $effectiveFrom,
+                    'affected_ocs_slots_count' => $affectedOcsCount,
+                    'affected_dpr_tasks_count' => $affectedDprCount,
+                ],
+                'reason' => $reason,
+                'created_at' => now(),
+            ]);
+
+            return [
+                'old_slot' => $wingTimeSlot->fresh(),
+                'new_slot' => $newSlot->fresh(),
+                'replacement' => $replacement,
+                'effective_from' => $effectiveFrom,
+                'affected_ocs_slots_count' => $affectedOcsCount,
+                'affected_dpr_tasks_count' => $affectedDprCount,
+                'affected_dates' => array_keys($affectedDates),
+            ];
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Replaced {$oldStart}–{$oldEnd} with {$newStart}–{$newEnd} effective {$effectiveFrom}. Updated {$result['affected_ocs_slots_count']} OCS slot(s) and {$result['affected_dpr_tasks_count']} DPR task(s); earlier dates remain unchanged.",
+            'data' => $result,
+        ]);
     }
 
     public function destroyWingTimeSlot(Request $request, WingTimeSlot $wingTimeSlot): JsonResponse

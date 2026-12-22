@@ -14,6 +14,7 @@ final class DspPlan extends Model
         'campus_id',
         'batch_id',
         'batch_display',
+        'class_label',
         'subject',
         'title',
         'start_date',
@@ -23,6 +24,8 @@ final class DspPlan extends Model
         'default_minutes_per_lecture',
         'owner_faculty_id',
         'version_no',
+        'is_master_plan',
+        'master_plan_id',
         'total_lectures',
         'total_planned_days',
         'status',
@@ -41,6 +44,8 @@ final class DspPlan extends Model
             'forecast_end_date' => 'date',
             'default_minutes_per_lecture' => 'integer',
             'version_no' => 'integer',
+            'is_master_plan' => 'boolean',
+            'master_plan_id' => 'integer',
             'total_lectures' => 'integer',
             'total_planned_days' => 'integer',
             'approved_at' => 'datetime',
@@ -80,6 +85,16 @@ final class DspPlan extends Model
     public function ownerFaculty(): BelongsTo
     {
         return $this->belongsTo(Faculty::class, 'owner_faculty_id');
+    }
+
+    public function masterPlan(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'master_plan_id');
+    }
+
+    public function assignedPlans(): HasMany
+    {
+        return $this->hasMany(self::class, 'master_plan_id')->orderBy('batch_display');
     }
 
     public function sessions(): HasMany

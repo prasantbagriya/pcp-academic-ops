@@ -15,6 +15,9 @@ final class WingTimeSlot extends Model
         'start_time',
         'end_time',
         'sort_order',
+        'effective_from',
+        'effective_to',
+        'replaced_by_id',
         'is_active',
     ];
 
@@ -23,6 +26,9 @@ final class WingTimeSlot extends Model
         return [
             'campus_id' => 'integer',
             'sort_order' => 'integer',
+            'effective_from' => 'date',
+            'effective_to' => 'date',
+            'replaced_by_id' => 'integer',
             'is_active' => 'boolean',
         ];
     }
@@ -30,6 +36,23 @@ final class WingTimeSlot extends Model
     public function campus(): BelongsTo
     {
         return $this->belongsTo(Campus::class);
+    }
+
+    public function replacedBy(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'replaced_by_id');
+    }
+
+    public function isEffectiveOnDate(string $ymd): bool
+    {
+        if ($this->effective_from !== null && $this->effective_from->toDateString() > $ymd) {
+            return false;
+        }
+        if ($this->effective_to !== null && $this->effective_to->toDateString() < $ymd) {
+            return false;
+        }
+
+        return true;
     }
 
     public function timeKey(): string

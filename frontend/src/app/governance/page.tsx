@@ -56,6 +56,18 @@ interface DspPlanItem {
   campus_id: number;
   campus_code?: string;
   batch_display: string;
+  class_label?: string | null;
+  is_master_plan?: boolean;
+  master_plan_id?: number | null;
+  master_plan_title?: string | null;
+  linked_batches_count?: number;
+  distinct_teachers_count?: number;
+  teachers_taught?: Array<{
+    id: number;
+    faculty_code: string;
+    name: string;
+    sessions_count: number;
+  }>;
   subject: string;
   title: string;
   owner_faculty_id?: number | null;
@@ -79,6 +91,57 @@ interface DspPlanItem {
   submitted_by_faculty_name?: string | null;
   approved_by_name?: string | null;
   lectures?: DspPlanLectureDetail[];
+}
+
+interface SubjectComparisonRow {
+  plan_id: number;
+  campus_id: number;
+  campus_code?: string;
+  class_label?: string | null;
+  batch_display: string;
+  subject: string;
+  title: string;
+  master_plan_id?: number | null;
+  owner_faculty_id?: number | null;
+  owner_faculty_code?: string | null;
+  owner_faculty_name?: string | null;
+  teachers_taught: Array<{
+    id: number;
+    faculty_code: string;
+    name: string;
+    sessions_count: number;
+  }>;
+  total_lectures: number;
+  completed_lectures: number;
+  running_lectures: number;
+  overall_completion_pct: number;
+  planned_minutes: number;
+  actual_minutes: number;
+  due_lectures: number;
+  lag_lectures: number;
+  start_date: string;
+  target_end_date?: string | null;
+  forecast_end_date?: string | null;
+  status: string;
+}
+
+interface SubjectComparisonGroup {
+  group_key: string;
+  master_plan_id: number | null;
+  is_linked_to_master: boolean;
+  campus_id: number;
+  campus_code?: string;
+  subject: string;
+  class_label: string;
+  title: string;
+  total_lectures: number;
+  assigned_batches_count: number;
+  distinct_teachers_count: number;
+  avg_completion_pct: number;
+  best_completion_pct: number;
+  lowest_completion_pct: number;
+  spread_pct: number;
+  batches: SubjectComparisonRow[];
 }
 
 interface DspAdherenceItem {
@@ -234,10 +297,29 @@ export default function GovernancePage() {
   const [leaveDate, setLeaveDate] = useState(todayIst);
 
   // DSP state
+  const [masterPlans, setMasterPlans] = useState<DspPlanItem[]>([]);
   const [dspPlans, setDspPlans] = useState<DspPlanItem[]>([]);
   const [dspAdherence, setDspAdherence] = useState<DspAdherenceItem[]>([]);
+  const [subjectComparisonGroups, setSubjectComparisonGroups] = useState<SubjectComparisonGroup[]>([]);
+  const [subjectOptions, setSubjectOptions] = useState<string[]>([]);
+  const [classLabelOptions, setClassLabelOptions] = useState<string[]>([]);
+  const [compSubjectFilter, setCompSubjectFilter] = useState("ALL");
+  const [compClassFilter, setCompClassFilter] = useState("ALL");
   const [dspCampusId, setDspCampusId] = useState<number>(0);
   const [dspDrawerOpen, setDspDrawerOpen] = useState(false);
+  const [dspDrawerInitialMode, setDspDrawerInitialMode] = useState<"MASTER" | "BATCH">("MASTER");
+  const [assignMasterPlan, setAssignMasterPlan] = useState<DspPlanItem | null>(null);
+  const [assignRows, setAssignRows] = useState<Array<{ batch_display: string; owner_faculty_id: string; start_date: string }>>([
+    { batch_display: "", owner_faculty_id: "", start_date: todayIst },
+  ]);
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [addLecturePlan, setAddLecturePlan] = useState<DspPlanItem | null>(null);
+  const [addLecWeek, setAddLecWeek] = useState("1");
+  const [addLecTopic, setAddLecTopic] = useState("");
+  const [addLecSubtopic, setAddLecSubtopic] = useState("");
+  const [addLecSessions, setAddLecSessions] = useState("1");
+  const [addLecAutoSync, setAddLecAutoSync] = useState(true);
+  const [addLecBusy, setAddLecBusy] = useState(false);
   const [inspectPlanId, setInspectPlanId] = useState<number | null>(null);
   const [topicFilter, setTopicFilter] = useState<"ALL" | "PENDING" | "RUNNING" | "DONE">("ALL");
   const [dspChangeReqs, setDspChangeReqs] = useState<
@@ -304,7 +386,14 @@ export default function GovernancePage() {
         const [res, crRes] = await Promise.all([
           apiRequest<{
             success: boolean;
-            data: { plans: DspPlanItem[]; adherence: DspAdherenceItem[] };
+            data: {
+              master_plans?: DspPlanItem[];
+              plans: DspPlanItem[];
+              adherence: DspAdherenceItem[];
+              subject_comparison?: { groups: SubjectComparisonGroup[] };
+              subject_options?: string[];
+              class_label_options?: string[];
+            };
           }>("/governance/dsp"),
           apiRequest<{
             success: boolean;
@@ -324,8 +413,12 @@ export default function GovernancePage() {
             }>;
           }>("/governance/dsp-change-requests"),
         ]);
+        setMasterPlans(res.data.master_plans || []);
         setDspPlans(res.data.plans || []);
         setDspAdherence(res.data.adherence || []);
+        setSubjectComparisonGroups(res.data.subject_comparison?.groups || []);
+        setSubjectOptions(res.data.subject_options || []);
+        setClassLabelOptions(res.data.class_label_options || []);
         setDspChangeReqs(crRes.data || []);
       } else if (tab === "penalties" && canManagePenalties) {
         const res = await apiRequest<{
@@ -395,11 +488,108 @@ export default function GovernancePage() {
     };
   }, [user, loadActiveTab]);
 
-  function openNewDspDrawer() {
+  function openNewDspDrawer(mode: "MASTER" | "BATCH" = "MASTER") {
     if (dspCampusId <= 0 && meta?.campuses?.[0]?.id) {
       setDspCampusId(meta.campuses[0].id);
     }
+    setDspDrawerInitialMode(mode);
     setDspDrawerOpen(true);
+  }
+
+  async function handleAssignMasterSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!assignMasterPlan || assignBusy) return;
+    const valid = assignRows.filter((r) => r.batch_display.trim() !== "" && r.start_date);
+    if (valid.length === 0) {
+      setBanner({ type: "err", text: "Enter at least one Batch name and Start Date." });
+      return;
+    }
+    setAssignBusy(true);
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(
+        `/governance/dsp/${assignMasterPlan.id}/assign-batch`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            assignments: valid.map((r) => {
+              const matchedBatch = (meta?.batches || []).find(
+                (b) =>
+                  b.campus_id === assignMasterPlan.campus_id &&
+                  b.name.trim().toLowerCase() === r.batch_display.trim().toLowerCase()
+              );
+              return {
+                batch_id: matchedBatch?.id ?? null,
+                batch_display: r.batch_display.trim(),
+                owner_faculty_id: r.owner_faculty_id ? Number(r.owner_faculty_id) : null,
+                start_date: r.start_date,
+                class_label: assignMasterPlan.class_label || matchedBatch?.short_class_label || null,
+              };
+            }),
+          }),
+        }
+      );
+      setAssignMasterPlan(null);
+      setAssignRows([{ batch_display: "", owner_faculty_id: "", start_date: todayIst }]);
+      setBanner({ type: "ok", text: res.message || "Batches assigned from Master Lecture Plan." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to assign batches.",
+      });
+    } finally {
+      setAssignBusy(false);
+    }
+  }
+
+  async function handleSyncMasterPlan(planId: number) {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/sync-linked`, {
+        method: "POST",
+      });
+      setBanner({ type: "ok", text: res.message || "Master Plan synced to linked batches." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Sync failed." });
+    }
+  }
+
+  async function handleAppendLectureSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!addLecturePlan || addLecBusy || !addLecTopic.trim()) return;
+    setAddLecBusy(true);
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(
+        `/governance/dsp/${addLecturePlan.id}/lectures`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            week_no: Math.max(1, Number(addLecWeek) || 1),
+            topic_name: addLecTopic.trim(),
+            subtopic: addLecSubtopic.trim() || null,
+            planned_sessions: Math.max(1, Number(addLecSessions) || 1),
+            topic_planned_days: Math.max(1, Number(addLecSessions) || 1),
+            auto_sync_linked: addLecAutoSync,
+          }),
+        }
+      );
+      setAddLecturePlan(null);
+      setAddLecTopic("");
+      setAddLecSubtopic("");
+      setAddLecSessions("1");
+      setBanner({ type: "ok", text: res.message || "Lecture added." });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to add lecture.",
+      });
+    } finally {
+      setAddLecBusy(false);
+    }
   }
 
   async function handleArchiveDsp(planId: number) {
@@ -639,7 +829,7 @@ export default function GovernancePage() {
           {tab === "dsp" && canCreateDsp && (
             <button
               type="button"
-              onClick={openNewDspDrawer}
+              onClick={() => openNewDspDrawer("MASTER")}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -700,6 +890,7 @@ export default function GovernancePage() {
           <div className="space-y-4">
             {canCreateDsp && (
               <DspPlanDrawer
+                key={`dsp-drawer-${dspDrawerInitialMode}-${dspDrawerOpen ? "open" : "closed"}`}
                 open={dspDrawerOpen}
                 onClose={() => setDspDrawerOpen(false)}
                 meta={meta}
@@ -707,12 +898,294 @@ export default function GovernancePage() {
                   user.wing_restricted_campus_id ?? user.campus?.id ?? dspCampusId
                 }
                 restrictedCampusId={user.wing_restricted_campus_id ?? null}
+                initialMode={dspDrawerInitialMode}
+                masterPlanOptions={masterPlans.filter((m) => m.status === "ACTIVE")}
+                classLabelOptions={classLabelOptions}
+                subjectOptionsOverride={subjectOptions}
                 onSaved={async (msg) => {
                   setBanner({ type: "ok", text: msg });
                   await loadActiveTab();
                 }}
               />
             )}
+
+            {/* Subject + Class Master Lecture Plans (Shared across multiple Batches & Teachers) */}
+            <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-[#99A637]" />
+                  <span>Subject + Class Master Lecture Plans ({masterPlans.length})</span>
+                  <InfoHint
+                    title="Shared Master Plans"
+                    text="Create one canonical Master Lecture Plan per Subject + Class (e.g. 11th NEET Physics). Assign it to multiple batches & teachers — each batch gets its own progress tracking & comparison report."
+                  />
+                </div>
+                {canCreateDsp && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openNewDspDrawer("MASTER")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                    >
+                      <Plus className="w-3 h-3" />
+                      New Master Plan
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left tabular-nums">
+                  <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2">Wing</th>
+                      <th className="px-3 py-2">Class &amp; Subject</th>
+                      <th className="px-3 py-2">Master Plan Title</th>
+                      <th className="px-3 py-2">Lectures</th>
+                      <th className="px-3 py-2">Linked Batches / Teachers</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {masterPlans.map((mp) => (
+                      <tr key={mp.id} className="hover:bg-[#F6F8FA]/60">
+                        <td className="px-3 py-2 font-mono font-bold">{mp.campus_code}</td>
+                        <td className="px-3 py-2">
+                          <span className="inline-flex px-1.5 py-0.5 mr-1.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] text-[10px] font-bold">
+                            {mp.class_label || "General"}
+                          </span>
+                          <span className="font-bold text-[#010440]">{mp.subject}</span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-[#010440]">{mp.title}</div>
+                          <div className="text-[10px] text-slate-500">Start: {mp.start_date}</div>
+                        </td>
+                        <td className="px-3 py-2 font-mono font-bold">{mp.total_lectures}</td>
+                        <td className="px-3 py-2">
+                          <span className="font-semibold text-[#010440]">
+                            {mp.linked_batches_count ?? 0} batch(es)
+                          </span>{" "}
+                          <span className="text-slate-500">
+                            · {mp.distinct_teachers_count ?? 0} teacher(s)
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTopicFilter("ALL");
+                              setInspectPlanId(mp.id);
+                            }}
+                            className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#010440] hover:border-[#3B4FBF]"
+                          >
+                            Topics
+                          </button>
+                          {canCreateDsp && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssignMasterPlan(mp);
+                                  setAssignRows([{ batch_display: "", owner_faculty_id: "", start_date: mp.start_date || todayIst }]);
+                                }}
+                                className="px-2.5 py-1 rounded border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                              >
+                                Assign Batch / Teacher
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAddLecturePlan(mp);
+                                  setAddLecWeek(String(Math.max(1, Math.ceil((mp.total_lectures + 1) / 4))));
+                                  setAddLecTopic("");
+                                  setAddLecSubtopic("");
+                                  setAddLecSessions("1");
+                                  setAddLecAutoSync(true);
+                                }}
+                                className="px-2 py-1 rounded border border-[#99A637] bg-[#99A637]/15 text-[#495113] text-[11px] font-semibold"
+                              >
+                                + Lecture
+                              </button>
+                              {(mp.linked_batches_count ?? 0) > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSyncMasterPlan(mp.id)}
+                                  className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
+                                  title="Push newly added master lectures to linked batches without overwriting progress"
+                                >
+                                  Sync Linked
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleArchiveDsp(mp.id)}
+                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                              >
+                                Archive
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {masterPlans.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-6 text-center text-slate-500">
+                          No Subject + Class Master Plans created yet. Click <strong>New Master Plan</strong> to create one plan per Subject + Class and share across multiple teachers &amp; batches.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Subject Comparison Report (Per Class / Batch / Teacher) */}
+            {subjectComparisonGroups.length > 0 && (() => {
+              const compSubjects = Array.from(new Set(subjectComparisonGroups.map((g) => g.subject))).sort();
+              const compClasses = Array.from(new Set(subjectComparisonGroups.map((g) => g.class_label))).sort();
+              const filteredGroups = subjectComparisonGroups.filter((g) => {
+                if (compSubjectFilter !== "ALL" && g.subject !== compSubjectFilter) return false;
+                if (compClassFilter !== "ALL" && g.class_label !== compClassFilter) return false;
+                return true;
+              });
+              return (
+                <div className="card-clean rounded-md bg-white overflow-hidden">
+                  <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                    <span>Subject Comparison Report — Per Class / Batch / Teacher</span>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <select
+                        value={compSubjectFilter}
+                        onChange={(e) => setCompSubjectFilter(e.target.value)}
+                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border-0"
+                      >
+                        <option value="ALL">All Subjects</option>
+                        {compSubjects.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={compClassFilter}
+                        onChange={(e) => setCompClassFilter(e.target.value)}
+                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border-0"
+                      >
+                        <option value="ALL">All Classes</option>
+                        {compClasses.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-200">
+                    {filteredGroups.map((grp) => (
+                      <div key={grp.group_key} className="p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#010440]">
+                              {grp.campus_code}
+                            </span>
+                            <span className="font-bold text-[#010440]">
+                              {grp.class_label} · {grp.subject}
+                            </span>
+                            <span className="text-slate-500">{grp.title}</span>
+                            {grp.is_linked_to_master && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
+                                Master Plan
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-600 tabular-nums">
+                            {grp.assigned_batches_count} batch(es) · {grp.distinct_teachers_count} teacher(s) · Avg:{" "}
+                            <strong className="text-[#010440]">{grp.avg_completion_pct}%</strong>
+                            {grp.assigned_batches_count > 1 && (
+                              <span className="ml-1.5 text-slate-500">
+                                (Range: {grp.lowest_completion_pct}%–{grp.best_completion_pct}% · Gap {grp.spread_pct}%)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {grp.batches.length === 0 ? (
+                          <div className="text-[11px] text-slate-500 px-2 py-1.5 bg-[#F6F8FA] rounded-[4px]">
+                            No batches linked yet — click &ldquo;Assign Batch / Teacher&rdquo; above.
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto border border-slate-200 rounded-[4px]">
+                            <table className="w-full text-[11px] text-left tabular-nums">
+                              <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
+                                <tr>
+                                  <th className="px-2.5 py-1.5">Class / Batch</th>
+                                  <th className="px-2.5 py-1.5">Owner &amp; Teachers Taught</th>
+                                  <th className="px-2.5 py-1.5">Progress</th>
+                                  <th className="px-2.5 py-1.5">Time (Actual / Plan)</th>
+                                  <th className="px-2.5 py-1.5">Forecast</th>
+                                  <th className="px-2.5 py-1.5">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {grp.batches.map((b) => (
+                                  <tr key={b.plan_id} className="hover:bg-[#F6F8FA]/60">
+                                    <td className="px-2.5 py-1.5 font-semibold text-[#010440]">
+                                      {b.batch_display}
+                                      {b.class_label && (
+                                        <span className="ml-1 text-[10px] font-normal text-slate-500">
+                                          ({b.class_label})
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="px-2.5 py-1.5">
+                                      <div className="font-semibold text-[#010440]">
+                                        {b.owner_faculty_code ? `${b.owner_faculty_code} — ${b.owner_faculty_name || ""}` : "Shared / Unassigned"}
+                                      </div>
+                                      {b.teachers_taught.length > 0 && (
+                                        <div className="text-[10px] text-slate-500">
+                                          Taught by: {b.teachers_taught.map((t) => `${t.faculty_code} (${t.sessions_count})`).join(", ")}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 min-w-[130px]">
+                                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                                        <span>{b.completed_lectures}/{b.total_lectures}</span>
+                                        <span className="font-bold text-[#3B4FBF]">{b.overall_completion_pct}%</span>
+                                      </div>
+                                      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                        <div
+                                          className={b.overall_completion_pct >= 100 ? "h-full bg-[#99A637]" : b.overall_completion_pct > 0 ? "h-full bg-[#3B4FBF]" : "h-full bg-slate-200"}
+                                          style={{ width: `${b.overall_completion_pct > 0 ? Math.max(6, b.overall_completion_pct) : 0}%` }}
+                                        />
+                                      </div>
+                                    </td>
+                                    <td className="px-2.5 py-1.5 font-mono">
+                                      {b.actual_minutes}m / {b.planned_minutes}m
+                                    </td>
+                                    <td className="px-2.5 py-1.5 font-mono text-slate-600">
+                                      {b.forecast_end_date || b.target_end_date || "—"}
+                                    </td>
+                                    <td className="px-2.5 py-1.5">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded-[4px] border text-[10px] font-bold ${
+                                          b.status === "BEHIND"
+                                            ? "bg-rose-50 border-rose-200 text-rose-800"
+                                            : b.status === "COMPLETED"
+                                              ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                                              : b.status === "SLIGHT_LAG"
+                                                ? "bg-amber-50 border-amber-200 text-amber-900"
+                                                : "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                        }`}
+                                      >
+                                        {b.status === "BEHIND" ? `BEHIND (-${b.lag_lectures})` : b.status}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {dspPlans.some((p) => p.status === "PENDING_APPROVAL") && (
               <div className="card-clean rounded-md bg-white overflow-hidden">
@@ -818,8 +1291,18 @@ export default function GovernancePage() {
                       <tr key={row.id} className="hover:bg-[#F6F8FA]/60">
                         <td className="px-3 py-2 tabular-nums font-bold">{row.campus_code}</td>
                         <td className="px-3 py-2">
-                          <div className="font-semibold text-[#010440]">{row.batch_display} · {row.subject}</div>
-                          <div className="text-[11px] text-slate-500">{row.title}</div>
+                          <div className="font-semibold text-[#010440]">
+                            {row.batch_display} · {row.subject}
+                            {planMeta?.class_label && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                {planMeta.class_label}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {row.title}
+                            {planMeta?.master_plan_title ? ` · Linked Master: ${planMeta.master_plan_title}` : ""}
+                          </div>
                         </td>
                         <td className="px-3 py-2 tabular-nums text-[11px]">
                           {planMeta?.owner_faculty_code ? (
@@ -1793,11 +2276,186 @@ export default function GovernancePage() {
 
       {/* Crystal-Clear Week-by-Week Plan Topics & Progress Drawer */}
       <SideDrawer
+        open={assignMasterPlan !== null}
+        onClose={() => setAssignMasterPlan(null)}
+        title="Assign Master Plan to Batches & Teachers"
+        subtitle={assignMasterPlan ? `${assignMasterPlan.class_label ? `${assignMasterPlan.class_label} · ` : ""}${assignMasterPlan.subject} — ${assignMasterPlan.title}` : ""}
+        widthClass="max-w-2xl"
+      >
+        {assignMasterPlan && (
+          <form onSubmit={handleAssignMasterSubmit} className="space-y-3 text-xs">
+            <div className="p-2.5 rounded-[4px] border border-[#3B4FBF]/25 bg-[#EEF2FF]/60 text-[#010440] text-[11px]">
+              Clones all <strong>{assignMasterPlan.total_lectures}</strong> lecture(s) into each batch below. Every batch &amp; teacher tracks progress independently inside the Subject Comparison Report.
+            </div>
+            <div className="space-y-2">
+              {assignRows.map((row, idx) => {
+                const wingBatches = (meta?.batches || []).filter((b) => b.campus_id === assignMasterPlan.campus_id);
+                const wingFac = (meta?.faculty || []).filter(
+                  (f) =>
+                    f.is_active !== false &&
+                    (f.home_campus_id === assignMasterPlan.campus_id ||
+                      (f.visible_campus_ids || []).includes(assignMasterPlan.campus_id))
+                );
+                return (
+                  <div key={`ar-${idx}`} className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] grid grid-cols-1 sm:grid-cols-[1.2fr_1.3fr_0.9fr_auto] gap-2 items-end">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Batch *</span>
+                      <input
+                        type="text"
+                        list={`wing-batches-${assignMasterPlan.campus_id}`}
+                        required
+                        value={row.batch_display}
+                        onChange={(e) => setAssignRows((prev) => prev.map((r, i) => i === idx ? { ...r, batch_display: e.target.value } : r))}
+                        placeholder="e.g. NEET-A1"
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                      />
+                      <datalist id={`wing-batches-${assignMasterPlan.campus_id}`}>
+                        {wingBatches.map((b) => (
+                          <option key={b.id} value={b.name} />
+                        ))}
+                      </datalist>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Assigned Teacher</span>
+                      <select
+                        value={row.owner_faculty_id}
+                        onChange={(e) => setAssignRows((prev) => prev.map((r, i) => i === idx ? { ...r, owner_faculty_id: e.target.value } : r))}
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-[4px] bg-white"
+                      >
+                        <option value="">-- Any / Shared --</option>
+                        {wingFac.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.faculty_code} — {f.name} ({f.subject || "General"})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Start Date *</span>
+                      <input
+                        type="date"
+                        required
+                        value={row.start_date}
+                        onChange={(e) => setAssignRows((prev) => prev.map((r, i) => i === idx ? { ...r, start_date: e.target.value } : r))}
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-[4px] bg-white tabular-nums"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={assignRows.length <= 1}
+                      onClick={() => setAssignRows((prev) => prev.filter((_, i) => i !== idx))}
+                      className="px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white text-slate-500 hover:text-rose-700 disabled:opacity-40"
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setAssignRows((prev) => [...prev, { batch_display: "", owner_faculty_id: "", start_date: assignMasterPlan.start_date || todayIst }])}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-dashed border-[#3B4FBF] text-[#3B4FBF] font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Another Batch Row
+              </button>
+              <button
+                type="submit"
+                disabled={assignBusy}
+                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white font-semibold disabled:opacity-60"
+              >
+                {assignBusy ? "Assigning..." : `Assign ${assignRows.length} Batch(es)`}
+              </button>
+            </div>
+          </form>
+        )}
+      </SideDrawer>
+
+      <SideDrawer
+        open={addLecturePlan !== null}
+        onClose={() => setAddLecturePlan(null)}
+        title="Add Lecture to Plan"
+        subtitle={addLecturePlan ? `${addLecturePlan.title} (${addLecturePlan.subject})` : ""}
+        widthClass="max-w-lg"
+      >
+        {addLecturePlan && (
+          <form onSubmit={handleAppendLectureSubmit} className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Week No.</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={104}
+                  value={addLecWeek}
+                  onChange={(e) => setAddLecWeek(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Planned Classes</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={addLecSessions}
+                  onChange={(e) => setAddLecSessions(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px] font-mono"
+                />
+              </label>
+            </div>
+            <label className="space-y-1 block">
+              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Topic Name *</span>
+              <input
+                type="text"
+                required
+                value={addLecTopic}
+                onChange={(e) => setAddLecTopic(e.target.value)}
+                placeholder="e.g. Rotational Dynamics"
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Subtopic (optional)</span>
+              <input
+                type="text"
+                value={addLecSubtopic}
+                onChange={(e) => setAddLecSubtopic(e.target.value)}
+                placeholder="e.g. Torque & Angular Momentum"
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-[4px]"
+              />
+            </label>
+            {addLecturePlan.is_master_plan && (
+              <label className="flex items-center gap-2 cursor-pointer font-semibold text-[#010440]">
+                <input
+                  type="checkbox"
+                  checked={addLecAutoSync}
+                  onChange={(e) => setAddLecAutoSync(e.target.checked)}
+                />
+                <span>Auto-sync this new lecture to all linked active batches (existing progress untouched)</span>
+              </label>
+            )}
+            <div className="flex justify-end pt-2 border-t border-slate-200">
+              <button
+                type="submit"
+                disabled={addLecBusy}
+                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
+              >
+                {addLecBusy ? "Saving..." : "Add Lecture"}
+              </button>
+            </div>
+          </form>
+        )}
+      </SideDrawer>
+
+      <SideDrawer
         open={inspectPlanId !== null}
         onClose={() => setInspectPlanId(null)}
         title="Assigned Week / Lecture Topics & Progress"
         subtitle={(() => {
-          const pl = dspPlans.find((p) => p.id === inspectPlanId);
+          const pl = [...masterPlans, ...dspPlans].find((p) => p.id === inspectPlanId);
           return pl
             ? `${pl.batch_display} · ${pl.subject} — ${pl.title}${pl.owner_faculty_code ? ` (${pl.owner_faculty_code})` : ""}`
             : "";
@@ -1805,7 +2463,7 @@ export default function GovernancePage() {
         widthClass="max-w-3xl"
       >
         {(() => {
-          const pl = dspPlans.find((p) => p.id === inspectPlanId);
+          const pl = [...masterPlans, ...dspPlans].find((p) => p.id === inspectPlanId);
           if (!pl) return null;
           const lecs = pl.lectures || [];
           const doneCount = lecs.filter((l) => l.status === "COMPLETED" || (l.completion_pct ?? 0) >= 100).length;

@@ -87,6 +87,7 @@ function resolveInitialFormValues(
     | "presetFacultyId"
     | "presetBatchDisplay"
     | "presetTaskType"
+    | "wingTimeSlots"
   >
 ) {
   const { editingSlot } = props;
@@ -144,11 +145,21 @@ function resolveInitialFormValues(
 
   const wingDefaultPeriod = getWingDefaultPeriodMinutes(meta, activeCampusId);
   const defaultPeriodEnd = addMinutesToHhmm("08:00", wingDefaultPeriod);
-  const [startTime, endTime] =
-    props.presetTimeKey && props.presetTimeKey.includes("-")
-      ? props.presetTimeKey.split("-")
-      : nextType === "LUNCH_BREAK"
-        ? ["13:00", "13:40"]
+  const activeWingSlots = (props.wingTimeSlots && props.wingTimeSlots.length > 0
+    ? props.wingTimeSlots
+    : meta.wing_time_slots || []
+  ).filter((w) => w.campus_id === activeCampusId);
+  const hasPresetMatch =
+    Boolean(props.presetTimeKey && props.presetTimeKey.includes("-")) &&
+    (nextIsBreak ||
+      activeWingSlots.length === 0 ||
+      activeWingSlots.some((w) => w.time_key === props.presetTimeKey));
+  const [startTime, endTime] = hasPresetMatch && props.presetTimeKey
+    ? props.presetTimeKey.split("-")
+    : nextType === "LUNCH_BREAK"
+      ? ["13:00", "13:40"]
+      : activeWingSlots.length > 0
+        ? [activeWingSlots[0].start_time, activeWingSlots[0].end_time]
         : ["08:00", defaultPeriodEnd];
 
   return {
@@ -339,6 +350,12 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     const fromMeta = (meta.wing_time_slots || []).filter((w) => w.campus_id === activeCampusId);
     return fromProp.length > 0 ? fromProp : fromMeta;
   }, [activeCampusId, wingTimeSlots, meta]);
+  const strictWingSlotMode = !isBreakSlot && drawerWingTimeSlots.length > 0;
+  const currentTimeKey = `${formStartTime}-${formEndTime}`;
+  const isLegacyUnlistedTime =
+    strictWingSlotMode &&
+    Boolean(editingSlot) &&
+    !drawerWingTimeSlots.some((w) => w.start_time === formStartTime && w.end_time === formEndTime);
 
   const divisionCampusRooms = useMemo(() => {
     if (!activeCampusId) return [];
@@ -521,6 +538,14 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
     if (!activeCampusId || saving) return;
     if (formEndTime <= formStartTime) {
       setSlotFormErr("End time must be strictly after Start time.");
+      return;
+    }
+    if (
+      strictWingSlotMode &&
+      !isLegacyUnlistedTime &&
+      !drawerWingTimeSlots.some((w) => w.start_time === formStartTime && w.end_time === formEndTime)
+    ) {
+      setSlotFormErr("Please choose one of this wing's configured time slots (manage slots in Settings).");
       return;
     }
 
@@ -740,6 +765,17 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                   setFormBuildingId(nextBuildings[0]?.id || 0);
                   setFormRoomId(isBreakSlot ? 0 : nextRooms[0]?.id || 0);
                   setFormExecCampusId(String(nextDiv.campus_id));
+                  if (!isBreakSlot && !editingSlot) {
+                    const nextSlots = (
+                      wingTimeSlots.filter((w) => w.campus_id === nextDiv.campus_id).length > 0
+                        ? wingTimeSlots
+                        : meta.wing_time_slots || []
+                    ).filter((w) => w.campus_id === nextDiv.campus_id);
+                    if (nextSlots.length > 0) {
+                      setFormStartTime(nextSlots[0].start_time);
+                      setFormEndTime(nextSlots[0].end_time);
+                    }
+                  }
                 }
               }}
               className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] bg-white font-semibold"
@@ -994,23 +1030,55 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           </div>
         ) : null}
 
-        {drawerWingTimeSlots.length > 0 && !isBreakSlot && (
-          <div className="space-y-1.5">
+        {strictWingSlotMode ? (
+          <div className="space-y-2 p-3 rounded-[4px] border border-[#3B4FBF]/25 bg-[#F6F8FA]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-[#4B71BF]">
-                Wing Standard Slots (
-                {meta.campuses.find((c) => c.id === activeCampusId)?.code || "Wing"})
-              </span>
+              <label className="text-xs font-semibold text-[#010440] inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                Select Wing Time Slot (
+                {meta.campuses.find((c) => c.id === activeCampusId)?.code || "Wing"}) *
+              </label>
               <Link
-                href="/settings"
+                href="/settings#wing-time-slots"
                 className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
               >
-                Manage in Settings →
+                Manage / Replace Slots in Settings →
               </Link>
             </div>
+
+            <select
+              value={currentTimeKey}
+              required
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val.includes("-")) {
+                  const [st, en] = val.split("-");
+                  setFormStartTime(st);
+                  setFormEndTime(en);
+                }
+              }}
+              className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-[4px] bg-white font-mono font-semibold text-[#010440] tabular-nums"
+            >
+              {isLegacyUnlistedTime && (
+                <option value={currentTimeKey}>
+                  Legacy Slot · {formStartTime}–{formEndTime} ({durationMinutes}m — not in current wing slots)
+                </option>
+              )}
+              {drawerWingTimeSlots.map((wts) => {
+                const dur = wts.duration_minutes ?? (hhmmToMinutes(wts.end_time) - hhmmToMinutes(wts.start_time));
+                return (
+                  <option key={wts.id} value={wts.time_key}>
+                    {wts.label ? `${wts.label} · ` : ""}
+                    {wts.start_time}–{wts.end_time} ({dur}m)
+                  </option>
+                );
+              })}
+            </select>
+
             <div className="flex flex-wrap gap-1.5">
               {drawerWingTimeSlots.map((wts) => {
                 const active = formStartTime === wts.start_time && formEndTime === wts.end_time;
+                const dur = wts.duration_minutes ?? (hhmmToMinutes(wts.end_time) - hhmmToMinutes(wts.start_time));
                 return (
                   <button
                     key={wts.id}
@@ -1022,65 +1090,81 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                     className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums btn-tactile ${
                       active
                         ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                        : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                        : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
                     }`}
                   >
                     {wts.label ? `${wts.label} · ` : ""}
-                    {wts.time_key}
+                    {wts.time_key} ({dur}m)
                   </button>
                 );
               })}
             </div>
+            <div className="text-[10px] text-slate-500">
+              Time strictly comes from this wing&apos;s configured slots. To change a slot time from a future date, use Settings → Wing Time Slots → Replace Time.
+            </div>
           </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-[#010440] mb-1">Start Time</label>
-            <input
-              type="time"
-              value={formStartTime}
-              onChange={(e) => setFormStartTime(e.target.value)}
-              required
-              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
-            />
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-[#010440]">End Time</label>
-              <div className="flex items-center gap-1.5">
-                {durationMinutes > 0 && (
-                  <span className="text-[10px] font-bold text-[#3B4FBF] tabular-nums">
-                    {formatDurationMinutes(durationMinutes)} ({durationMinutes}m)
-                  </span>
-                )}
-                {!isLunchBreak && !isRoomBreak && formStartTime && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const mins = getWingDefaultPeriodMinutes(
-                        meta,
-                        Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id
-                      );
-                      setFormEndTime(addMinutesToHhmm(formStartTime, mins));
-                    }}
-                    className="px-1.5 py-0.5 rounded-[3px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[10px] font-semibold text-[#010440] tabular-nums"
-                    title="Set End Time using this Wing's default period duration from Settings"
-                  >
-                    +{getWingDefaultPeriodMinutes(meta, Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id)}m
-                  </button>
-                )}
+        ) : (
+          <div className="space-y-1.5">
+            {!isBreakSlot && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                <span>No fixed wing time slots configured yet for this wing.</span>
+                <Link
+                  href="/settings#wing-time-slots"
+                  className="font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
+                >
+                  Configure wing slots in Settings →
+                </Link>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#010440] mb-1">Start Time</label>
+                <input
+                  type="time"
+                  value={formStartTime}
+                  onChange={(e) => setFormStartTime(e.target.value)}
+                  required
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-[#010440]">End Time</label>
+                  <div className="flex items-center gap-1.5">
+                    {durationMinutes > 0 && (
+                      <span className="text-[10px] font-bold text-[#3B4FBF] tabular-nums">
+                        {formatDurationMinutes(durationMinutes)} ({durationMinutes}m)
+                      </span>
+                    )}
+                    {!isLunchBreak && !isRoomBreak && formStartTime && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mins = getWingDefaultPeriodMinutes(
+                            meta,
+                            Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id
+                          );
+                          setFormEndTime(addMinutesToHhmm(formStartTime, mins));
+                        }}
+                        className="px-1.5 py-0.5 rounded-[3px] border border-slate-200 bg-[#F6F8FA] hover:border-[#3B4FBF]/45 text-[10px] font-semibold text-[#010440] tabular-nums"
+                        title="Set End Time using this Wing's default period duration from Settings"
+                      >
+                        +{getWingDefaultPeriodMinutes(meta, Number(formExecCampusId) || props.presetCampusId || meta?.campuses?.[0]?.id)}m
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="time"
+                  value={formEndTime}
+                  onChange={(e) => setFormEndTime(e.target.value)}
+                  required
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
+                />
               </div>
             </div>
-            <input
-              type="time"
-              value={formEndTime}
-              onChange={(e) => setFormEndTime(e.target.value)}
-              required
-              className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-[4px] tabular-nums"
-            />
           </div>
-        </div>
+        )}
 
         {!isRoomBreak && (
           <div>

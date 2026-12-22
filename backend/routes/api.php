@@ -108,6 +108,8 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('perm:ocs_scheduler,user_access_management')->prefix('ocs')->group(function (): void {
             Route::get('/wing-config', [SettingsAndGovernanceController::class, 'wingConfig']);
             Route::post('/wing-time-slots', [SettingsAndGovernanceController::class, 'storeWingTimeSlot']);
+            Route::put('/wing-time-slots/{wingTimeSlot}', [SettingsAndGovernanceController::class, 'updateWingTimeSlot']);
+            Route::post('/wing-time-slots/{wingTimeSlot}/replace', [SettingsAndGovernanceController::class, 'replaceWingTimeSlot']);
             Route::delete('/wing-time-slots/{wingTimeSlot}', [SettingsAndGovernanceController::class, 'destroyWingTimeSlot']);
             Route::put('/wing-lunch', [SettingsAndGovernanceController::class, 'updateWingLunch']);
             Route::post('/room-breaks', [RoomBreakSlotController::class, 'store']);
@@ -293,12 +295,16 @@ Route::prefix('v1')->group(function (): void {
             });
             Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management')->group(function (): void {
                 Route::get('/dsp', [GovernanceController::class, 'indexDsp']);
+                Route::get('/dsp/subject-comparison', [GovernanceController::class, 'dspSubjectComparison']);
                 Route::get('/dsp/schedule-preview', [GovernanceController::class, 'dspSchedulePreview']);
                 Route::get('/dsp/batch-overview', [GovernanceController::class, 'dspBatchOverview']);
                 Route::get('/dsp-change-requests', [GovernanceController::class, 'indexDspChangeRequests']);
             });
             Route::middleware('perm:ocs_scheduler,faculty_dpr,user_access_management')->group(function (): void {
                 Route::post('/dsp', [GovernanceController::class, 'storeDsp']);
+                Route::post('/dsp/{plan}/assign-batch', [GovernanceController::class, 'assignMasterDspToBatch']);
+                Route::post('/dsp/{plan}/sync-linked', [GovernanceController::class, 'syncMasterDspToLinked']);
+                Route::post('/dsp/{plan}/lectures', [GovernanceController::class, 'appendDspLecture']);
                 Route::post('/dsp/{plan}/recompute', [GovernanceController::class, 'recomputeDsp']);
             });
             Route::middleware('perm:ocs_scheduler,user_access_management')->group(function (): void {

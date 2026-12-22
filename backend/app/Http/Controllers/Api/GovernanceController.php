@@ -23,6 +23,7 @@ use App\Models\TeacherNotice;
 use App\Models\User;
 use App\Services\AcademicCalendarService;
 use App\Services\DspService;
+use App\Services\DspTrackingEngineService;
 use App\Services\DualNotificationService;
 use App\Services\LeaveAndCoverageService;
 use App\Services\PenaltyLedgerService;
@@ -79,6 +80,7 @@ final class GovernanceController extends Controller
 
         $hasDspApprovalCols = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
         $hasDspPlanCols = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $hasDspMasterCols = Schema::hasColumn('dsp_plans', 'is_master_plan');
         $hasDspLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
         $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
@@ -88,7 +90,8 @@ final class GovernanceController extends Controller
                 'campus:id,code,name',
                 'uploadedBy:id,name',
                 'lectures',
-                ...($hasSessTable ? ['sessions:id,dsp_plan_id,dsp_lecture_id,dpr_task_id,schedule_date,session_outcome,progress_pct_delta,actual_minutes,planned_minutes,remaining_subtopic,mismatch_flag,dpr_status_snapshot'.($hasSessCoveredCol ? ',covered_topic_paths_json' : '')] : []),
+                ...($hasSessTable ? ['sessions.taughtByFaculty:id,faculty_code,name'] : []),
+                ...($hasDspMasterCols ? ['masterPlan:id,title,class_label,subject'] : []),
                 ...($hasDspPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
                 ...($hasDspApprovalCols ? ['submittedByFaculty:id,faculty_code,name', 'approvedBy:id,name'] : []),
             ])
@@ -97,119 +100,304 @@ final class GovernanceController extends Controller
             ->when(in_array($statusFilter, ['ACTIVE', 'ARCHIVED', 'PENDING_APPROVAL'], true), fn ($q) => $q->where('status', $statusFilter))
             ->orderByRaw("CASE status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'ACTIVE' THEN 1 ELSE 2 END")
             ->orderByDesc('id')
-            ->limit(100)
+            ->limit(200)
             ->get();
 
+        $serializePlan = static function (DspPlan $p) use ($hasDspPlanCols, $hasDspMasterCols, $hasDspLecCols, $hasDspApprovalCols, $hasLecTopicProgCol, $hasSessCoveredCol, $hasSessTable): array {
+            $sessByLec = $p->relationLoaded('sessions') ? $p->sessions->groupBy('dsp_lecture_id') : collect();
+            $totalLecCount = max(1, $p->lectures->count());
+            $overallPct = $hasDspLecCols && $p->lectures->isNotEmpty()
+                ? (int) round($p->lectures->sum(static fn ($l): int => (int) ($l->completion_pct ?? 0)) / $totalLecCount)
+                : 0;
+            $runningLecCount = $hasDspLecCols
+                ? $p->lectures->filter(static fn ($l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED' && ((string) ($l->status ?: '') === 'IN_PROGRESS' || (int) ($l->completion_pct ?? 0) > 0))->count()
+                : 0;
+
+            $planDefaultMins = ($hasDspPlanCols && (int) ($p->default_minutes_per_lecture ?? 0) > 0)
+                ? (int) $p->default_minutes_per_lecture
+                : DspTrackingEngineService::defaultPeriodMinutesForCampus($p->campus_id ? (int) $p->campus_id : null);
+
+            $teacherCounts = [];
+            if ($hasSessTable && $p->relationLoaded('sessions')) {
+                foreach ($p->sessions as $sess) {
+                    $tf = $sess->taughtByFaculty;
+                    if ($tf === null) {
+                        continue;
+                    }
+                    if (! isset($teacherCounts[$tf->id])) {
+                        $teacherCounts[$tf->id] = [
+                            'id' => (int) $tf->id,
+                            'faculty_code' => $tf->faculty_code,
+                            'name' => $tf->name,
+                            'sessions_count' => 0,
+                        ];
+                    }
+                    $teacherCounts[$tf->id]['sessions_count']++;
+                }
+            }
+
+            return [
+                'id' => $p->id,
+                'campus_id' => $p->campus_id,
+                'campus_code' => $p->campus?->code,
+                'campus_name' => $p->campus?->name,
+                'batch_id' => $p->batch_id,
+                'batch_display' => $p->batch_display,
+                'class_label' => $hasDspMasterCols ? $p->class_label : null,
+                'is_master_plan' => $hasDspMasterCols ? (bool) $p->is_master_plan : false,
+                'master_plan_id' => $hasDspMasterCols ? $p->master_plan_id : null,
+                'master_plan_title' => ($hasDspMasterCols && $p->relationLoaded('masterPlan')) ? $p->masterPlan?->title : null,
+                'subject' => $p->subject,
+                'title' => $p->title,
+                'owner_faculty_id' => $hasDspPlanCols ? $p->owner_faculty_id : null,
+                'owner_faculty_code' => $hasDspPlanCols ? $p->ownerFaculty?->faculty_code : null,
+                'owner_faculty_name' => $hasDspPlanCols ? $p->ownerFaculty?->name : null,
+                'teachers_taught' => array_values($teacherCounts),
+                'default_minutes_per_lecture' => $planDefaultMins,
+                'start_date' => $p->start_date->toDateString(),
+                'target_end_date' => $hasDspPlanCols ? $p->target_end_date?->toDateString() : null,
+                'forecast_end_date' => $hasDspPlanCols ? $p->forecast_end_date?->toDateString() : null,
+                'total_lectures' => $p->total_lectures,
+                'total_planned_days' => $p->total_planned_days,
+                'completed_lectures' => $hasDspLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
+                'running_lectures' => $runningLecCount,
+                'all_lectures_completed' => $hasDspLecCols && $p->lectures->isNotEmpty() && $p->lectures->where('status', 'COMPLETED')->count() === $p->lectures->count(),
+                'overall_completion_pct' => $overallPct,
+                'planned_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * $planDefaultMins),
+                'actual_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
+                'flagged_lectures' => $hasDspLecCols ? $p->lectures->filter(static fn ($l): bool => ((int) $l->actual_minutes_spent > (int) $l->planned_minutes && (int) $l->planned_minutes > 0) || (int) $l->delay_days > 0)->count() : 0,
+                'status' => $p->status,
+                'uploaded_by_name' => $p->uploadedBy?->name,
+                'submitted_by_faculty_code' => $hasDspApprovalCols ? $p->submittedByFaculty?->faculty_code : null,
+                'submitted_by_faculty_name' => $hasDspApprovalCols ? $p->submittedByFaculty?->name : null,
+                'approved_by_name' => $hasDspApprovalCols ? $p->approvedBy?->name : null,
+                'approved_at' => $hasDspApprovalCols ? $p->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($p->approved_at ? ' IST' : '') : null,
+                'approval_note' => $hasDspApprovalCols ? $p->approval_note : null,
+                'lectures' => $p->lectures->map(static function ($l) use ($hasDspLecCols, $hasLecTopicProgCol, $hasSessCoveredCol, $sessByLec, $planDefaultMins): array {
+                    $lecSess = $sessByLec->get($l->id, collect());
+                    $coveredPaths = [];
+                    $lecPrefix = "L{$l->id}::";
+                    if ($hasSessCoveredCol) {
+                        foreach ($lecSess as $ls) {
+                            if ((bool) $ls->mismatch_flag && $ls->dpr_status_snapshot !== 'HELD') {
+                                continue;
+                            }
+                            $rawCovered = is_array($ls->covered_topic_paths_json ?? null) ? $ls->covered_topic_paths_json : [];
+                            foreach ($rawCovered as $cp) {
+                                $trimmed = trim((string) $cp);
+                                if ($trimmed !== '') {
+                                    $coveredPaths[] = str_starts_with($trimmed, $lecPrefix) ? substr($trimmed, strlen($lecPrefix)) : $trimmed;
+                                }
+                            }
+                        }
+                    }
+                    $status = $hasDspLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING';
+                    $latestRem = $lecSess->sortByDesc('id')->first(static fn ($ls): bool => trim((string) ($ls->remaining_subtopic ?? '')) !== '');
+                    $remainingSub = $status === 'COMPLETED'
+                        ? null
+                        : ($latestRem?->remaining_subtopic ?: ($hasDspLecCols ? ($l->delay_note ?: null) : null));
+
+                    $lecPlannedMins = $hasDspLecCols ? (int) ($l->planned_minutes ?: $planDefaultMins) : $planDefaultMins;
+
+                    return [
+                        'id' => $l->id,
+                        'lecture_no' => $l->lecture_no,
+                        'week_no' => $hasDspLecCols ? (int) ($l->week_no ?: 1) : 1,
+                        'lecture_name' => $l->lecture_name ?? null,
+                        'topic_name' => $l->topic_name,
+                        'subtopic' => $l->subtopic,
+                        'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
+                        'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
+                        'covered_topic_paths' => array_values(array_unique($coveredPaths)),
+                        'session_history' => DspTrackingEngineService::buildSessionHistory($lecSess, null, $lecPlannedMins),
+                        'remaining_subtopic' => $remainingSub,
+                        'topic_planned_days' => $l->topic_planned_days,
+                        'planned_sessions' => $hasDspLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
+                        'planned_minutes' => $lecPlannedMins,
+                        'actual_sessions_count' => $hasDspLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
+                        'actual_minutes_spent' => $hasDspLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
+                        'completion_pct' => $hasDspLecCols ? (int) ($l->completion_pct ?? 0) : 0,
+                        'delay_days' => $hasDspLecCols ? (int) ($l->delay_days ?? 0) : 0,
+                        'status' => $status,
+                        'planned_day_index' => $l->planned_day_index,
+                        'planned_start_date' => $hasDspLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
+                        'planned_end_date' => $hasDspLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
+                        'planned_date' => $l->planned_date?->toDateString(),
+                        'actual_start_date' => $hasDspLecCols ? $l->actual_start_date?->toDateString() : null,
+                        'actual_end_date' => $hasDspLecCols ? $l->actual_end_date?->toDateString() : null,
+                    ];
+                })->values()->all(),
+            ];
+        };
+
+        $masterPlansRaw = $hasDspMasterCols
+            ? $plans->filter(static fn (DspPlan $p): bool => (bool) $p->is_master_plan)->values()
+            : collect();
+        $executionPlansRaw = $hasDspMasterCols
+            ? $plans->reject(static fn (DspPlan $p): bool => (bool) $p->is_master_plan)->values()
+            : $plans;
+
+        $linkedCountsByMaster = [];
+        $teacherSetsByMaster = [];
+        if ($hasDspMasterCols) {
+            foreach ($executionPlansRaw as $ep) {
+                if ($ep->master_plan_id === null || $ep->status !== 'ACTIVE') {
+                    continue;
+                }
+                $mid = (int) $ep->master_plan_id;
+                $linkedCountsByMaster[$mid] = ($linkedCountsByMaster[$mid] ?? 0) + 1;
+                if ($ep->owner_faculty_id) {
+                    $teacherSetsByMaster[$mid][(int) $ep->owner_faculty_id] = true;
+                }
+                if ($hasSessTable && $ep->relationLoaded('sessions')) {
+                    foreach ($ep->sessions as $s) {
+                        if ($s->taught_by_faculty_id) {
+                            $teacherSetsByMaster[$mid][(int) $s->taught_by_faculty_id] = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        $masterPlans = $masterPlansRaw->map(static function (DspPlan $m) use ($serializePlan, $linkedCountsByMaster, $teacherSetsByMaster): array {
+            $base = $serializePlan($m);
+            $base['linked_batches_count'] = $linkedCountsByMaster[$m->id] ?? 0;
+            $base['distinct_teachers_count'] = count($teacherSetsByMaster[$m->id] ?? []);
+
+            return $base;
+        })->values()->all();
+
+        $executionPlans = $executionPlansRaw->map($serializePlan)->values()->all();
         $adherence = $this->dspService->buildAdherenceOverview($effectiveCampusId)->values()->all();
+        $subjectComparison = app(DspTrackingEngineService::class)->buildMasterSubjectComparisonReport($effectiveCampusId);
+
+        $subjectOptions = $this->collectDspSubjectOptions($effectiveCampusId);
+        $classLabelOptions = $this->collectDspClassLabelOptions($effectiveCampusId);
 
         return response()->json([
             'success' => true,
             'data' => [
-                'plans' => $plans->map(function (DspPlan $p) use ($hasDspPlanCols, $hasDspLecCols, $hasDspApprovalCols, $hasLecTopicProgCol, $hasSessCoveredCol): array {
-                    $sessByLec = $p->relationLoaded('sessions') ? $p->sessions->groupBy('dsp_lecture_id') : collect();
-                    $totalLecCount = max(1, $p->lectures->count());
-                    $overallPct = $hasDspLecCols && $p->lectures->isNotEmpty()
-                        ? (int) round($p->lectures->sum(static fn ($l): int => (int) ($l->completion_pct ?? 0)) / $totalLecCount)
-                        : 0;
-                    $runningLecCount = $hasDspLecCols
-                        ? $p->lectures->filter(static fn ($l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED' && ((string) ($l->status ?: '') === 'IN_PROGRESS' || (int) ($l->completion_pct ?? 0) > 0))->count()
-                        : 0;
-
-                    $planDefaultMins = ($hasDspPlanCols && (int) ($p->default_minutes_per_lecture ?? 0) > 0)
-                    ? (int) $p->default_minutes_per_lecture
-                    : \App\Services\DspTrackingEngineService::defaultPeriodMinutesForCampus($p->campus_id ? (int) $p->campus_id : null);
-
-                return [
-                    'id' => $p->id,
-                    'campus_id' => $p->campus_id,
-                    'campus_code' => $p->campus?->code,
-                    'campus_name' => $p->campus?->name,
-                    'batch_id' => $p->batch_id,
-                    'batch_display' => $p->batch_display,
-                    'subject' => $p->subject,
-                    'title' => $p->title,
-                    'owner_faculty_id' => $hasDspPlanCols ? $p->owner_faculty_id : null,
-                    'owner_faculty_code' => $hasDspPlanCols ? $p->ownerFaculty?->faculty_code : null,
-                    'owner_faculty_name' => $hasDspPlanCols ? $p->ownerFaculty?->name : null,
-                    'default_minutes_per_lecture' => $planDefaultMins,
-                    'start_date' => $p->start_date->toDateString(),
-                    'target_end_date' => $hasDspPlanCols ? $p->target_end_date?->toDateString() : null,
-                    'forecast_end_date' => $hasDspPlanCols ? $p->forecast_end_date?->toDateString() : null,
-                    'total_lectures' => $p->total_lectures,
-                    'total_planned_days' => $p->total_planned_days,
-                    'completed_lectures' => $hasDspLecCols ? $p->lectures->where('status', 'COMPLETED')->count() : 0,
-                    'running_lectures' => $runningLecCount,
-                    'all_lectures_completed' => $hasDspLecCols && $p->lectures->isNotEmpty() && $p->lectures->where('status', 'COMPLETED')->count() === $p->lectures->count(),
-                    'overall_completion_pct' => $overallPct,
-                    'planned_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('planned_minutes') : ((int) $p->total_planned_days * $planDefaultMins),
-                    'actual_minutes' => $hasDspLecCols ? (int) $p->lectures->sum('actual_minutes_spent') : 0,
-                    'flagged_lectures' => $hasDspLecCols ? $p->lectures->filter(static fn ($l): bool => ((int) $l->actual_minutes_spent > (int) $l->planned_minutes && (int) $l->planned_minutes > 0) || (int) $l->delay_days > 0)->count() : 0,
-                    'status' => $p->status,
-                    'uploaded_by_name' => $p->uploadedBy?->name,
-                    'submitted_by_faculty_code' => $hasDspApprovalCols ? $p->submittedByFaculty?->faculty_code : null,
-                    'submitted_by_faculty_name' => $hasDspApprovalCols ? $p->submittedByFaculty?->name : null,
-                    'approved_by_name' => $hasDspApprovalCols ? $p->approvedBy?->name : null,
-                    'approved_at' => $hasDspApprovalCols ? $p->approved_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($p->approved_at ? ' IST' : '') : null,
-                    'approval_note' => $hasDspApprovalCols ? $p->approval_note : null,
-                    'lectures' => $p->lectures->map(static function ($l) use ($hasDspLecCols, $hasLecTopicProgCol, $hasSessCoveredCol, $sessByLec, $planDefaultMins): array {
-                        $lecSess = $sessByLec->get($l->id, collect());
-                        $coveredPaths = [];
-                        $lecPrefix = "L{$l->id}::";
-                        if ($hasSessCoveredCol) {
-                            foreach ($lecSess as $ls) {
-                                if ((bool) $ls->mismatch_flag && $ls->dpr_status_snapshot !== 'HELD') {
-                                    continue;
-                                }
-                                $rawCovered = is_array($ls->covered_topic_paths_json ?? null) ? $ls->covered_topic_paths_json : [];
-                                foreach ($rawCovered as $cp) {
-                                    $trimmed = trim((string) $cp);
-                                    if ($trimmed !== '') {
-                                        $coveredPaths[] = str_starts_with($trimmed, $lecPrefix) ? substr($trimmed, strlen($lecPrefix)) : $trimmed;
-                                    }
-                                }
-                            }
-                        }
-                        $status = $hasDspLecCols ? (string) ($l->status ?: 'PENDING') : 'PENDING';
-                        $latestRem = $lecSess->sortByDesc('id')->first(static fn ($ls): bool => trim((string) ($ls->remaining_subtopic ?? '')) !== '');
-                        $remainingSub = $status === 'COMPLETED'
-                            ? null
-                            : ($latestRem?->remaining_subtopic ?: ($hasDspLecCols ? ($l->delay_note ?: null) : null));
-
-                        $lecPlannedMins = $hasDspLecCols ? (int) ($l->planned_minutes ?: $planDefaultMins) : $planDefaultMins;
-
-                        return [
-                            'id' => $l->id,
-                            'lecture_no' => $l->lecture_no,
-                            'week_no' => $hasDspLecCols ? (int) ($l->week_no ?: 1) : 1,
-                            'lecture_name' => $l->lecture_name ?? null,
-                            'topic_name' => $l->topic_name,
-                            'subtopic' => $l->subtopic,
-                            'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
-                            'topic_progress' => $hasLecTopicProgCol && is_array($l->topic_progress_json ?? null) ? $l->topic_progress_json : [],
-                            'covered_topic_paths' => array_values(array_unique($coveredPaths)),
-                            'session_history' => \App\Services\DspTrackingEngineService::buildSessionHistory($lecSess, null, $lecPlannedMins),
-                            'remaining_subtopic' => $remainingSub,
-                            'topic_planned_days' => $l->topic_planned_days,
-                            'planned_sessions' => $hasDspLecCols ? max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)) : max(1, (int) ($l->topic_planned_days ?: 1)),
-                            'planned_minutes' => $lecPlannedMins,
-                            'actual_sessions_count' => $hasDspLecCols ? (int) ($l->actual_sessions_count ?? 0) : 0,
-                            'actual_minutes_spent' => $hasDspLecCols ? (int) ($l->actual_minutes_spent ?? 0) : 0,
-                            'completion_pct' => $hasDspLecCols ? (int) ($l->completion_pct ?? 0) : 0,
-                            'delay_days' => $hasDspLecCols ? (int) ($l->delay_days ?? 0) : 0,
-                            'status' => $status,
-                            'planned_day_index' => $l->planned_day_index,
-                            'planned_start_date' => $hasDspLecCols ? $l->planned_start_date?->toDateString() : $l->planned_date?->toDateString(),
-                            'planned_end_date' => $hasDspLecCols ? $l->planned_end_date?->toDateString() : $l->planned_date?->toDateString(),
-                            'planned_date' => $l->planned_date?->toDateString(),
-                            'actual_start_date' => $hasDspLecCols ? $l->actual_start_date?->toDateString() : null,
-                            'actual_end_date' => $hasDspLecCols ? $l->actual_end_date?->toDateString() : null,
-                        ];
-                    })->values()->all(),
-                    ];
-                })->values()->all(),
+                'master_plans' => $masterPlans,
+                'plans' => $executionPlans,
                 'adherence' => $adherence,
+                'subject_comparison' => $subjectComparison,
+                'subject_options' => $subjectOptions,
+                'class_label_options' => $classLabelOptions,
             ],
         ]);
+    }
+
+    public function dspSubjectComparison(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $requestedCampusId = $request->filled('campus_id') ? (int) $request->query('campus_id') : null;
+        if ($wingCampusId !== null && $requestedCampusId !== null && $requestedCampusId !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing restriction active.'], 403);
+        }
+
+        $report = app(DspTrackingEngineService::class)->buildMasterSubjectComparisonReport(
+            campusId: $wingCampusId ?? $requestedCampusId,
+            subject: $request->filled('subject') ? trim((string) $request->query('subject')) : null,
+            classLabel: $request->filled('class_label') ? trim((string) $request->query('class_label')) : null,
+        );
+
+        return response()->json(['success' => true, 'data' => $report]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function collectDspSubjectOptions(?int $campusId): array
+    {
+        $set = [];
+        $push = static function (?string $raw) use (&$set): void {
+            $trimmed = trim((string) $raw);
+            if ($trimmed === '') {
+                return;
+            }
+            $key = strtolower($trimmed);
+            if (! isset($set[$key])) {
+                $set[$key] = $trimmed;
+            }
+        };
+
+        foreach (['Physics', 'Chemistry', 'Mathematics', 'Biology', 'Botany', 'Zoology', 'English', 'Hindi', 'Mental Ability'] as $preset) {
+            $push($preset);
+        }
+        if (Schema::hasTable('faculty')) {
+            Faculty::query()
+                ->where('is_active', true)
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('home_campus_id', $campusId))
+                ->distinct()
+                ->pluck('subject')
+                ->each(static fn ($s) => $push($s));
+        }
+        if (Schema::hasTable('dsp_plans')) {
+            DspPlan::query()
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->distinct()
+                ->pluck('subject')
+                ->each(static fn ($s) => $push($s));
+        }
+        if (Schema::hasTable('ocs_slots')) {
+            \App\Models\OcsSlot::query()
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->whereNotNull('subject')
+                ->distinct()
+                ->limit(100)
+                ->pluck('subject')
+                ->each(static fn ($s) => $push($s));
+        }
+
+        $values = array_values($set);
+        sort($values, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return $values;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function collectDspClassLabelOptions(?int $campusId): array
+    {
+        $set = [];
+        $push = static function (?string $raw) use (&$set): void {
+            $trimmed = trim((string) $raw);
+            if ($trimmed === '') {
+                return;
+            }
+            $key = strtolower($trimmed);
+            if (! isset($set[$key])) {
+                $set[$key] = $trimmed;
+            }
+        };
+
+        foreach (['11th NEET', '12th NEET', '11th JEE', '12th JEE', 'Target', 'Foundation'] as $preset) {
+            $push($preset);
+        }
+        if (Schema::hasTable('batches')) {
+            \App\Models\Batch::query()
+                ->where('is_active', true)
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->whereNotNull('short_class_label')
+                ->distinct()
+                ->pluck('short_class_label')
+                ->each(static fn ($s) => $push($s));
+        }
+        if (Schema::hasTable('dsp_plans') && Schema::hasColumn('dsp_plans', 'class_label')) {
+            DspPlan::query()
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->whereNotNull('class_label')
+                ->distinct()
+                ->pluck('class_label')
+                ->each(static fn ($s) => $push($s));
+        }
+
+        $values = array_values($set);
+        sort($values, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return $values;
     }
 
     public function storeDsp(Request $request): JsonResponse
@@ -218,7 +406,10 @@ final class GovernanceController extends Controller
         $data = $request->validate([
             'campus_id' => ['required', 'integer', 'exists:campuses,id'],
             'batch_id' => ['nullable', 'integer', 'exists:batches,id'],
-            'batch_display' => ['required', 'string', 'max:120'],
+            'batch_display' => ['nullable', 'string', 'max:120'],
+            'class_label' => ['nullable', 'string', 'max:64'],
+            'is_master_plan' => ['sometimes', 'boolean'],
+            'master_plan_id' => ['nullable', 'integer', 'exists:dsp_plans,id'],
             'subject' => ['required', 'string', 'max:80'],
             'title' => ['required', 'string', 'max:160'],
             'start_date' => ['required', 'date_format:Y-m-d'],
@@ -250,6 +441,40 @@ final class GovernanceController extends Controller
             ], 403);
         }
 
+        $isMasterPlan = (bool) ($data['is_master_plan'] ?? false);
+        $classLabel = isset($data['class_label']) && trim((string) $data['class_label']) !== ''
+            ? trim((string) $data['class_label'])
+            : null;
+        $batchDisplay = trim((string) ($data['batch_display'] ?? ''));
+
+        if ($isMasterPlan) {
+            if ($batchDisplay === '') {
+                $batchDisplay = substr(trim(($classLabel ? "{$classLabel} · " : '').trim($data['subject']).' (Master)'), 0, 120);
+            }
+            if (Schema::hasColumn('dsp_plans', 'is_master_plan')) {
+                $dupMaster = DspPlan::query()
+                    ->where('campus_id', (int) $data['campus_id'])
+                    ->where('is_master_plan', true)
+                    ->where('status', 'ACTIVE')
+                    ->whereRaw('LOWER(subject) = ?', [strtolower(trim($data['subject']))])
+                    ->whereRaw("LOWER(COALESCE(class_label, '')) = ?", [strtolower((string) ($classLabel ?? ''))])
+                    ->first();
+                if ($dupMaster !== null) {
+                    $labelDesc = $classLabel ? "{$classLabel} {$data['subject']}" : $data['subject'];
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => "An active Master Lecture Plan for {$labelDesc} already exists ('{$dupMaster->title}', #{$dupMaster->id}). Add lectures or assign batches to that Master Plan instead.",
+                    ], 422);
+                }
+            }
+        } elseif ($batchDisplay === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Batch name is required for a Batch Execution Plan.',
+            ], 422);
+        }
+
         if ($wingCampusId !== null && ! empty($data['owner_faculty_id'])) {
             $ownerFaculty = Faculty::query()->with('campusAssignments')->find((int) $data['owner_faculty_id']);
             if ($ownerFaculty === null) {
@@ -270,6 +495,37 @@ final class GovernanceController extends Controller
             ? $data['lectures']
             : $this->dspService->parseLines((string) ($data['raw_text'] ?? ''));
 
+        $masterPlanId = (! $isMasterPlan && isset($data['master_plan_id']) && (int) $data['master_plan_id'] > 0)
+            ? (int) $data['master_plan_id']
+            : null;
+        if ($masterPlanId !== null && $lectures === []) {
+            $masterPlan = DspPlan::query()->with('lectures')->find($masterPlanId);
+            if ($masterPlan === null || ! ($masterPlan->is_master_plan ?? false) || (int) $masterPlan->campus_id !== (int) $data['campus_id']) {
+                return response()->json(['success' => false, 'message' => 'Selected Master Lecture Plan does not belong to this wing.'], 422);
+            }
+            try {
+                $plan = $this->dspService->assignMasterPlanToBatch(
+                    masterPlan: $masterPlan,
+                    batchId: isset($data['batch_id']) ? (int) $data['batch_id'] : null,
+                    batchDisplay: $batchDisplay,
+                    ownerFacultyId: isset($data['owner_faculty_id']) ? (int) $data['owner_faculty_id'] : null,
+                    startDate: $data['start_date'],
+                    actorUserId: $user->id,
+                    defaultMinutesPerLecture: isset($data['default_minutes_per_lecture']) ? (int) $data['default_minutes_per_lecture'] : null,
+                    targetEndDate: $data['target_end_date'] ?? null,
+                    classLabel: $classLabel,
+                );
+            } catch (\InvalidArgumentException $e) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => "Assigned Master Plan '{$masterPlan->title}' to {$plan->batch_display} with {$plan->total_lectures} lecture(s).",
+                'data' => $plan->load(['campus:id,code,name', 'lectures']),
+            ], 201);
+        }
+
         if ($lectures === []) {
             return response()->json([
                 'success' => false,
@@ -277,15 +533,15 @@ final class GovernanceController extends Controller
             ], 422);
         }
 
-        $resolvedBatchId = isset($data['batch_id']) && (int) $data['batch_id'] > 0 ? (int) $data['batch_id'] : null;
-        if ($resolvedBatchId === null) {
-            $normTarget = \App\Services\DspTrackingEngineService::normalizeBatchKey($data['batch_display']);
+        $resolvedBatchId = (! $isMasterPlan && isset($data['batch_id']) && (int) $data['batch_id'] > 0) ? (int) $data['batch_id'] : null;
+        if (! $isMasterPlan && $resolvedBatchId === null) {
+            $normTarget = DspTrackingEngineService::normalizeBatchKey($batchDisplay);
             if ($normTarget !== '') {
                 $matchedBatch = \App\Models\Batch::query()
                     ->where('campus_id', (int) $data['campus_id'])
                     ->where('is_active', true)
                     ->get(['id', 'name'])
-                    ->first(static fn ($b): bool => \App\Services\DspTrackingEngineService::normalizeBatchKey($b->name) === $normTarget);
+                    ->first(static fn ($b): bool => DspTrackingEngineService::normalizeBatchKey($b->name) === $normTarget);
                 $resolvedBatchId = $matchedBatch?->id;
             }
         }
@@ -293,7 +549,7 @@ final class GovernanceController extends Controller
         $plan = $this->dspService->createPlan(
             campusId: (int) $data['campus_id'],
             batchId: $resolvedBatchId,
-            batchDisplay: $data['batch_display'],
+            batchDisplay: $batchDisplay,
             subject: $data['subject'],
             title: $data['title'],
             startDate: $data['start_date'],
@@ -301,15 +557,169 @@ final class GovernanceController extends Controller
             actorUserId: $user->id,
             status: 'ACTIVE',
             submittedByFacultyId: null,
-            ownerFacultyId: isset($data['owner_faculty_id']) ? (int) $data['owner_faculty_id'] : null,
+            ownerFacultyId: $isMasterPlan ? null : (isset($data['owner_faculty_id']) ? (int) $data['owner_faculty_id'] : null),
             defaultMinutesPerLecture: isset($data['default_minutes_per_lecture']) ? (int) $data['default_minutes_per_lecture'] : null,
             targetEndDate: $data['target_end_date'] ?? null,
+            classLabel: $classLabel,
+            isMasterPlan: $isMasterPlan,
+            masterPlanId: $masterPlanId,
         );
 
         return response()->json([
             'success' => true,
-            'message' => "DSP plan created with {$plan->total_lectures} lecture(s).",
+            'message' => $isMasterPlan
+                ? "Master Lecture Plan created for ".($classLabel ? "{$classLabel} · " : '')."{$plan->subject} ({$plan->total_lectures} lecture(s)). Now assign batches & teachers."
+                : "DSP plan created with {$plan->total_lectures} lecture(s).",
             'data' => $plan->load(['campus:id,code,name', 'lectures']),
+        ], 201);
+    }
+
+    public function assignMasterDspToBatch(Request $request, DspPlan $plan): JsonResponse
+    {
+        $user = $request->user();
+        $wingCampusId = $user->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden: Wing Admin can assign plans only inside their assigned wing.'], 403);
+        }
+        if (! Schema::hasColumn('dsp_plans', 'is_master_plan') || ! $plan->is_master_plan) {
+            return response()->json(['success' => false, 'message' => 'Only a Subject + Class Master Lecture Plan can be assigned to batches.'], 422);
+        }
+
+        $data = $request->validate([
+            'assignments' => ['nullable', 'array', 'min:1', 'max:30'],
+            'assignments.*.batch_id' => ['nullable', 'integer', 'exists:batches,id'],
+            'assignments.*.batch_display' => ['required_with:assignments', 'string', 'max:120'],
+            'assignments.*.owner_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'assignments.*.start_date' => ['required_with:assignments', 'date_format:Y-m-d'],
+            'assignments.*.target_end_date' => ['nullable', 'date_format:Y-m-d'],
+            'assignments.*.default_minutes_per_lecture' => ['nullable', 'integer', 'min:20', 'max:240'],
+            'assignments.*.class_label' => ['nullable', 'string', 'max:64'],
+            'batch_id' => ['nullable', 'integer', 'exists:batches,id'],
+            'batch_display' => ['nullable', 'string', 'max:120'],
+            'owner_faculty_id' => ['nullable', 'integer', 'exists:faculty,id'],
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+            'target_end_date' => ['nullable', 'date_format:Y-m-d'],
+            'default_minutes_per_lecture' => ['nullable', 'integer', 'min:20', 'max:240'],
+            'class_label' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $items = ! empty($data['assignments'])
+            ? $data['assignments']
+            : [[
+                'batch_id' => $data['batch_id'] ?? null,
+                'batch_display' => trim((string) ($data['batch_display'] ?? '')),
+                'owner_faculty_id' => $data['owner_faculty_id'] ?? null,
+                'start_date' => (string) ($data['start_date'] ?? now('Asia/Kolkata')->toDateString()),
+                'target_end_date' => $data['target_end_date'] ?? null,
+                'default_minutes_per_lecture' => $data['default_minutes_per_lecture'] ?? null,
+                'class_label' => $data['class_label'] ?? null,
+            ]];
+
+        $created = [];
+        $errors = [];
+        foreach ($items as $item) {
+            $bName = trim((string) ($item['batch_display'] ?? ''));
+            if ($bName === '') {
+                $errors[] = 'Batch name is required.';
+                continue;
+            }
+            $ownerFid = isset($item['owner_faculty_id']) && (int) $item['owner_faculty_id'] > 0 ? (int) $item['owner_faculty_id'] : null;
+            if ($wingCampusId !== null && $ownerFid !== null) {
+                $fac = Faculty::query()->with('campusAssignments')->find($ownerFid);
+                if ($fac === null || ! $fac->isVisibleInCampus($wingCampusId)) {
+                    $errors[] = "Teacher #{$ownerFid} is outside your assigned wing.";
+                    continue;
+                }
+            }
+            try {
+                $created[] = $this->dspService->assignMasterPlanToBatch(
+                    masterPlan: $plan,
+                    batchId: isset($item['batch_id']) ? (int) $item['batch_id'] : null,
+                    batchDisplay: $bName,
+                    ownerFacultyId: $ownerFid,
+                    startDate: (string) $item['start_date'],
+                    actorUserId: $user->id,
+                    defaultMinutesPerLecture: isset($item['default_minutes_per_lecture']) ? (int) $item['default_minutes_per_lecture'] : null,
+                    targetEndDate: $item['target_end_date'] ?? null,
+                    classLabel: $item['class_label'] ?? null,
+                );
+            } catch (\InvalidArgumentException $e) {
+                $errors[] = $e->getMessage();
+            }
+        }
+
+        if ($created === []) {
+            return response()->json([
+                'success' => false,
+                'message' => implode(' ', $errors) ?: 'No batch plans were assigned.',
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => count($created).' batch plan(s) assigned from Master Plan'.($errors !== [] ? ' ('.implode(' ', $errors).')' : '.'),
+            'data' => array_map(static fn (DspPlan $p) => $p->load(['campus:id,code,name', 'ownerFaculty:id,faculty_code,name']), $created),
+            'warnings' => $errors,
+        ], 201);
+    }
+
+    public function syncMasterDspToLinked(Request $request, DspPlan $plan): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+        if (! Schema::hasColumn('dsp_plans', 'is_master_plan') || ! $plan->is_master_plan) {
+            return response()->json(['success' => false, 'message' => 'Only a Master Lecture Plan can sync to linked batches.'], 422);
+        }
+
+        $added = $this->dspService->syncMasterPlanToLinkedBatches($plan);
+
+        return response()->json([
+            'success' => true,
+            'message' => $added > 0
+                ? "Synced {$added} new lecture(s) to linked active batch plans (existing teacher progress preserved)."
+                : 'All linked batch plans are already up to date with this Master Plan.',
+            'data' => ['added_lectures_count' => $added],
+        ]);
+    }
+
+    public function appendDspLecture(Request $request, DspPlan $plan): JsonResponse
+    {
+        $wingCampusId = $request->user()->wingRestrictedCampusId();
+        if ($wingCampusId !== null && (int) $plan->campus_id !== $wingCampusId) {
+            return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
+        }
+
+        $data = $request->validate([
+            'lecture_no' => ['nullable', 'integer', 'min:1', 'max:2000'],
+            'week_no' => ['nullable', 'integer', 'min:1', 'max:104'],
+            'lecture_name' => ['nullable', 'string', 'max:180'],
+            'topic_name' => ['required', 'string', 'max:160'],
+            'subtopic' => ['nullable', 'string', 'max:255'],
+            'topic_planned_days' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'planned_sessions' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'planned_minutes' => ['nullable', 'integer', 'min:20', 'max:600'],
+            'topics' => ['nullable', 'array', 'max:50'],
+            'auto_sync_linked' => ['sometimes', 'boolean'],
+        ]);
+
+        try {
+            $result = $this->dspService->appendLectureToPlan(
+                plan: $plan,
+                lec: $data,
+                autoSyncLinked: (bool) ($data['auto_sync_linked'] ?? true),
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $syncNote = $result['synced_count'] > 0 ? " & synced to {$result['synced_count']} linked lecture row(s)" : '';
+
+        return response()->json([
+            'success' => true,
+            'message' => "Added Lecture #{$result['lecture']->lecture_no} to '{$plan->title}'{$syncNote}.",
+            'data' => $result,
         ], 201);
     }
 
@@ -645,9 +1055,10 @@ final class GovernanceController extends Controller
         }
 
         // Recompute affected active DSP plans so timelines shift immediately (never deletes existing slots!)
-        $engine = app(\App\Services\DspTrackingEngineService::class);
+        $engine = app(DspTrackingEngineService::class);
         DspPlan::query()
             ->where('status', 'ACTIVE')
+            ->when(Schema::hasColumn('dsp_plans', 'is_master_plan'), fn ($q) => $q->where('is_master_plan', false))
             ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
             ->get()
             ->each(fn (DspPlan $p) => $engine->recomputePlanSchedule($p));
@@ -722,10 +1133,11 @@ final class GovernanceController extends Controller
 
         $calendarDay->update($update);
 
-        $engine = app(\App\Services\DspTrackingEngineService::class);
+        $engine = app(DspTrackingEngineService::class);
         $affectedCid = $calendarDay->campus_id;
         DspPlan::query()
             ->where('status', 'ACTIVE')
+            ->when(Schema::hasColumn('dsp_plans', 'is_master_plan'), fn ($q) => $q->where('is_master_plan', false))
             ->when($affectedCid !== null, fn ($q) => $q->where('campus_id', $affectedCid))
             ->get()
             ->each(fn (DspPlan $p) => $engine->recomputePlanSchedule($p));
@@ -763,9 +1175,10 @@ final class GovernanceController extends Controller
 
         $result = app(AcademicCalendarService::class)->seedFixedHolidays((int) $data['year'], $targetCampusId, $user);
 
-        $engine = app(\App\Services\DspTrackingEngineService::class);
+        $engine = app(DspTrackingEngineService::class);
         DspPlan::query()
             ->where('status', 'ACTIVE')
+            ->when(Schema::hasColumn('dsp_plans', 'is_master_plan'), fn ($q) => $q->where('is_master_plan', false))
             ->when($targetCampusId !== null, fn ($q) => $q->where('campus_id', $targetCampusId))
             ->get()
             ->each(fn (DspPlan $p) => $engine->recomputePlanSchedule($p));
@@ -801,9 +1214,10 @@ final class GovernanceController extends Controller
         }
 
         $cid = $calendarDay->campus_id;
-        $engine = app(\App\Services\DspTrackingEngineService::class);
+        $engine = app(DspTrackingEngineService::class);
         DspPlan::query()
             ->where('status', 'ACTIVE')
+            ->when(Schema::hasColumn('dsp_plans', 'is_master_plan'), fn ($q) => $q->where('is_master_plan', false))
             ->when($cid !== null, fn ($q) => $q->where('campus_id', $cid))
             ->get()
             ->each(fn (DspPlan $p) => $engine->recomputePlanSchedule($p));

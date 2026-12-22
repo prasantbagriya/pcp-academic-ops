@@ -256,10 +256,12 @@ final class MetaController extends Controller
                 ->orderBy('sort_order')
                 ->orderBy('start_time')
                 ->orderBy('end_time')
-                ->get(['id', 'campus_id', 'label', 'start_time', 'end_time', 'sort_order', 'is_active'])
+                ->get()
                 ->map(static function (WingTimeSlot $wts): array {
                     $start = substr((string) $wts->start_time, 0, 5);
                     $end = substr((string) $wts->end_time, 0, 5);
+                    $sMins = (int) substr($start, 0, 2) * 60 + (int) substr($start, 3, 2);
+                    $eMins = (int) substr($end, 0, 2) * 60 + (int) substr($end, 3, 2);
 
                     return [
                         'id' => $wts->id,
@@ -268,7 +270,10 @@ final class MetaController extends Controller
                         'start_time' => $start,
                         'end_time' => $end,
                         'time_key' => "{$start}-{$end}",
+                        'duration_minutes' => max(0, $eMins - $sMins),
                         'sort_order' => (int) $wts->sort_order,
+                        'effective_from' => Schema::hasColumn('wing_time_slots', 'effective_from') ? $wts->effective_from?->toDateString() : null,
+                        'effective_to' => Schema::hasColumn('wing_time_slots', 'effective_to') ? $wts->effective_to?->toDateString() : null,
                         'is_active' => (bool) $wts->is_active,
                     ];
                 })
@@ -276,9 +281,11 @@ final class MetaController extends Controller
                 ->all()
             : [];
 
+        $hasDspMasterCol = Schema::hasTable('dsp_plans') && Schema::hasColumn('dsp_plans', 'is_master_plan');
         $activeDspPlans = ($canViewDirectoryData && Schema::hasTable('dsp_plans'))
             ? \App\Models\DspPlan::query()
                 ->where('status', 'ACTIVE')
+                ->when($hasDspMasterCol, static fn ($q) => $q->where('is_master_plan', false))
                 ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
                 ->orderByDesc('id')
                 ->limit(250)

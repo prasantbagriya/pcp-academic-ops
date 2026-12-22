@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\ScheduleStatus;
+use App\Models\FacultyDprTask;
+use App\Models\OperationalPolicy;
+use App\Support\DateFilter;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 final class ResolutionWindowService
 {
@@ -55,49 +60,130 @@ final class ResolutionWindowService
     }
 
     /**
-     * Teacher Evening EOD Daily Progress Report window:
-     * Editable on the same calendar day until 23:59:59 IST (12:00 AM midnight cutoff).
-     * Automatically disabled starting 00:00:00 IST of the next day.
+     * Teacher Daily DPR/EOD filing window.
+     * Supports:
+     *  - FIXED_CUTOFF: same calendar day until `operational_policies.eod_on_time_cutoff` (default 23:59 IST)
+     *  - AFTER_LAST_CLASS: teacher's last active non-break class `end_time` + `eod_after_last_class_minutes`
+     *    (falls back to `eod_on_time_cutoff` when the teacher has no active classes scheduled that day).
      *
      * @return array{
      *     schedule_date: string,
-     *     is_same_day: bool,
      *     is_same_day: bool,
      *     is_future_day: bool,
      *     is_late_window: bool,
      *     late_by_minutes: int,
      *     can_edit_eod: bool,
      *     is_locked: bool,
+     *     deadline_mode: string,
+     *     grace_after_last_class_minutes: int,
+     *     last_class_end_time: ?string,
+     *     cutoff_time: string,
      *     eod_deadline: string,
      *     eod_deadline_label: string,
      *     server_now: string,
      * }
      */
-    public function eodWindowForDate(string $scheduleDate, ?Carbon $referenceNow = null): array
-    {
+    public function eodWindowForDate(
+        string $scheduleDate,
+        ?Carbon $referenceNow = null,
+        ?int $facultyId = null,
+        ?string $precomputedLastClassEnd = null,
+    ): array {
         $now = ($referenceNow ? $referenceNow->copy() : Carbon::now(self::TIMEZONE))
             ->setTimezone(self::TIMEZONE);
         $day = (Carbon::createFromFormat('Y-m-d', $scheduleDate, self::TIMEZONE)
             ?: Carbon::parse($scheduleDate, self::TIMEZONE))->startOfDay();
-        $deadline = $day->copy()->endOfDay();
-        $isSameDay = $now->toDateString() === $day->toDateString();
-        $isFutureDay = $day->toDateString() > $now->toDateString();
+        $dateStr = $day->toDateString();
+
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $rawCutoff = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff'))
+            ? (string) ($policy->eod_on_time_cutoff ?? '23:59')
+            : '23:59';
+        $cutoffTime = preg_match('/^\d{2}:\d{2}$/', $rawCutoff) === 1 ? $rawCutoff : '23:59';
+
+        $deadlineMode = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_deadline_mode'))
+            ? strtoupper(trim((string) ($policy->eod_deadline_mode ?: 'FIXED_CUTOFF')))
+            : 'FIXED_CUTOFF';
+        if (! in_array($deadlineMode, ['FIXED_CUTOFF', 'AFTER_LAST_CLASS'], true)) {
+            $deadlineMode = 'FIXED_CUTOFF';
+        }
+        $graceMinutes = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_after_last_class_minutes'))
+            ? max(5, min(720, (int) ($policy->eod_after_last_class_minutes ?? 60)))
+            : 60;
+
+        $lastClassEnd = null;
+        if ($precomputedLastClassEnd !== null && preg_match('/^\d{2}:\d{2}/', $precomputedLastClassEnd) === 1) {
+            $lastClassEnd = substr($precomputedLastClassEnd, 0, 5);
+        } elseif ($deadlineMode === 'AFTER_LAST_CLASS' && $facultyId !== null && $facultyId > 0 && Schema::hasTable('faculty_dpr_tasks')) {
+            $lastClassEnd = $this->resolveLastClassEndTimeForFaculty($facultyId, $dateStr);
+        }
+
+        if ($deadlineMode === 'AFTER_LAST_CLASS' && $lastClassEnd !== null) {
+            $lastEndCarbon = Carbon::createFromFormat('Y-m-d H:i:s', "{$dateStr} {$lastClassEnd}:00", self::TIMEZONE);
+            $deadline = $lastEndCarbon->copy()->addMinutes($graceMinutes);
+            $lastEndFormatted = $lastEndCarbon->format('h:i A');
+            $deadlineLabel = $deadline->format('d M Y · h:i A')." IST ({$graceMinutes}m after last class {$lastEndFormatted})";
+            $effectiveCutoffTime = $deadline->format('H:i');
+        } else {
+            $deadline = Carbon::createFromFormat('Y-m-d H:i:s', "{$dateStr} {$cutoffTime}:59", self::TIMEZONE);
+            $deadlineLabel = $day->format('d M Y').' · '.$deadline->format('h:i A').' IST';
+            $effectiveCutoffTime = $cutoffTime;
+        }
+
+        $isSameDay = $now->toDateString() === $dateStr;
+        $isFutureDay = $dateStr > $now->toDateString();
         $isLateWindow = ! $isFutureDay && $now->greaterThan($deadline);
         $lateByMinutes = $isLateWindow ? max(1, (int) ceil($deadline->diffInSeconds($now) / 60)) : 0;
-        // Teachers can still submit EOD after 12:00 AM midnight; it is saved & flagged as LATE in reports.
+        // Teachers can still submit EOD after deadline; it is saved & flagged as LATE in reports.
         $canEdit = ! $isFutureDay;
 
         return [
-            'schedule_date' => $day->toDateString(),
+            'schedule_date' => $dateStr,
             'is_same_day' => $isSameDay,
             'is_future_day' => $isFutureDay,
             'is_late_window' => $isLateWindow,
             'late_by_minutes' => $lateByMinutes,
             'can_edit_eod' => $canEdit,
             'is_locked' => ! $canEdit,
+            'deadline_mode' => $deadlineMode,
+            'grace_after_last_class_minutes' => $graceMinutes,
+            'last_class_end_time' => $lastClassEnd,
+            'cutoff_time' => $effectiveCutoffTime,
             'eod_deadline' => $deadline->toIso8601String(),
-            'eod_deadline_label' => $day->format('d M Y').' · 11:59 PM IST',
+            'eod_deadline_label' => $deadlineLabel,
             'server_now' => $now->toIso8601String(),
         ];
+    }
+
+    /**
+     * Find the latest active non-break scheduled class/duty end_time (`HH:MM`) for a faculty member on a given date.
+     */
+    public function resolveLastClassEndTimeForFaculty(int $facultyId, string $scheduleDate): ?string
+    {
+        $query = FacultyDprTask::query()
+            ->where(static function ($q) use ($facultyId): void {
+                $q->where('faculty_id', $facultyId)
+                    ->orWhere('substitute_faculty_id', $facultyId);
+            })
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+
+        $tasks = DateFilter::eq($query, 'schedule_date', $scheduleDate)
+            ->get(['end_time', 'task_type']);
+
+        $latest = null;
+        foreach ($tasks as $task) {
+            if (CrossWingBreakAnalysisService::isBreakSlot((string) $task->task_type)) {
+                continue;
+            }
+            $end = substr(trim((string) $task->end_time), 0, 5);
+            if (preg_match('/^\d{2}:\d{2}$/', $end) !== 1) {
+                continue;
+            }
+            if ($latest === null || strcmp($end, $latest) > 0) {
+                $latest = $end;
+            }
+        }
+
+        return $latest;
     }
 }

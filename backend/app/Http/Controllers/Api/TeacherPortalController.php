@@ -118,7 +118,7 @@ final class TeacherPortalController extends Controller
                     'future_locked' => true,
                     'is_teacher_owner' => $isOwnerTeacher,
                     'window' => $this->serializeWindow($window),
-                    'eod_window' => $this->windowService->eodWindowForDate($date),
+                    'eod_window' => $this->windowService->eodWindowForDate($date, null, $faculty->id),
                     'daily_eod_report' => null,
                     'daily_pattern' => null,
                     'faculty' => $faculty,
@@ -222,9 +222,11 @@ final class TeacherPortalController extends Controller
         if (Schema::hasTable('dsp_plans')) {
             $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
             if ($hasOwnerCol) {
+                $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
                 $teacherDspPlans = \App\Models\DspPlan::query()
                     ->with('campus:id,code')
                     ->where('status', 'ACTIVE')
+                    ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
                     ->where('owner_faculty_id', $faculty->id)
                     ->orderByDesc('id')
                     ->get(['id', 'campus_id', 'batch_id', 'batch_display', 'subject', 'title', 'total_lectures'])
@@ -234,6 +236,9 @@ final class TeacherPortalController extends Controller
                         'campus_code' => $p->campus?->code,
                         'batch_id' => $p->batch_id ? (int) $p->batch_id : null,
                         'batch_display' => $p->batch_display,
+                        'class_label' => $hasMasterCol ? $p->class_label : null,
+                        'master_plan_id' => $hasMasterCol ? $p->master_plan_id : null,
+                        'master_plan_title' => ($hasMasterCol && $p->relationLoaded('masterPlan')) ? $p->masterPlan?->title : null,
                         'subject' => $p->subject,
                         'title' => $p->title,
                         'total_lectures' => (int) $p->total_lectures,
@@ -266,7 +271,7 @@ final class TeacherPortalController extends Controller
                     'reason' => $activeLeave->reason,
                 ] : null,
                 'window' => $this->serializeWindow($window),
-                'eod_window' => $this->windowService->eodWindowForDate($date),
+                'eod_window' => $this->windowService->eodWindowForDate($date, null, $faculty->id),
                 'daily_eod_report' => $dailyEodReport,
                 'daily_pattern' => $teacherPattern,
                 'faculty' => $faculty,
@@ -1056,7 +1061,7 @@ final class TeacherPortalController extends Controller
                 'message' => "{$dateStr} is marked as {$calHoliday->day_type} ({$calHoliday->title}). Teacher EOD & duties are paused during this holiday and resume automatically next working day.",
             ], 422);
         }
-        $eodWindow = $this->windowService->eodWindowForDate($dateStr);
+        $eodWindow = $this->windowService->eodWindowForDate($dateStr, null, $task->faculty_id ? (int) $task->faculty_id : null);
         if (! $eodWindow['can_edit_eod']) {
             return response()->json([
                 'success' => false,
@@ -1116,8 +1121,8 @@ final class TeacherPortalController extends Controller
             'old_values' => $oldEod?->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks']),
             'new_values' => $eodLog->only(['eod_status', 'topic_name', 'lecture_no', 'test_name', 'students_count', 'remarks', 'is_late_submission', 'late_by_minutes']),
             'reason' => $isLateSubmission
-                ? "Teacher submitted LATE EOD slot report for {$dateStr} (+{$lateByMinutes}m after 11:59 PM IST, flagged in reports & linked to DPR_PENDING)."
-                : "Teacher EOD slot report saved for {$dateStr} (Auto-Accepted, on time before 11:59 PM IST).",
+                ? "Teacher submitted LATE EOD slot report for {$dateStr} (+{$lateByMinutes}m after {$eodWindow['eod_deadline_label']}, flagged in reports & linked to DPR_PENDING)."
+                : "Teacher EOD slot report saved for {$dateStr} (Auto-Accepted, on time before {$eodWindow['eod_deadline_label']}).",
             'created_at' => $now,
         ]);
 
@@ -1198,7 +1203,7 @@ final class TeacherPortalController extends Controller
             ], 422);
         }
 
-        $eodWindow = $this->windowService->eodWindowForDate($date);
+        $eodWindow = $this->windowService->eodWindowForDate($date, null, $faculty->id);
         if (! $eodWindow['can_edit_eod']) {
             return response()->json([
                 'success' => false,
@@ -1261,6 +1266,7 @@ final class TeacherPortalController extends Controller
             $now,
             $isLateSubmission,
             $lateByMinutes,
+            $eodWindow,
         ): array {
             $existingQuery = TeacherDailyEodReport::query()
                 ->where('faculty_id', $faculty->id);
@@ -1354,8 +1360,8 @@ final class TeacherPortalController extends Controller
                     'late_by_minutes' => (int) ($report->late_by_minutes ?? 0),
                 ],
                 'reason' => $isLateSubmission
-                    ? "Teacher submitted LATE Daily EOD report for {$date} (+{$lateByMinutes}m after 11:59 PM IST, flagged in reports & linked to DPR_PENDING)."
-                    : 'Teacher evening Time Table cum DPR report submitted (Auto-Accepted, on time before 11:59 PM IST).',
+                    ? "Teacher submitted LATE Daily EOD report for {$date} (+{$lateByMinutes}m after {$eodWindow['eod_deadline_label']}, flagged in reports & linked to DPR_PENDING)."
+                    : "Teacher evening Time Table cum DPR report submitted (Auto-Accepted, on time before {$eodWindow['eod_deadline_label']}).",
                 'created_at' => $now,
             ]);
 
@@ -1545,6 +1551,7 @@ final class TeacherPortalController extends Controller
         }
 
         $hasSubCol = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
         $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
         $hasCoveredCol = Schema::hasTable('dsp_lecture_sessions')
@@ -1560,9 +1567,11 @@ final class TeacherPortalController extends Controller
             ->with([
                 'campus:id,code,name',
                 'lectures',
+                ...($hasMasterCol ? ['masterPlan:id,title,class_label,subject'] : []),
                 ...($hasPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
                 ...(Schema::hasTable('dsp_lecture_sessions') ? ["sessions:{$sessCols}"] : []),
             ])
+            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
             ->where(function ($q) use ($faculty, $hasSubCol, $hasPlanCols, $onlyOwned): void {
                 if ($hasPlanCols) {
                     $q->where('owner_faculty_id', $faculty->id);
@@ -1620,7 +1629,7 @@ final class TeacherPortalController extends Controller
                     'home_campus_id' => $faculty->home_campus_id,
                     'home_campus_code' => $faculty->homeCampus?->code,
                 ],
-                'plans' => $plans->map(function ($p) use ($hasPlanCols, $hasLecCols, $hasLecTopicProgCol, $hasSubCol, $faculty): array {
+                'plans' => $plans->map(function ($p) use ($hasPlanCols, $hasMasterCol, $hasLecCols, $hasLecTopicProgCol, $hasSubCol, $faculty): array {
                     $ownerFac = $hasPlanCols ? $p->ownerFaculty : null;
                     $sessionsByLec = $p->relationLoaded('sessions') ? $p->sessions->groupBy('dsp_lecture_id') : collect();
                     $matchedCount = 0;
@@ -1715,6 +1724,9 @@ final class TeacherPortalController extends Controller
                         'campus_id' => $p->campus_id,
                         'campus_code' => $p->campus?->code,
                         'batch_display' => $p->batch_display,
+                        'class_label' => $hasMasterCol ? $p->class_label : null,
+                        'master_plan_id' => $hasMasterCol ? $p->master_plan_id : null,
+                        'master_plan_title' => ($hasMasterCol && $p->relationLoaded('masterPlan')) ? $p->masterPlan?->title : null,
                         'subject' => $p->subject,
                         'title' => $p->title,
                         'default_minutes_per_lecture' => $planDefaultMins,

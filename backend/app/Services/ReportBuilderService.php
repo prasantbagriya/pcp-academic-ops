@@ -1739,9 +1739,11 @@ final class ReportBuilderService
         $activeDspPlans = collect();
 
         if ($hasDspTables) {
+            $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
             $activeDspPlans = DspPlan::query()
                 ->with(['campus:id,code,name', 'lectures'])
                 ->where('status', 'ACTIVE')
+                ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
                 ->when($campusId !== null, fn ($q) => $q->where('campus_id', $campusId))
                 ->orderByDesc('id')
                 ->get();
@@ -2074,11 +2076,20 @@ final class ReportBuilderService
         ?int $campusId = null,
     ): array {
         $holidayWeightsMap = app(AcademicCalendarService::class)->holidayWeightsMap($dateFrom, $dateTo, $campusId, false);
-        $rawCutoff = Schema::hasTable('operational_policies') && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff')
-            ? (string) (OperationalPolicy::current()->eod_on_time_cutoff ?? '23:59')
+        $policy = Schema::hasTable('operational_policies') ? OperationalPolicy::current() : null;
+        $rawCutoff = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_on_time_cutoff'))
+            ? (string) ($policy->eod_on_time_cutoff ?? '23:59')
             : '23:59';
         $cutoffTime = preg_match('/^\d{2}:\d{2}$/', $rawCutoff) === 1 ? $rawCutoff : '23:59';
-        $cutoffLabel = Carbon::createFromFormat('H:i', $cutoffTime, 'Asia/Kolkata')->format('h:i A').' IST';
+        $deadlineMode = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_deadline_mode'))
+            ? strtoupper(trim((string) ($policy->eod_deadline_mode ?: 'FIXED_CUTOFF')))
+            : 'FIXED_CUTOFF';
+        $graceMinutes = ($policy !== null && Schema::hasColumn('operational_policies', 'eod_after_last_class_minutes'))
+            ? max(5, min(720, (int) ($policy->eod_after_last_class_minutes ?? 60)))
+            : 60;
+        $cutoffLabel = $deadlineMode === 'AFTER_LAST_CLASS'
+            ? "{$graceMinutes}m after last class ends"
+            : Carbon::createFromFormat('H:i', $cutoffTime, 'Asia/Kolkata')->format('h:i A').' IST';
 
         $leavesByFacDate = [];
         $fullDayLeaveByFacDate = [];
@@ -2233,7 +2244,20 @@ final class ReportBuilderService
                 ? $dailySignoff->submitted_at->copy()->setTimezone('Asia/Kolkata')
                 : $latestLogSubmittedAt;
 
-            $cutoffAt = Carbon::createFromFormat('Y-m-d H:i:s', "{$dStr} {$cutoffTime}:59", 'Asia/Kolkata');
+            $lastClassEnd = null;
+            foreach ($bTasks as $t) {
+                if (CrossWingBreakAnalysisService::isBreakSlot((string) $t->task_type)) {
+                    continue;
+                }
+                $tEnd = substr(trim((string) $t->end_time), 0, 5);
+                if (preg_match('/^\d{2}:\d{2}$/', $tEnd) === 1 && ($lastClassEnd === null || strcmp($tEnd, $lastClassEnd) > 0)) {
+                    $lastClassEnd = $tEnd;
+                }
+            }
+            $windowMeta = app(ResolutionWindowService::class)->eodWindowForDate($dStr, $submittedAtIst, $fId, $lastClassEnd);
+            $cutoffAt = Carbon::parse($windowMeta['eod_deadline'], 'Asia/Kolkata');
+            $rowCutoffTime = $windowMeta['cutoff_time'];
+            $rowCutoffLabel = $windowMeta['eod_deadline_label'];
             $lateByMinutes = 0;
 
             if ($expectedCount === 0) {
@@ -2273,8 +2297,11 @@ final class ReportBuilderService
                 'daily_signoff_submitted' => $dailySignoff !== null,
                 'submitted_at' => $submittedAtIst?->toIso8601String(),
                 'submitted_at_label' => $submittedAtIst !== null ? $submittedAtIst->format('d M Y, h:i A').' IST' : null,
-                'cutoff_time' => $cutoffTime,
-                'cutoff_label' => $cutoffLabel,
+                'cutoff_time' => $rowCutoffTime,
+                'cutoff_label' => $rowCutoffLabel,
+                'deadline_mode' => $windowMeta['deadline_mode'],
+                'last_class_end_time' => $windowMeta['last_class_end_time'],
+                'grace_after_last_class_minutes' => $windowMeta['grace_after_last_class_minutes'],
                 'late_by_minutes' => $lateByMinutes,
                 'filled_pct' => $expectedCount > 0 ? round(($filledCount / $expectedCount) * 100, 1) : 100.0,
                 'compliance_bucket' => $bucket,
@@ -2317,6 +2344,8 @@ final class ReportBuilderService
             'summary' => [
                 'cutoff_time' => $cutoffTime,
                 'cutoff_label' => $cutoffLabel,
+                'deadline_mode' => $deadlineMode,
+                'grace_after_last_class_minutes' => $graceMinutes,
                 'total_records' => count($rows),
                 'active_faculty_days' => $activeDenom,
                 'on_time_filled_count' => $onTimeCount,

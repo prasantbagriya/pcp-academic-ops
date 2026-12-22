@@ -244,8 +244,29 @@ export interface WingTimeSlotItem {
   start_time: string;
   end_time: string;
   time_key: string;
+  duration_minutes?: number;
   sort_order: number;
   is_active: boolean;
+  effective_from?: string | null;
+  effective_to?: string | null;
+  replaced_by_id?: number | null;
+}
+
+export interface WingSlotReplacementItem {
+  id: number;
+  campus_id: number;
+  old_wing_time_slot_id: number | null;
+  new_wing_time_slot_id: number | null;
+  old_start_time: string;
+  old_end_time: string;
+  new_start_time: string;
+  new_end_time: string;
+  effective_from: string;
+  affected_ocs_slots_count: number;
+  affected_dpr_tasks_count: number;
+  reason: string | null;
+  created_by_name?: string | null;
+  created_at?: string | null;
 }
 
 export interface BootstrapDspPlanRef {
@@ -618,6 +639,10 @@ export interface EodWindowMeta {
   is_locked: boolean;
   eod_deadline: string;
   eod_deadline_label: string;
+  deadline_mode?: "FIXED_CUTOFF" | "AFTER_LAST_CLASS" | string;
+  grace_after_last_class_minutes?: number;
+  last_class_end_time?: string | null;
+  cutoff_time?: string;
   server_now?: string;
 }
 
@@ -1850,6 +1875,8 @@ export interface OperationalPolicySettings {
   floor_submission_window_minutes: number;
   daily_publish_time?: string;
   eod_on_time_cutoff?: string;
+  eod_deadline_mode?: "FIXED_CUTOFF" | "AFTER_LAST_CLASS" | string;
+  eod_after_last_class_minutes?: number;
   auto_publish_enabled?: boolean;
   scheduler_submission_cutoff?: string;
   penalty_points_per_half_cl?: number;

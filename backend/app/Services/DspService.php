@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Batch;
 use App\Models\DspLecture;
 use App\Models\DspLectureSession;
 use App\Models\DspPlan;
@@ -94,13 +95,25 @@ final class DspService
         ?int $ownerFacultyId = null,
         ?int $defaultMinutesPerLecture = null,
         ?string $targetEndDate = null,
+        ?string $classLabel = null,
+        bool $isMasterPlan = false,
+        ?int $masterPlanId = null,
     ): DspPlan {
         $resolvedDefaultMins = $defaultMinutesPerLecture !== null && $defaultMinutesPerLecture > 0
             ? max(20, min(240, $defaultMinutesPerLecture))
             : DspTrackingEngineService::defaultPeriodMinutesForCampus($campusId);
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'default_minutes_per_lecture');
+        $hasMasterCols = Schema::hasColumn('dsp_plans', 'is_master_plan');
         $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasRichLecCols = Schema::hasColumn('dsp_lectures', 'topics_json') && Schema::hasColumn('dsp_lectures', 'lecture_name');
+
+        $resolvedClassLabel = $classLabel !== null && trim($classLabel) !== '' ? trim($classLabel) : null;
+        if ($resolvedClassLabel === null && $batchId !== null) {
+            $batchRow = Batch::query()->find($batchId, ['id', 'short_class_label']);
+            if ($batchRow !== null && trim((string) $batchRow->short_class_label) !== '') {
+                $resolvedClassLabel = trim((string) $batchRow->short_class_label);
+            }
+        }
 
         $plan = DB::transaction(function () use (
             $campusId,
@@ -116,14 +129,18 @@ final class DspService
             $ownerFacultyId,
             $resolvedDefaultMins,
             $targetEndDate,
+            $resolvedClassLabel,
+            $isMasterPlan,
+            $masterPlanId,
             $hasPlanCols,
+            $hasMasterCols,
             $hasLecCols,
             $hasRichLecCols
         ): DspPlan {
             $defaultMinutesPerLecture = $resolvedDefaultMins;
             $payload = [
                 'campus_id' => $campusId,
-                'batch_id' => $batchId,
+                'batch_id' => $isMasterPlan ? null : $batchId,
                 'batch_display' => trim($batchDisplay),
                 'subject' => trim($subject),
                 'title' => trim($title),
@@ -137,9 +154,14 @@ final class DspService
                 $payload['submitted_by_faculty_id'] = $submittedByFacultyId;
             }
             if ($hasPlanCols) {
-                $payload['owner_faculty_id'] = $ownerFacultyId;
+                $payload['owner_faculty_id'] = $isMasterPlan ? null : $ownerFacultyId;
                 $payload['default_minutes_per_lecture'] = max(20, min(240, $defaultMinutesPerLecture));
                 $payload['target_end_date'] = $targetEndDate;
+            }
+            if ($hasMasterCols) {
+                $payload['class_label'] = $resolvedClassLabel;
+                $payload['is_master_plan'] = $isMasterPlan;
+                $payload['master_plan_id'] = $isMasterPlan ? null : $masterPlanId;
             }
             $plan = DspPlan::query()->create($payload);
 
@@ -213,7 +235,299 @@ final class DspService
             return $plan->fresh('lectures');
         });
 
+        if ($isMasterPlan) {
+            return $plan;
+        }
+
         return app(DspTrackingEngineService::class)->recomputePlanSchedule($plan);
+    }
+
+    /**
+     * Clone a canonical Subject + Class Master Lecture Plan into a linked batch execution plan.
+     */
+    public function assignMasterPlanToBatch(
+        DspPlan $masterPlan,
+        ?int $batchId,
+        string $batchDisplay,
+        ?int $ownerFacultyId,
+        string $startDate,
+        int $actorUserId,
+        ?int $defaultMinutesPerLecture = null,
+        ?string $targetEndDate = null,
+        ?string $classLabel = null,
+    ): DspPlan {
+        if (! Schema::hasColumn('dsp_plans', 'is_master_plan') || ! $masterPlan->is_master_plan) {
+            throw new \InvalidArgumentException('Selected plan is not a Subject + Class Master Lecture Plan.');
+        }
+
+        $masterPlan->loadMissing('lectures');
+        if ($masterPlan->lectures->isEmpty()) {
+            throw new \InvalidArgumentException('Master Lecture Plan has no lectures to assign.');
+        }
+
+        $trimmedBatch = trim($batchDisplay);
+        $normTarget = DspTrackingEngineService::normalizeBatchKey($trimmedBatch);
+        if ($normTarget === '') {
+            throw new \InvalidArgumentException('Batch name is required to assign a Master Lecture Plan.');
+        }
+
+        $duplicate = DspPlan::query()
+            ->where('campus_id', $masterPlan->campus_id)
+            ->where('master_plan_id', $masterPlan->id)
+            ->where('status', 'ACTIVE')
+            ->get(['id', 'batch_display'])
+            ->first(static fn (DspPlan $p): bool => DspTrackingEngineService::normalizeBatchKey($p->batch_display) === $normTarget);
+        if ($duplicate !== null) {
+            throw new \InvalidArgumentException("Batch '{$trimmedBatch}' is already linked to this Master Plan (Plan #{$duplicate->id}).");
+        }
+
+        $resolvedBatchId = $batchId !== null && $batchId > 0 ? $batchId : null;
+        if ($resolvedBatchId === null) {
+            $matchedBatch = Batch::query()
+                ->where('campus_id', $masterPlan->campus_id)
+                ->where('is_active', true)
+                ->get(['id', 'name', 'short_class_label'])
+                ->first(static fn (Batch $b): bool => DspTrackingEngineService::normalizeBatchKey($b->name) === $normTarget);
+            $resolvedBatchId = $matchedBatch?->id;
+            if ($classLabel === null && $matchedBatch !== null && trim((string) $matchedBatch->short_class_label) !== '') {
+                $classLabel = trim((string) $matchedBatch->short_class_label);
+            }
+        }
+
+        $resolvedClassLabel = ($classLabel !== null && trim($classLabel) !== '')
+            ? trim($classLabel)
+            : ($masterPlan->class_label ?: null);
+
+        $lecturesPayload = $masterPlan->lectures
+            ->sortBy('lecture_no')
+            ->map(static function (DspLecture $l): array {
+                return [
+                    'lecture_no' => (int) $l->lecture_no,
+                    'week_no' => $l->week_no !== null ? (int) $l->week_no : null,
+                    'lecture_name' => $l->lecture_name,
+                    'topic_name' => (string) $l->topic_name,
+                    'subtopic' => $l->subtopic,
+                    'topics' => is_array($l->topics_json ?? null) ? $l->topics_json : [],
+                    'topic_planned_days' => max(1, (int) ($l->topic_planned_days ?: 1)),
+                    'planned_sessions' => max(1, (int) ($l->planned_sessions ?: $l->topic_planned_days ?: 1)),
+                    'planned_minutes' => $l->planned_minutes !== null && (int) $l->planned_minutes > 0 ? (int) $l->planned_minutes : null,
+                ];
+            })
+            ->values()
+            ->all();
+
+        $title = "{$masterPlan->title} — {$trimmedBatch}";
+
+        return $this->createPlan(
+            campusId: (int) $masterPlan->campus_id,
+            batchId: $resolvedBatchId,
+            batchDisplay: $trimmedBatch,
+            subject: (string) $masterPlan->subject,
+            title: substr($title, 0, 160),
+            startDate: $startDate,
+            lectures: $lecturesPayload,
+            actorUserId: $actorUserId,
+            status: 'ACTIVE',
+            submittedByFacultyId: null,
+            ownerFacultyId: $ownerFacultyId,
+            defaultMinutesPerLecture: $defaultMinutesPerLecture ?? ((int) ($masterPlan->default_minutes_per_lecture ?? 0) ?: null),
+            targetEndDate: $targetEndDate,
+            classLabel: $resolvedClassLabel,
+            isMasterPlan: false,
+            masterPlanId: (int) $masterPlan->id,
+        );
+    }
+
+    /**
+     * Non-destructively copy any new lecture numbers added to a Master Plan into its linked active batch plans.
+     * Existing completed or in-progress lectures are never overwritten.
+     */
+    public function syncMasterPlanToLinkedBatches(DspPlan $masterPlan): int
+    {
+        if (! Schema::hasColumn('dsp_plans', 'is_master_plan') || ! $masterPlan->is_master_plan) {
+            return 0;
+        }
+
+        $masterPlan->loadMissing('lectures');
+        $masterLectures = $masterPlan->lectures->sortBy('lecture_no')->values();
+        if ($masterLectures->isEmpty()) {
+            return 0;
+        }
+
+        $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasRichLecCols = Schema::hasColumn('dsp_lectures', 'topics_json') && Schema::hasColumn('dsp_lectures', 'lecture_name');
+        $linkedPlans = DspPlan::query()
+            ->with('lectures')
+            ->where('master_plan_id', $masterPlan->id)
+            ->where('status', 'ACTIVE')
+            ->get();
+
+        $addedTotal = 0;
+        $engine = app(DspTrackingEngineService::class);
+
+        foreach ($linkedPlans as $linked) {
+            $existingNos = $linked->lectures
+                ->pluck('lecture_no')
+                ->map(static fn ($n): int => (int) $n)
+                ->all();
+            $existingMap = array_flip($existingNos);
+            $addedForPlan = 0;
+            $planDefaultMins = (int) ($linked->default_minutes_per_lecture ?: $masterPlan->default_minutes_per_lecture ?: DspTrackingEngineService::defaultPeriodMinutesForCampus((int) $linked->campus_id));
+            $nextDayIndex = (int) ($linked->lectures->max('planned_day_index') ?? 0) + 1;
+            $lastDate = $linked->lectures->max('planned_date');
+            $cursor = $lastDate ? Carbon::parse((string) $lastDate, 'Asia/Kolkata') : $linked->start_date->copy();
+
+            foreach ($masterLectures as $mLec) {
+                $lecNo = (int) $mLec->lecture_no;
+                if (isset($existingMap[$lecNo])) {
+                    continue;
+                }
+                $plannedDays = max(1, (int) ($mLec->topic_planned_days ?: 1));
+                $plannedSess = max(1, (int) ($mLec->planned_sessions ?: $plannedDays));
+                $cursor->addDay();
+                if ($cursor->isSunday()) {
+                    $cursor->addDay();
+                }
+                $lecStart = $cursor->toDateString();
+                for ($s = 1; $s < $plannedDays; $s++) {
+                    $cursor->addDay();
+                    if ($cursor->isSunday()) {
+                        $cursor->addDay();
+                    }
+                }
+                $lecData = [
+                    'dsp_plan_id' => $linked->id,
+                    'lecture_no' => $lecNo,
+                    'topic_name' => (string) $mLec->topic_name,
+                    'subtopic' => $mLec->subtopic,
+                    'topic_planned_days' => $plannedDays,
+                    'planned_day_index' => $nextDayIndex,
+                    'planned_date' => $cursor->toDateString(),
+                ];
+                if ($hasRichLecCols) {
+                    $lecData['lecture_name'] = $mLec->lecture_name;
+                    $lecData['topics_json'] = is_array($mLec->topics_json ?? null) ? $mLec->topics_json : [];
+                }
+                if ($hasLecCols) {
+                    $lecData['planned_sessions'] = $plannedSess;
+                    $lecData['planned_minutes'] = max(20, (int) ($mLec->planned_minutes ?: ($plannedSess * max(20, $planDefaultMins))));
+                    $lecData['week_no'] = $mLec->week_no !== null ? (int) $mLec->week_no : null;
+                    $lecData['planned_start_date'] = $lecStart;
+                    $lecData['planned_end_date'] = $cursor->toDateString();
+                }
+                DspLecture::query()->create($lecData);
+                $nextDayIndex += $plannedDays;
+                $addedForPlan++;
+                $addedTotal++;
+            }
+
+            if ($addedForPlan > 0) {
+                $engine->recomputePlanSchedule($linked->fresh('lectures'));
+            }
+        }
+
+        return $addedTotal;
+    }
+
+    /**
+     * Append a single new lecture to a Master or Batch plan and optionally sync to linked batch plans.
+     *
+     * @param  array<string, mixed>  $lec
+     * @return array{lecture: DspLecture, synced_count: int}
+     */
+    public function appendLectureToPlan(DspPlan $plan, array $lec, bool $autoSyncLinked = true): array
+    {
+        $plan->loadMissing('lectures');
+        $nextNo = isset($lec['lecture_no']) && (int) $lec['lecture_no'] > 0
+            ? (int) $lec['lecture_no']
+            : ((int) ($plan->lectures->max('lecture_no') ?? 0) + 1);
+
+        if ($plan->lectures->contains(static fn (DspLecture $l): bool => (int) $l->lecture_no === $nextNo)) {
+            throw new \InvalidArgumentException("Lecture #{$nextNo} already exists in this plan.");
+        }
+
+        $plannedSess = max(1, (int) ($lec['planned_sessions'] ?? $lec['topic_planned_days'] ?? 1));
+        $plannedDays = max(1, (int) ($lec['topic_planned_days'] ?? $plannedSess));
+        $defaultMins = (int) ($plan->default_minutes_per_lecture ?: DspTrackingEngineService::defaultPeriodMinutesForCampus((int) $plan->campus_id));
+        $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasRichLecCols = Schema::hasColumn('dsp_lectures', 'topics_json') && Schema::hasColumn('dsp_lectures', 'lecture_name');
+
+        $nodeBudget = 250;
+        $normalizedTopics = is_array($lec['topics'] ?? null)
+            ? $this->normalizeTopicNodes($lec['topics'], 0, $nodeBudget)
+            : [];
+        $lecNameRaw = isset($lec['lecture_name']) ? trim((string) $lec['lecture_name']) : '';
+        $derivedTopicName = $normalizedTopics !== []
+            ? implode(', ', array_map(static fn (array $x): string => $x['topic'], $normalizedTopics))
+            : (trim((string) ($lec['topic_name'] ?? '')) !== '' ? trim((string) ($lec['topic_name'] ?? '')) : $lecNameRaw);
+        $flatDescendants = $this->collectDescendantNames($normalizedTopics);
+        $derivedSubtopic = $flatDescendants !== []
+            ? implode(', ', $flatDescendants)
+            : (isset($lec['subtopic']) ? trim((string) $lec['subtopic']) : '');
+        if ($normalizedTopics === [] && $derivedTopicName !== '') {
+            $normalizedTopics = [[
+                'topic' => substr($derivedTopicName, 0, 160),
+                'subtopics' => $derivedSubtopic !== '' ? array_values(array_filter(array_map('trim', explode(',', $derivedSubtopic)))) : [],
+                'children' => [],
+            ]];
+        }
+        if ($derivedTopicName === '') {
+            $derivedTopicName = 'Lecture '.$nextNo;
+        }
+
+        $nextDayIndex = (int) ($plan->lectures->max('planned_day_index') ?? 0) + 1;
+        $lastDate = $plan->lectures->max('planned_date');
+        $cursor = $lastDate ? Carbon::parse((string) $lastDate, 'Asia/Kolkata')->addDay() : $plan->start_date->copy();
+        if ($cursor->isSunday()) {
+            $cursor->addDay();
+        }
+        $lecStart = $cursor->toDateString();
+        for ($s = 1; $s < $plannedDays; $s++) {
+            $cursor->addDay();
+            if ($cursor->isSunday()) {
+                $cursor->addDay();
+            }
+        }
+
+        $lecData = [
+            'dsp_plan_id' => $plan->id,
+            'lecture_no' => $nextNo,
+            'topic_name' => substr($derivedTopicName, 0, 160),
+            'subtopic' => $derivedSubtopic !== '' ? substr($derivedSubtopic, 0, 255) : null,
+            'topic_planned_days' => $plannedDays,
+            'planned_day_index' => $nextDayIndex,
+            'planned_date' => $cursor->toDateString(),
+        ];
+        if ($hasRichLecCols) {
+            $lecData['lecture_name'] = $lecNameRaw !== '' ? substr($lecNameRaw, 0, 180) : null;
+            $lecData['topics_json'] = $normalizedTopics;
+        }
+        if ($hasLecCols) {
+            $lecData['planned_sessions'] = $plannedSess;
+            $lecData['planned_minutes'] = max(20, (int) ($lec['planned_minutes'] ?? ($plannedSess * max(20, $defaultMins))));
+            $lecData['week_no'] = isset($lec['week_no']) && $lec['week_no'] !== null ? max(1, (int) $lec['week_no']) : null;
+            $lecData['planned_start_date'] = $lecStart;
+            $lecData['planned_end_date'] = $cursor->toDateString();
+        }
+
+        $created = DspLecture::query()->create($lecData);
+        $freshPlan = $plan->fresh('lectures');
+        $freshPlan->update([
+            'total_lectures' => $freshPlan->lectures->count(),
+            'total_planned_days' => (int) $freshPlan->lectures->sum(static fn (DspLecture $l): int => max(1, (int) ($l->topic_planned_days ?: 1))),
+        ]);
+
+        $syncedCount = 0;
+        if (Schema::hasColumn('dsp_plans', 'is_master_plan') && $freshPlan->is_master_plan && $autoSyncLinked) {
+            $syncedCount = $this->syncMasterPlanToLinkedBatches($freshPlan);
+        } elseif (! ($freshPlan->is_master_plan ?? false)) {
+            app(DspTrackingEngineService::class)->recomputePlanSchedule($freshPlan);
+        }
+
+        return [
+            'lecture' => $created,
+            'synced_count' => $syncedCount,
+        ];
     }
 
     /**
@@ -496,9 +810,12 @@ final class DspService
 
         $todayStr = now('Asia/Kolkata')->toDateString();
 
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
+
         return DspPlan::query()
             ->with(['campus:id,code,name', 'lectures'])
             ->where('status', 'ACTIVE')
+            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->orderByDesc('id')
             ->get()

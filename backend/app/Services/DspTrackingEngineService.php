@@ -112,20 +112,23 @@ final class DspTrackingEngineService
         $skipDates = $holidayDates + $ownerLeaveDates;
 
         $startStr = $plan->start_date->toDateString();
-        $actualSlotDates = FacultyDprTask::query()
-            ->where('campus_id', $plan->campus_id)
-            ->where('task_type', 'OFFLINE_CLASS')
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->whereRaw('LOWER(batch_display) = ?', [strtolower(trim((string) $plan->batch_display))])
-            ->whereRaw('LOWER(subject) = ?', [strtolower(trim((string) $plan->subject))])
-            ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $startStr))
-            ->orderBy('schedule_date')
-            ->orderBy('start_time')
-            ->get(['schedule_date'])
-            ->map(static fn ($t): string => $t->schedule_date->toDateString())
-            ->reject(static fn (string $d): bool => isset($skipDates[$d]))
-            ->values()
-            ->all();
+        $isMasterTemplate = Schema::hasColumn('dsp_plans', 'is_master_plan') && (bool) $plan->is_master_plan;
+        $actualSlotDates = $isMasterTemplate
+            ? []
+            : FacultyDprTask::query()
+                ->where('campus_id', $plan->campus_id)
+                ->where('task_type', 'OFFLINE_CLASS')
+                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->whereRaw('LOWER(batch_display) = ?', [strtolower(trim((string) $plan->batch_display))])
+                ->whereRaw('LOWER(subject) = ?', [strtolower(trim((string) $plan->subject))])
+                ->tap(fn ($q) => DateFilter::gte($q, 'schedule_date', $startStr))
+                ->orderBy('schedule_date')
+                ->orderBy('start_time')
+                ->get(['schedule_date'])
+                ->map(static fn ($t): string => $t->schedule_date->toDateString())
+                ->reject(static fn (string $d): bool => isset($skipDates[$d]))
+                ->values()
+                ->all();
 
         // Build expanded ordered session dates: actual published OCS dates first, then project Mon–Sat skipping holidays
         $totalSessionsNeeded = 0;
@@ -492,11 +495,13 @@ final class DspTrackingEngineService
 
         $hasPlansTable = Schema::hasTable('dsp_plans') && Schema::hasTable('dsp_lectures');
         $hasOwnerCol = $hasPlansTable && Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $hasMasterCol = $hasPlansTable && Schema::hasColumn('dsp_plans', 'is_master_plan');
         $batchPlans = $hasPlansTable
             ? DspPlan::query()
                 ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
                 ->where('campus_id', $campusId)
                 ->where('status', 'ACTIVE')
+                ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
                 ->orderByDesc('id')
                 ->get()
                 ->filter(static fn (DspPlan $p): bool => $normTarget !== '' && self::normalizeBatchKey($p->batch_display) === $normTarget)
@@ -655,12 +660,14 @@ final class DspTrackingEngineService
         }
 
         $hasOwnerCol = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
         $hasLecStatusCol = Schema::hasColumn('dsp_lectures', 'status');
 
         $plans = DspPlan::query()
             ->with(['lectures', ...($hasOwnerCol ? ['ownerFaculty:id,faculty_code,name'] : [])])
             ->whereIn('campus_id', $campusIds)
             ->where('status', 'ACTIVE')
+            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
             ->orderByDesc('id')
             ->get()
             ->filter(static fn (DspPlan $p): bool => $p->lectures->isNotEmpty())
@@ -801,10 +808,12 @@ final class DspTrackingEngineService
             return null;
         }
 
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
         $candidates = DspPlan::query()
             ->with('lectures')
             ->where('campus_id', $task->campus_id)
             ->where('status', 'ACTIVE')
+            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
             ->orderByDesc('id')
             ->get();
 
@@ -1335,6 +1344,7 @@ final class DspTrackingEngineService
         $hasNewCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
         $hasLecTopicProgCol = Schema::hasColumn('dsp_lectures', 'topic_progress_json');
         $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
 
         $plans = DspPlan::query()
             ->with([
@@ -1344,6 +1354,7 @@ final class DspTrackingEngineService
                 ...($hasSessTable ? ['sessions.taughtByFaculty:id,faculty_code,name'] : []),
             ])
             ->where('status', 'ACTIVE')
+            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->when($batchDisplay !== null && $batchDisplay !== '' && $batchDisplay !== 'ALL', fn ($q) => $q->whereRaw('LOWER(batch_display) = ?', [strtolower($batchDisplay)]))
             ->when($facultyId !== null && $facultyId > 0 && $hasPlanCols, function ($q) use ($facultyId): void {
@@ -1979,6 +1990,238 @@ final class DspTrackingEngineService
         bool $forceComplete = false,
     ): array {
         return self::computeTreeProgressFromSums($nodes, $accumulatedSums, $prefix, $forceComplete);
+    }
+
+    /**
+     * Compare progress across classes, batches, and teachers under each canonical Subject + Class Master Lecture Plan.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildMasterSubjectComparisonReport(
+        ?int $campusId = null,
+        ?string $subject = null,
+        ?string $classLabel = null,
+    ): array {
+        if (! Schema::hasTable('dsp_plans') || ! Schema::hasTable('dsp_lectures')) {
+            return ['groups' => [], 'summary' => ['master_plans_count' => 0, 'linked_batches_count' => 0, 'standalone_batches_count' => 0]];
+        }
+
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
+        $hasPlanCols = Schema::hasColumn('dsp_plans', 'forecast_end_date');
+        $hasLecCols = Schema::hasColumn('dsp_lectures', 'planned_sessions');
+        $hasSessTable = Schema::hasTable('dsp_lecture_sessions');
+        $todayStr = now('Asia/Kolkata')->toDateString();
+
+        $normSub = $subject !== null && trim($subject) !== '' && strtoupper(trim($subject)) !== 'ALL'
+            ? strtolower(trim($subject))
+            : null;
+        $normClass = $classLabel !== null && trim($classLabel) !== '' && strtoupper(trim($classLabel)) !== 'ALL'
+            ? strtolower(trim($classLabel))
+            : null;
+
+        $masters = $hasMasterCol
+            ? DspPlan::query()
+                ->with(['campus:id,code,name', 'lectures'])
+                ->where('status', 'ACTIVE')
+                ->where('is_master_plan', true)
+                ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+                ->when($normSub !== null, fn ($q) => $q->whereRaw('LOWER(subject) = ?', [$normSub]))
+                ->when($normClass !== null, fn ($q) => $q->whereRaw("LOWER(COALESCE(class_label, '')) = ?", [$normClass]))
+                ->orderBy('subject')
+                ->orderBy('class_label')
+                ->orderByDesc('id')
+                ->get()
+            : collect();
+
+        $executionPlans = DspPlan::query()
+            ->with([
+                'campus:id,code,name',
+                'lectures',
+                ...($hasPlanCols ? ['ownerFaculty:id,faculty_code,name'] : []),
+                ...($hasSessTable ? ['sessions.taughtByFaculty:id,faculty_code,name'] : []),
+            ])
+            ->where('status', 'ACTIVE')
+            ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
+            ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
+            ->when($normSub !== null, fn ($q) => $q->whereRaw('LOWER(subject) = ?', [$normSub]))
+            ->when($normClass !== null && $hasMasterCol, fn ($q) => $q->whereRaw("LOWER(COALESCE(class_label, '')) = ?", [$normClass]))
+            ->orderBy('batch_display')
+            ->orderByDesc('id')
+            ->get();
+
+        $serializeBatchRow = static function (DspPlan $p) use ($hasPlanCols, $hasLecCols, $hasSessTable, $todayStr): array {
+            $lectures = $p->lectures;
+            $totalLec = $lectures->count();
+            $completedLec = $hasLecCols ? $lectures->where('status', 'COMPLETED')->count() : 0;
+            $runningLec = $hasLecCols
+                ? $lectures->filter(static fn (DspLecture $l): bool => (string) ($l->status ?: 'PENDING') !== 'COMPLETED' && ((string) ($l->status ?: '') === 'IN_PROGRESS' || (int) ($l->completion_pct ?? 0) > 0))->count()
+                : 0;
+            $overallPct = $hasLecCols && $totalLec > 0
+                ? (int) round($lectures->sum(static fn (DspLecture $l): int => (int) ($l->completion_pct ?? 0)) / $totalLec)
+                : 0;
+            $planDefaultMins = (int) (($hasPlanCols ? $p->default_minutes_per_lecture : 0) ?: self::defaultPeriodMinutesForCampus((int) $p->campus_id));
+            $plannedMins = $hasLecCols ? (int) $lectures->sum('planned_minutes') : ($totalLec * $planDefaultMins);
+            $actualMins = $hasLecCols ? (int) $lectures->sum('actual_minutes_spent') : 0;
+
+            $dueCount = $hasLecCols
+                ? $lectures->filter(static fn (DspLecture $l): bool => ($l->planned_end_date ?? $l->planned_date)?->toDateString() <= $todayStr)->count()
+                : 0;
+            $lagLectures = max(0, $dueCount - $completedLec);
+
+            $teacherCounts = [];
+            if ($hasSessTable && $p->relationLoaded('sessions')) {
+                foreach ($p->sessions as $sess) {
+                    $tf = $sess->taughtByFaculty;
+                    if ($tf === null) {
+                        continue;
+                    }
+                    if (! isset($teacherCounts[$tf->id])) {
+                        $teacherCounts[$tf->id] = [
+                            'id' => (int) $tf->id,
+                            'faculty_code' => $tf->faculty_code,
+                            'name' => $tf->name,
+                            'sessions_count' => 0,
+                        ];
+                    }
+                    $teacherCounts[$tf->id]['sessions_count']++;
+                }
+            }
+            $owner = $hasPlanCols ? $p->ownerFaculty : null;
+            if ($owner !== null && ! isset($teacherCounts[$owner->id])) {
+                $teacherCounts[$owner->id] = [
+                    'id' => (int) $owner->id,
+                    'faculty_code' => $owner->faculty_code,
+                    'name' => $owner->name,
+                    'sessions_count' => 0,
+                ];
+            }
+
+            $status = match (true) {
+                $totalLec > 0 && $completedLec >= $totalLec => 'COMPLETED',
+                $lagLectures <= 0 => 'ON_TRACK',
+                $lagLectures === 1 => 'SLIGHT_LAG',
+                default => 'BEHIND',
+            };
+
+            return [
+                'plan_id' => (int) $p->id,
+                'campus_id' => (int) $p->campus_id,
+                'campus_code' => $p->campus?->code,
+                'class_label' => $p->class_label ?? null,
+                'batch_display' => $p->batch_display,
+                'subject' => $p->subject,
+                'title' => $p->title,
+                'master_plan_id' => $p->master_plan_id ?? null,
+                'owner_faculty_id' => $owner?->id,
+                'owner_faculty_code' => $owner?->faculty_code,
+                'owner_faculty_name' => $owner?->name,
+                'teachers_taught' => array_values($teacherCounts),
+                'total_lectures' => $totalLec,
+                'completed_lectures' => $completedLec,
+                'running_lectures' => $runningLec,
+                'overall_completion_pct' => $overallPct,
+                'planned_minutes' => $plannedMins,
+                'actual_minutes' => $actualMins,
+                'due_lectures' => $dueCount,
+                'lag_lectures' => $lagLectures,
+                'start_date' => $p->start_date->toDateString(),
+                'target_end_date' => $hasPlanCols ? $p->target_end_date?->toDateString() : null,
+                'forecast_end_date' => $hasPlanCols ? $p->forecast_end_date?->toDateString() : null,
+                'status' => $status,
+            ];
+        };
+
+        $groups = [];
+        $linkedPlanIds = [];
+        $byMasterId = $hasMasterCol ? $executionPlans->whereNotNull('master_plan_id')->groupBy('master_plan_id') : collect();
+
+        foreach ($masters as $m) {
+            $linked = $byMasterId->get($m->id, collect());
+            $rows = $linked->map(static function (DspPlan $p) use ($serializeBatchRow, &$linkedPlanIds): array {
+                $linkedPlanIds[(int) $p->id] = true;
+
+                return $serializeBatchRow($p);
+            })->values()->all();
+
+            $pcts = array_column($rows, 'overall_completion_pct');
+            $teacherIdSet = [];
+            foreach ($rows as $r) {
+                foreach ($r['teachers_taught'] as $tt) {
+                    $teacherIdSet[(int) $tt['id']] = true;
+                }
+            }
+
+            $groups[] = [
+                'group_key' => 'master-'.$m->id,
+                'master_plan_id' => (int) $m->id,
+                'is_linked_to_master' => true,
+                'campus_id' => (int) $m->campus_id,
+                'campus_code' => $m->campus?->code,
+                'subject' => $m->subject,
+                'class_label' => $m->class_label ?: 'General',
+                'title' => $m->title,
+                'total_lectures' => $m->lectures->count(),
+                'assigned_batches_count' => count($rows),
+                'distinct_teachers_count' => count($teacherIdSet),
+                'avg_completion_pct' => $pcts !== [] ? (int) round(array_sum($pcts) / count($pcts)) : 0,
+                'best_completion_pct' => $pcts !== [] ? max($pcts) : 0,
+                'lowest_completion_pct' => $pcts !== [] ? min($pcts) : 0,
+                'spread_pct' => $pcts !== [] ? (max($pcts) - min($pcts)) : 0,
+                'batches' => $rows,
+            ];
+        }
+
+        // Also group standalone non-master plans by (campus_id, subject, class_label) so reports never miss legacy plans
+        $standalone = $executionPlans->reject(static fn (DspPlan $p): bool => isset($linkedPlanIds[(int) $p->id]));
+        $standaloneGrouped = $standalone->groupBy(static fn (DspPlan $p): string => implode('|', [
+            (int) $p->campus_id,
+            strtolower(trim((string) $p->subject)),
+            strtolower(trim((string) ($p->class_label ?: 'Unassigned Class'))),
+        ]));
+
+        $standaloneBatchesCount = 0;
+        foreach ($standaloneGrouped as $key => $items) {
+            /** @var DspPlan $first */
+            $first = $items->first();
+            $rows = $items->map($serializeBatchRow)->values()->all();
+            $standaloneBatchesCount += count($rows);
+            $pcts = array_column($rows, 'overall_completion_pct');
+            $teacherIdSet = [];
+            foreach ($rows as $r) {
+                foreach ($r['teachers_taught'] as $tt) {
+                    $teacherIdSet[(int) $tt['id']] = true;
+                }
+            }
+
+            $groups[] = [
+                'group_key' => 'standalone-'.$key,
+                'master_plan_id' => null,
+                'is_linked_to_master' => false,
+                'campus_id' => (int) $first->campus_id,
+                'campus_code' => $first->campus?->code,
+                'subject' => $first->subject,
+                'class_label' => $first->class_label ?: 'Standalone Batches',
+                'title' => "{$first->subject} — Standalone Batch Plans",
+                'total_lectures' => (int) $items->max(static fn (DspPlan $p): int => $p->lectures->count()),
+                'assigned_batches_count' => count($rows),
+                'distinct_teachers_count' => count($teacherIdSet),
+                'avg_completion_pct' => $pcts !== [] ? (int) round(array_sum($pcts) / count($pcts)) : 0,
+                'best_completion_pct' => $pcts !== [] ? max($pcts) : 0,
+                'lowest_completion_pct' => $pcts !== [] ? min($pcts) : 0,
+                'spread_pct' => $pcts !== [] ? (max($pcts) - min($pcts)) : 0,
+                'batches' => $rows,
+            ];
+        }
+
+        return [
+            'groups' => $groups,
+            'summary' => [
+                'master_plans_count' => $masters->count(),
+                'linked_batches_count' => count($linkedPlanIds),
+                'standalone_batches_count' => $standaloneBatchesCount,
+                'groups_count' => count($groups),
+            ],
+        ];
     }
 
     private function notifyAdminsOfMismatch(

@@ -40,6 +40,9 @@ export interface TeacherPlanItem {
   id: number;
   campus_code?: string;
   batch_display: string;
+  class_label?: string | null;
+  master_plan_id?: number | null;
+  master_plan_title?: string | null;
   subject: string;
   title: string;
   default_minutes_per_lecture?: number;
@@ -305,8 +308,20 @@ export function TeacherMyPlanView({
               {/* Plan Summary Header */}
               <div className="px-4 py-3 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <div className="text-sm font-bold">
-                    {activePlan.batch_display} · {activePlan.subject} — {activePlan.title}
+                  <div className="text-sm font-bold flex flex-wrap items-center gap-2">
+                    <span>
+                      {activePlan.batch_display} · {activePlan.subject} — {activePlan.title}
+                    </span>
+                    {activePlan.class_label && (
+                      <span className="px-1.5 py-0.5 rounded-[4px] bg-white/15 text-[10px] font-semibold text-white">
+                        {activePlan.class_label}
+                      </span>
+                    )}
+                    {activePlan.master_plan_id && (
+                      <span className="px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/30 border border-[#99A637]/70 text-[10px] font-semibold text-white">
+                        Linked Master Plan
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-[#CCD3D9] tabular-nums">
                     Start: {activePlan.start_date}
