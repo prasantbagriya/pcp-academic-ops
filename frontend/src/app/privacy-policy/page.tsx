@@ -26,7 +26,8 @@ const PRIVACY_SECTIONS: LegalSection[] = [
       "Identity & Directory Profile: Full name, institutional email address, registered mobile phone number, employee/faculty code, campus/wing, building/floor assignment, subject specialization, and an optional compressed profile photograph (client-compressed below 20 KB).",
       "Academic Operations & Attendance Records: OCS timetable assignments, Faculty DPR task logs, Floor Manager classroom entry/exit timestamps, arrangement/substitute records, Teacher End-of-Day (EOD) completion summaries, and resolution/objection submissions.",
       "Device Push Registration Tokens: Firebase Cloud Messaging (FCM) device tokens (Web, Android, or iOS) when a signed-in member grants notification permission to receive schedule updates, emergency morning adjustments, or duty alerts.",
-      "Technical Diagnostics: Optional error traces or screenshots explicitly submitted through the in-app support widget when reporting a software issue.",
+      "Technical Diagnostics: Optional error details (page URL, browser/device user agent, viewport dimensions, and optional screenshots) when a member submits a bug report or enquiry through the in-app Support widget.",
+      "Usage Analytics Telemetry: Aggregated page/app interaction and performance telemetry via Google Firebase Analytics (Measurement ID: G-KX0D1SQ9KD), strictly for reliability and operational improvements.",
     ],
   },
   {
@@ -50,8 +51,8 @@ const PRIVACY_SECTIONS: LegalSection[] = [
       "To deliver secure authentication and notifications, the platform integrates with:",
     ],
     bullets: [
-      "Google Firebase (Project: peh-management): Used strictly for Firebase Cloud Messaging (FCM V1) push delivery across Web, Android, and iOS (scheduler.app) and Firebase Phone Authentication SMS OTP verification during password reset.",
-      "Brevo Transactional Messaging: Used strictly for sending institutional email OTP verification codes, official schedule/compliance notices, and PDF report notifications.",
+      "Google Firebase (Project: peh-management): Used strictly for Firebase Cloud Messaging (FCM V1) push delivery across Web, Android, and iOS (scheduler.app), Firebase Phone Authentication SMS OTP verification during password reset, and Google Firebase Analytics for aggregated reliability/usage telemetry (no cross-app ad tracking or personalized ads).",
+      "Institutional Domain Email & Brevo Relay: Official domain email mailboxes hosted under coachingsinsikar.com (IMAP/SMTP) handle institutional inbox and outbound notices. Brevo transactional messaging is used strictly for automated OTP verification codes and system notifications where configured.",
     ],
   },
   {
@@ -64,10 +65,18 @@ const PRIVACY_SECTIONS: LegalSection[] = [
     ],
   },
   {
+    id: "account-deletion",
+    title: "Account Deletion & Data Retention Policy",
+    paragraphs: [
+      "Authorized members may request deletion or deactivation of their login account and push notification tokens at any time using the in-app Profile -> Security & Support section or via the public web page at https://scheduler.coachingsinsikar.com/delete-account.",
+      "Upon approval by Super Admin, sign-in credentials, active session tokens, device push subscriptions, and optional profile photos are revoked/removed. Because this platform is an institutional workforce scheduling and attendance ledger, historical timetable slots, DPR records, attendance logs, and audit trails are preserved safely for academic governance and compliance.",
+    ],
+  },
+  {
     id: "your-rights-contact",
     title: "Member Controls & Contact Information",
     paragraphs: [
-      "Authorized members can update their bio-data or compressed profile photo from the Profile screen, revoke browser/device push notifications at any time via device settings or logout, or contact Super Admin / Technical Support through https://scheduler.coachingsinsikar.com regarding account corrections or deactivation requests.",
+      "Authorized members can update their bio-data or compressed profile photo from the Profile screen, revoke browser/device push notifications at any time via device settings or logout, request account removal at https://scheduler.coachingsinsikar.com/delete-account, or reach Technical Support at https://scheduler.coachingsinsikar.com/support (admin@coachingsinsikar.com).",
     ],
   },
 ];
@@ -77,8 +86,8 @@ export default function PrivacyPolicyPage() {
     <LegalDocumentLayout
       activePage="privacy"
       title="Privacy Policy"
-      subtitle="How PCP Academic Ops (Prince Eduhub, Sikar) handles account data, classroom scheduling records, Firebase push notifications, and mobile authentication across scheduler.coachingsinsikar.com and scheduler.app."
-      lastUpdated="December 10, 2026"
+      subtitle="How PCP Academic Ops (Prince Eduhub, Sikar) handles account data, classroom scheduling records, Firebase push notifications, analytics telemetry, and mobile authentication across scheduler.coachingsinsikar.com and scheduler.app."
+      lastUpdated="December 22, 2026"
       sections={PRIVACY_SECTIONS}
     />
   );

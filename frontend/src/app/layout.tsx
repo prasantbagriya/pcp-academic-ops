@@ -28,15 +28,16 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "PCP Ops",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f2942",
+  themeColor: "#010440",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, CalendarRange, FileText, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CalendarRange, FileText, Headset, ShieldCheck, Trash2 } from "lucide-react";
 
 export interface LegalSection {
   id: string;
@@ -9,11 +9,12 @@ export interface LegalSection {
 }
 
 interface LegalDocumentLayoutProps {
-  activePage: "privacy" | "terms";
+  activePage: "privacy" | "terms" | "delete" | "support";
   title: string;
   subtitle: string;
   lastUpdated: string;
   sections: LegalSection[];
+  children?: React.ReactNode;
 }
 
 export function LegalDocumentLayout({
@@ -22,6 +23,7 @@ export function LegalDocumentLayout({
   subtitle,
   lastUpdated,
   sections,
+  children,
 }: LegalDocumentLayoutProps) {
   return (
     <div className="min-h-screen bg-[#F6F8FA] text-[#010440] flex flex-col">
@@ -41,26 +43,46 @@ export function LegalDocumentLayout({
             </span>
           </Link>
 
-          <nav className="flex items-center gap-1.5 text-xs font-semibold">
+          <nav className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
             <Link
               href="/privacy-policy"
-              className={`px-3 py-1.5 rounded-[4px] border transition-colors ${
+              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
                 activePage === "privacy"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                   : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
               }`}
             >
-              Privacy Policy
+              Privacy
             </Link>
             <Link
               href="/terms-of-service"
-              className={`px-3 py-1.5 rounded-[4px] border transition-colors ${
+              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
                 activePage === "terms"
                   ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
                   : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
               }`}
             >
-              Terms of Service
+              Terms
+            </Link>
+            <Link
+              href="/support"
+              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
+                activePage === "support"
+                  ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                  : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
+              }`}
+            >
+              Support
+            </Link>
+            <Link
+              href="/delete-account"
+              className={`px-2.5 py-1.5 rounded-[4px] border transition-colors ${
+                activePage === "delete"
+                  ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                  : "bg-transparent text-slate-200 border-white/20 hover:border-white/40 hover:text-white"
+              }`}
+            >
+              Delete Account
             </Link>
             <Link
               href="/login"
@@ -79,6 +101,10 @@ export function LegalDocumentLayout({
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-[#3B4FBF]">
               {activePage === "privacy" ? (
                 <ShieldCheck className="h-3.5 w-3.5" />
+              ) : activePage === "support" ? (
+                <Headset className="h-3.5 w-3.5" />
+              ) : activePage === "delete" ? (
+                <Trash2 className="h-3.5 w-3.5" />
               ) : (
                 <FileText className="h-3.5 w-3.5" />
               )}
@@ -137,6 +163,7 @@ export function LegalDocumentLayout({
             </section>
           ))}
         </div>
+        {children}
       </main>
 
       <footer className="bg-white border-t border-slate-200">
@@ -145,12 +172,18 @@ export function LegalDocumentLayout({
             &copy; {new Date().getFullYear()} Prince Eduhub (PCP Academic Ops), Sikar. All rights
             reserved.
           </span>
-          <div className="flex items-center gap-4 font-medium">
+          <div className="flex flex-wrap items-center gap-4 font-medium">
             <Link href="/privacy-policy" className="text-[#3B4FBF] hover:underline">
               Privacy Policy
             </Link>
             <Link href="/terms-of-service" className="text-[#3B4FBF] hover:underline">
               Terms of Service
+            </Link>
+            <Link href="/support" className="text-[#3B4FBF] hover:underline">
+              Support
+            </Link>
+            <Link href="/delete-account" className="text-[#3B4FBF] hover:underline">
+              Delete Account
             </Link>
             <Link href="/login" className="text-[#010440] hover:underline">
               Portal Sign In

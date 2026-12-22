@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AccountDeletionRequest;
 use App\Models\AuditTrail;
 use App\Models\Campus;
 use App\Models\Faculty;
@@ -13,6 +14,7 @@ use App\Services\ProfileDirectoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 final class ProfileController extends Controller
@@ -87,6 +89,125 @@ final class ProfileController extends Controller
                 'profile' => $this->profileService->serializeUserProfile($user->fresh(), $user, true),
             ],
         ]);
+    }
+
+    public function myDeletionRequest(Request $request): JsonResponse
+    {
+        if (! Schema::hasTable('account_deletion_requests')) {
+            return response()->json(['success' => true, 'data' => null]);
+        }
+
+        $latest = AccountDeletionRequest::query()
+            ->where('user_id', $request->user()->id)
+            ->orderByDesc('id')
+            ->first();
+
+        return response()->json([
+            'success' => true,
+            'data' => $latest ? $this->serializeDeletionRequest($latest) : null,
+        ]);
+    }
+
+    public function storeDeletionRequest(Request $request): JsonResponse
+    {
+        if (! Schema::hasTable('account_deletion_requests')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Account deletion request storage is not migrated yet.',
+            ], 503);
+        }
+
+        $user = $request->user();
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:1000'],
+            'requested_via' => ['nullable', 'string', Rule::in(['IN_APP', 'WEB_PORTAL', 'MOBILE_APP'])],
+        ]);
+
+        $existingPending = AccountDeletionRequest::query()
+            ->where('user_id', $user->id)
+            ->where('status', 'PENDING')
+            ->first();
+        if ($existingPending !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You already have a pending account deletion request awaiting Super Admin review.',
+                'data' => $this->serializeDeletionRequest($existingPending),
+            ], 422);
+        }
+
+        $record = AccountDeletionRequest::query()->create([
+            'user_id' => $user->id,
+            'status' => 'PENDING',
+            'reason' => isset($validated['reason']) && trim((string) $validated['reason']) !== ''
+                ? trim((string) $validated['reason'])
+                : null,
+            'requested_via' => $validated['requested_via'] ?? 'IN_APP',
+            'requested_at' => now(),
+        ]);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'account_deletion_request',
+            'entity_id' => $record->id,
+            'action' => 'ACCOUNT_DELETION_REQUESTED',
+            'old_values' => null,
+            'new_values' => [
+                'status' => 'PENDING',
+                'requested_via' => $record->requested_via,
+                'reason' => $record->reason,
+            ],
+            'reason' => 'Member requested account deletion / deactivation (audit records preserved safely).',
+            'created_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Your account deletion request has been logged for Super Admin review. Upon approval, sign-in access and push tokens will be revoked while mandatory institutional audit records remain safely preserved.',
+            'data' => $this->serializeDeletionRequest($record),
+        ], 201);
+    }
+
+    public function indexDeletionRequests(Request $request): JsonResponse
+    {
+        if (! Schema::hasTable('account_deletion_requests')) {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+
+        $rows = AccountDeletionRequest::query()
+            ->with(['user:id,name,email,phone,role', 'reviewedBy:id,name'])
+            ->orderByRaw("CASE status WHEN 'PENDING' THEN 0 ELSE 1 END")
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get()
+            ->map(fn (AccountDeletionRequest $r): array => [
+                ...$this->serializeDeletionRequest($r),
+                'user_name' => $r->user?->name,
+                'user_email' => $r->user?->email,
+                'user_phone' => $r->user?->phone,
+                'user_role' => $r->user?->role?->value,
+                'reviewed_by_name' => $r->reviewedBy?->name,
+            ])
+            ->values()
+            ->all();
+
+        return response()->json(['success' => true, 'data' => $rows]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeDeletionRequest(AccountDeletionRequest $r): array
+    {
+        return [
+            'id' => (int) $r->id,
+            'user_id' => (int) $r->user_id,
+            'status' => (string) $r->status,
+            'reason' => $r->reason,
+            'requested_via' => (string) $r->requested_via,
+            'requested_at' => $r->requested_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($r->requested_at ? ' IST' : ''),
+            'reviewed_at' => $r->reviewed_at?->copy()->setTimezone('Asia/Kolkata')->format('d M Y, h:i A').($r->reviewed_at ? ' IST' : ''),
+            'review_note' => $r->review_note,
+        ];
     }
 
     public function me(Request $request): JsonResponse

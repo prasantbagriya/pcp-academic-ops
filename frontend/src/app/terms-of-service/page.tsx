@@ -26,7 +26,7 @@ const TERMS_SECTIONS: LegalSection[] = [
       "Schedulers & Academic Heads: Maintain accurate Offline Class Schedule (OCS) slots, respect time-overlap conflict shields (faculty, room, and batch checks), and publish timely division updates.",
       "Floor Managers (Floor Incharges): Record classroom arrival, arrangement/substitute details, and exit timings accurately within the active monitoring window (default 30 minutes). Late or missed submissions escalate to Building Incharges with mandatory miss reasons and accountability tracking.",
       "Building Incharges: Review building-level floor compliance, missed-slot escalations, and floor manager performance across assigned buildings.",
-      "Teachers: Review daily and published next-day schedules, submit accurate End-of-Day (EOD) task status before 11:59 PM IST on the active schedule date, and file factual resolution objections within the active weekly review window.",
+      "Teachers: Review daily and published next-day schedules, submit accurate End-of-Day (EOD) task status before the configured daily cutoff or grace window after the teacher's last scheduled class (IST), and file factual resolution objections within the active weekly review window.",
     ],
   },
   {
@@ -41,7 +41,7 @@ const TERMS_SECTIONS: LegalSection[] = [
     id: "notifications-otp",
     title: "Communications, OTPs & Push Notifications",
     paragraphs: [
-      "You consent to receiving operational schedule notices, urgent classroom change alerts, PDF performance/notice summaries, and password-recovery OTP messages via institutional Email (Brevo), SMS OTP (Firebase Authentication), and Firebase Cloud Messaging (FCM) push notifications while your account remains active.",
+      "You consent to receiving operational schedule notices, urgent classroom change alerts, PDF performance/notice summaries, and password-recovery OTP messages via institutional domain email (coachingsinsikar.com), Brevo transactional relay, SMS OTP (Firebase Authentication), and Firebase Cloud Messaging (FCM) / Web Push notifications while your account remains active.",
     ],
   },
   {
@@ -63,7 +63,7 @@ const TERMS_SECTIONS: LegalSection[] = [
     id: "governing-law",
     title: "Governing Law & Policy Updates",
     paragraphs: [
-      "These Terms are governed by the applicable laws of India with jurisdiction at Sikar, Rajasthan. Continued use of the platform following an update constitutes acceptance of the revised Terms. Questions may be directed to institutional Super Admin support via https://scheduler.coachingsinsikar.com.",
+      "These Terms are governed by the applicable laws of India with jurisdiction at Sikar, Rajasthan. Continued use of the platform following an update constitutes acceptance of the revised Terms. Support enquiries may be raised at https://scheduler.coachingsinsikar.com/support and account deletion requests at https://scheduler.coachingsinsikar.com/delete-account.",
     ],
   },
 ];
@@ -74,7 +74,7 @@ export default function TermsOfServicePage() {
       activePage="terms"
       title="Terms of Service"
       subtitle="Institutional terms governing authorized access, timetable scheduling, floor monitoring, attendance accountability, and electronic notifications on scheduler.coachingsinsikar.com and scheduler.app."
-      lastUpdated="December 10, 2026"
+      lastUpdated="December 22, 2026"
       sections={TERMS_SECTIONS}
     />
   );

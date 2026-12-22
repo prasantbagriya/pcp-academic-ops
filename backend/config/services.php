@@ -85,6 +85,15 @@ return [
         'owner_password' => env('SUPPORT_OWNER_PASSWORD'),
     ],
 
+    'mobile_app' => [
+        'android_sha256_fingerprints' => array_values(array_filter(array_map(
+            static fn (string $fp): string => strtoupper(trim($fp)),
+            explode(',', (string) env('ANDROID_APP_SHA256_FINGERPRINTS', ''))
+        ))),
+        'apple_team_id' => trim((string) env('APPLE_TEAM_ID', '')),
+        'support_email' => env('MOBILE_SUPPORT_EMAIL', env('MAIL_FROM_ADDRESS', 'admin@coachingsinsikar.com')),
+    ],
+
     'importer' => [
         'default_password' => env('LEGACY_IMPORTER_DEFAULT_PASSWORD'),
     ],

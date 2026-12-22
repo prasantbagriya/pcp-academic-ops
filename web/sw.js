@@ -1,5 +1,13 @@
-const STATIC_CACHE = "pcp-ops-static-v3";
-const PRECACHE_URLS = ["/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.json"];
+const STATIC_CACHE = "pcp-ops-static-v4";
+const OFFLINE_URL = "/offline.html";
+const PRECACHE_URLS = [
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+  "/manifest.json",
+  OFFLINE_URL,
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -25,6 +33,22 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/sanctum/")) return;
+
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req).catch(() =>
+        caches.match(OFFLINE_URL).then(
+          (fallback) =>
+            fallback ||
+            new Response("Offline — please reconnect to continue.", {
+              status: 503,
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            })
+        )
+      )
+    );
+    return;
+  }
 
   if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(

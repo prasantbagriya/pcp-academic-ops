@@ -41,7 +41,16 @@ ErrorDocument 404 /web/404.html
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Allow ACME / AutoSSL challenge files
+    # Force HTTPS (skip ACME AutoSSL HTTP-01 challenges; safe behind proxy X-Forwarded-Proto)
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # Route Play Store / App Store deep-link verification JSON dynamically to Laravel
+    RewriteRule ^\.well-known/(?:assetlinks\.json|apple-app-site-association)$ backend/public/index.php [L]
+
+    # Allow remaining ACME / AutoSSL challenge files
     RewriteRule ^\.well-known/ - [L]
 
     # Block direct HTTP access to VCS, source directories, static backing dir (/web/), data dumps (Resourse/), env files, and configs

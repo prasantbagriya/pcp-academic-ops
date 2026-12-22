@@ -57,6 +57,8 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/profile', [ProfileController::class, 'updateMe']);
         Route::post('/profile/avatar', [ProfileController::class, 'uploadAvatar']);
         Route::delete('/profile/avatar', [ProfileController::class, 'removeAvatar']);
+        Route::get('/profile/deletion-request', [ProfileController::class, 'myDeletionRequest']);
+        Route::post('/profile/deletion-request', [ProfileController::class, 'storeDeletionRequest']);
         Route::get('/my-leaves', [GovernanceController::class, 'myLeaves']);
         Route::post('/my-leaves', [GovernanceController::class, 'storeMyLeave']);
         Route::get('/profiles', [ProfileController::class, 'directory'])
@@ -215,6 +217,7 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('perm:user_access_management')->prefix('admin')->group(function (): void {
             Route::get('/settings', [SettingsAndGovernanceController::class, 'showSettings']);
             Route::put('/settings', [SettingsAndGovernanceController::class, 'updateSettings']);
+            Route::get('/deletion-requests', [ProfileController::class, 'indexDeletionRequests']);
             Route::post('/action-otp/challenge', [AdminActionOtpController::class, 'challenge'])->middleware('throttle:otp');
         });
 

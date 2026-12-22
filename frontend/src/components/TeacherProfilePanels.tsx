@@ -1022,6 +1022,32 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
             Open Support
           </button>
         </section>
+
+        <section className="card-clean rounded-lg p-4 bg-white flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Shield className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold text-[#010440]">Account Deletion &amp; Data Privacy</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Request deactivation/deletion of your login &amp; push tokens, or view our Privacy Policy.
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/privacy-policy"
+              className="px-2.5 py-1.5 rounded-[4px] border border-slate-200 text-[#3B4FBF] hover:bg-[#F6F8FA] font-semibold"
+            >
+              Privacy
+            </Link>
+            <Link
+              href="/delete-account"
+              className="px-3 py-1.5 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 font-semibold"
+            >
+              Delete Account
+            </Link>
+          </div>
+        </section>
       </div>
     </div>
   );
