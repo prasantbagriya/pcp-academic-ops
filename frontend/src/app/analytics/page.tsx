@@ -11,7 +11,6 @@ import {
   FileSpreadsheet,
   FileText,
   Flag,
-  Send,
   Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -624,13 +623,6 @@ export default function AnalyticsPage() {
                   Publication History ({notifications.publications.length}) & Change-Audit Push Logs (
                   {notifications.notification_logs.length})
                 </div>
-                <Link
-                  href="/profile?tab=security"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#3B4FBF] text-xs font-semibold btn-tactile"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Test Alerts in Profile →
-                </Link>
               </div>
               <NotificationFeedList
                 items={notifications.notification_logs}

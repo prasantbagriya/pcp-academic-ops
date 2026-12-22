@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  BellRing,
   BookOpenCheck,
   CalendarOff,
   CheckCircle2,
@@ -18,7 +17,6 @@ import {
   Plus,
   RefreshCw,
   Shield,
-  Smartphone,
 } from "lucide-react";
 import type { TeacherScopedPlanItem } from "@/components/DspTeacherPlansDrawer";
 import { InfoHint } from "@/components/InfoHint";
@@ -848,7 +846,7 @@ export function ProfileLeavesAndFaultsPanel({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 3. Account Security, Push Test & Support Panel                             */
+/* 3. Account Security & Support Panel                                        */
 /* -------------------------------------------------------------------------- */
 
 export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
@@ -858,9 +856,6 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
   const [showPass, setShowPass] = useState(false);
   const [savingPass, setSavingPass] = useState(false);
   const [passMsg, setPassMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-
-  const [testingPush, setTestingPush] = useState(false);
-  const [pushMsg, setPushMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
@@ -894,27 +889,6 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
       });
     } finally {
       setSavingPass(false);
-    }
-  }
-
-  async function handleTestPush() {
-    setTestingPush(true);
-    setPushMsg(null);
-    try {
-      const res = await apiRequest<{ message?: string }>("/push-subscriptions/test", {
-        method: "POST",
-      });
-      setPushMsg({
-        type: "ok",
-        text: res.message || "Test push notification triggered.",
-      });
-    } catch (error) {
-      setPushMsg({
-        type: "err",
-        text: error instanceof ApiError ? error.message : "Unable to trigger test push alert.",
-      });
-    } finally {
-      setTestingPush(false);
     }
   }
 
@@ -997,12 +971,12 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
         </form>
       </section>
 
-      {/* Account Summary, Push Alerts & Technical Support */}
+      {/* Account Summary & Technical Support */}
       <div className="space-y-4">
         <section className="card-clean rounded-lg p-4 sm:p-5 bg-white space-y-3">
           <h3 className="text-sm font-bold text-[#010440] flex items-center gap-1.5 pb-2 border-b border-slate-200/70">
             <Shield className="w-4 h-4 text-[#3B4FBF]" />
-            Account &amp; Alert Settings
+            Account Summary
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -1026,35 +1000,6 @@ export function ProfileSecurityAndSupportPanel({ user }: { user: AuthUser }) {
                 {user.campus ? `${user.campus.code} — ${user.campus.name}` : "All Wings"}
               </div>
             </div>
-          </div>
-
-          <div className="pt-2 border-t border-slate-100 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-slate-600 flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                Verify push notifications on this device
-              </div>
-              <button
-                type="button"
-                disabled={testingPush}
-                onClick={() => void handleTestPush()}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile disabled:opacity-60"
-              >
-                <BellRing className="w-3.5 h-3.5" />
-                {testingPush ? "Sending..." : "Send Test Alert"}
-              </button>
-            </div>
-            {pushMsg && (
-              <div
-                className={`px-3 py-2 rounded-[4px] border text-[11px] font-semibold ${
-                  pushMsg.type === "ok"
-                    ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
-                    : "bg-rose-50 border-rose-200 text-rose-800"
-                }`}
-              >
-                {pushMsg.text}
-              </div>
-            )}
           </div>
         </section>
 
