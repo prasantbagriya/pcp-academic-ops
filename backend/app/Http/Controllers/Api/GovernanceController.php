@@ -327,7 +327,11 @@ final class GovernanceController extends Controller
         }
         if (Schema::hasTable('faculty')) {
             Faculty::query()
-                ->where('is_active', true)
+                ->whereNotNull('subject')
+                ->where(static function ($q): void {
+                    $q->whereNull('user_id')
+                        ->orWhereHas('user', static fn ($uq) => $uq->where('is_active', true));
+                })
                 ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('home_campus_id', $campusId))
                 ->distinct()
                 ->pluck('subject')

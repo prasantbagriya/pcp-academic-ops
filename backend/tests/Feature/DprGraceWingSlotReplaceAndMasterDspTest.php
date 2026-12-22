@@ -482,7 +482,22 @@ final class DprGraceWingSlotReplaceAndMasterDspTest extends TestCase
         $this->assertSame('COMPLETED', $planA1Fresh->lectures->firstWhere('lecture_no', 1)->status);
         $this->assertSame('PENDING', $planB1Fresh->lectures->firstWhere('lecture_no', 1)->status);
 
-        // 6) Verify Subject Comparison Report tracks NEET-A1 (33%) vs NEET-B1 (0%) separately!
+        // 6) Verify GET /governance/dsp (including owner_faculty_id filter) works cleanly & returns master_plans, plans, comparison, and options.
+        $this->getJson("/api/v1/governance/dsp?owner_faculty_id={$this->facOne->id}")
+            ->assertOk()
+            ->assertJsonStructure([
+                'success',
+                'data' => [
+                    'master_plans',
+                    'plans',
+                    'adherence',
+                    'subject_comparison',
+                    'subject_options',
+                    'class_label_options',
+                ],
+            ]);
+
+        // 7) Verify Subject Comparison Report tracks NEET-A1 (33%) vs NEET-B1 (0%) separately!
         $compRes = $this->getJson('/api/v1/governance/dsp/subject-comparison?subject=Physics&class_label='.urlencode('11th NEET'))
             ->assertOk();
         $groups = $compRes->json('data.groups');
