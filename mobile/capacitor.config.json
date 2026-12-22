@@ -1,0 +1,50 @@
+{
+  "appId": "scheduler.app",
+  "appName": "PCP Academic Ops",
+  "webDir": "www",
+  "backgroundColor": "#010440",
+  "server": {
+    "url": "https://scheduler.coachingsinsikar.com",
+    "cleartext": false,
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "scheduler.coachingsinsikar.com",
+      "*.firebaseapp.com",
+      "*.web.app",
+      "accounts.google.com",
+      "www.google.com",
+      "recaptcha.google.com"
+    ]
+  },
+  "android": {
+    "backgroundColor": "#010440",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "backgroundColor": "#010440",
+    "contentInset": "always",
+    "limitsNavigationsToAppBoundDomains": false,
+    "scheme": "PCP Academic Ops"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "backgroundColor": "#010440",
+      "androidScaleType": "CENTER_INSIDE",
+      "showSpinner": false,
+      "splashFullScreen": false,
+      "splashImmersive": false
+    },
+    "StatusBar": {
+      "style": "LIGHT",
+      "backgroundColor": "#010440",
+      "overlaysWebView": false
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PCP Academic Ops</string>
+    <string name="title_activity_main">PCP Academic Ops</string>
+    <string name="package_name">scheduler.app</string>
+    <string name="custom_url_scheme">scheduler.app</string>
+</resources>

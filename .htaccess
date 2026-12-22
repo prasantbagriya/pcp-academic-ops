@@ -53,8 +53,8 @@ ErrorDocument 404 /web/404.html
     # Allow remaining ACME / AutoSSL challenge files
     RewriteRule ^\.well-known/ - [L]
 
-    # Block direct HTTP access to VCS, source directories, static backing dir (/web/), data dumps (Resourse/), env files, and configs
-    RewriteCond %{THE_REQUEST} \s+/+(?:\.(?!well-known/)|web(?:/|$)|backend(?:/|$)|frontend(?:/|$)|Resourse(?:/|$)|cgi-bin(?:/|$)|(?:README|AGENTS|CLAUDE)\.md|composer\.|package) [NC]
+    # Block direct HTTP access to VCS, source directories, static backing dir (/web/), mobile wrapper, data dumps (Resourse/), env files, and configs
+    RewriteCond %{THE_REQUEST} \s+/+(?:\.(?!well-known/)|web(?:/|$)|backend(?:/|$)|frontend(?:/|$)|mobile(?:/|$)|Resourse(?:/|$)|cgi-bin(?:/|$)|(?:README|AGENTS|CLAUDE)\.md|composer\.|package) [NC]
     RewriteRule ^ - [F,L]
 
     # Pass Authorization and X-XSRF-Token headers to PHP
