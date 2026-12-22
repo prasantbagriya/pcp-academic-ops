@@ -765,9 +765,10 @@ final class MailInboxController extends Controller
         }
 
         $safeName = str_replace(['"', "\r", "\n"], '_', basename($attachment->original_name));
+        $safeMime = $this->safeDownloadMimeType((string) ($attachment->mime_type ?? ''), $safeName);
 
         return Storage::disk('local')->download($attachment->storage_path, $safeName, [
-            'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
+            'Content-Type' => $safeMime,
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
@@ -864,15 +865,39 @@ final class MailInboxController extends Controller
         try {
             $att = $this->syncService->downloadLiveAttachment($mailbox, $folder, $uid, $index);
             $safeName = str_replace(['"', "\r", "\n"], '_', basename($att['name']));
+            $safeMime = $this->safeDownloadMimeType((string) ($att['mime'] ?? ''), $safeName);
 
             return response($att['content'], 200, [
-                'Content-Type' => $att['mime'] ?: 'application/octet-stream',
+                'Content-Type' => $safeMime,
                 'Content-Disposition' => 'attachment; filename="'.$safeName.'"',
                 'X-Content-Type-Options' => 'nosniff',
             ]);
         } catch (\Throwable $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 404);
         }
+    }
+
+    private function safeDownloadMimeType(string $rawMime, string $filename): string
+    {
+        $mime = strtolower(trim(explode(';', $rawMime)[0] ?? ''));
+        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        $blockedExts = ['html', 'htm', 'xhtml', 'svg', 'xml', 'js', 'mjs', 'cjs', 'swf', 'php'];
+        $blockedMimes = [
+            'text/html',
+            'application/xhtml+xml',
+            'image/svg+xml',
+            'text/xml',
+            'application/xml',
+            'text/javascript',
+            'application/javascript',
+            'application/x-javascript',
+            'application/x-shockwave-flash',
+        ];
+        if ($mime === '' || in_array($ext, $blockedExts, true) || in_array($mime, $blockedMimes, true)) {
+            return 'application/octet-stream';
+        }
+
+        return $mime;
     }
 
     /**

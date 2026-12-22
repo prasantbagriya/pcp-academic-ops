@@ -42,6 +42,75 @@ export function stripHtmlToText(html: string): string {
     .trim();
 }
 
+const ALLOWED_EDITOR_TAGS = new Set([
+  "p",
+  "br",
+  "b",
+  "strong",
+  "i",
+  "em",
+  "u",
+  "s",
+  "strike",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "ul",
+  "ol",
+  "li",
+  "blockquote",
+  "div",
+  "span",
+  "hr",
+]);
+
+function sanitizeNoticeEditorHtml(rawHtml: string): string {
+  const input = (rawHtml || "").trim();
+  if (!input) return "";
+  if (typeof window === "undefined" || typeof DOMParser === "undefined") {
+    return escapeHtml(stripHtmlToText(input));
+  }
+  const doc = new DOMParser().parseFromString(`<div>${input}</div>`, "text/html");
+  const root = doc.body.firstElementChild;
+  if (!root) return "";
+
+  const cleanNode = (node: Node): Node | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return doc.createTextNode(node.textContent || "");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return null;
+    }
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (["script", "style", "iframe", "object", "embed", "svg", "math", "form", "link", "meta"].includes(tag)) {
+      return null;
+    }
+    if (!ALLOWED_EDITOR_TAGS.has(tag)) {
+      const frag = doc.createDocumentFragment();
+      Array.from(el.childNodes).forEach((child) => {
+        const cleaned = cleanNode(child);
+        if (cleaned) frag.appendChild(cleaned);
+      });
+      return frag;
+    }
+    const out = doc.createElement(tag);
+    Array.from(el.childNodes).forEach((child) => {
+      const cleaned = cleanNode(child);
+      if (cleaned) out.appendChild(cleaned);
+    });
+    return out;
+  };
+
+  const outWrap = doc.createElement("div");
+  Array.from(root.childNodes).forEach((child) => {
+    const cleaned = cleanNode(child);
+    if (cleaned) outWrap.appendChild(cleaned);
+  });
+  return outWrap.innerHTML;
+}
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -75,8 +144,9 @@ export function NoticeRichEditor({
     const el = editorRef.current;
     if (!el) return;
     if (value !== lastHtmlRef.current && el.innerHTML !== value) {
-      el.innerHTML = value || "";
-      lastHtmlRef.current = value;
+      const sanitized = sanitizeNoticeEditorHtml(value || "");
+      el.innerHTML = sanitized;
+      lastHtmlRef.current = sanitized;
     }
   }, [value]);
 
@@ -108,7 +178,7 @@ export function NoticeRichEditor({
     el.focus();
     const ok = document.execCommand("insertText", false, token);
     if (!ok) {
-      el.innerHTML = `${el.innerHTML || ""}${token}`;
+      el.appendChild(document.createTextNode(token));
     }
     syncFromDom();
   }

@@ -58,6 +58,20 @@ final class StoreComplianceAndAccountDeletionTest extends TestCase
         // Teacher cannot list all deletion requests.
         $this->getJson('/api/v1/admin/deletion-requests')->assertStatus(403);
 
+        // Wing-scoped Academic Head cannot view cross-wing deletion requests either.
+        $academicHead = User::query()->create([
+            'name' => 'Wing Academic Head',
+            'email' => 'ah.del@pcp.edu',
+            'password' => 'Pcp@2026',
+        ]);
+        $academicHead->role = UserRole::ACADEMIC_HEAD;
+        $academicHead->is_super_admin = false;
+        $academicHead->permissions = ['user_access_management'];
+        $academicHead->save();
+
+        Sanctum::actingAs($academicHead);
+        $this->getJson('/api/v1/admin/deletion-requests')->assertStatus(403);
+
         // Super Admin can inspect pending deletion requests.
         Sanctum::actingAs($superAdmin);
         $this->getJson('/api/v1/admin/deletion-requests')

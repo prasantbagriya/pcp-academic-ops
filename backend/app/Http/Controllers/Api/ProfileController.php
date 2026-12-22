@@ -169,6 +169,13 @@ final class ProfileController extends Controller
 
     public function indexDeletionRequests(Request $request): JsonResponse
     {
+        if (! $request->user()?->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can review account deletion requests.',
+            ], 403);
+        }
+
         if (! Schema::hasTable('account_deletion_requests')) {
             return response()->json(['success' => true, 'data' => []]);
         }
