@@ -118,12 +118,16 @@ final class SupportDeskService
         $contextRaw = $validated['technical_context'] ?? null;
         if (is_string($contextRaw) && $contextRaw !== '') {
             $decoded = json_decode($contextRaw, true);
-            $context = is_array($decoded) ? $this->sanitizeContextValue($decoded) : ['raw' => $this->redactTelemetryText($contextRaw)];
+            $context = is_array($decoded) ? $this->allowlistTelemetryContext($decoded) : null;
         } elseif (is_array($contextRaw)) {
-            $context = $this->sanitizeContextValue($contextRaw);
+            $context = $this->allowlistTelemetryContext($contextRaw);
         } else {
             $context = null;
         }
+
+        $safePageUrl = isset($validated['page_url'])
+            ? $this->redactTelemetryText($this->stripQueryAndHash((string) $validated['page_url']))
+            : null;
 
         return SupportTicket::query()->create([
             'ticket_code' => $code,
@@ -133,28 +137,38 @@ final class SupportDeskService
             'reporter_email' => $reporter?->email ?? ($validated['reporter_email'] ?? null),
             'reporter_phone' => $reporter?->phone ?? ($validated['reporter_phone'] ?? null),
             'reporter_role' => $reporter?->role?->value ?? 'GUEST',
-            'page_url' => isset($validated['page_url']) ? $this->redactTelemetryText((string) $validated['page_url']) : null,
+            'page_url' => $safePageUrl,
             'error_title' => $this->redactTelemetryText((string) $validated['error_title']),
             'user_message' => isset($validated['user_message']) ? $this->redactTelemetryText((string) $validated['user_message']) : null,
             'error_details' => isset($validated['error_details']) ? $this->redactTelemetryText((string) $validated['error_details']) : null,
-            'technical_context' => $context,
+            'technical_context' => $context !== [] ? $context : null,
             'screenshot_path' => $screenshotPath,
             'screenshot_mime' => $screenshotMime,
             'status' => 'OPEN',
         ]);
     }
 
+    private function stripQueryAndHash(string $url): string
+    {
+        return (string) (preg_split('/[?#]/', $url, 2)[0] ?? $url);
+    }
+
     private function redactTelemetryText(string $text): string
     {
-        $keyPattern = 'token|access[_-]?token|refresh[_-]?token|id[_-]?token|firebase[_-]?id[_-]?token|bearer[_-]?token|auth[_-]?token|csrf[_-]?token|xsrf[_-]?token|otp|password|current[_-]?password|new[_-]?password|password[_-]?confirmation|secret|client[_-]?secret|secret[_-]?key|private[_-]?key|api[_-]?key|x-api-key|api[_-]?token|session[_-]?id|authorization|cookie|set-cookie';
+        $keyPattern = 'token|access[_-]?token|refresh[_-]?token|id[_-]?token|firebase[_-]?id[_-]?token|bearer[_-]?token|auth[_-]?token|csrf[_-]?token|xsrf[_-]?token|otp|password|current[_-]?password|new[_-]?password|password[_-]?confirmation|secret|client[_-]?secret|secret[_-]?key|private[_-]?key|api[_-]?key|x[_-]?api[_-]?key|api[_-]?token|session[_-]?id|authorization|cookie|set[_-]?cookie';
 
-        $clean = (string) preg_replace('/Bearer\s+[A-Za-z0-9\-._~+\/|=]+/i', 'Bearer [REDACTED]', $text);
+        // Redact Bearer / Basic / Digest authorization scheme values
+        $clean = (string) preg_replace('/\b(Bearer|Basic|Digest)\s+[A-Za-z0-9\-._~+\/|=:]+/i', '$1 [REDACTED]', $text);
+        // Redact unquoted Authorization / Cookie / Set-Cookie header lines
+        $clean = (string) preg_replace('/\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie|X-API-Key)\s*:\s*[^\r\n]+/i', '$1: [REDACTED]', $clean);
+        // Redact JSON-style "key": "value"
         $clean = (string) preg_replace(
             '/("?(?:'.$keyPattern.')"?\s*:\s*")([^"]*)(")/i',
             '$1[REDACTED]$3',
             $clean,
         );
 
+        // Redact query/form-style key=value (including camelCase, kebab-case, snake_case)
         return (string) preg_replace(
             '/(^|[?&;\s"\'])('.$keyPattern.')=([^&\s"\']+)/i',
             '$1$2=[REDACTED]',
@@ -163,24 +177,28 @@ final class SupportDeskService
     }
 
     /**
+     * Collect strictly allowlisted non-secret telemetry fields instead of storing arbitrary keys.
+     *
      * @param  array<mixed>  $value
-     * @return array<mixed>
+     * @return array<string, int|float|bool|string>
      */
-    private function sanitizeContextValue(array $value): array
+    private function allowlistTelemetryContext(array $value): array
     {
-        $sensitiveKeyRegex = '/^(authorization|auth[_-]?header|auth[_-]?token|cookie|set[_-]?cookie|token|access[_-]?token|refresh[_-]?token|id[_-]?token|firebase[_-]?id[_-]?token|bearer[_-]?token|password|current[_-]?password|new[_-]?password|password[_-]?confirmation|secret|client[_-]?secret|secret[_-]?key|private[_-]?key|api[_-]?key|x[_-]?api[_-]?key|api[_-]?token|session[_-]?id|csrf[_-]?token|xsrf[_-]?token|otp)$/i';
-        $camelSensitiveKeyRegex = '/^(authHeader|authToken|setCookie|accessToken|refreshToken|idToken|firebaseIdToken|bearerToken|currentPassword|newPassword|passwordConfirmation|clientSecret|secretKey|privateKey|apiKey|xApiKey|apiToken|sessionId|csrfToken|xsrfToken)$/';
-
+        $allowedKeys = ['kind', 'source', 'status', 'endpoint', 'filename', 'lineno', 'colno', 'userAgent', 'viewport'];
         $out = [];
-        foreach ($value as $k => $v) {
-            if (is_string($k) && (preg_match($sensitiveKeyRegex, $k) === 1 || preg_match($camelSensitiveKeyRegex, $k) === 1)) {
-                $out[$k] = '[REDACTED]';
-            } elseif (is_array($v)) {
-                $out[$k] = $this->sanitizeContextValue($v);
-            } elseif (is_string($v)) {
-                $out[$k] = $this->redactTelemetryText($v);
-            } else {
-                $out[$k] = $v;
+
+        foreach ($allowedKeys as $key) {
+            if (! array_key_exists($key, $value)) {
+                continue;
+            }
+            $val = $value[$key];
+            if (is_int($val) || is_float($val) || is_bool($val)) {
+                $out[$key] = $val;
+            } elseif (is_string($val)) {
+                $cleaned = in_array($key, ['endpoint', 'filename'], true)
+                    ? $this->stripQueryAndHash($val)
+                    : $val;
+                $out[$key] = mb_substr($this->redactTelemetryText($cleaned), 0, 300);
             }
         }
 

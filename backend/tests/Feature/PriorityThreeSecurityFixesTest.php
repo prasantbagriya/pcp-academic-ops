@@ -168,13 +168,16 @@ final class PriorityThreeSecurityFixesTest extends TestCase
 
         $res = $this->postJson('/api/v1/support-desk/public-tickets', [
             'error_title' => 'Auth error with Bearer mySecretToken99',
-            'user_message' => 'Failed with "client_secret":"SuperClientSec" and refreshToken=RefTok77',
+            'user_message' => 'Failed with "client_secret":"SuperClientSec" refreshToken=RefTok77 xApiKey=XKey99 Authorization: Basic dXNlcjpwYXNz Cookie: session=SessVal42',
             'page_url' => '/login?token=abc123&tab=otp',
             'error_details' => 'password=MyRealPass&otp=654321',
             'technical_context' => [
+                'kind' => 'api_5xx',
+                'status' => 500,
                 'authorization' => 'Bearer topSecret',
                 'refreshToken' => 'RefCtx99',
                 'client_secret' => 'CliSec88',
+                'customUnknownField' => 'ShouldBeDropped',
                 'endpoint' => '/api/v1/x?api_key=XYZ',
             ],
         ])->assertCreated();
@@ -183,13 +186,18 @@ final class PriorityThreeSecurityFixesTest extends TestCase
         $this->assertStringNotContainsString('mySecretToken99', (string) $ticket->error_title);
         $this->assertStringNotContainsString('SuperClientSec', (string) $ticket->user_message);
         $this->assertStringNotContainsString('RefTok77', (string) $ticket->user_message);
-        $this->assertStringNotContainsString('abc123', (string) $ticket->page_url);
+        $this->assertStringNotContainsString('XKey99', (string) $ticket->user_message);
+        $this->assertStringNotContainsString('dXNlcjpwYXNz', (string) $ticket->user_message);
+        $this->assertStringNotContainsString('SessVal42', (string) $ticket->user_message);
+        $this->assertSame('/login', $ticket->page_url);
         $this->assertStringNotContainsString('MyRealPass', (string) $ticket->error_details);
         $this->assertStringNotContainsString('654321', (string) $ticket->error_details);
-        $this->assertSame('[REDACTED]', $ticket->technical_context['authorization'] ?? null);
-        $this->assertSame('[REDACTED]', $ticket->technical_context['refreshToken'] ?? null);
-        $this->assertSame('[REDACTED]', $ticket->technical_context['client_secret'] ?? null);
-        $this->assertStringNotContainsString('XYZ', (string) ($ticket->technical_context['endpoint'] ?? ''));
+        $this->assertSame('api_5xx', $ticket->technical_context['kind'] ?? null);
+        $this->assertSame('/api/v1/x', $ticket->technical_context['endpoint'] ?? null);
+        $this->assertArrayNotHasKey('authorization', $ticket->technical_context ?? []);
+        $this->assertArrayNotHasKey('refreshToken', $ticket->technical_context ?? []);
+        $this->assertArrayNotHasKey('client_secret', $ticket->technical_context ?? []);
+        $this->assertArrayNotHasKey('customUnknownField', $ticket->technical_context ?? []);
 
         // CLI fallback must refuse sensitive credential keys in process argv
         $driver = app(CpanelUapiMailboxDriver::class);

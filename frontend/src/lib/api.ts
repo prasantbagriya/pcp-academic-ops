@@ -147,11 +147,12 @@ export async function apiRequest<T>(
     });
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === "AbortError";
-    if (!path.startsWith("/support-desk")) {
+    const safePath = path.split(/[?#]/, 1)[0] || path;
+    if (!safePath.startsWith("/support-desk")) {
       reportRuntimeBug({
-        title: isAbort ? `Request Timeout on ${path}` : `Network Error on ${path}`,
+        title: isAbort ? `Request Timeout on ${safePath}` : `Network Error on ${safePath}`,
         details: err instanceof Error ? err.stack || err.message : String(err),
-        technicalContext: { kind: isAbort ? "timeout" : "network", endpoint: path },
+        technicalContext: { kind: isAbort ? "timeout" : "network", endpoint: safePath },
       });
     }
     throw isAbort ? new Error("Request timed out. Please check your connection and try again.") : err;
@@ -167,11 +168,12 @@ export async function apiRequest<T>(
         window.location.replace("/login");
       }
     }
-    if (res.status >= 500 && !path.startsWith("/support-desk")) {
+    const safePath = path.split(/[?#]/, 1)[0] || path;
+    if (res.status >= 500 && !safePath.startsWith("/support-desk")) {
       reportRuntimeBug({
-        title: `Server Error (${res.status}) on ${path}`,
+        title: `Server Error (${res.status}) on ${safePath}`,
         details: json?.message || `HTTP ${res.status}`,
-        technicalContext: { kind: "api_5xx", status: res.status, endpoint: path },
+        technicalContext: { kind: "api_5xx", status: res.status, endpoint: safePath },
       });
     }
     throw new ApiError(

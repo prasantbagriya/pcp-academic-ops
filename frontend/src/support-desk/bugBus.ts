@@ -42,6 +42,40 @@ export function subscribeSupportDesk(listener: Listener): () => void {
   };
 }
 
+const ALLOWED_CONTEXT_KEYS = new Set([
+  "kind",
+  "source",
+  "status",
+  "endpoint",
+  "filename",
+  "lineno",
+  "colno",
+  "userAgent",
+  "viewport",
+]);
+
+function stripQueryAndHash(raw: string): string {
+  return raw.split(/[?#]/, 1)[0] || "";
+}
+
+function buildSafeContext(raw?: Record<string, unknown>): Record<string, unknown> {
+  const safe: Record<string, unknown> = {};
+  if (raw) {
+    for (const [key, value] of Object.entries(raw)) {
+      if (!ALLOWED_CONTEXT_KEYS.has(key)) continue;
+      if (typeof value === "number" || typeof value === "boolean") {
+        safe[key] = value;
+      } else if (typeof value === "string") {
+        safe[key] =
+          key === "endpoint" || key === "filename"
+            ? stripQueryAndHash(value).slice(0, 240)
+            : value.slice(0, 300);
+      }
+    }
+  }
+  return safe;
+}
+
 export function reportRuntimeBug(input: {
   title: string;
   details?: string;
@@ -49,7 +83,7 @@ export function reportRuntimeBug(input: {
   technicalContext?: Record<string, unknown>;
 }): void {
   if (typeof window === "undefined") return;
-  const url = input.pageUrl || window.location.pathname + window.location.search;
+  const url = stripQueryAndHash(input.pageUrl || window.location.pathname);
   if (url.startsWith("/support-admin")) return;
 
   currentState = {
@@ -57,12 +91,12 @@ export function reportRuntimeBug(input: {
     bugActive: true,
     sourceType: "RUNTIME_BUG",
     bugInfo: {
-      title: input.title.slice(0, 220),
+      title: stripQueryAndHash(input.title).slice(0, 220),
       details: (input.details || "").slice(0, 4000),
       pageUrl: url.slice(0, 240),
       technicalContext: {
-        ...(input.technicalContext || {}),
-        userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+        ...buildSafeContext(input.technicalContext),
+        userAgent: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 240) : "",
         viewport:
           typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "",
       },
@@ -83,7 +117,7 @@ export function openBugReportDrawer(): void {
 
 export function openProfileSupportEnquiry(): void {
   const url =
-    typeof window !== "undefined" ? window.location.pathname + window.location.search : "/profile";
+    typeof window !== "undefined" ? stripQueryAndHash(window.location.pathname) : "/profile";
   currentState = {
     ...currentState,
     drawerOpen: true,
