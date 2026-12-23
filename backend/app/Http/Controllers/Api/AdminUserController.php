@@ -266,6 +266,31 @@ final class AdminUserController extends Controller
                 'message' => 'Forbidden: Wing Admin can only create accounts within their assigned wing.',
             ], 403);
         }
+        if ($buildingIds !== []) {
+            if ($actorWingId !== null) {
+                $foreignBuildingExists = Building::query()
+                    ->whereIn('id', $buildingIds)
+                    ->where('campus_id', '!=', $actorWingId)
+                    ->exists();
+                if ($foreignBuildingExists) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden: Wing Admin cannot assign buildings belonging to another wing.',
+                    ], 403);
+                }
+            } elseif ($role !== UserRole::BUILDING_INCHARGE && $campusId !== null) {
+                $mismatchedBuildingExists = Building::query()
+                    ->whereIn('id', $buildingIds)
+                    ->where('campus_id', '!=', $campusId)
+                    ->exists();
+                if ($mismatchedBuildingExists) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'One or more assigned buildings do not belong to the selected Campus.',
+                    ], 422);
+                }
+            }
+        }
         $assignedFloor = isset($validated['assigned_floor']) && trim((string) $validated['assigned_floor']) !== ''
             ? trim((string) $validated['assigned_floor'])
             : null;

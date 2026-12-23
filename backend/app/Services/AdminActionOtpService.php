@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -69,30 +70,65 @@ final class AdminActionOtpService
         $e164Phone = $this->firebasePhoneService->normalizePhone($rawPhone);
         $maskedPhone = $this->maskPhone($e164Phone);
 
-        // Soft burst protection: up to 15 OTP challenges per minute per admin user
+        // Atomic burst protection: up to 15 OTP challenges per minute per admin user
         $burstKey = "admin_action_otp_burst_{$actor->id}";
-        $burstCount = (int) Cache::get($burstKey, 0);
-        if ($burstCount >= 15) {
+        $allowed = Cache::lock("lock_{$burstKey}", 5)->block(3, function () use ($burstKey): bool {
+            $nowTs = now()->getTimestamp();
+            $window = Cache::get($burstKey);
+            if (! is_array($window) || (int) ($window['expires_at'] ?? 0) <= $nowTs) {
+                Cache::put($burstKey, [
+                    'count' => 1,
+                    'expires_at' => $nowTs + 60,
+                ], now()->addMinute());
+
+                return true;
+            }
+
+            $count = (int) ($window['count'] ?? 0);
+            if ($count >= 15) {
+                return false;
+            }
+
+            $expiresAt = (int) $window['expires_at'];
+            Cache::put($burstKey, [
+                'count' => $count + 1,
+                'expires_at' => $expiresAt,
+            ], Carbon::createFromTimestamp($expiresAt));
+
+            return true;
+        });
+
+        if (! $allowed) {
             return response()->json([
                 'success' => false,
                 'message' => 'Too many OTP requests in a short time. Please wait a minute and try again.',
             ], 429);
         }
-        Cache::put($burstKey, $burstCount + 1, now()->addMinute());
 
         $challengeId = (string) Str::uuid();
         $cacheKey = $this->challengeCacheKey($challengeId);
+        $expiresAtCarbon = now()->addMinutes(10);
+        $expiresAtTs = $expiresAtCarbon->getTimestamp();
 
         if ($this->fcmService->isPhoneAuthConfigured()) {
-            Cache::put($cacheKey, [
-                'mode' => 'FIREBASE_PHONE',
-                'actor_user_id' => $actor->id,
-                'action_type' => $normAction,
-                'entity_type' => $normEntity,
-                'entity_id' => $entityId,
-                'phone_last10' => $last10,
-                'attempts' => 0,
-            ], now()->addMinutes(10));
+            $this->storeActiveChallenge(
+                actorId: $actor->id,
+                actionType: $normAction,
+                entityType: $normEntity,
+                entityId: $entityId,
+                challengeId: $challengeId,
+                payload: [
+                    'mode' => 'FIREBASE_PHONE',
+                    'actor_user_id' => $actor->id,
+                    'action_type' => $normAction,
+                    'entity_type' => $normEntity,
+                    'entity_id' => $entityId,
+                    'phone_last10' => $last10,
+                    'attempts' => 0,
+                    'expires_at' => $expiresAtTs,
+                ],
+                expiresAt: $expiresAtCarbon,
+            );
 
             return response()->json([
                 'success' => true,
@@ -148,16 +184,25 @@ final class AdminActionOtpService
             }
         }
 
-        Cache::put($cacheKey, [
-            'mode' => 'SERVER_OTP',
-            'actor_user_id' => $actor->id,
-            'action_type' => $normAction,
-            'entity_type' => $normEntity,
-            'entity_id' => $entityId,
-            'phone_last10' => $last10,
-            'otp_hash' => Hash::make($otp),
-            'attempts' => 0,
-        ], now()->addMinutes(10));
+        $this->storeActiveChallenge(
+            actorId: $actor->id,
+            actionType: $normAction,
+            entityType: $normEntity,
+            entityId: $entityId,
+            challengeId: $challengeId,
+            payload: [
+                'mode' => 'SERVER_OTP',
+                'actor_user_id' => $actor->id,
+                'action_type' => $normAction,
+                'entity_type' => $normEntity,
+                'entity_id' => $entityId,
+                'phone_last10' => $last10,
+                'otp_hash' => Hash::make($otp),
+                'attempts' => 0,
+                'expires_at' => $expiresAtTs,
+            ],
+            expiresAt: $expiresAtCarbon,
+        );
 
         return response()->json([
             'success' => true,
@@ -202,142 +247,218 @@ final class AdminActionOtpService
         }
 
         $cacheKey = $this->challengeCacheKey($challengeId);
-        $challenge = Cache::get($cacheKey);
 
-        if (! is_array($challenge)) {
+        return Cache::lock("lock_{$cacheKey}", 5)->block(3, function () use (
+            $cacheKey,
+            $actor,
+            $normAction,
+            $normEntity,
+            $entityId,
+            $firebaseIdToken,
+            $actionOtp,
+        ): ?JsonResponse {
+            $challenge = Cache::get($cacheKey);
+
+            if (! is_array($challenge)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'OTP_INVALID',
+                    'requires_otp' => true,
+                    'message' => 'OTP verification challenge expired or invalid. Please request a fresh SMS OTP.',
+                ], 422);
+            }
+
+            $expiresAtTs = (int) ($challenge['expires_at'] ?? 0);
+            if ($expiresAtTs > 0 && $expiresAtTs <= now()->getTimestamp()) {
+                Cache::forget($cacheKey);
+
+                return response()->json([
+                    'success' => false,
+                    'code' => 'OTP_INVALID',
+                    'requires_otp' => true,
+                    'message' => 'OTP verification challenge expired. Please request a fresh SMS OTP.',
+                ], 422);
+            }
+            $remainingExpiry = $expiresAtTs > 0 ? Carbon::createFromTimestamp($expiresAtTs) : now()->addMinutes(10);
+
+            if (
+                (int) ($challenge['actor_user_id'] ?? 0) !== $actor->id
+                || (string) ($challenge['action_type'] ?? '') !== $normAction
+                || (string) ($challenge['entity_type'] ?? '') !== $normEntity
+                || (int) ($challenge['entity_id'] ?? 0) !== $entityId
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'OTP_INVALID',
+                    'requires_otp' => true,
+                    'message' => 'OTP challenge does not match this user session or target record. Request a new OTP.',
+                ], 422);
+            }
+
+            $attempts = (int) ($challenge['attempts'] ?? 0);
+            if ($attempts >= 5) {
+                Cache::forget($cacheKey);
+                $this->clearChallengePointer($actor->id, $normAction, $normEntity, $entityId);
+
+                return response()->json([
+                    'success' => false,
+                    'code' => 'OTP_INVALID',
+                    'requires_otp' => true,
+                    'message' => 'Too many failed OTP attempts. Please request a new SMS OTP.',
+                ], 429);
+            }
+
+            $mode = (string) ($challenge['mode'] ?? '');
+
+            if ($mode === 'FIREBASE_PHONE') {
+                if ($firebaseIdToken === '') {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'OTP_REQUIRED',
+                        'requires_otp' => true,
+                        'message' => 'Complete SMS OTP verification on your registered mobile number to proceed.',
+                    ], 422);
+                }
+
+                $tokenHash = hash('sha256', $firebaseIdToken);
+                $replayKey = "admin_action_fb_used_{$tokenHash}";
+                if (Cache::has($replayKey)) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'OTP_INVALID',
+                        'requires_otp' => true,
+                        'message' => 'This SMS OTP token has already been used. Please request a fresh SMS OTP.',
+                    ], 422);
+                }
+
+                $verified = $this->firebasePhoneService->verifyIdToken($firebaseIdToken);
+                if (! $verified['valid'] || empty($verified['phone_number'])) {
+                    $challenge['attempts'] = $attempts + 1;
+                    if ($challenge['attempts'] >= 5) {
+                        Cache::forget($cacheKey);
+                        $this->clearChallengePointer($actor->id, $normAction, $normEntity, $entityId);
+                    } else {
+                        Cache::put($cacheKey, $challenge, $remainingExpiry);
+                    }
+
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'OTP_INVALID',
+                        'requires_otp' => true,
+                        'message' => $verified['error'] ?? 'Mobile SMS OTP verification failed.',
+                    ], 422);
+                }
+
+                $verifiedLast10 = $this->firebasePhoneService->lastTenDigits((string) $verified['phone_number']);
+                $expectedLast10 = (string) ($challenge['phone_last10'] ?? '');
+
+                if ($expectedLast10 === '' || $verifiedLast10 !== $expectedLast10) {
+                    $challenge['attempts'] = $attempts + 1;
+                    if ($challenge['attempts'] >= 5) {
+                        Cache::forget($cacheKey);
+                        $this->clearChallengePointer($actor->id, $normAction, $normEntity, $entityId);
+                    } else {
+                        Cache::put($cacheKey, $challenge, $remainingExpiry);
+                    }
+
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'OTP_INVALID',
+                        'requires_otp' => true,
+                        'message' => 'Verified mobile number does not match your Account & Admin registered phone number.',
+                    ], 422);
+                }
+
+                if (! Cache::add($replayKey, 1, now()->addHours(2))) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'OTP_INVALID',
+                        'requires_otp' => true,
+                        'message' => 'This SMS OTP token has already been used. Please request a fresh SMS OTP.',
+                    ], 422);
+                }
+
+                Cache::forget($cacheKey);
+                $this->clearChallengePointer($actor->id, $normAction, $normEntity, $entityId);
+
+                return null;
+            }
+
+            if ($mode === 'SERVER_OTP') {
+                if (! preg_match('/^\d{6}$/', $actionOtp)) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'OTP_REQUIRED',
+                        'requires_otp' => true,
+                        'message' => 'Enter the 6-digit OTP sent to your registered mobile number to proceed.',
+                    ], 422);
+                }
+
+                $hash = (string) ($challenge['otp_hash'] ?? '');
+                if ($hash === '' || ! Hash::check($actionOtp, $hash)) {
+                    $challenge['attempts'] = $attempts + 1;
+                    if ($challenge['attempts'] >= 5) {
+                        Cache::forget($cacheKey);
+                        $this->clearChallengePointer($actor->id, $normAction, $normEntity, $entityId);
+                    } else {
+                        Cache::put($cacheKey, $challenge, $remainingExpiry);
+                    }
+
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'OTP_INVALID',
+                        'requires_otp' => true,
+                        'message' => 'Incorrect 6-digit OTP code. Please check your mobile number and try again.',
+                    ], 422);
+                }
+
+                Cache::forget($cacheKey);
+                $this->clearChallengePointer($actor->id, $normAction, $normEntity, $entityId);
+
+                return null;
+            }
+
             return response()->json([
                 'success' => false,
                 'code' => 'OTP_INVALID',
                 'requires_otp' => true,
-                'message' => 'OTP verification challenge expired or invalid. Please request a fresh SMS OTP.',
+                'message' => 'Invalid OTP challenge mode.',
             ], 422);
-        }
+        });
+    }
 
-        if (
-            (int) ($challenge['actor_user_id'] ?? 0) !== $actor->id
-            || (string) ($challenge['action_type'] ?? '') !== $normAction
-            || (string) ($challenge['entity_type'] ?? '') !== $normEntity
-            || (int) ($challenge['entity_id'] ?? 0) !== $entityId
-        ) {
-            return response()->json([
-                'success' => false,
-                'code' => 'OTP_INVALID',
-                'requires_otp' => true,
-                'message' => 'OTP challenge does not match this user session or target record. Request a new OTP.',
-            ], 422);
-        }
-
-        $attempts = (int) ($challenge['attempts'] ?? 0);
-        if ($attempts >= 5) {
-            Cache::forget($cacheKey);
-
-            return response()->json([
-                'success' => false,
-                'code' => 'OTP_INVALID',
-                'requires_otp' => true,
-                'message' => 'Too many failed OTP attempts. Please request a new SMS OTP.',
-            ], 429);
-        }
-
-        $mode = (string) ($challenge['mode'] ?? '');
-
-        if ($mode === 'FIREBASE_PHONE') {
-            if ($firebaseIdToken === '') {
-                return response()->json([
-                    'success' => false,
-                    'code' => 'OTP_REQUIRED',
-                    'requires_otp' => true,
-                    'message' => 'Complete SMS OTP verification on your registered mobile number to proceed.',
-                ], 422);
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function storeActiveChallenge(
+        int $actorId,
+        string $actionType,
+        string $entityType,
+        int $entityId,
+        string $challengeId,
+        array $payload,
+        Carbon $expiresAt,
+    ): void {
+        $pointerKey = $this->challengePointerKey($actorId, $actionType, $entityType, $entityId);
+        Cache::lock("lock_{$pointerKey}", 5)->block(3, function () use ($pointerKey, $challengeId, $payload, $expiresAt): void {
+            $previousChallengeId = Cache::get($pointerKey);
+            if (is_string($previousChallengeId) && $previousChallengeId !== '' && $previousChallengeId !== $challengeId) {
+                Cache::forget($this->challengeCacheKey($previousChallengeId));
             }
 
-            $tokenHash = hash('sha256', $firebaseIdToken);
-            $replayKey = "admin_action_fb_used_{$tokenHash}";
-            if (Cache::has($replayKey)) {
-                return response()->json([
-                    'success' => false,
-                    'code' => 'OTP_INVALID',
-                    'requires_otp' => true,
-                    'message' => 'This SMS OTP token has already been used. Please request a fresh SMS OTP.',
-                ], 422);
-            }
+            Cache::put($this->challengeCacheKey($challengeId), $payload, $expiresAt);
+            Cache::put($pointerKey, $challengeId, $expiresAt);
+        });
+    }
 
-            $verified = $this->firebasePhoneService->verifyIdToken($firebaseIdToken);
-            if (! $verified['valid'] || empty($verified['phone_number'])) {
-                $challenge['attempts'] = $attempts + 1;
-                Cache::put($cacheKey, $challenge, now()->addMinutes(10));
+    private function clearChallengePointer(int $actorId, string $actionType, string $entityType, int $entityId): void
+    {
+        Cache::forget($this->challengePointerKey($actorId, $actionType, $entityType, $entityId));
+    }
 
-                return response()->json([
-                    'success' => false,
-                    'code' => 'OTP_INVALID',
-                    'requires_otp' => true,
-                    'message' => $verified['error'] ?? 'Mobile SMS OTP verification failed.',
-                ], 422);
-            }
-
-            $verifiedLast10 = $this->firebasePhoneService->lastTenDigits((string) $verified['phone_number']);
-            $expectedLast10 = (string) ($challenge['phone_last10'] ?? '');
-
-            if ($expectedLast10 === '' || $verifiedLast10 !== $expectedLast10) {
-                $challenge['attempts'] = $attempts + 1;
-                Cache::put($cacheKey, $challenge, now()->addMinutes(10));
-
-                return response()->json([
-                    'success' => false,
-                    'code' => 'OTP_INVALID',
-                    'requires_otp' => true,
-                    'message' => 'Verified mobile number does not match your Account & Admin registered phone number.',
-                ], 422);
-            }
-
-            if (! Cache::add($replayKey, 1, now()->addHours(2))) {
-                return response()->json([
-                    'success' => false,
-                    'code' => 'OTP_INVALID',
-                    'requires_otp' => true,
-                    'message' => 'This SMS OTP token has already been used. Please request a fresh SMS OTP.',
-                ], 422);
-            }
-
-            Cache::forget($cacheKey);
-
-            return null;
-        }
-
-        if ($mode === 'SERVER_OTP') {
-            if (! preg_match('/^\d{6}$/', $actionOtp)) {
-                return response()->json([
-                    'success' => false,
-                    'code' => 'OTP_REQUIRED',
-                    'requires_otp' => true,
-                    'message' => 'Enter the 6-digit OTP sent to your registered mobile number to proceed.',
-                ], 422);
-            }
-
-            $hash = (string) ($challenge['otp_hash'] ?? '');
-            if ($hash === '' || ! Hash::check($actionOtp, $hash)) {
-                $challenge['attempts'] = $attempts + 1;
-                Cache::put($cacheKey, $challenge, now()->addMinutes(10));
-
-                return response()->json([
-                    'success' => false,
-                    'code' => 'OTP_INVALID',
-                    'requires_otp' => true,
-                    'message' => 'Incorrect 6-digit OTP code. Please check your mobile number and try again.',
-                ], 422);
-            }
-
-            Cache::forget($cacheKey);
-
-            return null;
-        }
-
-        return response()->json([
-            'success' => false,
-            'code' => 'OTP_INVALID',
-            'requires_otp' => true,
-            'message' => 'Invalid OTP challenge mode.',
-        ], 422);
+    private function challengePointerKey(int $actorId, string $actionType, string $entityType, int $entityId): string
+    {
+        return "admin_action_otp_ptr_{$actorId}_{$actionType}_{$entityType}_{$entityId}";
     }
 
     private function challengeCacheKey(string $challengeId): string

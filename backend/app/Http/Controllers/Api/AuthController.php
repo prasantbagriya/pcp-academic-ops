@@ -17,11 +17,13 @@ use App\Services\FirebasePhoneAuthService;
 use App\Services\WebPushService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
 
 final class AuthController extends Controller
 {
@@ -56,43 +58,37 @@ final class AuthController extends Controller
         $user = $this->resolveLoginCandidate($identifier, $password);
         $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
 
-        if ($user !== null && $hasSecurityCols && $user->locked_until !== null && $user->locked_until->isFuture()) {
-            $minsLeft = max(1, (int) ceil(now()->diffInSeconds($user->locked_until) / 60));
+        if ($user !== null) {
+            $activeLockUntil = $this->activeLoginLockUntil($user, $request, $hasSecurityCols);
+            if ($activeLockUntil !== null) {
+                $minsLeft = max(1, (int) ceil(now()->diffInSeconds($activeLockUntil) / 60));
 
-            return response()->json([
-                'success' => false,
-                'code' => 'ACCOUNT_LOCKED',
-                'message' => "Account temporarily locked due to repeated failed sign-in attempts. Try again in {$minsLeft} minute(s) or reset your password.",
-                'data' => [
-                    'locked_until' => $user->locked_until->toIso8601String(),
-                    'retry_after_minutes' => $minsLeft,
-                ],
-            ], 423);
+                return response()->json([
+                    'success' => false,
+                    'code' => 'ACCOUNT_LOCKED',
+                    'message' => "Account temporarily locked due to repeated failed sign-in attempts from this network. Try again in {$minsLeft} minute(s) or reset your password.",
+                    'data' => [
+                        'locked_until' => $activeLockUntil->toIso8601String(),
+                        'retry_after_minutes' => $minsLeft,
+                    ],
+                ], 423);
+            }
         }
 
         if ($user === null || ! Hash::check($password, (string) $user->password)) {
-            if ($user !== null && $hasSecurityCols) {
-                $attempts = (int) ($user->failed_login_attempts ?? 0) + 1;
-                if ($attempts >= 5) {
-                    $lockedUntil = now()->addMinutes(15);
-                    $user->forceFill([
-                        'failed_login_attempts' => 0,
-                        'locked_until' => $lockedUntil,
-                    ])->save();
-                    $this->notifyOwnerOfLockout($user, $request);
-
+            if ($user !== null) {
+                $lockedUntil = $this->recordFailedLoginAttempt($user, $request);
+                if ($lockedUntil !== null) {
                     return response()->json([
                         'success' => false,
                         'code' => 'ACCOUNT_LOCKED',
-                        'message' => 'Account locked for 15 minutes after 5 failed sign-in attempts. Administrators have been alerted.',
+                        'message' => 'Too many failed sign-in attempts from this network. Sign-in is locked for 15 minutes and administrators have been alerted.',
                         'data' => [
                             'locked_until' => $lockedUntil->toIso8601String(),
                             'retry_after_minutes' => 15,
                         ],
                     ], 423);
                 }
-
-                $user->forceFill(['failed_login_attempts' => $attempts])->save();
             }
 
             return response()->json([
@@ -110,12 +106,7 @@ final class AuthController extends Controller
             ], 403);
         }
 
-        if ($hasSecurityCols && ((int) ($user->failed_login_attempts ?? 0) > 0 || $user->locked_until !== null)) {
-            $user->forceFill([
-                'failed_login_attempts' => 0,
-                'locked_until' => null,
-            ])->save();
-        }
+        $this->clearLoginLockoutState($user, $request, $hasSecurityCols);
 
         if (
             $hasSecurityCols
@@ -124,12 +115,14 @@ final class AuthController extends Controller
         ) {
             $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
             $challengeToken = Str::random(48);
+            $expiresAt = now()->addMinutes(10);
             Cache::put("auth_2fa_challenge_{$challengeToken}", [
                 'user_id' => $user->id,
-                'otp' => $otp,
+                'otp_hash' => Hash::make($otp),
                 'device_name' => $deviceName,
                 'attempts' => 0,
-            ], now()->addMinutes(10));
+                'expires_at' => $expiresAt->getTimestamp(),
+            ], $expiresAt);
 
             $sendResult = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'TWO_FACTOR');
             if (! $sendResult['success']) {
@@ -173,35 +166,51 @@ final class AuthController extends Controller
         ]);
 
         $key = 'auth_2fa_challenge_'.trim((string) $validated['challenge_token']);
-        $state = Cache::get($key);
-        if (! is_array($state) || empty($state['user_id']) || empty($state['otp'])) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Verification session expired. Please sign in again.',
-            ], 422);
-        }
+        $outcome = Cache::lock("lock_{$key}", 5)->block(3, static function () use ($key, $validated): array {
+            $state = Cache::get($key);
+            if (! is_array($state) || empty($state['user_id']) || empty($state['otp_hash'])) {
+                return ['ok' => false, 'status' => 422, 'message' => 'Verification session expired. Please sign in again.'];
+            }
 
-        $attempts = (int) ($state['attempts'] ?? 0);
-        if ($attempts >= 5) {
+            $expiresAtTs = (int) ($state['expires_at'] ?? 0);
+            if ($expiresAtTs > 0 && $expiresAtTs <= now()->getTimestamp()) {
+                Cache::forget($key);
+
+                return ['ok' => false, 'status' => 422, 'message' => 'Verification session expired. Please sign in again.'];
+            }
+            $remainingExpiry = $expiresAtTs > 0 ? Carbon::createFromTimestamp($expiresAtTs) : now()->addMinutes(10);
+
+            $attempts = (int) ($state['attempts'] ?? 0);
+            if ($attempts >= 5) {
+                Cache::forget($key);
+
+                return ['ok' => false, 'status' => 429, 'message' => 'Too many incorrect verification codes. Please sign in again.'];
+            }
+
+            if (! Hash::check(trim((string) $validated['otp']), (string) $state['otp_hash'])) {
+                $state['attempts'] = $attempts + 1;
+                if ($state['attempts'] >= 5) {
+                    Cache::forget($key);
+                } else {
+                    Cache::put($key, $state, $remainingExpiry);
+                }
+
+                return ['ok' => false, 'status' => 422, 'message' => 'Incorrect 6-digit verification code.'];
+            }
+
             Cache::forget($key);
 
+            return ['ok' => true, 'state' => $state];
+        });
+
+        if (! $outcome['ok']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Too many incorrect verification codes. Please sign in again.',
-            ], 429);
+                'message' => $outcome['message'],
+            ], $outcome['status']);
         }
 
-        if (! hash_equals((string) $state['otp'], trim((string) $validated['otp']))) {
-            $state['attempts'] = $attempts + 1;
-            Cache::put($key, $state, now()->addMinutes(10));
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Incorrect 6-digit verification code.',
-            ], 422);
-        }
-
-        Cache::forget($key);
+        $state = $outcome['state'];
         $user = User::query()->with(['campus', 'faculty.homeCampus'])->find((int) $state['user_id']);
         if ($user === null || ! $user->is_active) {
             return response()->json([
@@ -210,12 +219,7 @@ final class AuthController extends Controller
             ], 403);
         }
 
-        if (Schema::hasColumn('users', 'locked_until')) {
-            $user->forceFill([
-                'failed_login_attempts' => 0,
-                'locked_until' => null,
-            ])->save();
-        }
+        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
 
         $deviceName = (string) ($validated['device_name'] ?? $state['device_name'] ?? 'web-client');
         $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
@@ -266,11 +270,20 @@ final class AuthController extends Controller
         }
 
         $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        Cache::put("auth_login_otp_user_{$user->id}", $otp, now()->addMinutes(10));
-        Cache::put("auth_login_otp_attempts_{$user->id}", 0, now()->addMinutes(10));
+        $otpKey = "auth_login_otp_user_{$user->id}";
+        $expiresAt = now()->addMinutes(10);
+        Cache::put($otpKey, [
+            'otp_hash' => Hash::make($otp),
+            'attempts' => 0,
+            'expires_at' => $expiresAt->getTimestamp(),
+        ], $expiresAt);
+        Cache::forget("auth_login_otp_attempts_{$user->id}");
 
         $result = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'LOGIN');
         if (! $result['success']) {
+            Cache::forget($otpKey);
+            Cache::forget($cooldownKey);
+
             return response()->json([
                 'success' => false,
                 'message' => $result['message'],
@@ -304,44 +317,51 @@ final class AuthController extends Controller
         }
 
         $cacheKey = "auth_login_otp_user_{$user->id}";
-        $attemptsKey = "auth_login_otp_attempts_{$user->id}";
-        $storedOtp = Cache::get($cacheKey);
-        $attempts = (int) Cache::get($attemptsKey, 0);
+        $outcome = Cache::lock("lock_{$cacheKey}", 5)->block(3, static function () use ($cacheKey, $validated): array {
+            $state = Cache::get($cacheKey);
+            if (! is_array($state) || empty($state['otp_hash'])) {
+                return ['ok' => false, 'status' => 422, 'message' => 'Sign-in OTP has expired or was not requested. Please request a new code.'];
+            }
 
-        if (! is_string($storedOtp) || $storedOtp === '') {
-            return response()->json([
-                'success' => false,
-                'message' => 'Sign-in OTP has expired or was not requested. Please request a new code.',
-            ], 422);
-        }
+            $expiresAtTs = (int) ($state['expires_at'] ?? 0);
+            if ($expiresAtTs > 0 && $expiresAtTs <= now()->getTimestamp()) {
+                Cache::forget($cacheKey);
 
-        if ($attempts >= 5) {
+                return ['ok' => false, 'status' => 422, 'message' => 'Sign-in OTP has expired or was not requested. Please request a new code.'];
+            }
+            $remainingExpiry = $expiresAtTs > 0 ? Carbon::createFromTimestamp($expiresAtTs) : now()->addMinutes(10);
+
+            $attempts = (int) ($state['attempts'] ?? 0);
+            if ($attempts >= 5) {
+                Cache::forget($cacheKey);
+
+                return ['ok' => false, 'status' => 429, 'message' => 'Too many invalid OTP attempts. Please request a new code.'];
+            }
+
+            if (! Hash::check(trim((string) $validated['otp']), (string) $state['otp_hash'])) {
+                $state['attempts'] = $attempts + 1;
+                if ($state['attempts'] >= 5) {
+                    Cache::forget($cacheKey);
+                } else {
+                    Cache::put($cacheKey, $state, $remainingExpiry);
+                }
+
+                return ['ok' => false, 'status' => 422, 'message' => 'Incorrect 6-digit OTP code.'];
+            }
+
             Cache::forget($cacheKey);
 
+            return ['ok' => true];
+        });
+
+        if (! $outcome['ok']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Too many invalid OTP attempts. Please request a new code.',
-            ], 429);
+                'message' => $outcome['message'],
+            ], $outcome['status']);
         }
 
-        if (! hash_equals($storedOtp, trim((string) $validated['otp']))) {
-            Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(10));
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Incorrect 6-digit OTP code.',
-            ], 422);
-        }
-
-        Cache::forget($cacheKey);
-        Cache::forget($attemptsKey);
-
-        if (Schema::hasColumn('users', 'locked_until')) {
-            $user->forceFill([
-                'failed_login_attempts' => 0,
-                'locked_until' => null,
-            ])->save();
-        }
+        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
 
         $deviceName = (string) ($validated['device_name'] ?? 'web-client');
         $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
@@ -383,10 +403,18 @@ final class AuthController extends Controller
         }
 
         $user->forceFill($updates)->save();
+        $this->clearLoginLockoutState($user, $request, false);
+
+        // Revoke all other Sanctum device tokens while preserving the active session token used by the UI.
+        $currentToken = $user->currentAccessToken();
+        $currentTokenId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
+        $user->tokens()
+            ->when($currentTokenId !== null, fn ($q) => $q->where('id', '!=', $currentTokenId))
+            ->delete();
 
         return response()->json([
             'success' => true,
-            'message' => 'Password updated.',
+            'message' => 'Password updated. Other active sessions have been signed out.',
             'data' => [
                 'user' => $this->serializeUser($user->fresh(['campus', 'faculty.homeCampus'])),
             ],
@@ -432,11 +460,20 @@ final class AuthController extends Controller
         }
 
         $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        Cache::put($this->otpCacheKey($user->id), $otp, now()->addMinutes(15));
-        Cache::put($this->otpAttemptsKey($user->id), 0, now()->addMinutes(15));
+        $otpKey = $this->otpCacheKey($user->id);
+        $expiresAt = now()->addMinutes(15);
+        Cache::put($otpKey, [
+            'otp_hash' => Hash::make($otp),
+            'attempts' => 0,
+            'expires_at' => $expiresAt->getTimestamp(),
+        ], $expiresAt);
+        Cache::forget($this->otpAttemptsKey($user->id));
 
         $result = $this->brevoEmailService->sendPasswordResetOtp($user, $otp);
         if (! $result['success']) {
+            Cache::forget($otpKey);
+            Cache::forget($cooldownKey);
+
             return response()->json([
                 'success' => false,
                 'message' => $result['message'],
@@ -471,46 +508,57 @@ final class AuthController extends Controller
         }
 
         $cacheKey = $this->otpCacheKey($user->id);
-        $attemptsKey = $this->otpAttemptsKey($user->id);
-        $storedOtp = Cache::get($cacheKey);
-        $attempts = (int) Cache::get($attemptsKey, 0);
+        $outcome = Cache::lock("lock_{$cacheKey}", 5)->block(3, static function () use ($cacheKey, $validated): array {
+            $state = Cache::get($cacheKey);
+            if (! is_array($state) || empty($state['otp_hash'])) {
+                return ['ok' => false, 'status' => 422, 'message' => 'OTP has expired or was not requested. Please request a new code.'];
+            }
 
-        if (! is_string($storedOtp) || $storedOtp === '') {
-            return response()->json([
-                'success' => false,
-                'message' => 'OTP has expired or was not requested. Please request a new code.',
-            ], 422);
-        }
+            $expiresAtTs = (int) ($state['expires_at'] ?? 0);
+            if ($expiresAtTs > 0 && $expiresAtTs <= now()->getTimestamp()) {
+                Cache::forget($cacheKey);
 
-        if ($attempts >= 5) {
+                return ['ok' => false, 'status' => 422, 'message' => 'OTP has expired or was not requested. Please request a new code.'];
+            }
+            $remainingExpiry = $expiresAtTs > 0 ? Carbon::createFromTimestamp($expiresAtTs) : now()->addMinutes(15);
+
+            $attempts = (int) ($state['attempts'] ?? 0);
+            if ($attempts >= 5) {
+                Cache::forget($cacheKey);
+
+                return ['ok' => false, 'status' => 429, 'message' => 'Too many invalid OTP attempts. Please request a new code.'];
+            }
+
+            if (! Hash::check(trim((string) $validated['otp']), (string) $state['otp_hash'])) {
+                $state['attempts'] = $attempts + 1;
+                if ($state['attempts'] >= 5) {
+                    Cache::forget($cacheKey);
+                } else {
+                    Cache::put($cacheKey, $state, $remainingExpiry);
+                }
+
+                return ['ok' => false, 'status' => 422, 'message' => 'Incorrect 6-digit OTP code.'];
+            }
+
             Cache::forget($cacheKey);
 
+            return ['ok' => true];
+        });
+
+        if (! $outcome['ok']) {
             return response()->json([
                 'success' => false,
-                'message' => 'Too many invalid OTP attempts. Please request a new code.',
-            ], 429);
-        }
-
-        if (! hash_equals($storedOtp, trim((string) $validated['otp']))) {
-            Cache::put($attemptsKey, $attempts + 1, now()->addMinutes(15));
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Incorrect 6-digit OTP code.',
-            ], 422);
+                'message' => $outcome['message'],
+            ], $outcome['status']);
         }
 
         $user->update(['password' => Hash::make((string) $validated['password'])]);
-        if (Schema::hasColumn('users', 'locked_until')) {
-            $user->forceFill([
-                'must_change_password' => false,
-                'failed_login_attempts' => 0,
-                'locked_until' => null,
-            ])->save();
+        if (Schema::hasColumn('users', 'must_change_password')) {
+            $user->forceFill(['must_change_password' => false])->save();
         }
+        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $user->tokens()->delete();
-        Cache::forget($cacheKey);
-        Cache::forget($attemptsKey);
+        Cache::forget($this->otpAttemptsKey($user->id));
 
         return response()->json([
             'success' => true,
@@ -618,13 +666,10 @@ final class AuthController extends Controller
         }
 
         $user->update(['password' => Hash::make((string) $validated['password'])]);
-        if (Schema::hasColumn('users', 'locked_until')) {
-            $user->forceFill([
-                'must_change_password' => false,
-                'failed_login_attempts' => 0,
-                'locked_until' => null,
-            ])->save();
+        if (Schema::hasColumn('users', 'must_change_password')) {
+            $user->forceFill(['must_change_password' => false])->save();
         }
+        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $user->tokens()->delete();
 
         return response()->json([
@@ -991,8 +1036,127 @@ final class AuthController extends Controller
         return '+91 ******'.substr($digits, -4);
     }
 
-    private function notifyOwnerOfLockout(User $lockedUser, Request $request): void
+    private function loginIpHash(Request $request): string
     {
+        return hash('sha256', (string) ($request->ip() ?? 'unknown'));
+    }
+
+    private function loginIpAttemptsKey(int $userId, Request $request): string
+    {
+        return "auth_login_attempts_{$userId}_{$this->loginIpHash($request)}";
+    }
+
+    private function loginIpLockKey(int $userId, Request $request): string
+    {
+        return "auth_login_lock_{$userId}_{$this->loginIpHash($request)}";
+    }
+
+    private function activeLoginLockUntil(User $user, Request $request, bool $hasSecurityCols): ?Carbon
+    {
+        if ($hasSecurityCols && $user->locked_until !== null && $user->locked_until->isFuture()) {
+            return $user->locked_until;
+        }
+
+        $lockTs = Cache::get($this->loginIpLockKey($user->id, $request));
+        if (is_numeric($lockTs) && (int) $lockTs > now()->getTimestamp()) {
+            return Carbon::createFromTimestamp((int) $lockTs);
+        }
+
+        return null;
+    }
+
+    private function recordFailedLoginAttempt(User $user, Request $request): ?Carbon
+    {
+        $attemptsKey = $this->loginIpAttemptsKey($user->id, $request);
+        $lockKey = $this->loginIpLockKey($user->id, $request);
+
+        $lockedUntil = Cache::lock("lock_{$attemptsKey}", 5)->block(3, function () use ($attemptsKey, $lockKey, $user, $request): ?Carbon {
+            $nowTs = now()->getTimestamp();
+            $state = Cache::get($attemptsKey);
+            if (! is_array($state) || (int) ($state['expires_at'] ?? 0) <= $nowTs) {
+                $attempts = 1;
+                $expiresAtTs = $nowTs + 900;
+            } else {
+                $attempts = (int) ($state['count'] ?? 0) + 1;
+                $expiresAtTs = (int) $state['expires_at'];
+            }
+
+            if ($attempts >= 5) {
+                Cache::forget($attemptsKey);
+                $lockedUntil = now()->addMinutes(15);
+                Cache::put($lockKey, $lockedUntil->getTimestamp(), $lockedUntil);
+                $alertKey = "auth_lockout_alert_{$user->id}_{$this->loginIpHash($request)}";
+                if (Cache::add($alertKey, 1, now()->addMinutes(15))) {
+                    $this->notifyOwnerOfLockout($user, $request);
+                }
+
+                return $lockedUntil;
+            }
+
+            Cache::put($attemptsKey, [
+                'count' => $attempts,
+                'expires_at' => $expiresAtTs,
+            ], Carbon::createFromTimestamp($expiresAtTs));
+
+            return null;
+        });
+
+        // Track high-volume distributed password-spraying across IPs without locking out legitimate networks.
+        $globalKey = "auth_login_global_fail_{$user->id}";
+        $shouldAlertDistributed = Cache::lock("lock_{$globalKey}", 5)->block(3, function () use ($globalKey, $user): bool {
+            $nowTs = now()->getTimestamp();
+            $state = Cache::get($globalKey);
+            if (! is_array($state) || (int) ($state['expires_at'] ?? 0) <= $nowTs) {
+                $count = 1;
+                $expiresAtTs = $nowTs + 900;
+            } else {
+                $count = (int) ($state['count'] ?? 0) + 1;
+                $expiresAtTs = (int) $state['expires_at'];
+            }
+
+            Cache::put($globalKey, [
+                'count' => $count,
+                'expires_at' => $expiresAtTs,
+            ], Carbon::createFromTimestamp($expiresAtTs));
+
+            return $count >= 20 && Cache::add("auth_dist_alert_{$user->id}", 1, now()->addMinutes(15));
+        });
+
+        if ($shouldAlertDistributed) {
+            $this->notifyOwnerOfLockout(
+                $user,
+                $request,
+                eventType: 'SECURITY_DISTRIBUTED_LOGIN_ATTACK',
+                eventLabel: 'Distributed Sign-In Alert',
+                title: "Multiple Failed Logins: {$user->email}",
+                reason: '20+ failed password attempts detected across networks in 15 minutes (account kept accessible to legitimate networks).',
+            );
+        }
+
+        return $lockedUntil;
+    }
+
+    private function clearLoginLockoutState(User $user, Request $request, bool $hasSecurityCols): void
+    {
+        Cache::forget($this->loginIpAttemptsKey($user->id, $request));
+        Cache::forget($this->loginIpLockKey($user->id, $request));
+
+        if ($hasSecurityCols && ((int) ($user->failed_login_attempts ?? 0) > 0 || $user->locked_until !== null)) {
+            $user->forceFill([
+                'failed_login_attempts' => 0,
+                'locked_until' => null,
+            ])->save();
+        }
+    }
+
+    private function notifyOwnerOfLockout(
+        User $lockedUser,
+        Request $request,
+        string $eventType = 'SECURITY_ACCOUNT_LOCKOUT',
+        string $eventLabel = 'Security Lockout Alert',
+        ?string $title = null,
+        string $reason = '5 consecutive failed password attempts from this network triggered a 15-minute IP-scoped lockout.',
+    ): void {
         $owners = User::query()
             ->where('is_active', true)
             ->where('id', '!=', $lockedUser->id)
@@ -1011,12 +1175,12 @@ final class AuthController extends Controller
                 faculty: null,
                 targetUser: $owner,
                 scheduleDate: $today,
-                eventType: 'SECURITY_ACCOUNT_LOCKOUT',
-                eventLabel: 'Security Lockout Alert',
-                title: "Account Locked: {$lockedUser->email}",
-                reason: '5 consecutive failed password attempts triggered a 15-minute lockout.',
+                eventType: $eventType,
+                eventLabel: $eventLabel,
+                title: $title ?? "Account Locked (IP): {$lockedUser->email}",
+                reason: $reason,
                 changes: [
-                    ['field' => 'Account', 'old' => 'Active', 'new' => "Locked 15m ({$lockedUser->email})"],
+                    ['field' => 'Account', 'old' => 'Active', 'new' => $eventType === 'SECURITY_ACCOUNT_LOCKOUT' ? "IP Locked 15m ({$lockedUser->email})" : "Alert Only ({$lockedUser->email})"],
                     ['field' => 'Source IP', 'old' => '—', 'new' => $ip],
                 ],
                 actor: $lockedUser,

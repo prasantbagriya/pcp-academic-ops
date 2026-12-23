@@ -43,17 +43,22 @@ final class PushBroadcastController extends Controller
         }
 
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
+        $applyCampusScope = static function ($q) use ($effectiveCampusId, $wingCampusId): void {
+            if ($effectiveCampusId === null || $effectiveCampusId <= 0) {
+                return;
+            }
+            if ($wingCampusId !== null) {
+                $q->where('campus_id', $effectiveCampusId);
+            } else {
+                $q->where(function ($sub) use ($effectiveCampusId): void {
+                    $sub->where('campus_id', $effectiveCampusId)->orWhereNull('campus_id');
+                });
+            }
+        };
+
         $items = CustomPushBroadcast::query()
             ->with(['campus:id,code,name', 'createdBy:id,name'])
-            ->when($effectiveCampusId !== null && $effectiveCampusId > 0, function ($q) use ($effectiveCampusId, $wingCampusId): void {
-                if ($wingCampusId !== null) {
-                    $q->where('campus_id', $effectiveCampusId);
-                } else {
-                    $q->where(function ($sub) use ($effectiveCampusId): void {
-                        $sub->where('campus_id', $effectiveCampusId)->orWhereNull('campus_id');
-                    });
-                }
-            })
+            ->tap($applyCampusScope)
             ->when(in_array($statusFilter, ['SENT', 'SCHEDULED', 'CANCELLED', 'FAILED'], true), fn ($q) => $q->where('status', $statusFilter))
             ->orderByRaw("CASE status WHEN 'SCHEDULED' THEN 0 WHEN 'SENT' THEN 1 ELSE 2 END")
             ->orderByDesc('id')
@@ -61,7 +66,7 @@ final class PushBroadcastController extends Controller
             ->get();
 
         $allStats = CustomPushBroadcast::query()
-            ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
+            ->tap($applyCampusScope)
             ->get(['status', 'recipients_count', 'push_delivered_count']);
 
         return response()->json([

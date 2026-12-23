@@ -1790,8 +1790,50 @@ final class TeacherPortalController extends Controller
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
 
+        $plan = \App\Models\DspPlan::query()->find((int) $data['dsp_plan_id']);
+        if ($plan === null) {
+            return response()->json(['success' => false, 'message' => 'Lecture plan not found.'], 404);
+        }
+
+        $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
+        $hasPlanCols = Schema::hasColumn('dsp_plans', 'owner_faculty_id');
+        $hasSubCol = Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id');
+
+        if ($hasMasterCol && (bool) $plan->is_master_plan) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Revision requests must target an assigned batch lecture plan, not a master template.',
+            ], 422);
+        }
+
+        $ownsOrSubmitted = ($hasPlanCols && (int) $plan->owner_faculty_id === (int) $faculty->id)
+            || ($hasSubCol && (int) $plan->submitted_by_faculty_id === (int) $faculty->id);
+        $inActiveHomeCampus = $faculty->home_campus_id !== null
+            && (int) $plan->campus_id === (int) $faculty->home_campus_id
+            && (string) $plan->status === 'ACTIVE';
+
+        if (! $ownsOrSubmitted && ! $inActiveHomeCampus) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: you can only submit revision requests for lecture plans assigned to you or active in your wing.',
+            ], 403);
+        }
+
+        if (isset($data['dsp_lecture_id'])) {
+            $lectureBelongsToPlan = \App\Models\DspLecture::query()
+                ->where('id', (int) $data['dsp_lecture_id'])
+                ->where('dsp_plan_id', $plan->id)
+                ->exists();
+            if (! $lectureBelongsToPlan) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Selected lecture does not belong to the specified lecture plan.',
+                ], 422);
+            }
+        }
+
         $cr = \App\Models\DspChangeRequest::query()->create([
-            'dsp_plan_id' => (int) $data['dsp_plan_id'],
+            'dsp_plan_id' => $plan->id,
             'dsp_lecture_id' => isset($data['dsp_lecture_id']) ? (int) $data['dsp_lecture_id'] : null,
             'requested_by_faculty_id' => $faculty->id,
             'request_type' => $data['request_type'],
