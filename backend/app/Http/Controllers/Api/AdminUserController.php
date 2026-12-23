@@ -25,7 +25,6 @@ use App\Models\TeacherNotice;
 use App\Models\TeacherPunctualityFlag;
 use App\Models\User;
 use App\Services\AdminActionOtpService;
-use App\Support\ListPagination;
 use App\Support\PermissionCatalog;
 use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
@@ -51,58 +50,124 @@ final class AdminUserController extends Controller
         $roleFilter = strtoupper(trim((string) $request->query('role', 'ALL')));
         $statusFilter = strtoupper(trim((string) $request->query('status', 'ALL')));
 
-        $users = User::query()
+        $query = User::query()
+            ->where('role', '!=', UserRole::PLATFORM_OWNER->value);
+
+        if ($actorWingId !== null) {
+            $query->where(function ($ns): void {
+                $ns->where('is_super_admin', false)
+                    ->orWhereNull('is_super_admin');
+            })->where('role', '!=', UserRole::ADMIN_HEAD->value);
+        }
+
+        if ($campusFilterId !== null) {
+            $query->where(function ($campusQ) use ($campusFilterId): void {
+                $campusQ->where(function ($superQ) use ($campusFilterId): void {
+                    $superQ->where(function ($sa): void {
+                        $sa->where('is_super_admin', true)
+                            ->orWhere('role', UserRole::ADMIN_HEAD->value);
+                    })->where('campus_id', $campusFilterId);
+                })->orWhere(function ($nonSuperQ) use ($campusFilterId): void {
+                    $nonSuperQ->where(function ($ns): void {
+                        $ns->where('is_super_admin', false)
+                            ->orWhereNull('is_super_admin');
+                    })->where('role', '!=', UserRole::ADMIN_HEAD->value)
+                        ->where(function ($visQ) use ($campusFilterId): void {
+                            $visQ->whereHas('faculty', function ($fq) use ($campusFilterId): void {
+                                $fq->whereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'")
+                                    ->orWhereHas('campusAssignments', fn ($ca) => $ca->where('campus_id', $campusFilterId))
+                                    ->orWhere(function ($homeQ) use ($campusFilterId): void {
+                                        $homeQ->doesntHave('campusAssignments')
+                                            ->where('home_campus_id', $campusFilterId);
+                                    });
+                            })->orWhere(function ($noFacQ) use ($campusFilterId): void {
+                                $noFacQ->doesntHave('faculty')
+                                    ->where(function ($uVisQ) use ($campusFilterId): void {
+                                        $uVisQ->whereRaw("UPPER(COALESCE(visibility_mode, 'WING_SCOPED')) = 'GLOBAL'")
+                                            ->orWhereJsonContains('visible_campus_ids', $campusFilterId)
+                                            ->orWhere(function ($fallbackQ) use ($campusFilterId): void {
+                                                $fallbackQ->where(function ($emptyQ): void {
+                                                    $emptyQ->whereNull('visible_campus_ids')
+                                                        ->orWhereJsonLength('visible_campus_ids', 0);
+                                                })->where('campus_id', $campusFilterId);
+                                            });
+                                    });
+                            });
+                        });
+                });
+            });
+        }
+
+        if ($roleFilter !== 'ALL') {
+            $query->where('role', $roleFilter);
+        }
+
+        if ($statusFilter === 'ACTIVE') {
+            $query->where('is_active', true);
+        } elseif ($statusFilter === 'INACTIVE') {
+            $query->where('is_active', false);
+        }
+
+        if ($search !== '') {
+            $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search);
+            $like = "%{$escaped}%";
+            $query->where(function ($sq) use ($like): void {
+                $sq->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(phone, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(employee_code, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(department, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereHas('faculty', function ($fq) use ($like): void {
+                        $fq->whereRaw("LOWER(COALESCE(faculty_code, '')) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("LOWER(COALESCE(emp_code, '')) LIKE ? ESCAPE '!'", [$like]);
+                    })
+                    ->orWhereHas('campus', function ($cq) use ($like): void {
+                        $cq->whereRaw("LOWER(COALESCE(code, '')) LIKE ? ESCAPE '!'", [$like]);
+                    });
+            });
+        }
+
+        $total = (clone $query)->count();
+        $isPaginated = $request->filled('page') || $request->filled('per_page');
+
+        $orderedQuery = $query
             ->with(['campus', 'assignedBuilding', 'assignedBuildings.campus', 'faculty.homeCampus', 'faculty.campusAssignments.campus'])
-            ->where('role', '!=', UserRole::PLATFORM_OWNER->value)
             ->orderByDesc('is_active')
             ->orderByDesc('is_super_admin')
             ->orderByRaw("CASE role WHEN 'ADMIN_HEAD' THEN 0 WHEN 'ACADEMIC_HEAD' THEN 1 WHEN 'SCHEDULER' THEN 2 WHEN 'BUILDING_INCHARGE' THEN 3 WHEN 'FLOOR_INCHARGE' THEN 4 ELSE 5 END")
-            ->orderBy('name')
-            ->get()
-            ->filter(function (User $u) use ($actorWingId, $campusFilterId, $search, $roleFilter, $statusFilter): bool {
-                if ($actorWingId !== null && $u->isSuperAdmin()) {
-                    return false;
-                }
-                if ($campusFilterId !== null) {
-                    if ($u->isSuperAdmin()) {
-                        if ((int) $u->campus_id !== $campusFilterId) {
-                            return false;
-                        }
-                    } elseif (! $u->isVisibleInCampus($campusFilterId)) {
-                        return false;
-                    }
-                }
-                if ($roleFilter !== 'ALL' && $u->role->value !== $roleFilter) {
-                    return false;
-                }
-                if ($statusFilter === 'ACTIVE' && ! $u->is_active) {
-                    return false;
-                }
-                if ($statusFilter === 'INACTIVE' && $u->is_active) {
-                    return false;
-                }
-                if ($search === '') {
-                    return true;
-                }
+            ->orderBy('name');
 
-                $haystack = strtolower(implode(' ', array_filter([
-                    $u->name,
-                    $u->email,
-                    $u->phone ?? '',
-                    $u->employee_code ?? '',
-                    $u->department ?? '',
-                    $u->faculty?->faculty_code ?? '',
-                    $u->faculty?->emp_code ?? '',
-                    $u->campus?->code ?? '',
-                ])));
+        if ($isPaginated) {
+            $perPage = max(1, min(100, (int) $request->query('per_page', 20)));
+            $lastPage = max(1, (int) ceil($total / $perPage));
+            $page = min($lastPage, max(1, (int) $request->query('page', 1)));
+            $offset = ($page - 1) * $perPage;
+            $users = $orderedQuery->offset($offset)->limit($perPage)->get()
+                ->map(fn (User $u): array => $this->serializeManagedUser($u))
+                ->values()
+                ->all();
+            $meta = [
+                'current_page' => $page,
+                'last_page' => $lastPage,
+                'per_page' => $perPage,
+                'total' => $total,
+                'paginated' => true,
+            ];
+        } else {
+            $users = $orderedQuery->get()
+                ->map(fn (User $u): array => $this->serializeManagedUser($u))
+                ->values()
+                ->all();
+            $meta = [
+                'current_page' => 1,
+                'last_page' => 1,
+                'per_page' => max(1, $total),
+                'total' => $total,
+                'paginated' => false,
+            ];
+        }
 
-                return str_contains($haystack, $search);
-            })
-            ->map(fn (User $u): array => $this->serializeManagedUser($u))
-            ->values()
-            ->all();
-
-        $paginated = ListPagination::slice($users, $request, 20);
+        $paginated = ['items' => $users, 'meta' => $meta];
         $includeLookups = $request->query('lookups', '1') !== '0';
 
         $data = [
@@ -184,7 +249,7 @@ final class AdminUserController extends Controller
             'name' => ['required', 'string', 'max:160'],
             'email' => ['required', 'email', 'max:160', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:24'],
-            'password' => ['required', 'string', 'min:6', 'max:100'],
+            'password' => ['required', 'string', 'min:8', 'max:128'],
             'role' => ['required', 'string', Rule::in(array_map(
                 fn (UserRole $r) => $r->value,
                 array_filter(UserRole::cases(), fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER),
@@ -471,7 +536,7 @@ final class AdminUserController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:160'],
             'email' => ['sometimes', 'required', 'email', 'max:160', Rule::unique('users', 'email')->ignore($targetUser->id)],
             'phone' => ['nullable', 'string', 'max:24'],
-            'password' => ['nullable', 'string', 'min:6', 'max:100'],
+            'password' => ['nullable', 'string', 'min:8', 'max:128'],
             'role' => ['sometimes', 'required', 'string', Rule::in(array_map(
                 fn (UserRole $r) => $r->value,
                 array_filter(UserRole::cases(), fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER),

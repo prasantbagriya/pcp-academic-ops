@@ -993,156 +993,204 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $data['schedule_date'],
-            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
-            campusId: (int) $data['campus_id'],
-            buildingId: (int) $data['building_id'],
-            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
-            startTime: $startTime,
-            endTime: $endTime,
-            taskType: $taskType,
-            ignoreOcsSlotId: $ocsSlot->id,
-            batchId: $resolvedMeta['batch_id'],
-            batchDisplay: $resolvedMeta['batch_display'],
-        );
-
         $viewerWingId = $request->user()->wingRestrictedCampusId();
-        $redactedClash = $this->redactClashForWing($clash, $viewerWingId);
-
-        if (! empty($clash['faculty_clashes'])) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
-                'data' => $redactedClash,
-            ], 409);
-        }
-
         $allowClash = (bool) ($data['allow_clash'] ?? false);
-        if ($clash['has_clash'] && ! $allowClash) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Schedule clash detected across faculty, room, or batch.',
-                'data' => $redactedClash,
-            ], 409);
-        }
+        $lockDates = array_values(array_unique([$slotDate, $data['schedule_date']]));
+        sort($lockDates);
 
-        $oldValues = $oldSlot->toArray();
-        $oldFaculty = $oldSlot->faculty;
-        $oldLocation = trim(($oldSlot->campus?->code ?? '').' '.($oldSlot->building?->code ?? '').' '.($oldSlot->room?->room_no ?? 'COMMON'));
-        $oldTime = substr((string) $oldSlot->start_time, 0, 5).'–'.substr((string) $oldSlot->end_time, 0, 5);
-        $oldTaskLabel = TaskTypeOption::labelFor($oldSlot->task_type);
-        $oldBatch = (string) ($oldSlot->batch_display ?: '—');
-        $oldSubject = (string) ($oldSlot->subject ?: '—');
-        $oldExecCampus = (string) ($oldSlot->executionCampus?->code ?? $oldSlot->campus?->code ?? '—');
+        $executeUpdate = function () use (
+            $request,
+            $ocsSlot,
+            $oldSlot,
+            $data,
+            $startTime,
+            $endTime,
+            $taskType,
+            $resolvedMeta,
+            $dateObj,
+            $duration,
+            $viewerWingId,
+            $allowClash,
+        ): JsonResponse {
+            $clash = $this->clashService->detectForCandidate(
+                scheduleDate: $data['schedule_date'],
+                facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+                campusId: (int) $data['campus_id'],
+                buildingId: (int) $data['building_id'],
+                roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+                startTime: $startTime,
+                endTime: $endTime,
+                taskType: $taskType,
+                ignoreOcsSlotId: $ocsSlot->id,
+                batchId: $resolvedMeta['batch_id'],
+                batchDisplay: $resolvedMeta['batch_display'],
+            );
 
-        $linkedTask = $ocsSlot->dprTask;
-        if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
-            $nextFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
-            if ($nextFacultyId !== $ocsSlot->faculty_id || $data['schedule_date'] !== $ocsSlot->schedule_date->toDateString()) {
+            $redactedClash = $this->redactClashForWing($clash, $viewerWingId);
+
+            if (! empty($clash['faculty_clashes'])) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Cannot reassign or clear faculty / change date on a slot with existing floor monitoring, EOD, syllabus tracking, or resolution history.',
-                ], 422);
+                    'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                    'data' => $redactedClash,
+                ], 409);
             }
-        }
 
-        $wasPublished = $oldSlot->status === ScheduleStatus::PUBLISHED || $oldSlot->published_at !== null;
-        $ocsSlot->update([
-            'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $ocsSlot->ocs_division_id,
-            'schedule_date' => $data['schedule_date'],
-            'weekday' => $dateObj->dayOfWeekIso,
-            'campus_id' => (int) $data['campus_id'],
-            'building_id' => (int) $data['building_id'],
-            'room_id' => $data['room_id'] ?? null,
-            'batch_id' => $resolvedMeta['batch_id'],
-            'batch_display' => $resolvedMeta['batch_display'],
-            'short_class_label' => $resolvedMeta['short_class_label'],
-            'faculty_id' => $data['faculty_id'] ?? null,
-            'substitute_faculty_id' => array_key_exists('substitute_faculty_id', $data) ? ($data['substitute_faculty_id'] ?: null) : $ocsSlot->substitute_faculty_id,
-            'subject' => $resolvedMeta['subject'],
-            'topic_name' => array_key_exists('topic_name', $data)
-                ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
-                : $ocsSlot->topic_name,
-            'task_type' => $taskType,
-            'is_self_study' => array_key_exists('is_self_study', $data)
-                ? filter_var($data['is_self_study'], FILTER_VALIDATE_BOOLEAN)
-                : (bool) $ocsSlot->is_self_study,
-            'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
-            'start_time' => $startTime,
-            'end_time' => $endTime,
-            'duration_minutes' => $duration,
-            'day_rule' => $data['day_rule'] ?? $ocsSlot->day_rule,
-            'has_unpublished_changes' => true,
-            'last_change_note' => 'Schedule slot edited',
-            'last_published_changed_at' => $wasPublished ? now() : $ocsSlot->last_published_changed_at,
-            'is_clash_ignored' => $clash['has_clash'] && $allowClash,
-            'clash_summary' => $clash['has_clash'] ? $clash : null,
-        ]);
+            if ($clash['has_clash'] && ! $allowClash) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Schedule clash detected across faculty, room, or batch.',
+                    'data' => $redactedClash,
+                ], 409);
+            }
 
-        $dprTask = $this->syncService->syncSlot($ocsSlot->fresh());
-        $freshSlot = $ocsSlot->fresh(['faculty.user', 'substituteFaculty', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
+            return DB::transaction(function () use (
+                $request,
+                $ocsSlot,
+                $oldSlot,
+                $data,
+                $startTime,
+                $endTime,
+                $taskType,
+                $resolvedMeta,
+                $dateObj,
+                $duration,
+                $allowClash,
+                $clash,
+                $redactedClash,
+            ): JsonResponse {
+                $lockedSlot = OcsSlot::query()->whereKey($ocsSlot->id)->lockForUpdate()->firstOrFail();
+                $lockedSlot->loadMissing(['faculty.user', 'campus', 'building', 'room', 'executionCampus', 'dprTask']);
 
-        $newLocation = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
-        $newTime = substr((string) $freshSlot?->start_time, 0, 5).'–'.substr((string) $freshSlot?->end_time, 0, 5);
-        $newFaculty = $freshSlot?->faculty;
-        $newExecCampus = (string) ($freshSlot?->executionCampus?->code ?? $freshSlot?->campus?->code ?? '—');
+                $oldValues = $lockedSlot->toArray();
+                $oldFaculty = $lockedSlot->faculty;
+                $oldLocation = trim(($lockedSlot->campus?->code ?? '').' '.($lockedSlot->building?->code ?? '').' '.($lockedSlot->room?->room_no ?? 'COMMON'));
+                $oldTime = substr((string) $lockedSlot->start_time, 0, 5).'–'.substr((string) $lockedSlot->end_time, 0, 5);
+                $oldTaskLabel = TaskTypeOption::labelFor($lockedSlot->task_type);
+                $oldBatch = (string) ($lockedSlot->batch_display ?: '—');
+                $oldSubject = (string) ($lockedSlot->subject ?: '—');
+                $oldExecCampus = (string) ($lockedSlot->executionCampus?->code ?? $lockedSlot->campus?->code ?? '—');
 
-        $changes = [];
-        if ($oldTime !== $newTime) {
-            $changes[] = ['field' => 'Time', 'old' => $oldTime, 'new' => $newTime];
-        }
-        if ($oldLocation !== $newLocation) {
-            $changes[] = ['field' => 'Room / Location', 'old' => $oldLocation, 'new' => $newLocation];
-        }
-        if ($oldFaculty?->id !== $newFaculty?->id) {
-            $changes[] = ['field' => 'Faculty', 'old' => $oldFaculty?->faculty_code ?? 'Unassigned', 'new' => $newFaculty?->faculty_code ?? 'Unassigned'];
-        }
-        $newTaskLabel = TaskTypeOption::labelFor($taskType);
-        if ($oldTaskLabel !== $newTaskLabel) {
-            $changes[] = ['field' => 'Task Type', 'old' => $oldTaskLabel, 'new' => $newTaskLabel];
-        }
-        if ($oldBatch !== (string) ($freshSlot?->batch_display ?: '—')) {
-            $changes[] = ['field' => 'Batch', 'old' => $oldBatch, 'new' => (string) ($freshSlot?->batch_display ?: '—')];
-        }
-        if ($oldSubject !== (string) ($freshSlot?->subject ?: '—')) {
-            $changes[] = ['field' => 'Subject', 'old' => $oldSubject, 'new' => (string) ($freshSlot?->subject ?: '—')];
-        }
-        if ($oldExecCampus !== $newExecCampus) {
-            $changes[] = ['field' => 'Execution Campus', 'old' => $oldExecCampus, 'new' => $newExecCampus];
-        }
-        if ($changes === []) {
-            $changes[] = ['field' => 'Slot Details', 'old' => "{$oldTime} @ {$oldLocation}", 'new' => "{$newTime} @ {$newLocation} (Verified)"];
-        }
-        if ($freshSlot !== null) {
-            $freshSlot->update([
-                'has_unpublished_changes' => true,
-                'last_change_note' => mb_substr('Edited: '.implode(', ', array_column($changes, 'field')), 0, 180),
-            ]);
-            $freshSlot->refresh();
-        }
+                $linkedTask = $lockedSlot->dprTask;
+                if ($linkedTask !== null && $linkedTask->hasHistoricalRecords()) {
+                    $nextFacultyId = isset($data['faculty_id']) ? (int) $data['faculty_id'] : null;
+                    if ($nextFacultyId !== $lockedSlot->faculty_id || $data['schedule_date'] !== $lockedSlot->schedule_date->toDateString()) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Cannot reassign or clear faculty / change date on a slot with existing floor monitoring, EOD, syllabus tracking, or resolution history.',
+                        ], 422);
+                    }
+                }
 
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'OcsSlot',
-            'entity_id' => $ocsSlot->id,
-            'action' => 'UPDATE_SLOT',
-            'old_values' => $oldValues,
-            'new_values' => $freshSlot?->toArray(),
-            'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
-        ]);
+                $wasPublished = $oldSlot->status === ScheduleStatus::PUBLISHED || $oldSlot->published_at !== null || $lockedSlot->status === ScheduleStatus::PUBLISHED || $lockedSlot->published_at !== null;
+                $lockedSlot->update([
+                    'ocs_division_id' => $resolvedMeta['ocs_division_id'] ?? $lockedSlot->ocs_division_id,
+                    'schedule_date' => $data['schedule_date'],
+                    'weekday' => $dateObj->dayOfWeekIso,
+                    'campus_id' => (int) $data['campus_id'],
+                    'building_id' => (int) $data['building_id'],
+                    'room_id' => $data['room_id'] ?? null,
+                    'batch_id' => $resolvedMeta['batch_id'],
+                    'batch_display' => $resolvedMeta['batch_display'],
+                    'short_class_label' => $resolvedMeta['short_class_label'],
+                    'faculty_id' => $data['faculty_id'] ?? null,
+                    'substitute_faculty_id' => array_key_exists('substitute_faculty_id', $data) ? ($data['substitute_faculty_id'] ?: null) : $lockedSlot->substitute_faculty_id,
+                    'subject' => $resolvedMeta['subject'],
+                    'topic_name' => array_key_exists('topic_name', $data)
+                        ? (trim((string) ($data['topic_name'] ?? '')) !== '' ? trim((string) $data['topic_name']) : null)
+                        : $lockedSlot->topic_name,
+                    'task_type' => $taskType,
+                    'is_self_study' => array_key_exists('is_self_study', $data)
+                        ? filter_var($data['is_self_study'], FILTER_VALIDATE_BOOLEAN)
+                        : (bool) $lockedSlot->is_self_study,
+                    'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
+                    'start_time' => $startTime,
+                    'end_time' => $endTime,
+                    'duration_minutes' => $duration,
+                    'day_rule' => $data['day_rule'] ?? $lockedSlot->day_rule,
+                    'has_unpublished_changes' => true,
+                    'last_change_note' => 'Schedule slot edited',
+                    'last_published_changed_at' => $wasPublished ? now() : $lockedSlot->last_published_changed_at,
+                    'is_clash_ignored' => $clash['has_clash'] && $allowClash,
+                    'clash_summary' => $clash['has_clash'] ? $clash : null,
+                ]);
 
-        // Individual slot updates stay silent (tracked via has_unpublished_changes /
-        // last_change_note). Send via Publish batch or manually from /faculty profile.
+                $dprTask = $this->syncService->syncSlot($lockedSlot->fresh());
+                $freshSlot = $lockedSlot->fresh(['faculty.user', 'substituteFaculty', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
 
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'slot' => $freshSlot,
-                'dpr_task' => $dprTask,
-                'clash_check' => $redactedClash,
-            ],
-        ]);
+                $newLocation = trim(($freshSlot?->campus?->code ?? '').' '.($freshSlot?->building?->code ?? '').' '.($freshSlot?->room?->room_no ?? 'COMMON'));
+                $newTime = substr((string) $freshSlot?->start_time, 0, 5).'–'.substr((string) $freshSlot?->end_time, 0, 5);
+                $newFaculty = $freshSlot?->faculty;
+                $newExecCampus = (string) ($freshSlot?->executionCampus?->code ?? $freshSlot?->campus?->code ?? '—');
+
+                $changes = [];
+                if ($oldTime !== $newTime) {
+                    $changes[] = ['field' => 'Time', 'old' => $oldTime, 'new' => $newTime];
+                }
+                if ($oldLocation !== $newLocation) {
+                    $changes[] = ['field' => 'Room / Location', 'old' => $oldLocation, 'new' => $newLocation];
+                }
+                if ($oldFaculty?->id !== $newFaculty?->id) {
+                    $changes[] = ['field' => 'Faculty', 'old' => $oldFaculty?->faculty_code ?? 'Unassigned', 'new' => $newFaculty?->faculty_code ?? 'Unassigned'];
+                }
+                $newTaskLabel = TaskTypeOption::labelFor($taskType);
+                if ($oldTaskLabel !== $newTaskLabel) {
+                    $changes[] = ['field' => 'Task Type', 'old' => $oldTaskLabel, 'new' => $newTaskLabel];
+                }
+                if ($oldBatch !== (string) ($freshSlot?->batch_display ?: '—')) {
+                    $changes[] = ['field' => 'Batch', 'old' => $oldBatch, 'new' => (string) ($freshSlot?->batch_display ?: '—')];
+                }
+                if ($oldSubject !== (string) ($freshSlot?->subject ?: '—')) {
+                    $changes[] = ['field' => 'Subject', 'old' => $oldSubject, 'new' => (string) ($freshSlot?->subject ?: '—')];
+                }
+                if ($oldExecCampus !== $newExecCampus) {
+                    $changes[] = ['field' => 'Execution Campus', 'old' => $oldExecCampus, 'new' => $newExecCampus];
+                }
+                if ($changes === []) {
+                    $changes[] = ['field' => 'Slot Details', 'old' => "{$oldTime} @ {$oldLocation}", 'new' => "{$newTime} @ {$newLocation} (Verified)"];
+                }
+                if ($freshSlot !== null) {
+                    $freshSlot->update([
+                        'has_unpublished_changes' => true,
+                        'last_change_note' => mb_substr('Edited: '.implode(', ', array_column($changes, 'field')), 0, 180),
+                    ]);
+                    $freshSlot->refresh();
+                }
+
+                AuditTrail::query()->create([
+                    'actor_user_id' => $request->user()->id,
+                    'entity_type' => 'OcsSlot',
+                    'entity_id' => $lockedSlot->id,
+                    'action' => 'UPDATE_SLOT',
+                    'old_values' => $oldValues,
+                    'new_values' => $freshSlot?->toArray(),
+                    'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
+                ]);
+
+                // Individual slot updates stay silent (tracked via has_unpublished_changes /
+                // last_change_note). Send via Publish batch or manually from /faculty profile.
+
+                return response()->json([
+                    'success' => true,
+                    'data' => [
+                        'slot' => $freshSlot,
+                        'dpr_task' => $dprTask,
+                        'clash_check' => $redactedClash,
+                    ],
+                ]);
+            });
+        };
+
+        $runWithLocks = static function (array $dates, callable $callback) use (&$runWithLocks): JsonResponse {
+            if ($dates === []) {
+                return $callback();
+            }
+            $date = array_shift($dates);
+
+            return Cache::lock("ocs_slot_write_{$date}", 10)->block(5, static fn (): JsonResponse => $runWithLocks($dates, $callback));
+        };
+
+        return $runWithLocks($lockDates, $executeUpdate);
     }
 
     public function destroy(Request $request, OcsSlot $ocsSlot): JsonResponse

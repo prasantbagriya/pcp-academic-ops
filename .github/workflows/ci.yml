@@ -28,6 +28,8 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+      - name: Security audit (Composer)
+        run: composer audit --no-interaction
       - name: Run PHPUnit test suite
         run: php artisan test
 
@@ -48,6 +50,8 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Security audit (pnpm prod)
+        run: pnpm audit --prod
       - name: Typecheck
         run: pnpm typecheck
       - name: Lint

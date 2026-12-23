@@ -2262,14 +2262,28 @@ final class GovernanceController extends Controller
             'decision_note' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $leave->update([
-            'status' => $data['status'],
-            'decision_note' => $data['decision_note'] ?? $leave->decision_note,
-            'approved_by_user_id' => in_array($data['status'], ['APPROVED', 'REJECTED'], true) ? $actor->id : $leave->approved_by_user_id,
-        ]);
+        $outcome = DB::transaction(function () use ($leave, $data, $actor): array {
+            $lockedLeave = FacultyLeave::query()->whereKey($leave->id)->lockForUpdate()->firstOrFail();
+            $oldStatus = strtoupper((string) ($lockedLeave->status ?: 'PENDING'));
+            $statusChanged = $oldStatus !== $data['status'];
 
-        $fresh = $leave->fresh(['faculty', 'user', 'requestedBy']);
-        if ($fresh !== null) {
+            $lockedLeave->update([
+                'status' => $data['status'],
+                'decision_note' => $data['decision_note'] ?? $lockedLeave->decision_note,
+                'approved_by_user_id' => in_array($data['status'], ['APPROVED', 'REJECTED'], true) ? $actor->id : $lockedLeave->approved_by_user_id,
+            ]);
+
+            return [
+                'fresh' => $lockedLeave->fresh(['faculty', 'user', 'requestedBy']),
+                'old_status' => $oldStatus,
+                'status_changed' => $statusChanged,
+            ];
+        });
+
+        $fresh = $outcome['fresh'];
+        $oldStatus = $outcome['old_status'];
+        $statusChanged = $outcome['status_changed'];
+        if ($fresh !== null && $statusChanged) {
             if ($data['status'] === 'APPROVED') {
                 $this->leaveService->notifyOnLeaveImpact($fresh, $actor);
             }
@@ -2283,7 +2297,7 @@ final class GovernanceController extends Controller
                     eventLabel: 'Leave '.$data['status'],
                     title: "Leave {$data['status']} ({$fresh->leave_date->toDateString()})",
                     reason: $data['decision_note'] ?? "Your {$fresh->leave_type} leave was marked {$data['status']} by {$actor->name}.",
-                    changes: [['field' => 'Leave Status', 'old' => 'PENDING', 'new' => $data['status']]],
+                    changes: [['field' => 'Leave Status', 'old' => $oldStatus, 'new' => $data['status']]],
                     actor: $actor,
                     targetUrl: $requester->role === UserRole::TEACHER
                         ? '/teacher'
