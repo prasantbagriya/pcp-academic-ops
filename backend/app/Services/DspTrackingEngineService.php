@@ -48,6 +48,14 @@ final class DspTrackingEngineService
      */
     public static function defaultPeriodMinutesForCampus(?int $campusId = null): int
     {
+        $bucket = $campusId !== null && $campusId > 0 ? (string) $campusId : 'global';
+        $cache = app()->bound('pcp.memo.default_period_minutes')
+            ? (array) app()->make('pcp.memo.default_period_minutes')
+            : [];
+        if (array_key_exists($bucket, $cache)) {
+            return (int) $cache[$bucket];
+        }
+
         $globalDefault = 80;
         $policy = null;
         if (Schema::hasTable('operational_policies')) {
@@ -58,14 +66,18 @@ final class DspTrackingEngineService
             }
         }
 
+        $resolved = $globalDefault;
         if ($campusId !== null && $campusId > 0 && Schema::hasTable('campuses') && Schema::hasColumn('campuses', 'default_period_minutes')) {
             $campus = Campus::query()->find($campusId);
             if ($campus !== null) {
-                return $campus->effectiveDefaultPeriodMinutes($policy);
+                $resolved = $campus->effectiveDefaultPeriodMinutes($policy);
             }
         }
 
-        return $globalDefault;
+        $cache[$bucket] = $resolved;
+        app()->instance('pcp.memo.default_period_minutes', $cache);
+
+        return $resolved;
     }
 
     /**

@@ -65,19 +65,25 @@ final class PushBroadcastController extends Controller
             ->limit(150)
             ->get();
 
-        $allStats = CustomPushBroadcast::query()
+        $stats = CustomPushBroadcast::query()
             ->tap($applyCampusScope)
-            ->get(['status', 'recipients_count', 'push_delivered_count']);
+            ->selectRaw("
+                COALESCE(SUM(CASE WHEN status = 'SENT' THEN 1 ELSE 0 END), 0) AS sent_count,
+                COALESCE(SUM(CASE WHEN status = 'SCHEDULED' THEN 1 ELSE 0 END), 0) AS scheduled_count,
+                COALESCE(SUM(recipients_count), 0) AS total_recipients,
+                COALESCE(SUM(push_delivered_count), 0) AS total_delivered
+            ")
+            ->first();
 
         return response()->json([
             'success' => true,
             'data' => [
                 'items' => $items->map(fn (CustomPushBroadcast $b): array => $this->serializeBroadcast($b))->values()->all(),
                 'summary' => [
-                    'sent_count' => $allStats->where('status', 'SENT')->count(),
-                    'scheduled_count' => $allStats->where('status', 'SCHEDULED')->count(),
-                    'total_recipients' => (int) $allStats->sum('recipients_count'),
-                    'total_delivered' => (int) $allStats->sum('push_delivered_count'),
+                    'sent_count' => (int) ($stats->sent_count ?? 0),
+                    'scheduled_count' => (int) ($stats->scheduled_count ?? 0),
+                    'total_recipients' => (int) ($stats->total_recipients ?? 0),
+                    'total_delivered' => (int) ($stats->total_delivered ?? 0),
                 ],
                 'firebase_health' => $this->service->firebaseHealth($effectiveCampusId),
             ],

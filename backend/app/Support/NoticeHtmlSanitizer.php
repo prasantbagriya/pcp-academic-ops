@@ -47,6 +47,13 @@ final class NoticeHtmlSanitizer
         'textarea',
         'button',
         'select',
+        'math',
+        'noscript',
+        'template',
+        'applet',
+        'frame',
+        'frameset',
+        'base',
     ];
 
     public static function sanitize(?string $html): string
@@ -64,7 +71,7 @@ final class NoticeHtmlSanitizer
         try {
             $dom = new DOMDocument('1.0', 'UTF-8');
             $wrapped = '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"/></head><body><div id="__notice_root__">'.$raw.'</div></body></html>';
-            $dom->loadHTML($wrapped, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+            $dom->loadHTML($wrapped, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
 
             $root = $dom->getElementById('__notice_root__');
             if (! $root instanceof DOMElement) {

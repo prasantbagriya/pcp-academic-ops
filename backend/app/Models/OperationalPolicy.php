@@ -88,14 +88,41 @@ final class OperationalPolicy extends Model
         ];
     }
 
+    private const MEMO_KEY = 'pcp.memo.operational_policy';
+
+    protected static function booted(): void
+    {
+        $clearMemo = static function (): void {
+            if (app()->bound(self::MEMO_KEY)) {
+                app()->forgetInstance(self::MEMO_KEY);
+            }
+            if (app()->bound('pcp.memo.default_period_minutes')) {
+                app()->forgetInstance('pcp.memo.default_period_minutes');
+            }
+        };
+
+        static::saved($clearMemo);
+        static::deleted($clearMemo);
+    }
+
     public static function current(): self
     {
+        if (app()->bound(self::MEMO_KEY)) {
+            /** @var self $cached */
+            $cached = app()->make(self::MEMO_KEY);
+            if ($cached->exists) {
+                return $cached;
+            }
+        }
+
         $existing = self::query()->orderBy('id')->first();
         if ($existing !== null) {
+            app()->instance(self::MEMO_KEY, $existing);
+
             return $existing;
         }
 
-        return self::query()->create([
+        $created = self::query()->create([
             'lunch_window_start' => '13:00',
             'lunch_window_end' => '13:40',
             'lunch_break_enabled' => true,
@@ -130,6 +157,10 @@ final class OperationalPolicy extends Model
             'show_emp_in_pdf' => false,
             'require_room_to_publish' => true,
         ]);
+
+        app()->instance(self::MEMO_KEY, $created);
+
+        return $created;
     }
 
     public function updatedBy(): BelongsTo

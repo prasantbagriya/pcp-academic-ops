@@ -34,6 +34,20 @@ final class PenaltyRule extends Model
         ];
     }
 
+    private const DEFAULTS_MEMO_KEY = 'pcp.memo.penalty_rules_defaults_ready';
+
+    protected static function booted(): void
+    {
+        $clearMemo = static function (): void {
+            if (app()->bound(self::DEFAULTS_MEMO_KEY)) {
+                app()->forgetInstance(self::DEFAULTS_MEMO_KEY);
+            }
+        };
+
+        static::saved($clearMemo);
+        static::deleted($clearMemo);
+    }
+
     public static function hasMinuteRangeColumns(): bool
     {
         return Schema::hasColumn('penalty_rules', 'min_late_minutes')
@@ -42,6 +56,10 @@ final class PenaltyRule extends Model
 
     public static function ensureDefaults(): void
     {
+        if (app()->bound(self::DEFAULTS_MEMO_KEY)) {
+            return;
+        }
+
         if (! Schema::hasTable('penalty_rules')) {
             return;
         }
@@ -68,12 +86,18 @@ final class PenaltyRule extends Model
             ['code' => 'OTHER_DISCRETION', 'name' => 'Other (Academic Head discretion, 1–10 pts)', 'category' => 'OTHER', 'default_points' => 1, 'is_automated' => false, 'description' => 'Any offense not listed above — points assigned manually (1–10 range) by Academic Head.', 'sort_order' => 95],
         ];
 
+        $existingByCode = self::query()->get()->keyBy('code');
+
         foreach ($defaults as $row) {
             $payload = $row;
             if (! $hasRanges) {
                 unset($payload['min_late_minutes'], $payload['max_late_minutes']);
             }
-            $existing = self::query()->firstOrCreate(['code' => $payload['code']], $payload);
+            $existing = $existingByCode->get($payload['code']);
+            if ($existing === null) {
+                self::query()->firstOrCreate(['code' => $payload['code']], $payload);
+                continue;
+            }
             if ($hasRanges && $existing->is_automated && $existing->min_late_minutes === null && array_key_exists('min_late_minutes', $row)) {
                 $existing->update([
                     'min_late_minutes' => $row['min_late_minutes'],
@@ -81,6 +105,8 @@ final class PenaltyRule extends Model
                 ]);
             }
         }
+
+        app()->instance(self::DEFAULTS_MEMO_KEY, true);
     }
 
     /**

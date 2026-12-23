@@ -47,6 +47,18 @@ final class Campus extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        $clearMemo = static function (): void {
+            if (app()->bound('pcp.memo.default_period_minutes')) {
+                app()->forgetInstance('pcp.memo.default_period_minutes');
+            }
+        };
+
+        static::saved($clearMemo);
+        static::deleted($clearMemo);
+    }
+
     public function academicHeadUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'academic_head_user_id');
