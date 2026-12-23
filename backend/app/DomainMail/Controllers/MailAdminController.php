@@ -130,6 +130,7 @@ final class MailAdminController extends Controller
             ->values();
 
         $faculty = Faculty::query()
+            ->excludeAdminAccounts()
             ->orderBy('name')
             ->get(['id', 'user_id', 'faculty_code', 'name', 'email', 'subject', 'home_campus_id'])
             ->map(static fn (Faculty $f): array => [

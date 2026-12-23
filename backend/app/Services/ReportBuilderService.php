@@ -91,6 +91,7 @@ final class ReportBuilderService
 
         $taskFacultyIds = $tasks->pluck('faculty_id')->filter()->unique()->values()->all();
         $facultyQuery = Faculty::query()
+            ->excludeAdminAccounts()
             ->with(['homeCampus'])
             ->orderBy('faculty_code');
         if ($facultyId !== null) {
@@ -396,6 +397,7 @@ final class ReportBuilderService
             'faculty_options' => ! $canPickFaculty
                 ? []
                 : Faculty::query()
+                    ->excludeAdminAccounts()
                     ->with('homeCampus')
                     ->when($wingCampusId !== null, function ($fq) use ($wingCampusId): void {
                         $fq->where(function ($q) use ($wingCampusId): void {

@@ -1940,11 +1940,21 @@ final class OcsMatrixController extends Controller
     private function validateFacultyAssignmentEligibility(int $facultyId, int $campusId, int $execCampusId): ?JsonResponse
     {
         $assignedFac = Faculty::query()
-            ->with(['user:id,is_active', 'campusAssignments'])
+            ->with(['user:id,is_active,role,is_super_admin', 'campusAssignments'])
             ->find($facultyId);
 
         if ($assignedFac === null) {
             return null;
+        }
+
+        if ($assignedFac->user !== null && (
+            $assignedFac->user->is_super_admin
+            || in_array($assignedFac->user->role?->value, ['ADMIN_HEAD', 'PLATFORM_OWNER'], true)
+        )) {
+            return response()->json([
+                'success' => false,
+                'message' => "Account {$assignedFac->name} is a Super Admin / Platform Owner and cannot be assigned as a teaching faculty slot.",
+            ], 422);
         }
 
         if ($assignedFac->user !== null && ! $assignedFac->user->is_active) {

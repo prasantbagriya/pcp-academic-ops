@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\UserRole;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -68,6 +70,20 @@ final class Faculty extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Exclude faculty rows linked to Super Admin / Platform Owner accounts so
+     * administrative accounts never appear inside teacher pickers, rosters, or audits.
+     */
+    public function scopeExcludeAdminAccounts(Builder $query): Builder
+    {
+        return $query->whereDoesntHave('user', static function (Builder $uq): void {
+            $uq->whereIn('role', [
+                UserRole::ADMIN_HEAD->value,
+                UserRole::PLATFORM_OWNER->value,
+            ])->orWhere('is_super_admin', true);
+        });
     }
 
     public function homeCampus(): BelongsTo

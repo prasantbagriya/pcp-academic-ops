@@ -707,6 +707,7 @@ final class PenaltyLedgerService
             ->format('Y-m');
 
         $faculties = Faculty::query()
+            ->excludeAdminAccounts()
             ->with(['user', 'homeCampus'])
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('home_campus_id', $campusId))
             ->orderBy('faculty_code')

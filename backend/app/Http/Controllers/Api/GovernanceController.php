@@ -327,6 +327,7 @@ final class GovernanceController extends Controller
         }
         if (Schema::hasTable('faculty')) {
             Faculty::query()
+                ->excludeAdminAccounts()
                 ->whereNotNull('subject')
                 ->where(static function ($q): void {
                     $q->whereNull('user_id')
@@ -2757,6 +2758,7 @@ final class GovernanceController extends Controller
         $seenKeys = [];
 
         $faculties = Faculty::query()
+            ->excludeAdminAccounts()
             ->with('homeCampus:id,code')
             ->whereNotNull('date_of_birth')
             ->when($wingCampusId !== null, fn ($q) => $q->where('home_campus_id', $wingCampusId))

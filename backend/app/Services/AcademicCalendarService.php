@@ -609,7 +609,7 @@ final class AcademicCalendarService
         // Build per-person summary ("kis ki kitne din ki chhuti hui")
         $faculties = $preloadedFaculties;
         if ($faculties === null) {
-            $fq = Faculty::query()->with('homeCampus')->orderBy('faculty_code');
+            $fq = Faculty::query()->excludeAdminAccounts()->with('homeCampus')->orderBy('faculty_code');
             if ($facultyId !== null) {
                 $fq->where('id', $facultyId);
             } elseif ($effectiveCampusId !== null && $effectiveCampusId > 0) {

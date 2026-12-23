@@ -185,6 +185,7 @@ final class MetaController extends Controller
         $todayMd = now('Asia/Kolkata')->format('m-d');
         $faculty = $canViewDirectoryData
             ? Faculty::query()
+                ->excludeAdminAccounts()
                 ->with(['user:id,is_active,date_of_birth,campus_id', 'user.campus:id,code,name', 'homeCampus', 'campusAssignments.campus'])
                 ->orderBy('faculty_code')
                 ->get()

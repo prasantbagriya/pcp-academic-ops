@@ -705,7 +705,7 @@ final class ScheduleTextSetService
             $roomsByBldCompact[$r->building_id][$compact] = $r;
         }
 
-        $faculties = Faculty::query()->with(['user:id,is_active', 'campusAssignments'])->get();
+        $faculties = Faculty::query()->excludeAdminAccounts()->with(['user:id,is_active', 'campusAssignments'])->get();
         $facByCode = $faculties->keyBy(fn (Faculty $f): string => strtoupper(trim($f->faculty_code)));
         $facByEmp = $faculties->filter(fn (Faculty $f): bool => $f->emp_code !== null && trim($f->emp_code) !== '')
             ->keyBy(fn (Faculty $f): string => strtoupper(trim((string) $f->emp_code)));

@@ -59,6 +59,7 @@ final class DutyHoursCalculatorService
 
         /** @var Collection<int, Faculty> $allFaculty */
         $allFaculty = Faculty::query()
+            ->excludeAdminAccounts()
             ->with('homeCampus')
             ->when($facultyId !== null, fn ($q) => $q->where('id', $facultyId))
             ->get()

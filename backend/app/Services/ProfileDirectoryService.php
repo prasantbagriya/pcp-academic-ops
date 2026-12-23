@@ -87,6 +87,7 @@ final class ProfileDirectoryService
         $standaloneFaculty = $isBuildingTeamOnly
             ? collect()
             : Faculty::query()
+                ->excludeAdminAccounts()
                 ->with(['homeCampus', 'campusAssignments.campus'])
                 ->where(function ($q): void {
                     $q->whereNull('user_id')
