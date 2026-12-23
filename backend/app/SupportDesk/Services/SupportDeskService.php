@@ -13,11 +13,11 @@ use Illuminate\Support\Str;
 
 final class SupportDeskService
 {
-    public const OWNER_NAME = 'Prasant Bagriya';
+    public const OWNER_NAME = 'Technical Support';
 
-    public const OWNER_PHONE = '7877217768';
+    public const OWNER_PHONE = '';
 
-    public const OWNER_EMAIL = 'prasant@support.pcp';
+    public const OWNER_EMAIL = 'support@example.com';
 
     /**
      * Provision or retrieve the isolated Technical Support Owner login.
@@ -26,7 +26,7 @@ final class SupportDeskService
     public function ensureOwnerAccount(): User
     {
         $ownerEmail = trim((string) config('services.support_desk.owner_email', self::OWNER_EMAIL)) ?: self::OWNER_EMAIL;
-        $ownerPhone = trim((string) config('services.support_desk.owner_phone', self::OWNER_PHONE)) ?: self::OWNER_PHONE;
+        $ownerPhone = preg_replace('/\D+/', '', (string) config('services.support_desk.owner_phone', self::OWNER_PHONE)) ?: null;
         $ownerName = trim((string) config('services.support_desk.owner_name', self::OWNER_NAME)) ?: self::OWNER_NAME;
         $ownerPassword = trim((string) config('services.support_desk.owner_password', ''));
 
@@ -135,7 +135,7 @@ final class SupportDeskService
             'reporter_role' => $reporter?->role?->value ?? 'GUEST',
             'page_url' => isset($validated['page_url']) ? $this->redactTelemetryText((string) $validated['page_url']) : null,
             'error_title' => $this->redactTelemetryText((string) $validated['error_title']),
-            'user_message' => $validated['user_message'] ?? null,
+            'user_message' => isset($validated['user_message']) ? $this->redactTelemetryText((string) $validated['user_message']) : null,
             'error_details' => isset($validated['error_details']) ? $this->redactTelemetryText((string) $validated['error_details']) : null,
             'technical_context' => $context,
             'screenshot_path' => $screenshotPath,
@@ -146,10 +146,17 @@ final class SupportDeskService
 
     private function redactTelemetryText(string $text): string
     {
+        $keyPattern = 'token|access[_-]?token|refresh[_-]?token|id[_-]?token|firebase[_-]?id[_-]?token|bearer[_-]?token|auth[_-]?token|csrf[_-]?token|xsrf[_-]?token|otp|password|current[_-]?password|new[_-]?password|password[_-]?confirmation|secret|client[_-]?secret|secret[_-]?key|private[_-]?key|api[_-]?key|x-api-key|api[_-]?token|session[_-]?id|authorization|cookie|set-cookie';
+
         $clean = (string) preg_replace('/Bearer\s+[A-Za-z0-9\-._~+\/|=]+/i', 'Bearer [REDACTED]', $text);
+        $clean = (string) preg_replace(
+            '/("?(?:'.$keyPattern.')"?\s*:\s*")([^"]*)(")/i',
+            '$1[REDACTED]$3',
+            $clean,
+        );
 
         return (string) preg_replace(
-            '/(^|[?&;\s"\'])(token|access_token|id_token|firebase_id_token|otp|password|secret|api_key|authorization)=([^&\s"\']+)/i',
+            '/(^|[?&;\s"\'])('.$keyPattern.')=([^&\s"\']+)/i',
             '$1$2=[REDACTED]',
             $clean,
         );
@@ -161,9 +168,12 @@ final class SupportDeskService
      */
     private function sanitizeContextValue(array $value): array
     {
+        $sensitiveKeyRegex = '/^(authorization|auth[_-]?header|auth[_-]?token|cookie|set[_-]?cookie|token|access[_-]?token|refresh[_-]?token|id[_-]?token|firebase[_-]?id[_-]?token|bearer[_-]?token|password|current[_-]?password|new[_-]?password|password[_-]?confirmation|secret|client[_-]?secret|secret[_-]?key|private[_-]?key|api[_-]?key|x[_-]?api[_-]?key|api[_-]?token|session[_-]?id|csrf[_-]?token|xsrf[_-]?token|otp)$/i';
+        $camelSensitiveKeyRegex = '/^(authHeader|authToken|setCookie|accessToken|refreshToken|idToken|firebaseIdToken|bearerToken|currentPassword|newPassword|passwordConfirmation|clientSecret|secretKey|privateKey|apiKey|xApiKey|apiToken|sessionId|csrfToken|xsrfToken)$/';
+
         $out = [];
         foreach ($value as $k => $v) {
-            if (is_string($k) && preg_match('/^(authorization|cookie|token|access_token|id_token|password|secret|api_key|otp)$/i', $k) === 1) {
+            if (is_string($k) && (preg_match($sensitiveKeyRegex, $k) === 1 || preg_match($camelSensitiveKeyRegex, $k) === 1)) {
                 $out[$k] = '[REDACTED]';
             } elseif (is_array($v)) {
                 $out[$k] = $this->sanitizeContextValue($v);
@@ -233,7 +243,7 @@ final class SupportDeskService
     public function ownerContactCard(): array
     {
         $name = trim((string) config('services.support_desk.owner_name', self::OWNER_NAME)) ?: self::OWNER_NAME;
-        $phone = preg_replace('/\D+/', '', (string) config('services.support_desk.owner_phone', self::OWNER_PHONE)) ?: self::OWNER_PHONE;
+        $phone = preg_replace('/\D+/', '', (string) config('services.support_desk.owner_phone', self::OWNER_PHONE)) ?: '';
         $waPhone = strlen($phone) === 10 ? '91'.$phone : $phone;
 
         return [

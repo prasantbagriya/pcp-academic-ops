@@ -79,9 +79,9 @@ return [
     ],
 
     'support_desk' => [
-        'owner_name' => env('SUPPORT_OWNER_NAME', 'Prasant Bagriya'),
-        'owner_phone' => env('SUPPORT_OWNER_PHONE', '7877217768'),
-        'owner_email' => env('SUPPORT_OWNER_EMAIL', 'prasant@support.pcp'),
+        'owner_name' => env('SUPPORT_OWNER_NAME', 'Technical Support'),
+        'owner_phone' => env('SUPPORT_OWNER_PHONE', ''),
+        'owner_email' => env('SUPPORT_OWNER_EMAIL', 'support@example.com'),
         'owner_password' => env('SUPPORT_OWNER_PASSWORD'),
     ],
 

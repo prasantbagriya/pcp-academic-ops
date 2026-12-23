@@ -508,6 +508,13 @@ final class CpanelUapiMailboxDriver implements MailboxProviderInterface
             if (preg_match('/^[a-z0-9_]+$/i', $k) !== 1) {
                 return ['success' => false, 'data' => null, 'message' => "Invalid UAPI parameter key: {$k}"];
             }
+            if (preg_match('/^(password|pass|api[_-]?token|token|secret|authorization)$/i', $k) === 1) {
+                return [
+                    'success' => false,
+                    'data' => null,
+                    'message' => 'Refusing to pass sensitive credentials via local CLI arguments. Configure CPANEL_USERNAME and CPANEL_API_TOKEN for HTTPS POST transport.',
+                ];
+            }
             $cmd[] = "{$k}={$v}";
         }
 

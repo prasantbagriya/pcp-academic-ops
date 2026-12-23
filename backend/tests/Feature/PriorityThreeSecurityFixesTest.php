@@ -168,18 +168,35 @@ final class PriorityThreeSecurityFixesTest extends TestCase
 
         $res = $this->postJson('/api/v1/support-desk/public-tickets', [
             'error_title' => 'Auth error with Bearer mySecretToken99',
+            'user_message' => 'Failed with "client_secret":"SuperClientSec" and refreshToken=RefTok77',
             'page_url' => '/login?token=abc123&tab=otp',
             'error_details' => 'password=MyRealPass&otp=654321',
-            'technical_context' => ['authorization' => 'Bearer topSecret', 'endpoint' => '/api/v1/x?api_key=XYZ'],
+            'technical_context' => [
+                'authorization' => 'Bearer topSecret',
+                'refreshToken' => 'RefCtx99',
+                'client_secret' => 'CliSec88',
+                'endpoint' => '/api/v1/x?api_key=XYZ',
+            ],
         ])->assertCreated();
 
         $ticket = SupportTicket::query()->findOrFail((int) $res->json('data.ticket.id'));
         $this->assertStringNotContainsString('mySecretToken99', (string) $ticket->error_title);
+        $this->assertStringNotContainsString('SuperClientSec', (string) $ticket->user_message);
+        $this->assertStringNotContainsString('RefTok77', (string) $ticket->user_message);
         $this->assertStringNotContainsString('abc123', (string) $ticket->page_url);
         $this->assertStringNotContainsString('MyRealPass', (string) $ticket->error_details);
         $this->assertStringNotContainsString('654321', (string) $ticket->error_details);
         $this->assertSame('[REDACTED]', $ticket->technical_context['authorization'] ?? null);
+        $this->assertSame('[REDACTED]', $ticket->technical_context['refreshToken'] ?? null);
+        $this->assertSame('[REDACTED]', $ticket->technical_context['client_secret'] ?? null);
         $this->assertStringNotContainsString('XYZ', (string) ($ticket->technical_context['endpoint'] ?? ''));
+
+        // CLI fallback must refuse sensitive credential keys in process argv
+        $driver = app(CpanelUapiMailboxDriver::class);
+        $cliRef = new \ReflectionMethod($driver, 'executeViaCli');
+        $cliRes = $cliRef->invoke($driver, 'Email', 'add_pop', ['email' => 'test', 'password' => 'NeverInArgv123']);
+        $this->assertFalse($cliRes['success']);
+        $this->assertStringNotContainsString('NeverInArgv123', (string) $cliRes['message']);
     }
 
     public function test_dsp_change_request_cannot_be_double_approved_and_cancelled_broadcast_cannot_send(): void

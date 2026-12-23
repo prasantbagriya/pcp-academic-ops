@@ -23,6 +23,11 @@ final class SupportDeskIsolationTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+        config([
+            'services.support_desk.owner_name' => 'Support Owner Test',
+            'services.support_desk.owner_phone' => '9000000001',
+            'services.support_desk.owner_email' => 'owner@support.test',
+        ]);
         app(LegacyDprExcelImporter::class)->ensureTopologyAndBaseAccounts();
     }
 
@@ -60,12 +65,12 @@ final class SupportDeskIsolationTest extends TestCase
         $ticketId = (int) $submitRes->json('data.ticket.id');
         $submitRes
             ->assertJsonPath('data.ticket.has_screenshot', true)
-            ->assertJsonPath('data.owner_contact.name', 'Prasant Bagriya')
-            ->assertJsonPath('data.owner_contact.phone', '7877217768');
+            ->assertJsonPath('data.owner_contact.name', 'Support Owner Test')
+            ->assertJsonPath('data.owner_contact.phone', '9000000001');
 
         // Same /login page authenticates owner cleanly by phone or email
         $loginRes = $this->postJson('/api/v1/auth/login', [
-            'identifier' => '7877217768',
+            'identifier' => '9000000001',
             'password' => (string) config('services.support_desk.owner_password'),
         ])->assertOk();
         $loginRes->assertJsonPath('data.user.role', 'PLATFORM_OWNER');
@@ -108,34 +113,34 @@ final class SupportDeskIsolationTest extends TestCase
 
         // Phone belongs ONLY to PLATFORM_OWNER right now -> forgot-password phone lookup returns 404
         $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
-            'phone' => '7877217768',
+            'phone' => '9000000001',
         ])->assertStatus(404);
 
         // Now an active institutional ADMIN_HEAD also shares the same mobile number
         $admin = User::query()->where('email', 'pandey@pcp.edu')->firstOrFail();
-        $admin->phone = '7877217768';
+        $admin->phone = '9000000001';
         $admin->save();
 
         // Phone lookup must skip PLATFORM_OWNER and find the active ADMIN_HEAD account cleanly
         $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
-            'phone' => '7877217768',
+            'phone' => '9000000001',
         ])->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.masked_phone', '+91 ******7768');
+            ->assertJsonPath('data.masked_phone', '+91 ******0001');
 
         // Both accounts sharing the same mobile number must be able to log in with their own passwords
         $admin->password = 'AdminHeadNewPassword!99';
         $admin->save();
 
         $this->postJson('/api/v1/auth/login', [
-            'identifier' => '7877217768',
+            'identifier' => '9000000001',
             'password' => 'AdminHeadNewPassword!99',
         ])->assertOk()
             ->assertJsonPath('data.user.id', $admin->id)
             ->assertJsonPath('data.user.role', UserRole::ADMIN_HEAD->value);
 
         $this->postJson('/api/v1/auth/login', [
-            'identifier' => '7877217768',
+            'identifier' => '9000000001',
             'password' => (string) config('services.support_desk.owner_password'),
         ])->assertOk()
             ->assertJsonPath('data.user.id', $owner->id)
