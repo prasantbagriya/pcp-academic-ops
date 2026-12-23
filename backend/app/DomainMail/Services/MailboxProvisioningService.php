@@ -454,15 +454,14 @@ final class MailboxProvisioningService
                 break;
             }
         }
-        $hasBrevo = $spf !== null && stripos($spf, 'brevo') !== false;
         $checks[] = [
             'key' => 'SPF',
             'label' => 'SPF Record (Sender Auth)',
-            'status' => $spf === null ? 'ERROR' : ($hasBrevo ? 'OK' : 'WARN'),
+            'status' => $spf !== null ? 'OK' : 'ERROR',
             'value' => $spf,
-            'hint' => $spf === null
-                ? 'Add TXT v=spf1 a mx include:webhostbox.net include:spf.brevo.com ~all'
-                : ($hasBrevo ? 'SPF includes Brevo relay.' : 'Add include:spf.brevo.com if sending domain mail via Brevo.'),
+            'hint' => $spf !== null
+                ? 'Sender policy record active.'
+                : 'Add TXT v=spf1 a mx ~all (with your hosting mail server IPs).',
         ];
 
         // DKIM
