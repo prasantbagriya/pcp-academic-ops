@@ -14,6 +14,14 @@ use ZipArchive;
 
 final class DocxNoticeParserService
 {
+    private const MAX_XML_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
+
+    private const MAX_TOTAL_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
+
+    private const MAX_ARCHIVE_ENTRIES = 500;
+
+    private const MAX_COMPRESSION_RATIO = 100.0;
+
     /**
      * Extract clean subject, salutation, reference prefix, formatted HTML body,
      * structured tables, and signatory lines from an uploaded .docx notice letter.
@@ -51,17 +59,60 @@ final class DocxNoticeParserService
             throw new RuntimeException('Invalid .docx archive. Upload a valid Microsoft Word (.docx) file.');
         }
 
-        $xmlContent = $zip->getFromName('word/document.xml');
-        $zip->close();
+        try {
+            if ($zip->numFiles > self::MAX_ARCHIVE_ENTRIES) {
+                throw new RuntimeException('Invalid .docx archive: too many embedded entries.');
+            }
+
+            $totalUncompressed = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryStat = $zip->statIndex($i);
+                if (! is_array($entryStat)) {
+                    continue;
+                }
+                $entrySize = max(0, (int) ($entryStat['size'] ?? 0));
+                $entryCompSize = max(0, (int) ($entryStat['comp_size'] ?? 0));
+                $totalUncompressed += $entrySize;
+
+                if ($totalUncompressed > self::MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                    throw new RuntimeException('Uploaded .docx file expands beyond the allowed safety limit.');
+                }
+
+                if ($entrySize > 1024 * 1024 && $entryCompSize > 0 && ($entrySize / $entryCompSize) > self::MAX_COMPRESSION_RATIO) {
+                    throw new RuntimeException('Uploaded .docx file rejected due to abnormal compression ratio.');
+                }
+            }
+
+            $docStat = $zip->statName('word/document.xml');
+            if (! is_array($docStat)) {
+                throw new RuntimeException('No readable document content found inside .docx file.');
+            }
+
+            if ((int) ($docStat['size'] ?? 0) > self::MAX_XML_UNCOMPRESSED_BYTES) {
+                throw new RuntimeException('Uploaded .docx document XML exceeds the allowed size limit.');
+            }
+
+            $xmlContent = $zip->getFromName('word/document.xml', self::MAX_XML_UNCOMPRESSED_BYTES + 1);
+        } finally {
+            $zip->close();
+        }
 
         if (! is_string($xmlContent) || trim($xmlContent) === '') {
             throw new RuntimeException('No readable document content found inside .docx file.');
         }
 
+        if (strlen($xmlContent) > self::MAX_XML_UNCOMPRESSED_BYTES) {
+            throw new RuntimeException('Uploaded .docx document XML exceeds the allowed size limit.');
+        }
+
+        if (preg_match('/<!(?:DOCTYPE|ENTITY)\b/i', $xmlContent) === 1) {
+            throw new RuntimeException('Uploaded .docx XML contains disallowed DTD or entity declarations.');
+        }
+
         $prev = libxml_use_internal_errors(true);
         try {
             $dom = new DOMDocument('1.0', 'UTF-8');
-            if (! $dom->loadXML($xmlContent)) {
+            if (! $dom->loadXML($xmlContent, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING) || $dom->doctype !== null) {
                 throw new RuntimeException('Could not parse .docx XML content.');
             }
         } finally {

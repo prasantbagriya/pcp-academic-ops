@@ -680,6 +680,13 @@ final class AuthController extends Controller
             ], 422);
         }
 
+        if ($fcmToken === '' && ! WebPushService::isAllowedPushEndpoint($endpoint, resolveDns: false)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Push subscription endpoint must use HTTPS on a supported browser push service.',
+            ], 422);
+        }
+
         $userId = (int) $request->user()->id;
         $subscription = PushSubscription::query()->updateOrCreate(
             ['endpoint_hash' => hash('sha256', $userId.'|'.$endpoint)],

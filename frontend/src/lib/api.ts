@@ -4,6 +4,19 @@ import { reportRuntimeBug } from "@/support-desk/bugBus";
 const ENV_API_BASE = process.env.NEXT_PUBLIC_API_URL;
 export const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
 
+export function getSafeHttpUrl(raw?: string | null): string | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function navigateClientHref(
   href: string,
   router: { push: (url: string) => void },

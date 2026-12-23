@@ -16,7 +16,7 @@ import {
 import { FlatSelect, type FlatSelectOption } from "@/components/FlatSelect";
 import type { QuestionPaperNoticePrefill } from "@/components/NoticeStudioDrawer";
 import { SideDrawer } from "@/components/SideDrawer";
-import { ApiError, apiRequest } from "@/lib/api";
+import { ApiError, apiRequest, getSafeHttpUrl } from "@/lib/api";
 import { getTodayIstYmd } from "@/lib/dateIst";
 import type { BootstrapData, QuestionPaperSummary, QuestionPaperTaskItem } from "@/lib/types";
 
@@ -651,16 +651,19 @@ export function QuestionPaperTaskDrawer({
                       <span>
                         <strong>Teacher Submission Note:</strong> {t.submission_note || "Submitted"}
                       </span>
-                      {t.submission_link && (
-                        <a
-                          href={t.submission_link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[#3B4FBF] font-bold hover:underline"
-                        >
-                          Open Link <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
+                      {(() => {
+                        const safeLink = getSafeHttpUrl(t.submission_link);
+                        return safeLink ? (
+                          <a
+                            href={safeLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[#3B4FBF] font-bold hover:underline"
+                          >
+                            Open Link <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : null;
+                      })()}
                     </div>
                   )}
 

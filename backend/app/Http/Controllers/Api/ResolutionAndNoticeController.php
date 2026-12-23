@@ -724,7 +724,13 @@ final class ResolutionAndNoticeController extends Controller
     public function importDocxTemplate(Request $request): JsonResponse
     {
         $request->validate([
-            'file' => ['required', 'file', 'extensions:docx', 'max:3072'],
+            'file' => [
+                'required',
+                'file',
+                'extensions:docx',
+                'mimetypes:application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip',
+                'max:3072',
+            ],
             'save_as_template' => ['nullable', 'boolean'],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id'],
             'name' => ['nullable', 'string', 'min:2', 'max:140'],
@@ -732,10 +738,17 @@ final class ResolutionAndNoticeController extends Controller
 
         try {
             $parsed = $this->docxParser->parseUploadedFile($request->file('file'));
-        } catch (\Throwable $e) {
+        } catch (\RuntimeException $e) {
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('DOCX notice template import failed', ['exception' => $e::class]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Could not safely parse the uploaded .docx file.',
             ], 422);
         }
 

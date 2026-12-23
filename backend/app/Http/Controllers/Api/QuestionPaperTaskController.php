@@ -253,7 +253,7 @@ final class QuestionPaperTaskController extends Controller
 
         $data = $request->validate([
             'submission_note' => ['nullable', 'string', 'max:1000'],
-            'submission_link' => ['nullable', 'string', 'max:500'],
+            'submission_link' => ['nullable', 'string', 'max:500', 'url:http,https'],
             'question_count' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ]);
 

@@ -46,6 +46,7 @@ import {
   apiRequest,
   downloadTeacherClNoticePdf,
   downloadTeacherReportPdf,
+  getSafeHttpUrl,
   navigateClientHref,
 } from "@/lib/api";
 import {
@@ -3021,16 +3022,19 @@ export default function TeacherPortalPage() {
                             <span>
                               <strong>Your Submission:</strong> {t.submission_note || "Submitted"}
                             </span>
-                            {t.submission_link && (
-                              <a
-                                href={t.submission_link}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-bold text-[#3B4FBF] hover:underline"
-                              >
-                                View Submitted Link
-                              </a>
-                            )}
+                            {(() => {
+                              const safeLink = getSafeHttpUrl(t.submission_link);
+                              return safeLink ? (
+                                <a
+                                  href={safeLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-bold text-[#3B4FBF] hover:underline"
+                                >
+                                  View Submitted Link
+                                </a>
+                              ) : null;
+                            })()}
                           </div>
                         )}
 

@@ -17,8 +17,106 @@ use Illuminate\Support\Facades\Schema;
  */
 final class WebPushService
 {
+    private const ALLOWED_PUSH_HOSTS = [
+        'fcm.googleapis.com',
+        'android.googleapis.com',
+        'updates.push.services.mozilla.com',
+        'updates-autopush.stage.mozaws.net',
+        'updates-autopush.dev.mozaws.net',
+        'web.push.apple.com',
+    ];
+
+    private const ALLOWED_PUSH_HOST_SUFFIXES = [
+        '.push.apple.com',
+        '.notify.windows.com',
+        '.push.services.mozilla.com',
+        '.push.samsungosp.com',
+    ];
+
     /** @var array{public_key: string, private_key_pem: string, subject: string}|null */
     private ?array $cachedKeyPair = null;
+
+    public static function isAllowedPushEndpoint(string $url, bool $resolveDns = true): bool
+    {
+        $trimmed = trim($url);
+        if ($trimmed === '' || preg_match('/[\r\n\t\x00-\x1f\x7f]/', $trimmed) === 1) {
+            return false;
+        }
+
+        $parsed = parse_url($trimmed);
+        if (! is_array($parsed)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
+        if ($scheme !== 'https') {
+            return false;
+        }
+
+        if (isset($parsed['user']) || isset($parsed['pass'])) {
+            return false;
+        }
+
+        if (isset($parsed['port']) && (int) $parsed['port'] !== 443) {
+            return false;
+        }
+
+        $host = strtolower(rtrim((string) ($parsed['host'] ?? ''), '.'));
+        if ($host === '' || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) !== false) {
+            return false;
+        }
+
+        if (! self::isAllowedPushHost($host)) {
+            return false;
+        }
+
+        if (! $resolveDns) {
+            return true;
+        }
+
+        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
+        if (! is_array($records) || $records === []) {
+            // Fail closed in non-testing runtimes when DNS cannot be resolved.
+            return app()->environment('testing');
+        }
+
+        $ips = [];
+        foreach ($records as $record) {
+            if (isset($record['ip']) && is_string($record['ip'])) {
+                $ips[] = $record['ip'];
+            }
+            if (isset($record['ipv6']) && is_string($record['ipv6'])) {
+                $ips[] = $record['ipv6'];
+            }
+        }
+
+        if ($ips === []) {
+            return app()->environment('testing');
+        }
+
+        foreach ($ips as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function isAllowedPushHost(string $host): bool
+    {
+        if (in_array($host, self::ALLOWED_PUSH_HOSTS, true)) {
+            return true;
+        }
+
+        foreach (self::ALLOWED_PUSH_HOST_SUFFIXES as $suffix) {
+            if (str_ends_with($host, $suffix) && strlen($host) > strlen($suffix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public function isConfigured(): bool
     {
@@ -132,6 +230,14 @@ final class WebPushService
      */
     private function deliverSingle(PushSubscription $sub, string $jsonPayload, array $pair): array
     {
+        if (! self::isAllowedPushEndpoint((string) $sub->endpoint, resolveDns: true)) {
+            Log::warning('Blocked disallowed WebPush endpoint host during delivery', [
+                'subscription_id' => $sub->id,
+            ]);
+
+            return ['ok' => false, 'expired' => true, 'error' => 'Push endpoint is not allowed.'];
+        }
+
         $parsedUrl = parse_url($sub->endpoint);
         if (! is_array($parsedUrl) || empty($parsedUrl['scheme']) || empty($parsedUrl['host'])) {
             return ['ok' => false, 'expired' => true, 'error' => 'Invalid push endpoint URL.'];
@@ -162,6 +268,7 @@ final class WebPushService
                 'TTL' => '86400',
                 'Urgency' => 'high',
             ])
+                ->withoutRedirecting()
                 ->withBody($encrypted, 'application/octet-stream')
                 ->timeout(8)
                 ->post($sub->endpoint);
@@ -172,16 +279,25 @@ final class WebPushService
             }
 
             $expired = in_array($code, [404, 410], true);
+            Log::warning('WebPush endpoint rejected delivery', [
+                'subscription_id' => $sub->id,
+                'host' => strtolower((string) $parsedUrl['host']),
+                'status' => $code,
+            ]);
 
             return [
                 'ok' => false,
                 'expired' => $expired,
-                'error' => "Push endpoint HTTP {$code}".($response->body() !== '' ? ': '.substr(trim($response->body()), 0, 140) : ''),
+                'error' => "Push endpoint rejected delivery (HTTP {$code}).",
             ];
         } catch (\Throwable $e) {
-            Log::warning("WebPush HTTP delivery failed for {$sub->endpoint}: {$e->getMessage()}");
+            Log::warning('WebPush HTTP delivery failed', [
+                'subscription_id' => $sub->id,
+                'host' => strtolower((string) $parsedUrl['host']),
+                'exception' => $e::class,
+            ]);
 
-            return ['ok' => false, 'expired' => false, 'error' => $e->getMessage()];
+            return ['ok' => false, 'expired' => false, 'error' => 'Push delivery failed due to a network or TLS error.'];
         }
     }
 
@@ -353,42 +469,52 @@ final class WebPushService
     private function generateP256KeyPair(): ?array
     {
         $configArgs = [];
-        $res = $this->generateEcP256KeyResource($configArgs);
-        if ($res === null) {
-            return null;
-        }
+        $fallbackCfg = null;
+        try {
+            $res = $this->generateEcP256KeyResource($configArgs, keepTempConfig: true);
+            if ($res === null) {
+                return null;
+            }
 
-        $privPem = '';
-        $exported = @openssl_pkey_export($res, $privPem, null, $configArgs);
-        if (! $exported) {
-            $fallbackCfg = $this->ensureMinimalOpenSslConfigPath();
+            $privPem = '';
+            $exported = @openssl_pkey_export($res, $privPem, null, $configArgs);
+            if (! $exported) {
+                $fallbackCfg = $this->createMinimalOpenSslConfigPath();
+                if ($fallbackCfg !== null) {
+                    $exported = @openssl_pkey_export($res, $privPem, null, ['config' => $fallbackCfg]);
+                }
+            }
+            if (! $exported || $privPem === '') {
+                return null;
+            }
+
+            $details = openssl_pkey_get_details($res);
+            if (! is_array($details) || empty($details['ec']['x']) || empty($details['ec']['y'])) {
+                return null;
+            }
+
+            $pubRaw = "\x04"
+                .str_pad((string) $details['ec']['x'], 32, "\x00", STR_PAD_LEFT)
+                .str_pad((string) $details['ec']['y'], 32, "\x00", STR_PAD_LEFT);
+
+            return [
+                'public_key' => $this->base64UrlEncode($pubRaw),
+                'private_key_pem' => $privPem,
+            ];
+        } finally {
+            if (isset($configArgs['config']) && is_string($configArgs['config'])) {
+                @unlink($configArgs['config']);
+            }
             if ($fallbackCfg !== null) {
-                $exported = @openssl_pkey_export($res, $privPem, null, ['config' => $fallbackCfg]);
+                @unlink($fallbackCfg);
             }
         }
-        if (! $exported || $privPem === '') {
-            return null;
-        }
-
-        $details = openssl_pkey_get_details($res);
-        if (! is_array($details) || empty($details['ec']['x']) || empty($details['ec']['y'])) {
-            return null;
-        }
-
-        $pubRaw = "\x04"
-            .str_pad((string) $details['ec']['x'], 32, "\x00", STR_PAD_LEFT)
-            .str_pad((string) $details['ec']['y'], 32, "\x00", STR_PAD_LEFT);
-
-        return [
-            'public_key' => $this->base64UrlEncode($pubRaw),
-            'private_key_pem' => $privPem,
-        ];
     }
 
     /**
      * @param  array<string, mixed>  $usedConfigArgs
      */
-    private function generateEcP256KeyResource(array &$usedConfigArgs = []): ?\OpenSSLAsymmetricKey
+    private function generateEcP256KeyResource(array &$usedConfigArgs = [], bool $keepTempConfig = false): ?\OpenSSLAsymmetricKey
     {
         $usedConfigArgs = [
             'curve_name' => 'prime256v1',
@@ -404,7 +530,7 @@ final class WebPushService
         while (openssl_error_string() !== false) {
         }
 
-        $cnfPath = $this->ensureMinimalOpenSslConfigPath();
+        $cnfPath = $this->createMinimalOpenSslConfigPath();
         if ($cnfPath === null) {
             return null;
         }
@@ -412,23 +538,35 @@ final class WebPushService
         $usedConfigArgs['config'] = $cnfPath;
         $res = @openssl_pkey_new($usedConfigArgs);
         if ($res === false) {
+            @unlink($cnfPath);
+            unset($usedConfigArgs['config']);
             while (openssl_error_string() !== false) {
             }
 
             return null;
         }
 
+        if (! $keepTempConfig) {
+            @unlink($cnfPath);
+            unset($usedConfigArgs['config']);
+        }
+
         return $res;
     }
 
-    private function ensureMinimalOpenSslConfigPath(): ?string
+    private function createMinimalOpenSslConfigPath(): ?string
     {
-        $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.'pcp_webpush_openssl.cnf';
-        if (! is_file($path)) {
-            $ok = @file_put_contents($path, "openssl_conf = openssl_init\n[openssl_init]\n");
-            if ($ok === false) {
-                return null;
-            }
+        $path = @tempnam(sys_get_temp_dir(), 'pcp_wp_');
+        if ($path === false) {
+            return null;
+        }
+
+        @chmod($path, 0600);
+        $ok = @file_put_contents($path, "openssl_conf = openssl_init\n[openssl_init]\n");
+        if ($ok === false) {
+            @unlink($path);
+
+            return null;
         }
 
         return $path;
