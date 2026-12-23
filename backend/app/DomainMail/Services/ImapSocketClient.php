@@ -426,6 +426,9 @@ final class ImapSocketClient
 
             if (preg_match('/\{(\d+)\}$/', $trimmed, $m) === 1) {
                 $byteCount = (int) $m[1];
+                if ($byteCount < 0 || $byteCount > 26_214_400) {
+                    throw new RuntimeException('IMAP message literal exceeds the 25 MB safety limit.');
+                }
                 $literal = $this->readBytes($byteCount);
                 $closing = rtrim($this->readLine(), "\r\n");
                 $fetchItems[] = [

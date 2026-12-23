@@ -366,13 +366,16 @@ final class MailSyncAndSendService
                 'attachments_meta' => $attachmentsMeta,
             ];
         } catch (\Throwable $e) {
-            Log::warning("Domain SMTP send failed for {$mailbox->email_address}: {$e->getMessage()}");
+            Log::warning("Domain SMTP send failed for {$mailbox->email_address}", [
+                'exception' => $e::class,
+                'detail' => mb_substr($e->getMessage(), 0, 400),
+            ]);
 
             return [
                 'success' => false,
                 'provider' => 'domain_smtp_failed',
                 'message_id' => $messageId,
-                'message' => 'Domain SMTP failed: '.mb_substr($e->getMessage(), 0, 220),
+                'message' => 'Domain SMTP delivery failed. Verify SMTP credentials or try again later.',
                 'attachments_meta' => $attachmentsMeta,
             ];
         }

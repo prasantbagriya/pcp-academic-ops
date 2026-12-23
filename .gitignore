@@ -1,10 +1,19 @@
 # Proprietary institutional resource dumps & audio recording (local only)
 Resourse/
 
-# Local environment secrets
+# Local environment secrets & private keys / certificates
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*firebase-adminsdk*.json
+*service-account*.json
+credentials*.json
 
 # SQLite local files & logs
 *.sqlite

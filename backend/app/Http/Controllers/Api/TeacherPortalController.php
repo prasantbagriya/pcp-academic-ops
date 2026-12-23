@@ -982,7 +982,8 @@ final class TeacherPortalController extends Controller
             'timetable_weekly' => 'PCP_Timetable_Weekly',
             default => 'PCP_Report',
         };
-        $filename = "{$prefix}_{$faculty->faculty_code}_{$rangeTag}.pdf";
+        $safeFac = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $faculty->faculty_code) ?: 'FACULTY';
+        $filename = "{$prefix}_{$safeFac}_{$rangeTag}.pdf";
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',

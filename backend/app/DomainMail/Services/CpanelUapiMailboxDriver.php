@@ -306,6 +306,10 @@ final class CpanelUapiMailboxDriver implements MailboxProviderInterface
         if (! filter_var($fullEmail, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'message' => 'Invalid source email address.'];
         }
+        $sourceDomain = strtolower(substr($fullEmail, strrpos($fullEmail, '@') + 1));
+        if ($sourceDomain !== $cleanDomain) {
+            return ['success' => false, 'message' => 'Forwarder source email must belong to the specified domain.'];
+        }
 
         $res = $this->execute('Email', 'add_forwarder', [
             'domain' => $cleanDomain,
@@ -478,10 +482,15 @@ final class CpanelUapiMailboxDriver implements MailboxProviderInterface
 
             return $this->parseUapiJson($response->body(), "{$module}::{$function}");
         } catch (\Throwable $e) {
+            Log::warning("cPanel HTTP request failed for {$module}::{$function}", [
+                'exception' => $e::class,
+                'detail' => $this->redactSecrets($e->getMessage()),
+            ]);
+
             return [
                 'success' => false,
                 'data' => null,
-                'message' => "cPanel HTTP request failed ({$e->getMessage()}).",
+                'message' => "cPanel HTTP request failed for {$module}::{$function}.",
             ];
         }
     }
@@ -510,11 +519,15 @@ final class CpanelUapiMailboxDriver implements MailboxProviderInterface
             $stdout = trim($process->getOutput());
             if ($stdout === '') {
                 $stderr = trim($process->getErrorOutput());
+                Log::warning("cPanel CLI uapi returned empty stdout for {$module}::{$function}", [
+                    'exit_code' => $process->getExitCode(),
+                    'stderr' => $this->redactSecrets(mb_substr($stderr, 0, 500)),
+                ]);
 
                 return [
                     'success' => false,
                     'data' => null,
-                    'message' => $stderr !== '' ? $stderr : "cPanel CLI uapi exited with code {$process->getExitCode()}.",
+                    'message' => "cPanel CLI uapi exited with code {$process->getExitCode()} for {$module}::{$function}.",
                 ];
             }
 
@@ -526,12 +539,22 @@ final class CpanelUapiMailboxDriver implements MailboxProviderInterface
 
             return $this->parseUapiJson($stdout, "{$module}::{$function}");
         } catch (\Throwable $e) {
+            Log::warning("cPanel CLI uapi failed for {$module}::{$function}", [
+                'exception' => $e::class,
+                'detail' => $this->redactSecrets($e->getMessage()),
+            ]);
+
             return [
                 'success' => false,
                 'data' => null,
-                'message' => "cPanel CLI uapi failed ({$e->getMessage()}).",
+                'message' => "cPanel CLI uapi failed for {$module}::{$function}.",
             ];
         }
+    }
+
+    private function redactSecrets(string $text): string
+    {
+        return (string) preg_replace('/(password|api[_-]?token|secret|authorization)=([^\s&]+)/i', '$1=[REDACTED]', $text);
     }
 
     /**

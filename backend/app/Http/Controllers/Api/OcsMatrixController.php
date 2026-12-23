@@ -39,6 +39,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -769,92 +771,128 @@ final class OcsMatrixController extends Controller
             return $denied;
         }
 
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $data['schedule_date'],
-            facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
-            campusId: (int) $data['campus_id'],
-            buildingId: (int) $data['building_id'],
-            roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
-            startTime: $startTime,
-            endTime: $endTime,
-            taskType: $taskType,
-            batchId: $resolvedMeta['batch_id'],
-            batchDisplay: $resolvedMeta['batch_display'],
-        );
-
         $viewerWingId = $request->user()->wingRestrictedCampusId();
-        $redactedClash = $this->redactClashForWing($clash, $viewerWingId);
-
-        if (! empty($clash['faculty_clashes'])) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
-                'data' => $redactedClash,
-            ], 409);
-        }
-
         $allowClash = (bool) ($data['allow_clash'] ?? false);
-        if ($clash['has_clash'] && ! $allowClash) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Schedule clash detected across faculty, room, or batch.',
-                'data' => $redactedClash,
-            ], 409);
-        }
 
-        $slot = OcsSlot::query()->create([
-            'ocs_division_id' => $resolvedMeta['ocs_division_id'],
-            'schedule_date' => $data['schedule_date'],
-            'weekday' => $dateObj->dayOfWeekIso,
-            'campus_id' => (int) $data['campus_id'],
-            'building_id' => (int) $data['building_id'],
-            'room_id' => $data['room_id'] ?? null,
-            'batch_id' => $resolvedMeta['batch_id'],
-            'batch_display' => $resolvedMeta['batch_display'],
-            'short_class_label' => $resolvedMeta['short_class_label'],
-            'faculty_id' => $data['faculty_id'] ?? null,
-            'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
-            'subject' => $resolvedMeta['subject'],
-            'topic_name' => isset($data['topic_name']) && trim((string) $data['topic_name']) !== '' ? trim((string) $data['topic_name']) : null,
-            'task_type' => $taskType,
-            'is_self_study' => filter_var($data['is_self_study'] ?? false, FILTER_VALIDATE_BOOLEAN),
-            'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
-            'start_time' => $startTime,
-            'end_time' => $endTime,
-            'duration_minutes' => $duration,
-            'day_rule' => $data['day_rule'] ?? 'DAILY',
-            'status' => ScheduleStatus::DRAFT->value,
-            'has_unpublished_changes' => true,
-            'last_change_note' => 'Added slot',
-            'source' => 'OCS_GRID',
-            'is_clash_ignored' => $clash['has_clash'] && $allowClash,
-            'clash_summary' => $clash['has_clash'] ? $clash : null,
-        ]);
+        $writeOutcome = Cache::lock("ocs_slot_write_{$data['schedule_date']}", 10)->block(5, function () use (
+            $request,
+            $data,
+            $startTime,
+            $endTime,
+            $taskType,
+            $resolvedMeta,
+            $dateObj,
+            $duration,
+            $viewerWingId,
+            $allowClash,
+        ): array {
+            $clash = $this->clashService->detectForCandidate(
+                scheduleDate: $data['schedule_date'],
+                facultyId: isset($data['faculty_id']) ? (int) $data['faculty_id'] : null,
+                campusId: (int) $data['campus_id'],
+                buildingId: (int) $data['building_id'],
+                roomId: isset($data['room_id']) ? (int) $data['room_id'] : null,
+                startTime: $startTime,
+                endTime: $endTime,
+                taskType: $taskType,
+                batchId: $resolvedMeta['batch_id'],
+                batchDisplay: $resolvedMeta['batch_display'],
+            );
 
-        $dprTask = $this->syncService->syncSlot($slot);
-        $freshSlot = $slot->fresh(['faculty.user', 'substituteFaculty', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
+            $redactedClash = $this->redactClashForWing($clash, $viewerWingId);
 
-        AuditTrail::query()->create([
-            'actor_user_id' => $request->user()->id,
-            'entity_type' => 'OcsSlot',
-            'entity_id' => $slot->id,
-            'action' => 'CREATE_SLOT',
-            'new_values' => $slot->toArray(),
-            'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
-        ]);
+            if (! empty($clash['faculty_clashes'])) {
+                return [
+                    'response' => response()->json([
+                        'success' => false,
+                        'message' => 'Teacher time overlap blocked: a faculty member cannot be assigned to two places at the same time.',
+                        'data' => $redactedClash,
+                    ], 409),
+                ];
+            }
+
+            if ($clash['has_clash'] && ! $allowClash) {
+                return [
+                    'response' => response()->json([
+                        'success' => false,
+                        'message' => 'Schedule clash detected across faculty, room, or batch.',
+                        'data' => $redactedClash,
+                    ], 409),
+                ];
+            }
+
+            return DB::transaction(function () use (
+                $request,
+                $data,
+                $startTime,
+                $endTime,
+                $taskType,
+                $resolvedMeta,
+                $dateObj,
+                $duration,
+                $allowClash,
+                $clash,
+                $redactedClash,
+            ): array {
+                $slot = OcsSlot::query()->create([
+                    'ocs_division_id' => $resolvedMeta['ocs_division_id'],
+                    'schedule_date' => $data['schedule_date'],
+                    'weekday' => $dateObj->dayOfWeekIso,
+                    'campus_id' => (int) $data['campus_id'],
+                    'building_id' => (int) $data['building_id'],
+                    'room_id' => $data['room_id'] ?? null,
+                    'batch_id' => $resolvedMeta['batch_id'],
+                    'batch_display' => $resolvedMeta['batch_display'],
+                    'short_class_label' => $resolvedMeta['short_class_label'],
+                    'faculty_id' => $data['faculty_id'] ?? null,
+                    'substitute_faculty_id' => $data['substitute_faculty_id'] ?? null,
+                    'subject' => $resolvedMeta['subject'],
+                    'topic_name' => isset($data['topic_name']) && trim((string) $data['topic_name']) !== '' ? trim((string) $data['topic_name']) : null,
+                    'task_type' => $taskType,
+                    'is_self_study' => filter_var($data['is_self_study'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                    'execution_campus_id' => $data['execution_campus_id'] ?? (int) $data['campus_id'],
+                    'start_time' => $startTime,
+                    'end_time' => $endTime,
+                    'duration_minutes' => $duration,
+                    'day_rule' => $data['day_rule'] ?? 'DAILY',
+                    'status' => ScheduleStatus::DRAFT->value,
+                    'has_unpublished_changes' => true,
+                    'last_change_note' => 'Added slot',
+                    'source' => 'OCS_GRID',
+                    'is_clash_ignored' => $clash['has_clash'] && $allowClash,
+                    'clash_summary' => $clash['has_clash'] ? $clash : null,
+                ]);
+
+                $dprTask = $this->syncService->syncSlot($slot);
+                $freshSlot = $slot->fresh(['faculty.user', 'substituteFaculty', 'room', 'building', 'campus', 'executionCampus', 'dprTask']);
+
+                AuditTrail::query()->create([
+                    'actor_user_id' => $request->user()->id,
+                    'entity_type' => 'OcsSlot',
+                    'entity_id' => $slot->id,
+                    'action' => 'CREATE_SLOT',
+                    'new_values' => $slot->toArray(),
+                    'reason' => $allowClash && $clash['has_clash'] ? 'Admin override on clash' : null,
+                ]);
+
+                return [
+                    'response' => response()->json([
+                        'success' => true,
+                        'data' => [
+                            'slot' => $freshSlot,
+                            'dpr_task' => $dprTask,
+                            'clash_check' => $redactedClash,
+                        ],
+                    ], 201),
+                ];
+            });
+        });
 
         // Individual slot creation never auto-notifies teachers. Alerts fire either
         // together on scheduled Publish (Settings daily_publish_time) or manually
         // from the teacher's profile/DPR page via POST /faculty/{faculty}/notify-schedule.
 
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'slot' => $freshSlot,
-                'dpr_task' => $dprTask,
-                'clash_check' => $redactedClash,
-            ],
-        ], 201);
+        return $writeOutcome['response'];
     }
 
     public function update(StoreOcsSlotRequest $request, OcsSlot $ocsSlot): JsonResponse

@@ -31,6 +31,7 @@ use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -1286,23 +1287,44 @@ final class GovernanceController extends Controller
             'review_note' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $changeRequest->update([
-            'status' => $data['decision'],
-            'reviewed_by_user_id' => $user->id,
-            'reviewed_at' => now(),
-            'review_note' => $data['review_note'] ?? null,
-        ]);
+        $updated = DB::transaction(function () use ($changeRequest, $data, $user) {
+            $locked = \App\Models\DspChangeRequest::query()
+                ->with(['plan', 'lecture'])
+                ->whereKey($changeRequest->id)
+                ->lockForUpdate()
+                ->first();
 
-        if ($data['decision'] === 'APPROVED' && $changeRequest->request_type === 'EXTENSION' && $changeRequest->lecture !== null) {
-            $extra = max(1, (int) $changeRequest->requested_extra_sessions);
-            $nextSess = max(1, (int) ($changeRequest->lecture->planned_sessions ?: $changeRequest->lecture->topic_planned_days ?: 1)) + $extra;
-            $changeRequest->lecture->update([
-                'planned_sessions' => $nextSess,
-                'topic_planned_days' => $nextSess,
-            ]);
-            if ($changeRequest->plan !== null) {
-                app(\App\Services\DspTrackingEngineService::class)->recomputePlanSchedule($changeRequest->plan);
+            if ($locked === null || (string) $locked->status !== 'PENDING') {
+                return null;
             }
+
+            $locked->update([
+                'status' => $data['decision'],
+                'reviewed_by_user_id' => $user->id,
+                'reviewed_at' => now(),
+                'review_note' => $data['review_note'] ?? null,
+            ]);
+
+            if ($data['decision'] === 'APPROVED' && $locked->request_type === 'EXTENSION' && $locked->lecture !== null) {
+                $extra = max(1, (int) $locked->requested_extra_sessions);
+                $nextSess = max(1, (int) ($locked->lecture->planned_sessions ?: $locked->lecture->topic_planned_days ?: 1)) + $extra;
+                $locked->lecture->update([
+                    'planned_sessions' => $nextSess,
+                    'topic_planned_days' => $nextSess,
+                ]);
+                if ($locked->plan !== null) {
+                    app(\App\Services\DspTrackingEngineService::class)->recomputePlanSchedule($locked->plan);
+                }
+            }
+
+            return $locked->fresh();
+        });
+
+        if ($updated === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This revision request has already been reviewed.',
+            ], 422);
         }
 
         return response()->json([
@@ -1310,7 +1332,7 @@ final class GovernanceController extends Controller
             'message' => $data['decision'] === 'APPROVED'
                 ? 'Revision request approved & Master Plan timeline updated.'
                 : 'Revision request rejected.',
-            'data' => $changeRequest->fresh(),
+            'data' => $updated,
         ]);
     }
 

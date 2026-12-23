@@ -165,6 +165,9 @@ final class SupportTicketController extends Controller
 
     private function handleStore(Request $request, ?User $reporter): JsonResponse
     {
+        $maxFileKb = $reporter === null ? 2048 : 5120;
+        $maxDataUrlLen = $reporter === null ? 2850000 : 7200000;
+
         $validated = $request->validate([
             'source_type' => ['sometimes', Rule::in(['RUNTIME_BUG', 'PROFILE_ENQUIRY'])],
             'error_title' => ['required', 'string', 'max:255'],
@@ -183,8 +186,8 @@ final class SupportTicketController extends Controller
             'reporter_name' => ['nullable', 'string', 'max:160'],
             'reporter_email' => ['nullable', 'email', 'max:160'],
             'reporter_phone' => ['nullable', 'string', 'max:32'],
-            'screenshot' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:5120'],
-            'screenshot_data_url' => ['nullable', 'string', 'max:7200000'],
+            'screenshot' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', "max:{$maxFileKb}"],
+            'screenshot_data_url' => ['nullable', 'string', "max:{$maxDataUrlLen}"],
         ]);
 
         $ticket = $this->service->createTicket($request, $validated, $reporter);

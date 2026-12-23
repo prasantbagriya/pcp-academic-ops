@@ -118,9 +118,9 @@ final class SupportDeskService
         $contextRaw = $validated['technical_context'] ?? null;
         if (is_string($contextRaw) && $contextRaw !== '') {
             $decoded = json_decode($contextRaw, true);
-            $context = is_array($decoded) ? $decoded : ['raw' => $contextRaw];
+            $context = is_array($decoded) ? $this->sanitizeContextValue($decoded) : ['raw' => $this->redactTelemetryText($contextRaw)];
         } elseif (is_array($contextRaw)) {
-            $context = $contextRaw;
+            $context = $this->sanitizeContextValue($contextRaw);
         } else {
             $context = null;
         }
@@ -133,15 +133,48 @@ final class SupportDeskService
             'reporter_email' => $reporter?->email ?? ($validated['reporter_email'] ?? null),
             'reporter_phone' => $reporter?->phone ?? ($validated['reporter_phone'] ?? null),
             'reporter_role' => $reporter?->role?->value ?? 'GUEST',
-            'page_url' => $validated['page_url'] ?? null,
-            'error_title' => $validated['error_title'],
+            'page_url' => isset($validated['page_url']) ? $this->redactTelemetryText((string) $validated['page_url']) : null,
+            'error_title' => $this->redactTelemetryText((string) $validated['error_title']),
             'user_message' => $validated['user_message'] ?? null,
-            'error_details' => $validated['error_details'] ?? null,
+            'error_details' => isset($validated['error_details']) ? $this->redactTelemetryText((string) $validated['error_details']) : null,
             'technical_context' => $context,
             'screenshot_path' => $screenshotPath,
             'screenshot_mime' => $screenshotMime,
             'status' => 'OPEN',
         ]);
+    }
+
+    private function redactTelemetryText(string $text): string
+    {
+        $clean = (string) preg_replace('/Bearer\s+[A-Za-z0-9\-._~+\/|=]+/i', 'Bearer [REDACTED]', $text);
+
+        return (string) preg_replace(
+            '/(^|[?&;\s"\'])(token|access_token|id_token|firebase_id_token|otp|password|secret|api_key|authorization)=([^&\s"\']+)/i',
+            '$1$2=[REDACTED]',
+            $clean,
+        );
+    }
+
+    /**
+     * @param  array<mixed>  $value
+     * @return array<mixed>
+     */
+    private function sanitizeContextValue(array $value): array
+    {
+        $out = [];
+        foreach ($value as $k => $v) {
+            if (is_string($k) && preg_match('/^(authorization|cookie|token|access_token|id_token|password|secret|api_key|otp)$/i', $k) === 1) {
+                $out[$k] = '[REDACTED]';
+            } elseif (is_array($v)) {
+                $out[$k] = $this->sanitizeContextValue($v);
+            } elseif (is_string($v)) {
+                $out[$k] = $this->redactTelemetryText($v);
+            } else {
+                $out[$k] = $v;
+            }
+        }
+
+        return $out;
     }
 
     /**

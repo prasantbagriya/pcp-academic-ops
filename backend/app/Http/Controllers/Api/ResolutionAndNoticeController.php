@@ -1065,7 +1065,8 @@ final class ResolutionAndNoticeController extends Controller
         );
 
         $pdfBinary = $this->pdfService->renderFormalNoticePdfBinary($previewNotice);
-        $filename = "PCP_Notice_Preview_{$faculty->faculty_code}.pdf";
+        $safeFac = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $faculty->faculty_code) ?: 'FACULTY';
+        $filename = "PCP_Notice_Preview_{$safeFac}.pdf";
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',
@@ -1102,7 +1103,7 @@ final class ResolutionAndNoticeController extends Controller
         $notice->loadMissing(['campus.academicHeadUser', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer']);
         $pdfBinary = $this->pdfService->renderFormalNoticePdfBinary($notice);
         $safeRef = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($notice->reference_no ?? $notice->id)) ?: (string) $notice->id;
-        $facCode = $notice->faculty?->faculty_code ?: 'FACULTY';
+        $facCode = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($notice->faculty?->faculty_code ?: 'FACULTY')) ?: 'FACULTY';
         $filename = "PCP_Notice_{$facCode}_{$safeRef}.pdf";
 
         return response($pdfBinary, 200, [
@@ -1242,7 +1243,8 @@ final class ResolutionAndNoticeController extends Controller
             'timetable_weekly' => 'PCP_Timetable_Weekly',
             default => 'PCP_Report',
         };
-        $filename = "{$prefix}_{$faculty->faculty_code}_{$rangeTag}.pdf";
+        $safeFac = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $faculty->faculty_code) ?: 'FACULTY';
+        $filename = "{$prefix}_{$safeFac}_{$rangeTag}.pdf";
 
         return response($pdfBinary, 200, [
             'Content-Type' => 'application/pdf',

@@ -90,12 +90,19 @@ final class CaAccountsController extends Controller
             ], 422);
         }
 
-        $updated = $this->penaltyService->reviewLedgerByCa(
-            ledger: $ledger,
-            decision: $data['decision'],
-            remarks: $data['remarks'] ?? null,
-            actor: $user,
-        );
+        try {
+            $updated = $this->penaltyService->reviewLedgerByCa(
+                ledger: $ledger,
+                decision: $data['decision'],
+                remarks: $data['remarks'] ?? null,
+                actor: $user,
+            );
+        } catch (\DomainException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
 
         return response()->json([
             'success' => true,

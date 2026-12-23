@@ -225,6 +225,9 @@ final class PushBroadcastController extends Controller
         if ($broadcast->status === 'SENT') {
             return response()->json(['success' => false, 'message' => 'This broadcast was already sent.'], 422);
         }
+        if ($broadcast->status === 'CANCELLED') {
+            return response()->json(['success' => false, 'message' => 'Cancelled broadcasts cannot be dispatched.'], 422);
+        }
 
         $broadcast = $this->service->dispatchBroadcast($broadcast->load('createdBy:id,name'));
 

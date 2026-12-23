@@ -763,7 +763,9 @@ final class MailAdminController extends Controller
                 'action' => $l->action,
                 'status' => $l->status,
                 'items_processed' => $l->items_processed,
-                'error_message' => $l->error_message,
+                'error_message' => $l->error_message !== null && $l->error_message !== ''
+                    ? mb_substr((string) preg_replace('/(password|api[_-]?token|secret|authorization|bearer)[:=\s]+([^\s&;,]+)/i', '$1=[REDACTED]', $l->error_message), 0, 240)
+                    : null,
                 'meta' => $l->meta_json,
                 'actor_name' => $l->triggeredBy?->name ?? 'System Cron',
                 'created_at' => $l->created_at?->toIso8601String(),

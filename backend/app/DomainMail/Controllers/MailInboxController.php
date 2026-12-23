@@ -421,7 +421,14 @@ final class MailInboxController extends Controller
             'status' => ['sometimes', Rule::in(['OPEN', 'PENDING', 'RESOLVED', 'ARCHIVED'])],
             'folder' => ['sometimes', Rule::in(['INBOX', 'SENT', 'ARCHIVED', 'TRASH'])],
             'priority' => ['sometimes', Rule::in(['LOW', 'NORMAL', 'HIGH', 'URGENT'])],
-            'assigned_to_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'assigned_to_user_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where(function ($q): void {
+                    $q->where('is_active', true)
+                        ->where('role', '!=', \App\Enums\UserRole::PLATFORM_OWNER->value);
+                }),
+            ],
             'labels' => ['sometimes', 'array', 'max:10'],
             'labels.*' => ['string', 'max:32'],
             'is_starred' => ['sometimes', 'boolean'],
@@ -492,10 +499,17 @@ final class MailInboxController extends Controller
             'subject' => ['nullable', 'string', 'max:300'],
             'mark_resolved' => ['nullable', 'boolean'],
             'attachments' => ['nullable', 'array', 'max:6'],
-            'attachments.*' => ['file', 'max:15360'],
+            'attachments.*' => [
+                'file',
+                'max:15360',
+                'extensions:pdf,doc,docx,xls,xlsx,csv,txt,rtf,ppt,pptx,png,jpg,jpeg,webp,gif,zip,mp3,wav,mp4',
+            ],
         ]);
 
         if ($validated['mode'] === 'INTERNAL_NOTE') {
+            if (! $this->hasMailboxAccess($user, $mailbox, 'can_reply')) {
+                return response()->json(['success' => false, 'message' => 'You do not have permission to add internal notes on this mailbox.'], 403);
+            }
             $note = MailMessage::query()->create([
                 'thread_id' => $thread->id,
                 'mailbox_id' => $mailbox->id,
@@ -619,7 +633,11 @@ final class MailInboxController extends Controller
             'in_reply_to' => ['nullable', 'string', 'max:255'],
             'references' => ['nullable', 'string', 'max:1500'],
             'attachments' => ['nullable', 'array', 'max:6'],
-            'attachments.*' => ['file', 'max:15360'],
+            'attachments.*' => [
+                'file',
+                'max:15360',
+                'extensions:pdf,doc,docx,xls,xlsx,csv,txt,rtf,ppt,pptx,png,jpg,jpeg,webp,gif,zip,mp3,wav,mp4',
+            ],
         ]);
 
         $mailbox = StaffMailbox::query()->findOrFail((int) $validated['mailbox_id']);

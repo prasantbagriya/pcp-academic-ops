@@ -16,6 +16,7 @@ use App\Models\PenaltyRule;
 use App\Models\TeacherNotice;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -41,62 +42,67 @@ final class PenaltyLedgerService
             return null;
         }
 
-        $activeExisting = FacultyPenaltyEntry::query()
-            ->where('dpr_task_id', $task->id)
-            ->where('source', 'AUTO_LATE')
-            ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
-            ->first();
+        return Cache::lock("penalty_auto_late_{$task->id}", 5)->block(3, function () use ($task, $lateMins, $actor, $facultyId): ?FacultyPenaltyEntry {
+            return DB::transaction(function () use ($task, $lateMins, $actor, $facultyId): ?FacultyPenaltyEntry {
+                $activeExisting = FacultyPenaltyEntry::query()
+                    ->where('dpr_task_id', $task->id)
+                    ->where('source', 'AUTO_LATE')
+                    ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+                    ->lockForUpdate()
+                    ->first();
 
-        $rule = PenaltyRule::resolveAutoLateRuleForMinutes($lateMins);
-        if ($rule === null) {
-            if ($activeExisting !== null) {
-                $activeExisting->update([
-                    'status' => 'WAIVED',
-                    'waived_reason' => 'Auto-reversed after on-time verification, approved resolution, or updated late-minute range.',
-                    'waived_by_user_id' => $actor->id,
-                    'waived_at' => now(),
+                $rule = PenaltyRule::resolveAutoLateRuleForMinutes($lateMins);
+                if ($rule === null) {
+                    if ($activeExisting !== null) {
+                        $activeExisting->update([
+                            'status' => 'WAIVED',
+                            'waived_reason' => 'Auto-reversed after on-time verification, approved resolution, or updated late-minute range.',
+                            'waived_by_user_id' => $actor->id,
+                            'waived_at' => now(),
+                        ]);
+                    }
+
+                    return null;
+                }
+
+                $entryDate = $task->schedule_date->toDateString();
+                $billingMonth = substr($entryDate, 0, 7);
+                $slotLabel = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+                $reason = "Auto penalty: late by {$lateMins}m on {$slotLabel} ({$rule->name}).";
+
+                if ($activeExisting !== null) {
+                    $activeExisting->update([
+                        'penalty_rule_id' => $rule->id,
+                        'rule_code' => $rule->code,
+                        'rule_name' => $rule->name,
+                        'points' => $rule->default_points,
+                        'quantity' => 1,
+                        'total_points' => $rule->default_points,
+                        'reason' => $reason,
+                    ]);
+
+                    return $activeExisting;
+                }
+
+                return FacultyPenaltyEntry::query()->create([
+                    'faculty_id' => $facultyId,
+                    'campus_id' => $task->campus_id,
+                    'penalty_rule_id' => $rule->id,
+                    'dpr_task_id' => $task->id,
+                    'entry_date' => $entryDate,
+                    'billing_month' => $billingMonth,
+                    'rule_code' => $rule->code,
+                    'rule_name' => $rule->name,
+                    'points' => $rule->default_points,
+                    'quantity' => 1,
+                    'total_points' => $rule->default_points,
+                    'source' => 'AUTO_LATE',
+                    'status' => 'PENDING_APPROVAL',
+                    'reason' => $reason,
+                    'recorded_by_user_id' => $actor->id,
                 ]);
-            }
-
-            return null;
-        }
-
-        $entryDate = $task->schedule_date->toDateString();
-        $billingMonth = substr($entryDate, 0, 7);
-        $slotLabel = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
-        $reason = "Auto penalty: late by {$lateMins}m on {$slotLabel} ({$rule->name}).";
-
-        if ($activeExisting !== null) {
-            $activeExisting->update([
-                'penalty_rule_id' => $rule->id,
-                'rule_code' => $rule->code,
-                'rule_name' => $rule->name,
-                'points' => $rule->default_points,
-                'quantity' => 1,
-                'total_points' => $rule->default_points,
-                'reason' => $reason,
-            ]);
-
-            return $activeExisting;
-        }
-
-        return FacultyPenaltyEntry::query()->create([
-            'faculty_id' => $facultyId,
-            'campus_id' => $task->campus_id,
-            'penalty_rule_id' => $rule->id,
-            'dpr_task_id' => $task->id,
-            'entry_date' => $entryDate,
-            'billing_month' => $billingMonth,
-            'rule_code' => $rule->code,
-            'rule_name' => $rule->name,
-            'points' => $rule->default_points,
-            'quantity' => 1,
-            'total_points' => $rule->default_points,
-            'source' => 'AUTO_LATE',
-            'status' => 'PENDING_APPROVAL',
-            'reason' => $reason,
-            'recorded_by_user_id' => $actor->id,
-        ]);
+            });
+        });
     }
 
     /**
@@ -405,6 +411,7 @@ final class PenaltyLedgerService
         $existing = FacultyPenaltyEntry::query()
             ->where('teacher_notice_id', $notice->id)
             ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+            ->lockForUpdate()
             ->first();
         if ($existing !== null) {
             return $existing;
@@ -719,9 +726,10 @@ final class PenaltyLedgerService
                 $existing = FacultyPenaltyMonthlyLedger::query()
                     ->where('faculty_id', $faculty->id)
                     ->where('billing_month', $billingMonth)
+                    ->lockForUpdate()
                     ->first();
 
-                if ($preserveApproved && $existing !== null && $hasCaCols && ($existing->ca_status ?? 'DRAFT') === 'APPROVED') {
+                if ($preserveApproved && $existing !== null && $hasCaCols && in_array($existing->ca_status ?? 'DRAFT', ['SENT_TO_CA', 'APPROVED'], true)) {
                     $results[] = array_merge($existing->toArray(), [
                         'faculty_code' => $faculty->faculty_code,
                         'faculty_name' => $faculty->name,
@@ -1164,7 +1172,20 @@ final class PenaltyLedgerService
         ?string $remarks,
         User $actor,
     ): FacultyPenaltyMonthlyLedger {
-        $normalized = strtoupper(trim($decision)) === 'RETURNED' ? 'RETURNED' : 'APPROVED';
+        $upperDecision = strtoupper(trim($decision));
+        if (! in_array($upperDecision, ['APPROVED', 'RETURNED'], true)) {
+            throw new \InvalidArgumentException('Invalid CA review decision. Use APPROVED or RETURNED.');
+        }
+
+        $currentStatus = strtoupper((string) ($ledger->ca_status ?? 'DRAFT'));
+        $allowedCurrent = $upperDecision === 'RETURNED'
+            ? ['SENT_TO_CA', 'RETURNED', 'APPROVED']
+            : ['SENT_TO_CA', 'RETURNED'];
+        if (! in_array($currentStatus, $allowedCurrent, true)) {
+            throw new \DomainException("Ledger in status {$currentStatus} cannot transition to {$upperDecision}.");
+        }
+
+        $normalized = $upperDecision;
         $old = $ledger->toArray();
 
         $ledger->update([
@@ -1434,6 +1455,7 @@ final class PenaltyLedgerService
             ->whereDate('entry_date', $scheduleDate)
             ->where('rule_code', 'DPR_PENDING')
             ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+            ->lockForUpdate()
             ->first();
         if ($existing !== null) {
             return $existing;
