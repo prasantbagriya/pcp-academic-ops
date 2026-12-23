@@ -1,11 +1,5 @@
-import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import {
-  getAuth,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  type ConfirmationResult,
-} from "firebase/auth";
-import { getMessaging, getToken, deleteToken, onMessage } from "firebase/messaging";
+import type { FirebaseApp } from "firebase/app";
+import type { ConfirmationResult, RecaptchaVerifier } from "firebase/auth";
 import { apiRequest, getStoredUser } from "./api";
 import type { ClientConfigResponse, FirebasePublicConfig } from "./types";
 
@@ -73,10 +67,11 @@ function initFirebaseAnalyticsSafely(app: FirebaseApp, measurementId: string): v
     });
 }
 
-function getOrInitFirebaseApp(serverCfg?: FirebasePublicConfig | null): FirebaseApp | null {
+async function getOrInitFirebaseApp(serverCfg?: FirebasePublicConfig | null): Promise<FirebaseApp | null> {
   const cfg = resolveFirebaseWebConfig(serverCfg);
   if (!cfg.hasFullWebConfig) return null;
 
+  const { getApps, initializeApp } = await import("firebase/app");
   const app =
     getApps().length > 0
       ? getApps()[0]
@@ -109,7 +104,7 @@ function isSameVapidKey(sub: PushSubscription, expected: Uint8Array<ArrayBuffer>
 }
 
 export function initFirebaseClient(serverCfg?: FirebasePublicConfig | null): void {
-  getOrInitFirebaseApp(serverCfg);
+  void getOrInitFirebaseApp(serverCfg);
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -252,9 +247,10 @@ export async function subscribeBrowserAndFcmPush(): Promise<{
     }
 
     // 2. Also use Firebase Messaging ONLY when server FCM v1 service account is configured
-    const fbApp = !endpoint && clientCfg?.fcm_v1_ready ? getOrInitFirebaseApp(clientCfg?.firebase) : null;
+    const fbApp = !endpoint && clientCfg?.fcm_v1_ready ? await getOrInitFirebaseApp(clientCfg?.firebase) : null;
     if (fbApp) {
       try {
+        const { getMessaging, getToken } = await import("firebase/messaging");
         const messaging = getMessaging(fbApp);
         const token = await getToken(messaging, {
           vapidKey: resolved.vapidKey,
@@ -302,13 +298,16 @@ export async function unsubscribeBrowserAndFcmPush(): Promise<void> {
   try {
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
       const clientCfg = await fetchClientConfig().catch(() => null);
-      const fbApp = getOrInitFirebaseApp(clientCfg?.firebase);
-      if (fbApp) {
-        const messaging = getMessaging(fbApp);
-        const tok = await getToken(messaging).catch(() => null);
-        if (tok) {
-          fcmToken = tok;
-          await deleteToken(messaging).catch(() => {});
+      if (clientCfg?.fcm_v1_ready) {
+        const fbApp = await getOrInitFirebaseApp(clientCfg.firebase);
+        if (fbApp) {
+          const { getMessaging, getToken, deleteToken } = await import("firebase/messaging");
+          const messaging = getMessaging(fbApp);
+          const tok = await getToken(messaging).catch(() => null);
+          if (tok) {
+            fcmToken = tok;
+            await deleteToken(messaging).catch(() => {});
+          }
         }
       }
     }
@@ -341,10 +340,12 @@ export function listenForegroundFcmMessages(
   let disposed = false;
   let unsubscribe = () => {};
   void fetchClientConfig()
-    .then((cfg) => {
+    .then(async (cfg) => {
+      if (disposed || !cfg.fcm_v1_ready) return;
+      const fbApp = await getOrInitFirebaseApp(cfg.firebase);
+      if (!fbApp || disposed) return;
+      const { getMessaging, onMessage } = await import("firebase/messaging");
       if (disposed) return;
-      const fbApp = getOrInitFirebaseApp(cfg.firebase);
-      if (!fbApp) return;
       const messaging = getMessaging(fbApp);
       const stop = onMessage(messaging, (payload) => {
         const title = payload.notification?.title || payload.data?.title || "PCP Schedule Update";
@@ -381,7 +382,7 @@ export async function startFirebasePhoneOtp(
   recaptchaContainerId: string,
   serverCfg?: FirebasePublicConfig | null
 ): Promise<ConfirmationResult> {
-  const fbApp = getOrInitFirebaseApp(serverCfg);
+  const fbApp = await getOrInitFirebaseApp(serverCfg);
   if (!fbApp) {
     throw new Error(
       "Firebase mobile authentication is not enabled on the server yet. Please contact Super Admin."
@@ -392,6 +393,7 @@ export async function startFirebasePhoneOtp(
     const container = document.getElementById(recaptchaContainerId);
     if (container) container.innerHTML = "";
   }
+  const { getAuth, RecaptchaVerifier, signInWithPhoneNumber } = await import("firebase/auth");
   const auth = getAuth(fbApp);
   activeRecaptchaVerifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
     size: "invisible",

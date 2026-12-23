@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -20,7 +21,10 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
+const FloorBuildingOversightView = dynamic(
+  () => import("@/components/FloorBuildingOversightView").then((m) => m.FloorBuildingOversightView),
+  { ssr: false }
+);
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { getInitialsMonogram, RoleAppHomeHero } from "@/components/RoleAppHomeHero";

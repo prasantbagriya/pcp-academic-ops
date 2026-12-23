@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -17,7 +18,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { DspPlanDrawer } from "@/components/DspPlanDrawer";
+const DspPlanDrawer = dynamic(
+  () => import("@/components/DspPlanDrawer").then((m) => m.DspPlanDrawer),
+  { ssr: false }
+);
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
@@ -888,7 +892,7 @@ export default function GovernancePage() {
         {/* TAB 1: DSP PLANS */}
         {tab === "dsp" && (
           <div className="space-y-4">
-            {canCreateDsp && (
+            {canCreateDsp && dspDrawerOpen && (
               <DspPlanDrawer
                 key={`dsp-drawer-${dspDrawerInitialMode}-${dspDrawerOpen ? "open" : "closed"}`}
                 open={dspDrawerOpen}

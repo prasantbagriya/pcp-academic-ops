@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -30,7 +31,10 @@ import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
-import { SlotFormDrawer } from "@/components/SlotFormDrawer";
+const SlotFormDrawer = dynamic(
+  () => import("@/components/SlotFormDrawer").then((m) => m.SlotFormDrawer),
+  { ssr: false }
+);
 import {
   ApiError,
   apiRequest,
@@ -2783,32 +2787,34 @@ export default function OcsMatrixPage() {
       )}
 
       {/* Unified Right Slide-Over Slot Inspector Drawer */}
-      <SlotFormDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        meta={meta}
-        scheduleDate={scheduleDate}
-        user={user}
-        editingSlot={editingSlot}
-        presetDivisionId={drawerPreset.divisionId}
-        presetCampusId={drawerPreset.campusId}
-        presetBuildingId={drawerPreset.buildingId}
-        presetRoomId={drawerPreset.roomId}
-        presetTimeKey={drawerPreset.timeKey}
-        presetBatchDisplay={drawerPreset.batchDisplay}
-        presetTaskType={drawerPreset.taskType}
-        wingTimeSlots={matrix?.wing_time_slots || meta?.wing_time_slots || []}
-        roomBreaks={matrix?.room_break_slots || []}
-        onRoomBreaksChanged={loadMatrix}
-        onSaved={async (msg) => {
-          setStatusBanner({ type: "ok", text: msg });
-          await loadMatrix();
-        }}
-        onRequestDelete={() => {
-          setQuickDeleteSlot(null);
-          setDeleteConfirmOpen(true);
-        }}
-      />
+      {drawerOpen && (
+        <SlotFormDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          meta={meta}
+          scheduleDate={scheduleDate}
+          user={user}
+          editingSlot={editingSlot}
+          presetDivisionId={drawerPreset.divisionId}
+          presetCampusId={drawerPreset.campusId}
+          presetBuildingId={drawerPreset.buildingId}
+          presetRoomId={drawerPreset.roomId}
+          presetTimeKey={drawerPreset.timeKey}
+          presetBatchDisplay={drawerPreset.batchDisplay}
+          presetTaskType={drawerPreset.taskType}
+          wingTimeSlots={matrix?.wing_time_slots || meta?.wing_time_slots || []}
+          roomBreaks={matrix?.room_break_slots || []}
+          onRoomBreaksChanged={loadMatrix}
+          onSaved={async (msg) => {
+            setStatusBanner({ type: "ok", text: msg });
+            await loadMatrix();
+          }}
+          onRequestDelete={() => {
+            setQuickDeleteSlot(null);
+            setDeleteConfirmOpen(true);
+          }}
+        />
+      )}
 
       {/* Right Slide-Over Schedule Set Copy / Text Editor & Publish Drawer */}
       <SideDrawer

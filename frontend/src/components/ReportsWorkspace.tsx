@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
@@ -22,7 +23,10 @@ import {
   AdminPunctualityFlagsPanel,
   AdminWingBreakReportPanel,
 } from "@/components/AdminBreakAndFlagPanels";
-import { FloorBuildingOversightView } from "@/components/FloorBuildingOversightView";
+const FloorBuildingOversightView = dynamic(
+  () => import("@/components/FloorBuildingOversightView").then((m) => m.FloorBuildingOversightView),
+  { ssr: false }
+);
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { flattenTopicTreeIndented } from "@/lib/dspTopics";

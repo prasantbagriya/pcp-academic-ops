@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -28,9 +29,15 @@ import {
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
-import { QuestionPaperTaskDrawer } from "@/components/QuestionPaperTaskDrawer";
+const QuestionPaperTaskDrawer = dynamic(
+  () => import("@/components/QuestionPaperTaskDrawer").then((m) => m.QuestionPaperTaskDrawer),
+  { ssr: false }
+);
 import { SideDrawer } from "@/components/SideDrawer";
-import { SlotFormDrawer } from "@/components/SlotFormDrawer";
+const SlotFormDrawer = dynamic(
+  () => import("@/components/SlotFormDrawer").then((m) => m.SlotFormDrawer),
+  { ssr: false }
+);
 import {
   ApiError,
   apiRequest,
@@ -1683,21 +1690,23 @@ export default function FacultyDprPage() {
                 </div>
               )}
 
-              <SlotFormDrawer
-                open={slotDrawerOpen}
-                onClose={() => setSlotDrawerOpen(false)}
-                meta={meta}
-                scheduleDate={date}
-                user={user}
-                presetFacultyId={dpr.faculty.id}
-                presetCampusId={dpr.faculty.home_campus_id}
-                presetTaskType="OFFLINE_CLASS"
-                wingTimeSlots={meta?.wing_time_slots || []}
-                onSaved={async (msg) => {
-                  setFormMsg(msg);
-                  await loadDpr();
-                }}
-              />
+              {slotDrawerOpen && (
+                <SlotFormDrawer
+                  open={slotDrawerOpen}
+                  onClose={() => setSlotDrawerOpen(false)}
+                  meta={meta}
+                  scheduleDate={date}
+                  user={user}
+                  presetFacultyId={dpr.faculty.id}
+                  presetCampusId={dpr.faculty.home_campus_id}
+                  presetTaskType="OFFLINE_CLASS"
+                  wingTimeSlots={meta?.wing_time_slots || []}
+                  onSaved={async (msg) => {
+                    setFormMsg(msg);
+                    await loadDpr();
+                  }}
+                />
+              )}
 
               <DspTeacherPlansDrawer
                 key={`dsp-view-${dpr.faculty.id}`}
@@ -1712,23 +1721,25 @@ export default function FacultyDprPage() {
                 onOpenCreate={() => {}}
               />
 
-              <QuestionPaperTaskDrawer
-                open={paperDrawerOpen}
-                onClose={() => setPaperDrawerOpen(false)}
-                meta={meta}
-                restrictedCampusId={user.wing_restricted_campus_id ?? null}
-                facultyId={dpr.faculty.id}
-                facultyCode={dpr.faculty.faculty_code}
-                facultyName={dpr.faculty.name}
-                homeCampusId={dpr.faculty.home_campus_id}
-                defaultSubject={dpr.faculty.subject}
-                canIssueNotice={userHasPermission(user, "notices_dispatch")}
-                onOpenNoticeStudio={() => {
-                  setPaperDrawerOpen(false);
-                  router.push(`/notices?compose=1&faculty_id=${dpr.faculty.id}`);
-                }}
-                onSummaryChanged={setPaperSummaryOverride}
-              />
+              {paperDrawerOpen && (
+                <QuestionPaperTaskDrawer
+                  open={paperDrawerOpen}
+                  onClose={() => setPaperDrawerOpen(false)}
+                  meta={meta}
+                  restrictedCampusId={user.wing_restricted_campus_id ?? null}
+                  facultyId={dpr.faculty.id}
+                  facultyCode={dpr.faculty.faculty_code}
+                  facultyName={dpr.faculty.name}
+                  homeCampusId={dpr.faculty.home_campus_id}
+                  defaultSubject={dpr.faculty.subject}
+                  canIssueNotice={userHasPermission(user, "notices_dispatch")}
+                  onOpenNoticeStudio={() => {
+                    setPaperDrawerOpen(false);
+                    router.push(`/notices?compose=1&faculty_id=${dpr.faculty.id}`);
+                  }}
+                  onSummaryChanged={setPaperSummaryOverride}
+                />
+              )}
 
               {canViewNotices && (
                 <>

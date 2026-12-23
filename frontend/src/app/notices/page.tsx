@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
@@ -18,7 +19,10 @@ import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
 import { stripHtmlToText } from "@/components/NoticeRichEditor";
-import { NoticeStudioDrawer } from "@/components/NoticeStudioDrawer";
+const NoticeStudioDrawer = dynamic(
+  () => import("@/components/NoticeStudioDrawer").then((m) => m.NoticeStudioDrawer),
+  { ssr: false }
+);
 import { TeacherNoticeInbox } from "@/components/TeacherNoticeInbox";
 import {
   apiRequest,
@@ -653,7 +657,7 @@ export default function NoticesPage() {
         />
       )}
 
-      {canDispatch && (
+      {canDispatch && studioOpen && (
         <NoticeStudioDrawer
           open={studioOpen}
           onClose={() => {
