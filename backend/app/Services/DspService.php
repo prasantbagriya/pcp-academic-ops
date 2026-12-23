@@ -811,44 +811,121 @@ final class DspService
         $todayStr = now('Asia/Kolkata')->toDateString();
 
         $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
+        $hasLecStatusCol = Schema::hasColumn('dsp_lectures', 'completion_pct');
+        $hasLeavesTable = Schema::hasTable('faculty_leaves');
 
-        return DspPlan::query()
+        $plans = DspPlan::query()
             ->with(['campus:id,code,name', 'lectures'])
             ->where('status', 'ACTIVE')
             ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
             ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
             ->orderByDesc('id')
+            ->get();
+
+        if ($plans->isEmpty()) {
+            return collect();
+        }
+
+        $planIds = $plans->pluck('id')->all();
+        $eodAggByPlan = EodTeachingLog::query()
+            ->whereIn('dsp_plan_id', $planIds)
+            ->selectRaw("
+                dsp_plan_id,
+                COALESCE(MAX(CASE WHEN eod_status = 'COMPLETED' THEN dsp_completed_lecture_no ELSE NULL END), 0) AS max_completed_no,
+                COALESCE(SUM(CASE WHEN eod_status != 'COMPLETED' THEN 1 ELSE 0 END), 0) AS running_count
+            ")
+            ->groupBy('dsp_plan_id')
             ->get()
-            ->map(function (DspPlan $plan) use ($todayStr): array {
-                $completed = (int) (EodTeachingLog::query()
-                    ->where('dsp_plan_id', $plan->id)
-                    ->where('eod_status', 'COMPLETED')
-                    ->max('dsp_completed_lecture_no') ?? 0);
+            ->keyBy('dsp_plan_id');
 
-                $running = (int) EodTeachingLog::query()
-                    ->where('dsp_plan_id', $plan->id)
-                    ->where('eod_status', '!=', 'COMPLETED')
-                    ->count();
+        $campusIds = $plans->pluck('campus_id')->filter()->unique()->values()->all();
+        $neededPlanKeys = [];
+        $lowerBatches = [];
+        $lowerSubjects = [];
+        foreach ($plans as $plan) {
+            if ($plan->campus_id === null || $plan->batch_display === null || $plan->subject === null) {
+                continue;
+            }
+            $b = strtolower((string) $plan->batch_display);
+            $s = strtolower((string) $plan->subject);
+            $neededPlanKeys[((int) $plan->campus_id).'|'.$b.'|'.$s] = true;
+            $lowerBatches[$b] = $b;
+            $lowerSubjects[$s] = $s;
+        }
 
-                $sampleTask = FacultyDprTask::query()
-                    ->where('campus_id', $plan->campus_id)
-                    ->whereRaw('LOWER(batch_display) = ?', [strtolower($plan->batch_display)])
-                    ->whereRaw('LOWER(subject) = ?', [strtolower($plan->subject)])
-                    ->orderByDesc('schedule_date')
-                    ->first();
+        $facultyByPlanKey = [];
+        if ($campusIds !== [] && $neededPlanKeys !== []) {
+            $tasksQuery = FacultyDprTask::query()
+                ->whereIn('campus_id', $campusIds)
+                ->whereNotNull('faculty_id')
+                ->whereNotNull('batch_display')
+                ->whereNotNull('subject');
+
+            if (count($lowerBatches) <= 400 && count($lowerSubjects) <= 400) {
+                $batchValues = array_values($lowerBatches);
+                $subjectValues = array_values($lowerSubjects);
+                $batchPlaceholders = implode(',', array_fill(0, count($batchValues), '?'));
+                $subjectPlaceholders = implode(',', array_fill(0, count($subjectValues), '?'));
+                $tasksQuery
+                    ->whereRaw("LOWER(batch_display) IN ({$batchPlaceholders})", $batchValues)
+                    ->whereRaw("LOWER(subject) IN ({$subjectPlaceholders})", $subjectValues);
+            }
+
+            $neededCount = count($neededPlanKeys);
+            $tasksQuery
+                ->orderByDesc('schedule_date')
+                ->orderByDesc('id')
+                ->select(['campus_id', 'batch_display', 'subject', 'faculty_id']);
+
+            foreach ($tasksQuery->cursor() as $t) {
+                $key = ((int) $t->campus_id).'|'.strtolower((string) $t->batch_display).'|'.strtolower((string) $t->subject);
+                if (isset($neededPlanKeys[$key]) && ! isset($facultyByPlanKey[$key])) {
+                    $facultyByPlanKey[$key] = (int) $t->faculty_id;
+                    if (count($facultyByPlanKey) >= $neededCount) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        $leaveDatesByFaculty = [];
+        if ($hasLeavesTable && $facultyByPlanKey !== []) {
+            $minStartDate = $plans->map(static fn (DspPlan $p): string => $p->start_date->toDateString())->min();
+            $facIds = array_values(array_unique(array_values($facultyByPlanKey)));
+            $leaves = FacultyLeave::query()
+                ->whereIn('faculty_id', $facIds)
+                ->where('status', 'APPROVED')
+                ->tap(fn ($q) => DateFilter::range($q, 'leave_date', $minStartDate ?: $todayStr, $todayStr))
+                ->get(['faculty_id', 'leave_date']);
+
+            foreach ($leaves as $lv) {
+                $fid = (int) $lv->faculty_id;
+                $leaveDatesByFaculty[$fid][] = $lv->leave_date->toDateString();
+            }
+        }
+
+        $todayCarbon = Carbon::parse($todayStr, 'Asia/Kolkata');
+
+        return $plans->map(function (DspPlan $plan) use ($todayStr, $todayCarbon, $hasLecStatusCol, $eodAggByPlan, $facultyByPlanKey, $leaveDatesByFaculty): array {
+                $eodAgg = $eodAggByPlan->get($plan->id);
+                $completed = (int) ($eodAgg->max_completed_no ?? 0);
+                $running = (int) ($eodAgg->running_count ?? 0);
+
+                $planKey = ((int) $plan->campus_id).'|'.strtolower($plan->batch_display).'|'.strtolower($plan->subject);
+                $facId = $facultyByPlanKey[$planKey] ?? null;
+                $startStr = $plan->start_date->toDateString();
 
                 $leaveDays = 0;
-                if ($sampleTask?->faculty_id !== null && Schema::hasTable('faculty_leaves')) {
-                    $leaveDays = FacultyLeave::query()
-                        ->where('faculty_id', $sampleTask->faculty_id)
-                        ->where('status', 'APPROVED')
-                        ->tap(fn ($q) => DateFilter::range($q, 'leave_date', $plan->start_date->toDateString(), $todayStr))
-                        ->count();
+                if ($facId !== null && isset($leaveDatesByFaculty[$facId])) {
+                    foreach ($leaveDatesByFaculty[$facId] as $lvDate) {
+                        if ($lvDate >= $startStr && $lvDate <= $todayStr) {
+                            $leaveDays++;
+                        }
+                    }
                 }
 
                 $workingDays = 0;
                 $cursor = $plan->start_date->copy();
-                $todayCarbon = Carbon::parse($todayStr, 'Asia/Kolkata');
                 while ($cursor->lessThanOrEqualTo($todayCarbon)) {
                     if (! $cursor->isSunday()) {
                         $workingDays++;
@@ -857,8 +934,6 @@ final class DspService
                 }
                 $expectedNo = min($plan->total_lectures, max(0, $workingDays - $leaveDays));
                 $lag = max(0, $expectedNo - $completed);
-
-                $hasLecStatusCol = Schema::hasColumn('dsp_lectures', 'completion_pct');
                 $completedCount = $hasLecStatusCol
                     ? $plan->lectures->where('status', 'COMPLETED')->count()
                     : $completed;

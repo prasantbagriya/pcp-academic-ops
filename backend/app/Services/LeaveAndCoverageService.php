@@ -811,6 +811,16 @@ final class LeaveAndCoverageService
             $date,
         )->get();
 
+        if ($leaves->isEmpty()) {
+            return [];
+        }
+
+        $coveredFloorUserIds = DateFilter::eq(
+            FloorCoverageOverride::query()->whereIn('original_floor_user_id', $leaves->pluck('user_id')->filter()->unique()->values()),
+            'coverage_date',
+            $date,
+        )->pluck('original_floor_user_id')->map(static fn ($id): int => (int) $id)->flip()->all();
+
         $uncovered = [];
         foreach ($leaves as $leave) {
             $fi = $leave->user;
@@ -820,12 +830,7 @@ final class LeaveAndCoverageService
             if ($campusId !== null && $campusId > 0 && (int) $fi->campus_id !== $campusId) {
                 continue;
             }
-            $hasOverride = DateFilter::eq(
-                FloorCoverageOverride::query()->where('original_floor_user_id', $fi->id),
-                'coverage_date',
-                $date,
-            )->exists();
-            if ($hasOverride) {
+            if (isset($coveredFloorUserIds[(int) $fi->id])) {
                 continue;
             }
             $uncovered[] = [
@@ -990,34 +995,51 @@ final class LeaveAndCoverageService
             ));
         }
         $flagged = 0;
+        $buildingIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $item): int => (int) ($item['building_id'] ?? 0),
+            $uncovered,
+        ))));
+        if ($buildingIds === []) {
+            return 0;
+        }
+
+        $allBiUsers = User::query()
+            ->with('assignedBuildings:id')
+            ->where('role', UserRole::BUILDING_INCHARGE->value)
+            ->where('is_active', true)
+            ->get();
+
+        $existingWarningPairs = DateFilter::eq(
+            FloorInchargeWarning::query()
+                ->whereIn('building_id', $buildingIds)
+                ->where('category', 'UNCOVERED_FLOOR'),
+            'warning_date',
+            $date,
+        )->get(['floor_user_id', 'building_id'])
+            ->mapWithKeys(static fn (FloorInchargeWarning $w): array => [
+                ((int) $w->floor_user_id).'|'.((int) $w->building_id) => true,
+            ])
+            ->all();
 
         foreach ($uncovered as $item) {
-            if (! $item['building_id']) {
+            $buildingId = (int) ($item['building_id'] ?? 0);
+            if ($buildingId <= 0) {
                 continue;
             }
-            $biUsers = User::query()
-                ->where('role', UserRole::BUILDING_INCHARGE->value)
-                ->where('is_active', true)
-                ->get()
-                ->filter(fn (User $bi): bool => in_array((int) $item['building_id'], $bi->assignedBuildingIds(), true));
+            $biUsers = $allBiUsers->filter(
+                static fn (User $bi): bool => in_array($buildingId, $bi->assignedBuildingIds(), true),
+            );
 
             foreach ($biUsers as $bi) {
-                $existing = DateFilter::eq(
-                    FloorInchargeWarning::query()
-                        ->where('floor_user_id', $bi->id)
-                        ->where('building_id', (int) $item['building_id'])
-                        ->where('category', 'UNCOVERED_FLOOR'),
-                    'warning_date',
-                    $date,
-                )->first();
-
-                if ($existing !== null) {
+                $pairKey = ((int) $bi->id).'|'.$buildingId;
+                if (isset($existingWarningPairs[$pairKey])) {
                     continue;
                 }
+                $existingWarningPairs[$pairKey] = true;
 
                 FloorInchargeWarning::query()->create([
                     'floor_user_id' => $bi->id,
-                    'building_id' => (int) $item['building_id'],
+                    'building_id' => $buildingId,
                     'warning_date' => $date,
                     'category' => 'UNCOVERED_FLOOR',
                     'issued_by_user_id' => $actor->id,

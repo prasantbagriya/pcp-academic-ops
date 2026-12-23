@@ -558,6 +558,7 @@ final class TeacherPortalController extends Controller
             ->with(['dprTask.campus', 'dprTask.room', 'monitoringLog', 'reviewer'])
             ->where('faculty_id', $faculty->id)
             ->orderByDesc('id')
+            ->limit(200)
             ->get();
 
         return response()->json([
