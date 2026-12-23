@@ -26,7 +26,7 @@
     "backgroundColor": "#010440",
     "contentInset": "always",
     "limitsNavigationsToAppBoundDomains": false,
-    "scheme": "PCP Academic Ops"
+    "scheme": "App"
   },
   "plugins": {
     "SplashScreen": {

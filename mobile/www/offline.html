@@ -69,8 +69,15 @@
     </div>
     <h1>No Internet Connection</h1>
     <p>PCP Academic Ops needs an active connection to load live OCS timetables, DPR tasks, and notices. Please reconnect and tap retry.</p>
-    <button type="button" onclick="window.location.reload()">Retry Connection</button>
-    <div class="meta">Prince Eduhub, Sikar · scheduler.coachingsinsikar.com</div>
+    <button type="button" onclick="retryLive()">Retry Connection</button>
+    <div id="retry-status" class="meta">Prince Eduhub, Sikar · scheduler.coachingsinsikar.com</div>
   </main>
+  <script>
+    function retryLive() {
+      var el = document.getElementById('retry-status');
+      if (el) el.textContent = 'Reconnecting to scheduler.coachingsinsikar.com...';
+      window.location.replace('https://scheduler.coachingsinsikar.com/');
+    }
+  </script>
 </body>
 </html>
