@@ -38,6 +38,11 @@ export function stripHtmlToText(html: string): string {
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#0*39;/gi, "'")
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    })
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -138,15 +143,17 @@ export function NoticeRichEditor({
   placeholder?: string;
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
-  const lastHtmlRef = useRef<string>(value);
+  const lastRawPropRef = useRef<string | null>(null);
 
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
-    if (value !== lastHtmlRef.current && el.innerHTML !== value) {
+    if (value !== lastRawPropRef.current) {
       const sanitized = sanitizeNoticeEditorHtml(value || "");
-      el.innerHTML = sanitized;
-      lastHtmlRef.current = sanitized;
+      if (el.innerHTML !== sanitized) {
+        el.innerHTML = sanitized;
+      }
+      lastRawPropRef.current = value;
     }
   }, [value]);
 
@@ -160,7 +167,7 @@ export function NoticeRichEditor({
     const el = editorRef.current;
     if (!el) return;
     const html = el.innerHTML;
-    lastHtmlRef.current = html;
+    lastRawPropRef.current = html;
     onChange(html);
   }
 
@@ -184,7 +191,8 @@ export function NoticeRichEditor({
   }
 
   function runTextOptimize(mode: "clean" | "bullets" | "formal" | "concise") {
-    const plain = stripHtmlToText(value);
+    const currentHtml = editorRef.current?.innerHTML ?? value;
+    const plain = stripHtmlToText(currentHtml);
     if (!plain) return;
 
     const lines = plain
@@ -239,7 +247,7 @@ export function NoticeRichEditor({
     if (editorRef.current) {
       editorRef.current.innerHTML = nextHtml;
     }
-    lastHtmlRef.current = nextHtml;
+    lastRawPropRef.current = nextHtml;
     onChange(nextHtml);
   }
 

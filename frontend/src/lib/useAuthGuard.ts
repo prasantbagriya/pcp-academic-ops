@@ -183,33 +183,19 @@ export function useAuthGuard(
       }
     });
 
-    const syncStored = () => {
-      const updated = getStoredUser();
+    const handleUserUpdated = (evt: Event) => {
+      const updated = (evt as CustomEvent<AuthUser>).detail ?? getStoredUser();
       if (updated && !cancelled) {
         setUser(updated);
       }
     };
-    window.addEventListener("pcp:user-updated", syncStored);
+    window.addEventListener("pcp:user-updated", handleUserUpdated);
 
     return () => {
       cancelled = true;
-      window.removeEventListener("pcp:user-updated", syncStored);
-    };
-  }, [router, allowedKey, permsKey]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleUserUpdated = (evt: Event) => {
-      const detail = (evt as CustomEvent<AuthUser>).detail;
-      if (detail) {
-        setUser(detail);
-      }
-    };
-    window.addEventListener("pcp:user-updated", handleUserUpdated);
-    return () => {
       window.removeEventListener("pcp:user-updated", handleUserUpdated);
     };
-  }, []);
+  }, [router, allowedKey, permsKey]);
 
   return { user, loading };
 }

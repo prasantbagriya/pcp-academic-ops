@@ -120,9 +120,28 @@ export function clearAuthSession(): void {
   window.localStorage.removeItem(USER_STORAGE_KEY);
 }
 
+function triggerBlobDownload(blob: Blob, filename: string, revokeMs = 1500): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), revokeMs);
+}
+
+function handleUnauthorizedResponse(path: string): void {
+  if (typeof window === "undefined") return;
+  clearAuthSession();
+  if (!path.startsWith("/auth/login") && !window.location.pathname.startsWith("/login")) {
+    window.location.replace("/login");
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { isFormData?: boolean; timeoutMs?: number } = {}
+  options: RequestInit & { isFormData?: boolean; timeoutMs?: number; skipAuthRedirect?: boolean } = {}
 ): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers);
@@ -137,11 +156,14 @@ export async function apiRequest<T>(
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 25000;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const { isFormData: _isFormData, timeoutMs: _timeoutMs, skipAuthRedirect, ...fetchOptions } = options;
+  void _isFormData;
+  void _timeoutMs;
 
   let res: Response;
   try {
     res = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers,
       signal: options.signal ?? controller.signal,
     });
@@ -162,11 +184,8 @@ export async function apiRequest<T>(
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined") {
-      clearAuthSession();
-      if (!path.startsWith("/auth/login") && !window.location.pathname.startsWith("/login")) {
-        window.location.replace("/login");
-      }
+    if (res.status === 401 && !skipAuthRedirect) {
+      handleUnauthorizedResponse(path);
     }
     const safePath = path.split(/[?#]/, 1)[0] || path;
     if (res.status >= 500 && !safePath.startsWith("/support-desk")) {
@@ -188,41 +207,57 @@ export async function apiRequest<T>(
 
 export async function downloadAuthorizedFile(
   pathWithQuery: string,
-  fallbackFilename: string
+  fallbackFilename: string,
+  init: { method?: string; body?: BodyInit | null; headers?: HeadersInit; timeoutMs?: number } = {}
 ): Promise<void> {
   const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 45000);
+  const timeoutId = setTimeout(() => controller.abort(), init.timeoutMs ?? 45000);
+  const safePath = pathWithQuery.split(/[?#]/, 1)[0] || pathWithQuery;
 
   let res: Response;
   try {
     res = await fetch(`${getApiBaseUrl()}${pathWithQuery}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      method: init.method ?? "GET",
+      body: init.body,
+      headers,
       signal: controller.signal,
     });
+  } catch (err) {
+    const isAbort = err instanceof DOMException && err.name === "AbortError";
+    if (!safePath.startsWith("/support-desk")) {
+      reportRuntimeBug({
+        title: isAbort ? `Download Timeout on ${safePath}` : `Download Network Error on ${safePath}`,
+        details: err instanceof Error ? err.stack || err.message : String(err),
+        technicalContext: { kind: isAbort ? "timeout" : "network", endpoint: safePath },
+      });
+    }
+    throw isAbort ? new Error("Download timed out. Please check your connection and try again.") : err;
   } finally {
     clearTimeout(timeoutId);
   }
 
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined") {
-      clearAuthSession();
-      if (!window.location.pathname.startsWith("/login")) {
-        window.location.replace("/login");
-      }
+    if (res.status === 401) {
+      handleUnauthorizedResponse(pathWithQuery);
     }
     const errJson = await res.json().catch(() => null);
+    if (res.status >= 500 && !safePath.startsWith("/support-desk")) {
+      reportRuntimeBug({
+        title: `Download Server Error (${res.status}) on ${safePath}`,
+        details: errJson?.message || `HTTP ${res.status}`,
+        technicalContext: { kind: "api_5xx", status: res.status, endpoint: safePath },
+      });
+    }
     throw new ApiError(errJson?.message || `Download failed (${res.status})`, res.status, errJson);
   }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fallbackFilename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  triggerBlobDownload(await res.blob(), fallbackFilename);
 }
 
 export async function downloadExcelExport(
@@ -428,65 +463,31 @@ export async function importDocxNoticeTemplate(
     template: import("./types").NoticeTemplateItem | null;
   };
 }> {
-  const token = getStoredToken();
   const fd = new FormData();
   fd.append("file", file);
   fd.append("save_as_template", saveAsTemplate ? "1" : "0");
 
-  const res = await fetch(`${getApiBaseUrl()}/admin/notice-templates/import-docx`, {
+  return apiRequest("/admin/notice-templates/import-docx", {
     method: "POST",
-    headers: {
-      Accept: "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
     body: fd,
+    isFormData: true,
+    timeoutMs: 45000,
   });
-
-  const json = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new ApiError(json?.message || `Failed to import .docx (${res.status})`, res.status, json);
-  }
-  return json;
 }
 
 export async function previewFormalNoticePdf(
   payload: Record<string, unknown>,
   fallbackFilename = "PCP_Notice_Preview.pdf"
 ): Promise<void> {
-  const token = getStoredToken();
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 45000);
-
-  let res: Response;
-  try {
-    res = await fetch(`${getApiBaseUrl()}/admin/notices/preview-pdf`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/pdf, application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeoutId);
-  }
-
-  if (!res.ok) {
-    const errJson = await res.json().catch(() => null);
-    throw new ApiError(errJson?.message || `PDF preview failed (${res.status})`, res.status, errJson);
-  }
-
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fallbackFilename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return downloadAuthorizedFile("/admin/notices/preview-pdf", fallbackFilename, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/pdf, application/json",
+    },
+    body: JSON.stringify(payload),
+    timeoutMs: 45000,
+  });
 }
 
 export async function downloadCaSummaryPdf(params: {

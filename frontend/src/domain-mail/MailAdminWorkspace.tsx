@@ -1299,7 +1299,8 @@ export function MailAdminWorkspace() {
               {forwarders.length === 0 ? (
                 <div className="p-8 text-center text-xs text-[#64748B]">No email forwarders configured on cPanel yet.</div>
               ) : (
-                <table className="w-full text-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
                   <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[11px] text-[#475569]">
                     <tr>
                       <th className="text-left px-3 py-2 font-semibold">From Address</th>
@@ -1326,6 +1327,7 @@ export function MailAdminWorkspace() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </div>
           </div>

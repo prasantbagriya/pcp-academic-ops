@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
-import { getApiBaseUrl, getStoredToken, getStoredUser } from "@/lib/api";
+import { apiRequest, getStoredToken, getStoredUser } from "@/lib/api";
 import {
   closeSupportDrawer,
   dismissRuntimeBug,
@@ -202,28 +202,19 @@ export function FloatingSupportWidget() {
         form.append("screenshot", screenshotFile);
       }
 
-      const token = getStoredToken();
-      const endpoint = token ? "/support-desk/tickets" : "/support-desk/public-tickets";
-      const headers: Record<string, string> = { Accept: "application/json" };
-      if (token) headers.Authorization = `Bearer ${token}`;
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 25000);
-      let res: Response;
-      try {
-        res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
-          method: "POST",
-          headers,
-          body: form,
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timeoutId);
-      }
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(json?.message || `Failed to submit (${res.status})`);
-      }
+      const endpoint = getStoredToken() ? "/support-desk/tickets" : "/support-desk/public-tickets";
+      const json = await apiRequest<{
+        data?: {
+          ticket?: { ticket_code?: string };
+          owner_contact?: { name: string; phone: string; whatsapp_number: string };
+        };
+      }>(endpoint, {
+        method: "POST",
+        body: form,
+        isFormData: true,
+        timeoutMs: 25000,
+        skipAuthRedirect: true,
+      });
 
       const ticketCode = json?.data?.ticket?.ticket_code || "BUG-SAVED";
       const contact = json?.data?.owner_contact || {

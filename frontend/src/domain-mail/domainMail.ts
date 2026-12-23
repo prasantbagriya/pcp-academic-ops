@@ -1,4 +1,4 @@
-import { getApiBaseUrl, getStoredToken } from "@/lib/api";
+import { downloadAuthorizedFile } from "@/lib/api";
 
 export interface MailAccessFlags {
   can_view: boolean;
@@ -225,22 +225,5 @@ export function buildSandboxedEmailSrcDoc(html: string, allowRemoteImages: boole
 }
 
 export async function downloadAuthedFile(apiPath: string, filename: string): Promise<void> {
-  const base = getApiBaseUrl();
-  const token = getStoredToken();
-  const res = await fetch(`${base}${apiPath}`, {
-    method: "GET",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    throw new Error(`Download failed (HTTP ${res.status})`);
-  }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return downloadAuthorizedFile(apiPath, filename);
 }

@@ -1218,7 +1218,12 @@ export function MailInboxWorkspace() {
                                   type="button"
                                   onClick={() => {
                                     if (att.id) {
-                                      void downloadAuthedFile(`/mail/attachments/${att.id}/download`, att.original_name);
+                                      void downloadAuthedFile(`/mail/attachments/${att.id}/download`, att.original_name).catch((err) => {
+                                        setBanner({
+                                          kind: "err",
+                                          text: err instanceof Error ? err.message : "Failed to download attachment.",
+                                        });
+                                      });
                                     }
                                   }}
                                   className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[10.5px] font-medium text-[#010440] hover:border-[#3B4FBF]/45"
@@ -1538,7 +1543,12 @@ export function MailInboxWorkspace() {
                             void downloadAuthedFile(
                               `/mail/live/${selectedMb.id}/attachment?folder=${encodeURIComponent(liveDetail.folder)}&uid=${liveDetail.uid}&index=${att.index ?? 0}`,
                               att.original_name
-                            )
+                            ).catch((err) => {
+                              setBanner({
+                                kind: "err",
+                                text: err instanceof Error ? err.message : "Failed to download attachment.",
+                              });
+                            })
                           }
                           className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border border-slate-200 bg-white text-[10.5px] font-medium text-[#010440]"
                         >
