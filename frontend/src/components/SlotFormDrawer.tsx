@@ -1431,7 +1431,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
           )}
 
         {!isUnifiedRoomBreakManager && clashPreview?.has_clash && (
-          <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
+          <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
             <div className="font-bold flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 text-rose-700" />
               Real-Time Clash Shield
@@ -1509,7 +1509,7 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
 
           <div className="flex flex-col items-end gap-2">
             {slotFormErr && (
-              <div className="w-full p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+              <div role="alert" className="w-full p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
                 {slotFormErr}
               </div>
             )}

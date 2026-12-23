@@ -266,7 +266,7 @@ export default function AnalyticsPage() {
       }
     >
       {loadErr && (
-        <div className="mb-4 p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+        <div role="alert" className="mb-4 p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
           {loadErr}
         </div>
       )}

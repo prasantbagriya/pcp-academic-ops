@@ -267,6 +267,7 @@ export default function ResolutionsPage() {
       <div className="w-full space-y-4">
         {banner && (
           <div
+            role={banner.type === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
@@ -520,7 +521,7 @@ export default function ResolutionsPage() {
             </label>
 
             {resolveErr && (
-              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700">
+              <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {resolveErr}
               </div>
             )}
@@ -649,7 +650,7 @@ export default function ResolutionsPage() {
           </label>
 
           {resSubmitErr && (
-            <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+            <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
               {resSubmitErr}
             </div>
           )}

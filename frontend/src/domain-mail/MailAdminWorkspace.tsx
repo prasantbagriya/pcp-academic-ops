@@ -817,6 +817,7 @@ export function MailAdminWorkspace() {
       <div className="space-y-4">
         {banner && (
           <div
+            role={banner.kind === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-md border text-xs font-medium flex items-center justify-between gap-2 ${
               banner.kind === "ok"
                 ? "bg-emerald-50 border-emerald-200 text-emerald-900"

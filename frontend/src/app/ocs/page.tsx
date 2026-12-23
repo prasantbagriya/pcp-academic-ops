@@ -30,6 +30,10 @@ import { AppShell } from "@/components/AppShell";
 import { ConfirmActionModal } from "@/components/ConfirmActionModal";
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import {
+  PromptConfirmDialog,
+  type PromptConfirmDialogConfig,
+} from "@/components/PromptConfirmDialog";
 import { SideDrawer } from "@/components/SideDrawer";
 const SlotFormDrawer = dynamic(
   () => import("@/components/SlotFormDrawer").then((m) => m.SlotFormDrawer),
@@ -339,6 +343,7 @@ export default function OcsMatrixPage() {
   } | null>(null);
   const [leaveSubMap, setLeaveSubMap] = useState<Record<number, number>>({});
   const [leaveSubBusyId, setLeaveSubBusyId] = useState<number | null>(null);
+  const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
   const [showLeaveStrip, setShowLeaveStrip] = useState(true);
 
   useEffect(() => {
@@ -581,9 +586,14 @@ export default function OcsMatrixPage() {
       await loadMatrix();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && !allowClash) {
-        if (window.confirm(`${err.message}\n\nAssign anyway and log clash?`)) {
-          await handleQuickAssignSubstitute(slotId, substituteId, true);
-        }
+        setPromptDialog({
+          mode: "confirm",
+          title: "Schedule Clash Detected",
+          message: `${err.message}\n\nAssign anyway and log clash?`,
+          confirmLabel: "Assign Anyway",
+          tone: "warning",
+          onConfirm: () => handleQuickAssignSubstitute(slotId, substituteId, true),
+        });
         return;
       }
       setStatusBanner({
@@ -1449,6 +1459,7 @@ export default function OcsMatrixPage() {
 
       {statusBanner && (
         <div
+          role={statusBanner.type === "err" ? "alert" : "status"}
           className={`mb-4 px-4 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 ${
             statusBanner.type === "ok"
               ? "bg-[#99A637]/15 border-[#99A637]/40 text-[#010440]"
@@ -3552,6 +3563,7 @@ export default function OcsMatrixPage() {
           setDeleteConfirmOpen(false);
         }}
       />
+      <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
     </AppShell>
   );
 }

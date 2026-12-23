@@ -350,6 +350,7 @@ export default function PushBroadcastsPage() {
       <div className="w-full space-y-4">
         {banner && (
           <div
+            role={banner.type === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
@@ -617,7 +618,7 @@ export default function PushBroadcastsPage() {
       >
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {formErr && (
-            <div className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 font-semibold">
+            <div role="alert" className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 font-semibold">
               {formErr}
             </div>
           )}

@@ -388,6 +388,23 @@ final class QuestionPaperTaskService
                 ->first();
 
         $hasNotifTable = Schema::hasTable('notification_logs');
+        $alreadyNotedPairs = [];
+        if ($hasNotifTable) {
+            $overdueFacultyIds = $overdue->pluck('faculty_id')->filter()->unique()->values()->all();
+            if ($overdueFacultyIds !== []) {
+                $existingLogs = \App\Models\NotificationLog::query()
+                    ->whereIn('faculty_id', $overdueFacultyIds)
+                    ->whereIn('event_type', ['QUESTION_PAPER_OVERDUE', 'QUESTION_PAPER_DAILY_OVERDUE'])
+                    ->tap(fn ($q) => \App\Support\DateFilter::eq($q, 'schedule_date', $todayStr))
+                    ->get(['faculty_id', 'title']);
+
+                foreach ($existingLogs as $log) {
+                    if (preg_match('/\[QP#(\d+)\]/', (string) $log->title, $m) === 1) {
+                        $alreadyNotedPairs[((int) $log->faculty_id).'|'.((int) $m[1])] = true;
+                    }
+                }
+            }
+        }
         $flagged = 0;
 
         foreach ($overdue as $task) {
@@ -403,15 +420,9 @@ final class QuestionPaperTaskService
                 $task->update(['overdue_flagged_at' => now()]);
             }
 
-            $alreadyNotedToday = false;
-            if ($hasNotifTable && $task->faculty_id !== null) {
-                $alreadyNotedToday = \App\Models\NotificationLog::query()
-                    ->where('faculty_id', $task->faculty_id)
-                    ->whereIn('event_type', ['QUESTION_PAPER_OVERDUE', 'QUESTION_PAPER_DAILY_OVERDUE'])
-                    ->tap(fn ($q) => \App\Support\DateFilter::eq($q, 'schedule_date', $todayStr))
-                    ->where('title', 'like', "%[QP#{$task->id}]%")
-                    ->exists();
-            }
+            $alreadyNotedToday = $hasNotifTable
+                && $task->faculty_id !== null
+                && isset($alreadyNotedPairs[((int) $task->faculty_id).'|'.((int) $task->id)]);
 
             if ($isFirstFlag || ! $alreadyNotedToday) {
                 $eventType = $isFirstFlag ? 'QUESTION_PAPER_OVERDUE' : 'QUESTION_PAPER_DAILY_OVERDUE';

@@ -99,7 +99,7 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
             />
           </div>
           {err && (
-            <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+            <div role="alert" className="p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 font-medium">
               {err}
             </div>
           )}

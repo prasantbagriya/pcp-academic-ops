@@ -208,10 +208,10 @@ export function SupportOwnerDashboard() {
           </div>
           <div className="min-w-0">
             <div className="text-xs sm:text-sm font-bold truncate">
-              Private Support &amp; Bug Desk — Prasant Bagriya
+              Private Support &amp; Bug Desk
             </div>
             <div className="text-[10px] text-[#ccd3d9] truncate">
-              Isolated Owner Workspace · +91 7877217768
+              Isolated Owner Workspace
             </div>
           </div>
         </div>
@@ -229,7 +229,7 @@ export function SupportOwnerDashboard() {
 
       <main className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
         {errorMsg && (
-          <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between">
+          <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between">
             <span>{errorMsg}</span>
             <button type="button" onClick={() => setErrorMsg(null)} className="underline text-[11px]">
               Dismiss

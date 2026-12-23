@@ -518,6 +518,7 @@ export default function AcademicCalendarPage() {
       <div className="space-y-4">
         {banner && (
           <div
+            role={banner.type === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs flex items-center justify-between gap-2 ${
               banner.type === "ok"
                 ? "bg-[#F3F5E4] border-[#99A637]/60 text-[#3F4A0E]"

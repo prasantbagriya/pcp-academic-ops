@@ -443,7 +443,7 @@ export default function LoginPage() {
                 </div>
 
                 {error && (
-                  <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                  <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
                     {error}
                   </div>
                 )}
@@ -487,7 +487,7 @@ export default function LoginPage() {
                   </div>
                 )}
                 {error && (
-                  <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                  <div role="alert" className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
                     {error}
                   </div>
                 )}
@@ -543,7 +543,7 @@ export default function LoginPage() {
               </p>
 
               {resetError && (
-                <div className="mt-4 p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                <div role="alert" className="mt-4 p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
                   {resetError}
                 </div>
               )}

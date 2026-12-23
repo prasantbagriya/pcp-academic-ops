@@ -681,7 +681,7 @@ export function DspPlanDrawer({
         </div>
 
         {err && (
-          <div className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold">
+          <div role="alert" className="px-3 py-2 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold">
             {err}
           </div>
         )}

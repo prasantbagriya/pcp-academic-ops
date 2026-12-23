@@ -24,6 +24,10 @@ const DspPlanDrawer = dynamic(
 );
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
+import {
+  PromptConfirmDialog,
+  type PromptConfirmDialogConfig,
+} from "@/components/PromptConfirmDialog";
 import { SideDrawer } from "@/components/SideDrawer";
 import {
   SessionHistoryStrip,
@@ -295,6 +299,7 @@ export default function GovernancePage() {
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
 
   const todayIst = getTodayIstYmd();
   const [billingMonth, setBillingMonth] = useState(todayIst.slice(0, 7));
@@ -621,19 +626,30 @@ export default function GovernancePage() {
     }
   }
 
-  async function handleWaivePenalty(entryId: number) {
-    const reason = window.prompt("Enter reason for waiving this fault entry (retained in audit trail):");
-    if (!reason || reason.trim().length < 3) return;
-    try {
-      const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/waive`, {
-        method: "POST",
-        body: JSON.stringify({ reason: reason.trim() }),
-      });
-      setBanner({ type: "ok", text: res.message || "Fault waived." });
-      await loadActiveTab();
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Waive failed." });
-    }
+  function handleWaivePenalty(entryId: number) {
+    setPromptDialog({
+      mode: "prompt",
+      title: "Waive Fault Entry",
+      message: "Enter reason for waiving this fault entry (retained in audit trail).",
+      inputLabel: "Waiver reason",
+      inputPlaceholder: "Provide reason (minimum 3 characters)...",
+      required: true,
+      minLength: 3,
+      confirmLabel: "Waive Fault",
+      tone: "warning",
+      onConfirm: async (reason) => {
+        try {
+          const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/waive`, {
+            method: "POST",
+            body: JSON.stringify({ reason: reason.trim() }),
+          });
+          setBanner({ type: "ok", text: res.message || "Fault waived." });
+          await loadActiveTab();
+        } catch (err) {
+          setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Waive failed." });
+        }
+      },
+    });
   }
 
   async function handleApprovePenalty(entryId: number, issueNotice = false) {
@@ -680,20 +696,31 @@ export default function GovernancePage() {
     }
   }
 
-  async function handleRejectPenalty(entryId: number) {
-    const reason = window.prompt("Enter reason for rejecting this pending fault point (kept in audit trail):");
-    if (!reason || reason.trim().length < 3) return;
-    setBanner(null);
-    try {
-      const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/reject`, {
-        method: "POST",
-        body: JSON.stringify({ reason: reason.trim() }),
-      });
-      setBanner({ type: "ok", text: res.message || "Pending fault point rejected." });
-      await loadActiveTab();
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Rejection failed." });
-    }
+  function handleRejectPenalty(entryId: number) {
+    setPromptDialog({
+      mode: "prompt",
+      title: "Reject Pending Fault Point",
+      message: "Enter reason for rejecting this pending fault point (kept in audit trail).",
+      inputLabel: "Rejection reason",
+      inputPlaceholder: "Provide reason (minimum 3 characters)...",
+      required: true,
+      minLength: 3,
+      confirmLabel: "Reject Fault",
+      tone: "danger",
+      onConfirm: async (reason) => {
+        setBanner(null);
+        try {
+          const res = await apiRequest<{ message?: string }>(`/governance/penalties/${entryId}/reject`, {
+            method: "POST",
+            body: JSON.stringify({ reason: reason.trim() }),
+          });
+          setBanner({ type: "ok", text: res.message || "Pending fault point rejected." });
+          await loadActiveTab();
+        } catch (err) {
+          setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Rejection failed." });
+        }
+      },
+    });
   }
 
   async function handleGenerateMonthly() {
@@ -713,13 +740,11 @@ export default function GovernancePage() {
     }
   }
 
-  async function handleLeaveStatus(leaveId: number, status: "APPROVED" | "REJECTED" | "CANCELLED") {
-    let decisionNote: string | null = null;
-    if (status === "REJECTED") {
-      const note = window.prompt("Optional note for rejecting this leave request:", "");
-      if (note === null) return;
-      decisionNote = note.trim() || null;
-    }
+  async function submitLeaveStatus(
+    leaveId: number,
+    status: "APPROVED" | "REJECTED" | "CANCELLED",
+    decisionNote: string | null
+  ) {
     setBanner(null);
     try {
       const res = await apiRequest<{ message?: string }>(`/governance/leaves/${leaveId}/status`, {
@@ -731,6 +756,24 @@ export default function GovernancePage() {
     } catch (err) {
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to update leave status." });
     }
+  }
+
+  async function handleLeaveStatus(leaveId: number, status: "APPROVED" | "REJECTED" | "CANCELLED") {
+    if (status === "REJECTED") {
+      setPromptDialog({
+        mode: "prompt",
+        title: "Reject Leave Request",
+        message: "Optional note for rejecting this leave request.",
+        inputLabel: "Decision note (optional)",
+        inputPlaceholder: "Optional reason...",
+        required: false,
+        confirmLabel: "Reject Leave",
+        tone: "danger",
+        onConfirm: (note) => submitLeaveStatus(leaveId, status, note.trim() || null),
+      });
+      return;
+    }
+    await submitLeaveStatus(leaveId, status, null);
   }
 
   async function handleAssignSlotSubstitute(slot: UncoveredTeacherSlotItem, substituteIdOverride?: number | null, allowClash = false) {
@@ -749,9 +792,14 @@ export default function GovernancePage() {
       await loadActiveTab();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && !allowClash) {
-        if (window.confirm(`${err.message}\n\nAssign anyway and log clash?`)) {
-          await handleAssignSlotSubstitute(slot, chosenId, true);
-        }
+        setPromptDialog({
+          mode: "confirm",
+          title: "Schedule Clash Detected",
+          message: `${err.message}\n\nAssign anyway and log clash?`,
+          confirmLabel: "Assign Anyway",
+          tone: "warning",
+          onConfirm: () => handleAssignSlotSubstitute(slot, chosenId, true),
+        });
         return;
       }
       setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to assign substitute." });
@@ -874,6 +922,7 @@ export default function GovernancePage() {
 
         {banner && (
           <div
+            role={banner.type === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
@@ -2650,6 +2699,7 @@ export default function GovernancePage() {
           );
         })()}
       </SideDrawer>
+      <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
     </AppShell>
   );
 }

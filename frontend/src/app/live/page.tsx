@@ -645,7 +645,7 @@ export default function LiveClassesPage() {
         </div>
 
         {errMsg && (
-          <div className="px-3.5 py-2.5 rounded-[5px] border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
+          <div role="alert" className="px-3.5 py-2.5 rounded-[5px] border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-800">
             {errMsg}
           </div>
         )}

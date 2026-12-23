@@ -720,14 +720,39 @@ final class PenaltyLedgerService
             ->orderBy('faculty_code')
             ->get();
 
+        if ($faculties->isEmpty()) {
+            return [];
+        }
+
+        $facultyIds = $faculties->pluck('id')->all();
         $results = [];
-        DB::transaction(function () use ($faculties, $billingMonth, $prevMonth, $threshold, $clStep, $carryEnabled, $hasCaCols, $preserveApproved, $actor, $dispatchNotices, &$results): void {
+        DB::transaction(function () use ($faculties, $facultyIds, $billingMonth, $prevMonth, $threshold, $clStep, $carryEnabled, $hasCaCols, $preserveApproved, $actor, $dispatchNotices, &$results): void {
+            $existingByFaculty = FacultyPenaltyMonthlyLedger::query()
+                ->whereIn('faculty_id', $facultyIds)
+                ->where('billing_month', $billingMonth)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('faculty_id');
+
+            $openingCarryByFaculty = $carryEnabled
+                ? FacultyPenaltyMonthlyLedger::query()
+                    ->whereIn('faculty_id', $facultyIds)
+                    ->where('billing_month', $prevMonth)
+                    ->pluck('closing_carry_forward_points', 'faculty_id')
+                    ->all()
+                : [];
+
+            $monthPointsByFaculty = FacultyPenaltyEntry::query()
+                ->whereIn('faculty_id', $facultyIds)
+                ->where('billing_month', $billingMonth)
+                ->where('status', 'ACTIVE')
+                ->selectRaw('faculty_id, COALESCE(SUM(total_points), 0) AS total_pts')
+                ->groupBy('faculty_id')
+                ->pluck('total_pts', 'faculty_id')
+                ->all();
+
             foreach ($faculties as $faculty) {
-                $existing = FacultyPenaltyMonthlyLedger::query()
-                    ->where('faculty_id', $faculty->id)
-                    ->where('billing_month', $billingMonth)
-                    ->lockForUpdate()
-                    ->first();
+                $existing = $existingByFaculty->get($faculty->id);
 
                 if ($preserveApproved && $existing !== null && $hasCaCols && in_array($existing->ca_status ?? 'DRAFT', ['SENT_TO_CA', 'APPROVED'], true)) {
                     $results[] = array_merge($existing->toArray(), [
@@ -739,17 +764,10 @@ final class PenaltyLedgerService
                 }
 
                 $openingCarry = $carryEnabled
-                    ? (int) (FacultyPenaltyMonthlyLedger::query()
-                        ->where('faculty_id', $faculty->id)
-                        ->where('billing_month', $prevMonth)
-                        ->value('closing_carry_forward_points') ?? 0)
+                    ? (int) ($openingCarryByFaculty[$faculty->id] ?? 0)
                     : 0;
 
-                $monthPoints = (int) FacultyPenaltyEntry::query()
-                    ->where('faculty_id', $faculty->id)
-                    ->where('billing_month', $billingMonth)
-                    ->where('status', 'ACTIVE')
-                    ->sum('total_points');
+                $monthPoints = (int) ($monthPointsByFaculty[$faculty->id] ?? 0);
 
                 if ($openingCarry === 0 && $monthPoints === 0 && $existing === null) {
                     continue;
@@ -775,13 +793,15 @@ final class PenaltyLedgerService
                     $payload['ca_status'] = 'DRAFT';
                 }
 
-                $ledger = FacultyPenaltyMonthlyLedger::query()->updateOrCreate(
-                    [
+                if ($existing !== null) {
+                    $existing->update($payload);
+                    $ledger = $existing;
+                } else {
+                    $ledger = FacultyPenaltyMonthlyLedger::query()->create(array_merge([
                         'faculty_id' => $faculty->id,
                         'billing_month' => $billingMonth,
-                    ],
-                    $payload,
-                );
+                    ], $payload));
+                }
 
                 if ($dispatchNotices && $halfClUnits > 0 && $ledger->notice_sent_at === null) {
                     $carryLine = $carryEnabled

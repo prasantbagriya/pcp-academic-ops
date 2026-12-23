@@ -347,7 +347,7 @@ export function FloatingSupportWidget() {
         ) : (
           <form onSubmit={handleSubmit} onPaste={handlePaste} className="space-y-3.5 text-xs">
             {submitErr && (
-              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
+              <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
                 {submitErr}
               </div>
             )}

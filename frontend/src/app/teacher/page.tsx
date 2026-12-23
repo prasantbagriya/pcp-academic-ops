@@ -1359,6 +1359,7 @@ export default function TeacherPortalPage() {
 
         {banner && (
           <div
+            role={banner.type === "err" ? "alert" : "status"}
             className={`px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
@@ -3549,7 +3550,7 @@ export default function TeacherPortalPage() {
               />
             </div>
             {eodDrawerErr && (
-              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                 {eodDrawerErr}
               </div>
             )}
@@ -3661,7 +3662,7 @@ export default function TeacherPortalPage() {
             </div>
 
             {resDrawerErr && (
-              <div className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              <div role="alert" className="p-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
                 {resDrawerErr}
               </div>
             )}

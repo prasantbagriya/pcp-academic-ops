@@ -137,6 +137,7 @@ function MyPlanContent() {
       <div className="space-y-4">
         {banner && (
           <div
+            role={banner.type === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"

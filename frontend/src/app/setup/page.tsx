@@ -1787,6 +1787,7 @@ export default function SetupMasterPage() {
 
         {feedback && (
           <div
+            role={feedback.type === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
               feedback.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
@@ -2901,7 +2902,7 @@ export default function SetupMasterPage() {
       >
         <div className="space-y-4">
           {drawerErr && (
-            <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+            <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
               {drawerErr}
             </div>
           )}

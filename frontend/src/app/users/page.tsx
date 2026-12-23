@@ -481,6 +481,7 @@ export default function UsersAccessControlPage() {
       <div className="w-full space-y-4">
         {banner && (
           <div
+            role={banner.type === "err" ? "alert" : "status"}
             className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
@@ -815,7 +816,7 @@ export default function UsersAccessControlPage() {
       >
         <form onSubmit={handleSaveUser} className="space-y-4">
           {formErr && (
-            <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+            <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
               {formErr}
             </div>
           )}

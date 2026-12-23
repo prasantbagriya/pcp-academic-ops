@@ -1315,7 +1315,7 @@ export function ReportsWorkspace({
       </div>
 
       {error && (
-        <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
+        <div role="alert" className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800">
           {error}
         </div>
       )}

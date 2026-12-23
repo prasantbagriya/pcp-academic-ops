@@ -354,7 +354,7 @@ export default function ProfileAndDirectoryPage() {
             </div>
 
             {profileErr && (
-              <div className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-2">
+              <div role="alert" className="p-3 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-2">
                 <span>{profileErr}</span>
                 <button
                   type="button"

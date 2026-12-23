@@ -29,6 +29,10 @@ import {
 import { InfoHint } from "@/components/InfoHint";
 import { LoadingState } from "@/components/LoadingState";
 import { NoticeCompactCard, NoticeDetailDrawer } from "@/components/NoticeDetailDrawer";
+import {
+  PromptConfirmDialog,
+  type PromptConfirmDialogConfig,
+} from "@/components/PromptConfirmDialog";
 const QuestionPaperTaskDrawer = dynamic(
   () => import("@/components/QuestionPaperTaskDrawer").then((m) => m.QuestionPaperTaskDrawer),
   { ssr: false }
@@ -132,6 +136,7 @@ export default function FacultyDprPage() {
   const [downloadingPdf, setDownloadingPdf] = useState<"daily" | "weekly" | "full" | null>(null);
   const [subTaskMap, setSubTaskMap] = useState<Record<number, number>>({});
   const [subBusyId, setSubBusyId] = useState<number | null>(null);
+  const [promptDialog, setPromptDialog] = useState<PromptConfirmDialogConfig | null>(null);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [leaveToDate, setLeaveToDate] = useState(() => getTodayIstYmd());
   const [leaveScope, setLeaveScope] = useState<LeaveScopeType>("FULL_DAY");
@@ -462,9 +467,14 @@ export default function FacultyDprPage() {
       await loadDpr();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && !allowClash) {
-        if (window.confirm(`${err.message}\n\nAssign anyway and log clash?`)) {
-          await handleAssignDprSubstitute(taskId, substituteId, true);
-        }
+        setPromptDialog({
+          mode: "confirm",
+          title: "Schedule Clash Detected",
+          message: `${err.message}\n\nAssign anyway and log clash?`,
+          confirmLabel: "Assign Anyway",
+          tone: "warning",
+          onConfirm: () => handleAssignDprSubstitute(taskId, substituteId, true),
+        });
         return;
       }
       setFormMsg(err instanceof Error ? err.message : "Failed to update substitute.");
@@ -1941,6 +1951,7 @@ export default function FacultyDprPage() {
           )}
         </div>
       </div>
+      <PromptConfirmDialog config={promptDialog} onClose={() => setPromptDialog(null)} />
     </AppShell>
   );
 }

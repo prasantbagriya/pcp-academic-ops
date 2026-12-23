@@ -588,6 +588,7 @@ export default function SettingsPage() {
         <div className="w-full space-y-4">
           {bannerMsg && (
             <div
+              role={bannerMsg.type === "err" ? "alert" : "status"}
               className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
                 bannerMsg.type === "ok"
                   ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
