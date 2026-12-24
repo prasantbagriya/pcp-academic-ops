@@ -10,6 +10,8 @@ use DOMNode;
 
 final class NoticeHtmlSanitizer
 {
+    public const MAX_HTML_BYTES = 131072; // 128 KB cap to guard DOMDocument CPU/memory usage.
+
     /**
      * @var list<string>
      */
@@ -61,6 +63,10 @@ final class NoticeHtmlSanitizer
         $raw = trim((string) ($html ?? ''));
         if ($raw === '') {
             return '';
+        }
+
+        if (strlen($raw) > self::MAX_HTML_BYTES) {
+            return '<p><em>[Notice HTML content exceeded 128 KB safety limit.]</em></p>';
         }
 
         if (! preg_match('/<[a-zA-Z][^>]*>/', $raw)) {
