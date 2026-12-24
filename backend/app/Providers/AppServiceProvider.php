@@ -79,6 +79,16 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        RateLimiter::for('public-tickets', function (Request $request): array {
+            $ipHash = hash('sha256', (string) ($request->ip() ?? 'unknown'));
+
+            return [
+                Limit::perMinute(3)->by('public-tickets-min|'.$ipHash),
+                Limit::perHour(10)->by('public-tickets-hr|'.$ipHash),
+                Limit::perHour(50)->by('public-tickets-global-hr'),
+            ];
+        });
+
         RateLimiter::for('api', function (Request $request): Limit {
             $actorKey = $request->user()?->id ? 'user|'.$request->user()->id : 'ip|'.$request->ip();
 

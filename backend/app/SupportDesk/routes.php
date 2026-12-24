@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Route;
 
 // Completely isolated Support & Bug Desk API surface (no dependency on school module routes).
 Route::prefix('support-desk')->group(function (): void {
-    Route::post('/public-tickets', [SupportTicketController::class, 'storePublic'])->middleware('throttle:otp');
+    Route::post('/public-tickets', [SupportTicketController::class, 'storePublic'])->middleware('throttle:public-tickets');
 
     Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function (): void {
         Route::post('/tickets', [SupportTicketController::class, 'store']);

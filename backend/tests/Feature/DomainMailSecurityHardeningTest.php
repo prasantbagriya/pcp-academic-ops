@@ -230,6 +230,62 @@ final class DomainMailSecurityHardeningTest extends TestCase
         $this->assertTrue((bool) $msg->fresh()->is_read);
     }
 
+    public function test_list_threads_paginates_in_sql_and_escapes_search_wildcards(): void
+    {
+        for ($i = 1; $i <= 30; $i++) {
+            MailThread::query()->create([
+                'mailbox_id' => $this->sharedMailbox->id,
+                'subject' => $i === 30 ? '100%_Fee Inquiry' : "Thread #{$i}",
+                'counterparty_email' => "sender{$i}@example.com",
+                'status' => 'OPEN',
+                'folder' => 'INBOX',
+                'priority' => 'NORMAL',
+                'unread_count' => 0,
+                'message_count' => 1,
+                'last_message_at' => now('Asia/Kolkata')->subMinutes(31 - $i),
+            ]);
+        }
+
+        Sanctum::actingAs($this->readOnlyUser);
+
+        // Default SQL pagination returns 25 rows with paginated=true
+        $page1 = $this->getJson("/api/v1/mail/threads?mailbox_id={$this->sharedMailbox->id}")
+            ->assertOk()
+            ->assertJsonPath('data.meta.paginated', true)
+            ->assertJsonPath('data.meta.per_page', 25)
+            ->assertJsonPath('data.meta.total', 30)
+            ->assertJsonPath('data.meta.last_page', 2);
+        $this->assertCount(25, $page1->json('data.threads') ?? []);
+
+        $page2 = $this->getJson("/api/v1/mail/threads?mailbox_id={$this->sharedMailbox->id}&page=2&per_page=25")
+            ->assertOk()
+            ->assertJsonPath('data.meta.current_page', 2);
+        $this->assertCount(5, $page2->json('data.threads') ?? []);
+
+        // Wildcard characters % and _ must match literally, not match all 30 threads
+        $wild = $this->getJson("/api/v1/mail/threads?mailbox_id={$this->sharedMailbox->id}&search=".urlencode('100%_'))
+            ->assertOk()
+            ->assertJsonPath('data.meta.total', 1);
+        $this->assertSame('100%_Fee Inquiry', $wild->json('data.threads.0.subject'));
+    }
+
+    public function test_public_support_ticket_endpoint_enforces_strict_rate_limit(): void
+    {
+        for ($i = 1; $i <= 3; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.42'])
+                ->postJson('/api/v1/support-desk/public-tickets', [
+                    'error_title' => "Issue {$i}",
+                    'user_message' => 'Testing strict limiter',
+                ])->assertCreated();
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.42'])
+            ->postJson('/api/v1/support-desk/public-tickets', [
+                'error_title' => 'Spam Issue 4',
+                'user_message' => 'Should be throttled',
+            ])->assertStatus(429);
+    }
+
     /**
      * @param  list<string>  $permissions
      */

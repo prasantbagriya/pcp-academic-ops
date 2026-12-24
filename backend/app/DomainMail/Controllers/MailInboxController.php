@@ -17,7 +17,6 @@ use App\DomainMail\Services\MimeMessageParser;
 use App\DomainMail\Services\SafeMailErrorResponder;
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Support\ListPagination;
 use App\SupportDesk\Services\SupportDeskService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -301,16 +300,24 @@ final class MailInboxController extends Controller
             $query->where('unread_count', '>', 0);
         }
         if ($search !== '') {
-            $like = '%'.strtolower($search).'%';
+            $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], strtolower($search));
+            $like = "%{$escaped}%";
             $query->where(function ($q) use ($like): void {
-                $q->whereRaw('LOWER(subject) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(counterparty_email, \'\')) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(counterparty_name, \'\')) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(snippet, \'\')) LIKE ?', [$like]);
+                $q->whereRaw("LOWER(subject) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(counterparty_email, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(counterparty_name, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(snippet, '')) LIKE ? ESCAPE '!'", [$like]);
             });
         }
 
-        $items = $query->get()
+        // Real SQL pagination (default ON: 25/page, max 100) avoids loading unbounded threads into memory.
+        $total = (clone $query)->count();
+        $perPage = max(1, min(100, (int) $request->query('per_page', 25)));
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $page = min($lastPage, max(1, (int) $request->query('page', 1)));
+        $offset = ($page - 1) * $perPage;
+
+        $items = $query->offset($offset)->limit($perPage)->get()
             ->map(static fn (MailThread $t): array => [
                 'id' => $t->id,
                 'mailbox_id' => $t->mailbox_id,
@@ -334,13 +341,17 @@ final class MailInboxController extends Controller
             ->values()
             ->all();
 
-        $paginated = ListPagination::slice($items, $request, 25);
-
         return response()->json([
             'success' => true,
             'data' => [
-                'threads' => $paginated['items'],
-                'meta' => $paginated['meta'],
+                'threads' => $items,
+                'meta' => [
+                    'current_page' => $page,
+                    'last_page' => $lastPage,
+                    'per_page' => $perPage,
+                    'total' => $total,
+                    'paginated' => true,
+                ],
             ],
         ]);
     }
