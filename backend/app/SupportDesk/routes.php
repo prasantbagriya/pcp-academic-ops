@@ -10,7 +10,7 @@ Route::prefix('support-desk')->group(function (): void {
     Route::post('/public-tickets', [SupportTicketController::class, 'storePublic'])->middleware('throttle:public-tickets');
 
     Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function (): void {
-        Route::post('/tickets', [SupportTicketController::class, 'store']);
+        Route::post('/tickets', [SupportTicketController::class, 'store'])->middleware('throttle:support-tickets');
 
         Route::middleware('perm:support_owner_panel')->prefix('admin')->group(function (): void {
             Route::get('/tickets', [SupportTicketController::class, 'ownerIndex']);
