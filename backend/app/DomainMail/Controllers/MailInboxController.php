@@ -348,11 +348,13 @@ final class MailInboxController extends Controller
     public function showThread(Request $request, MailThread $thread): JsonResponse
     {
         $mailbox = StaffMailbox::query()->find($thread->mailbox_id);
-        if ($mailbox === null || ! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
+        $access = $mailbox !== null ? $this->mailboxAccessFor($request->user(), $mailbox) : null;
+        if ($mailbox === null || $access === null || ! $access['can_view']) {
             return response()->json(['success' => false, 'message' => 'Unauthorized thread access.'], 403);
         }
 
-        if ($request->query('mark_read', '1') === '1' && $thread->unread_count > 0) {
+        $canMarkRead = $access['can_reply'] || $access['can_manage'];
+        if ($canMarkRead && $request->query('mark_read', '1') === '1' && $thread->unread_count > 0) {
             MailMessage::query()
                 ->where('thread_id', $thread->id)
                 ->where('direction', 'IN')

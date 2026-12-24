@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\DomainMail\Models\MailMailboxMember;
+use App\DomainMail\Models\MailMessage;
+use App\DomainMail\Models\MailThread;
 use App\DomainMail\Models\StaffMailbox;
 use App\DomainMail\Services\SafeMailErrorResponder;
 use App\Enums\UserRole;
@@ -184,6 +186,48 @@ final class DomainMailSecurityHardeningTest extends TestCase
             $this->assertStringNotContainsString('SQLSTATE', $msg);
             $this->assertStringNotContainsString('Exception', $msg);
         }
+    }
+
+    public function test_show_thread_does_not_mark_read_for_read_only_member(): void
+    {
+        $thread = MailThread::query()->create([
+            'mailbox_id' => $this->sharedMailbox->id,
+            'subject' => 'Unread shared inquiry',
+            'counterparty_email' => 'parent@example.com',
+            'status' => 'OPEN',
+            'folder' => 'INBOX',
+            'priority' => 'NORMAL',
+            'unread_count' => 1,
+            'message_count' => 1,
+            'last_message_at' => now('Asia/Kolkata'),
+        ]);
+        $msg = MailMessage::query()->create([
+            'thread_id' => $thread->id,
+            'mailbox_id' => $this->sharedMailbox->id,
+            'direction' => 'IN',
+            'from_email' => 'parent@example.com',
+            'to_emails' => ['admissions-sec@coachingsinsikar.com'],
+            'subject' => 'Unread shared inquiry',
+            'body_text' => 'Need admission fee details.',
+            'is_read' => false,
+            'sent_at' => now('Asia/Kolkata'),
+        ]);
+
+        // Read-only member can read the thread, but unread_count and is_read remain untouched
+        Sanctum::actingAs($this->readOnlyUser);
+        $this->getJson("/api/v1/mail/threads/{$thread->id}?mark_read=1")
+            ->assertOk()
+            ->assertJsonPath('data.thread.unread_count', 1);
+        $this->assertSame(1, (int) $thread->fresh()->unread_count);
+        $this->assertFalse((bool) $msg->fresh()->is_read);
+
+        // Reply-enabled member opening the thread with mark_read=1 marks it read
+        Sanctum::actingAs($this->replyUser);
+        $this->getJson("/api/v1/mail/threads/{$thread->id}?mark_read=1")
+            ->assertOk()
+            ->assertJsonPath('data.thread.unread_count', 0);
+        $this->assertSame(0, (int) $thread->fresh()->unread_count);
+        $this->assertTrue((bool) $msg->fresh()->is_read);
     }
 
     /**
