@@ -31,12 +31,16 @@ class AppServiceProvider extends ServiceProvider
         }
 
         RateLimiter::for('login', function (Request $request): array {
-            $identifier = strtolower((string) $request->input('identifier'));
-
-            return [
+            $identifier = strtolower(trim((string) $request->input('identifier')));
+            $limits = [
                 Limit::perMinute(10)->by($request->ip().'|'.$identifier),
                 Limit::perMinute(30)->by('login-ip|'.$request->ip()),
             ];
+            if ($identifier !== '') {
+                $limits[] = Limit::perMinute(30)->by('login-id|'.hash('sha256', $identifier));
+            }
+
+            return $limits;
         });
 
         RateLimiter::for('otp', function (Request $request): array {
