@@ -165,8 +165,9 @@ final class SupportTicketController extends Controller
 
     private function handleStore(Request $request, ?User $reporter): JsonResponse
     {
-        $maxFileKb = $reporter === null ? 2048 : 5120;
-        $maxDataUrlLen = $reporter === null ? 2850000 : 7200000;
+        $restrictedReporter = $reporter === null || (bool) ($reporter->must_change_password ?? false);
+        $maxFileKb = $restrictedReporter ? 2048 : 5120;
+        $maxDataUrlLen = $restrictedReporter ? 2850000 : 7200000;
 
         $validated = $request->validate([
             'source_type' => ['sometimes', Rule::in(['RUNTIME_BUG', 'PROFILE_ENQUIRY'])],

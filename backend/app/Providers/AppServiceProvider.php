@@ -89,6 +89,23 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        RateLimiter::for('support-tickets', function (Request $request): array {
+            $user = $request->user();
+            $actorKey = $user?->id ? 'user|'.$user->id : 'ip|'.hash('sha256', (string) ($request->ip() ?? 'unknown'));
+
+            if ($user && (bool) ($user->must_change_password ?? false)) {
+                return [
+                    Limit::perMinute(3)->by('support-tickets-mcp-min|'.$actorKey),
+                    Limit::perHour(10)->by('support-tickets-mcp-hr|'.$actorKey),
+                ];
+            }
+
+            return [
+                Limit::perMinute(10)->by('support-tickets-min|'.$actorKey),
+                Limit::perHour(40)->by('support-tickets-hr|'.$actorKey),
+            ];
+        });
+
         RateLimiter::for('api', function (Request $request): Limit {
             $actorKey = $request->user()?->id ? 'user|'.$request->user()->id : 'ip|'.$request->ip();
 
