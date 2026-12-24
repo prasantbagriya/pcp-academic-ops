@@ -8,8 +8,11 @@ use App\DomainMail\Services\EmailHtmlSanitizer;
 use App\Enums\UserRole;
 use App\Models\Campus;
 use App\Models\User;
+use App\SupportDesk\Models\SupportTicket;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 final class EmailHtmlSanitizerAndMfaSecurityTest extends TestCase
@@ -113,5 +116,96 @@ final class EmailHtmlSanitizerAndMfaSecurityTest extends TestCase
                 'password' => 'StrongPass@2026!',
                 'password_confirmation' => 'StrongPass@2026!',
             ])->assertOk();
+    }
+
+    public function test_legacy_short_password_login_flags_must_change_password_without_locking_out(): void
+    {
+        config(['auth.min_password_length' => 12, 'auth.admin_require_mfa' => false]);
+
+        $campus = Campus::query()->create(['code' => 'UPGC', 'name' => 'Upgrade Campus', 'short_name' => 'UC', 'sort_order' => 1]);
+        $legacyUser = new User([
+            'name' => 'Legacy User',
+            'email' => 'legacy.user@pcp.local',
+            'password' => Hash::make('OldPwd@8'),
+        ]);
+        $legacyUser->role = UserRole::SCHEDULER;
+        $legacyUser->campus_id = $campus->id;
+        $legacyUser->is_active = true;
+        $legacyUser->must_change_password = false;
+        $legacyUser->save();
+
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => 'legacy.user@pcp.local',
+            'password' => 'OldPwd@8',
+        ])->assertOk()
+            ->assertJsonPath('data.user.must_change_password', true);
+        $this->assertTrue((bool) $legacyUser->fresh()->must_change_password);
+
+        // User with compliant 12+ char password stays must_change_password=false
+        $strongUser = new User([
+            'name' => 'Strong User',
+            'email' => 'strong.user@pcp.local',
+            'password' => Hash::make('StrongPass@2026!'),
+        ]);
+        $strongUser->role = UserRole::SCHEDULER;
+        $strongUser->campus_id = $campus->id;
+        $strongUser->is_active = true;
+        $strongUser->must_change_password = false;
+        $strongUser->save();
+
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => 'strong.user@pcp.local',
+            'password' => 'StrongPass@2026!',
+        ])->assertOk()
+            ->assertJsonPath('data.user.must_change_password', false);
+        $this->assertFalse((bool) $strongUser->fresh()->must_change_password);
+    }
+
+    public function test_support_desk_prune_screenshots_clears_only_expired_resolved_files_and_keeps_rows(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('support-screenshots/old-resolved.png', 'old-bytes');
+        Storage::disk('local')->put('support-screenshots/recent-resolved.png', 'recent-bytes');
+        Storage::disk('local')->put('support-screenshots/old-open.png', 'open-bytes');
+
+        $oldResolved = SupportTicket::query()->create([
+            'ticket_code' => 'SUP-OLD-001',
+            'source_type' => 'MANUAL',
+            'error_title' => 'Old resolved ticket',
+            'screenshot_path' => 'support-screenshots/old-resolved.png',
+            'screenshot_mime' => 'image/png',
+            'status' => 'RESOLVED',
+            'resolved_at' => now()->subDays(100),
+        ]);
+        $recentResolved = SupportTicket::query()->create([
+            'ticket_code' => 'SUP-NEW-002',
+            'source_type' => 'MANUAL',
+            'error_title' => 'Recent resolved ticket',
+            'screenshot_path' => 'support-screenshots/recent-resolved.png',
+            'screenshot_mime' => 'image/png',
+            'status' => 'RESOLVED',
+            'resolved_at' => now()->subDays(10),
+        ]);
+        $oldOpen = SupportTicket::query()->create([
+            'ticket_code' => 'SUP-OPN-003',
+            'source_type' => 'MANUAL',
+            'error_title' => 'Old open ticket',
+            'screenshot_path' => 'support-screenshots/old-open.png',
+            'screenshot_mime' => 'image/png',
+            'status' => 'OPEN',
+        ]);
+
+        $exitCode = Artisan::call('support-desk:prune-screenshots', ['--days' => 90]);
+        $this->assertSame(0, $exitCode);
+
+        // Expired resolved screenshot removed, DB ticket row preserved
+        Storage::disk('local')->assertMissing('support-screenshots/old-resolved.png');
+        $this->assertDatabaseHas('support_tickets', ['id' => $oldResolved->id, 'screenshot_path' => null]);
+
+        // Recent resolved & old open screenshots untouched
+        Storage::disk('local')->assertExists('support-screenshots/recent-resolved.png');
+        $this->assertSame('support-screenshots/recent-resolved.png', $recentResolved->fresh()->screenshot_path);
+        Storage::disk('local')->assertExists('support-screenshots/old-open.png');
+        $this->assertSame('support-screenshots/old-open.png', $oldOpen->fresh()->screenshot_path);
     }
 }

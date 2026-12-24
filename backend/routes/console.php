@@ -30,3 +30,8 @@ Schedule::command('papers:flag-overdue')
     ->everyFifteenMinutes()
     ->timezone('Asia/Kolkata')
     ->withoutOverlapping();
+
+Schedule::command('support-desk:prune-screenshots --days=90')
+    ->dailyAt('03:15')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping();

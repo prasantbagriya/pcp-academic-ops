@@ -112,6 +112,16 @@ final class AuthController extends Controller
 
         $this->securityState->clearLoginLockoutState($user, $request, $hasSecurityCols);
 
+        // Gradual non-blocking password upgrade: flag verified legacy passwords shorter than policy minimum.
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
+        if (
+            strlen($password) < $minPasswordLen
+            && Schema::hasColumn('users', 'must_change_password')
+            && ! (bool) ($user->must_change_password ?? false)
+        ) {
+            $user->forceFill(['must_change_password' => true])->save();
+        }
+
         $adminRequiresMfa = (bool) config('auth.admin_require_mfa', false)
             && ($user->isSuperAdmin() || $user->role === UserRole::ACADEMIC_HEAD);
 
