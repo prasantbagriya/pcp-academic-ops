@@ -400,13 +400,23 @@ final class ReportController extends Controller
      */
     private function streamCsvDownload(array $rows, string $filename): StreamedResponse
     {
-        return response()->streamDownload(function () use ($rows): void {
+        $maxRows = max(100, (int) config('services.exports.max_csv_rows', 10000));
+        $truncated = count($rows) > $maxRows;
+        $boundedRows = $truncated ? array_slice($rows, 0, $maxRows) : $rows;
+
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'X-Export-Row-Limit' => (string) $maxRows,
+            'X-Export-Truncated' => $truncated ? 'true' : 'false',
+        ];
+
+        return response()->streamDownload(function () use ($boundedRows, $truncated, $maxRows): void {
             $handle = fopen('php://output', 'w');
             if ($handle === false) {
                 return;
             }
 
-            if ($rows === []) {
+            if ($boundedRows === []) {
                 fputcsv($handle, ['message']);
                 fputcsv($handle, ['No matching report records found for the selected filters.']);
                 fclose($handle);
@@ -414,8 +424,8 @@ final class ReportController extends Controller
                 return;
             }
 
-            fputcsv($handle, array_keys($rows[0]));
-            foreach ($rows as $row) {
+            fputcsv($handle, array_keys($boundedRows[0]));
+            foreach ($boundedRows as $row) {
                 fputcsv($handle, array_map(
                     static function ($v): string {
                         if (is_bool($v)) {
@@ -434,10 +444,11 @@ final class ReportController extends Controller
                     array_values($row),
                 ));
             }
+            if ($truncated) {
+                fputcsv($handle, ["[TRUNCATED] Export capped at {$maxRows} rows. Narrow your date/campus filters to export remaining records."]);
+            }
             fclose($handle);
-        }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-        ]);
+        }, $filename, $headers);
     }
 
     /**

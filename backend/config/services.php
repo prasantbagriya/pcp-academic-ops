@@ -106,4 +106,8 @@ return [
         'default_password' => env('LEGACY_IMPORTER_DEFAULT_PASSWORD'),
     ],
 
+    'exports' => [
+        'max_csv_rows' => max(100, (int) env('REPORT_MAX_EXPORT_ROWS', 10000)),
+    ],
+
 ];
