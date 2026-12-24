@@ -11,6 +11,7 @@ use App\DomainMail\Models\StaffMailbox;
 use App\DomainMail\Services\CpanelUapiMailboxDriver;
 use App\DomainMail\Services\MailboxProvisioningService;
 use App\DomainMail\Services\MailSyncAndSendService;
+use App\DomainMail\Services\SafeMailErrorResponder;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
@@ -243,10 +244,7 @@ final class MailAdminController extends Controller
                 'data' => $result,
             ]);
         } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-            ], 422);
+            return SafeMailErrorResponder::respond($e, 'sync_from_provider', null, 'Unable to sync mailboxes from provider right now.', 422);
         }
     }
 
@@ -291,7 +289,7 @@ final class MailAdminController extends Controller
         } catch (\InvalidArgumentException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 502);
+            return SafeMailErrorResponder::respond($e, 'create_mailbox', null, 'Unable to create mailbox on provider right now.', 502);
         }
     }
 
@@ -385,7 +383,7 @@ final class MailAdminController extends Controller
                 ],
             ]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 502);
+            return SafeMailErrorResponder::respond($e, 'reset_mailbox_password', $mailbox->id, 'Unable to reset mailbox password on provider right now.', 502);
         }
     }
 
@@ -404,7 +402,7 @@ final class MailAdminController extends Controller
                 'data' => ['mailbox' => $this->serializeMailbox($updated)],
             ]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 502);
+            return SafeMailErrorResponder::respond($e, 'update_quota', $mailbox->id, 'Unable to update mailbox storage quota right now.', 502);
         }
     }
 
@@ -431,7 +429,7 @@ final class MailAdminController extends Controller
                 'data' => ['mailbox' => $this->serializeMailbox($updated)],
             ]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 502);
+            return SafeMailErrorResponder::respond($e, 'set_suspension', $mailbox->id, 'Unable to update mailbox suspension state right now.', 502);
         }
     }
 
@@ -479,7 +477,7 @@ final class MailAdminController extends Controller
                 'data' => $res,
             ]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            return SafeMailErrorResponder::respond($e, 'sync_mailbox_inbox', $mailbox->id, 'Unable to sync mailbox inbox right now.', 422);
         }
     }
 
@@ -620,11 +618,14 @@ final class MailAdminController extends Controller
                 'data' => ['forwarders' => $forwarders],
             ]);
         } catch (\Throwable $e) {
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-                'data' => ['forwarders' => []],
-            ], 422);
+            return SafeMailErrorResponder::respond(
+                $e,
+                'list_forwarders',
+                null,
+                'Unable to load mail forwarders from provider right now.',
+                422,
+                ['forwarders' => []],
+            );
         }
     }
 

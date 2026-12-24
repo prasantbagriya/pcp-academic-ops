@@ -14,6 +14,7 @@ use App\DomainMail\Services\EmailHtmlSanitizer;
 use App\DomainMail\Services\MailboxProvisioningService;
 use App\DomainMail\Services\MailSyncAndSendService;
 use App\DomainMail\Services\MimeMessageParser;
+use App\DomainMail\Services\SafeMailErrorResponder;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\ListPagination;
@@ -249,7 +250,13 @@ final class MailInboxController extends Controller
                 'data' => $res,
             ]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            return SafeMailErrorResponder::respond(
+                $e,
+                'sync_shared',
+                $mailbox->id,
+                'Unable to sync shared mailbox right now. Please try again later.',
+                422,
+            );
         }
     }
 
@@ -798,6 +805,9 @@ final class MailInboxController extends Controller
         if (! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
             return response()->json(['success' => false, 'message' => 'Unauthorized mailbox access.'], 403);
         }
+        if ($suspended = $this->suspendedLoginResponse($mailbox)) {
+            return $suspended;
+        }
 
         try {
             return response()->json([
@@ -805,7 +815,13 @@ final class MailInboxController extends Controller
                 'data' => ['folders' => $this->syncService->listLiveFolders($mailbox)],
             ]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            return SafeMailErrorResponder::respond(
+                $e,
+                'live_folders',
+                $mailbox->id,
+                'Unable to load mail folders right now. Please verify mailbox connection or try again later.',
+                422,
+            );
         }
     }
 
@@ -813,6 +829,9 @@ final class MailInboxController extends Controller
     {
         if (! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
             return response()->json(['success' => false, 'message' => 'Unauthorized mailbox access.'], 403);
+        }
+        if ($suspended = $this->suspendedLoginResponse($mailbox)) {
+            return $suspended;
         }
 
         $folder = (string) $request->query('folder', 'INBOX');
@@ -824,32 +843,53 @@ final class MailInboxController extends Controller
 
             return response()->json(['success' => true, 'data' => $data]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            return SafeMailErrorResponder::respond(
+                $e,
+                'live_messages',
+                $mailbox->id,
+                'Unable to load messages from the mail server right now. Please try again later.',
+                422,
+            );
         }
     }
 
     public function liveMessage(Request $request, StaffMailbox $mailbox): JsonResponse
     {
-        if (! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
+        $access = $this->mailboxAccessFor($request->user(), $mailbox);
+        if ($access === null || ! $access['can_view']) {
             return response()->json(['success' => false, 'message' => 'Unauthorized mailbox access.'], 403);
+        }
+        if ($suspended = $this->suspendedLoginResponse($mailbox)) {
+            return $suspended;
         }
 
         $folder = (string) $request->query('folder', 'INBOX');
         $uid = (int) $request->query('uid', 0);
+        $canMarkRead = $access['can_reply'] || $access['can_manage'];
 
         try {
-            $msg = $this->syncService->readLiveMessage($mailbox, $folder, $uid, true);
+            $msg = $this->syncService->readLiveMessage($mailbox, $folder, $uid, $canMarkRead);
 
             return response()->json(['success' => true, 'data' => ['message' => $msg]]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            return SafeMailErrorResponder::respond(
+                $e,
+                'live_message',
+                $mailbox->id,
+                'Unable to load this message right now. Please try again later.',
+                422,
+            );
         }
     }
 
     public function liveAction(Request $request, StaffMailbox $mailbox): JsonResponse
     {
-        if (! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
+        $access = $this->mailboxAccessFor($request->user(), $mailbox);
+        if ($access === null || ! $access['can_view']) {
             return response()->json(['success' => false, 'message' => 'Unauthorized mailbox access.'], 403);
+        }
+        if ($suspended = $this->suspendedLoginResponse($mailbox)) {
+            return $suspended;
         }
 
         $validated = $request->validate([
@@ -858,15 +898,36 @@ final class MailInboxController extends Controller
             'action' => ['required', Rule::in(['MARK_READ', 'MARK_UNREAD', 'STAR', 'UNSTAR', 'ARCHIVE', 'TRASH', 'INBOX'])],
         ]);
 
+        $action = (string) $validated['action'];
+        if (in_array($action, ['ARCHIVE', 'TRASH', 'INBOX'], true)) {
+            if (! $access['can_manage']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: mailbox management permission is required to move, archive, or trash messages.',
+                ], 403);
+            }
+        } elseif (! $access['can_reply'] && ! $access['can_manage']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: read-only mailbox members cannot modify message status.',
+            ], 403);
+        }
+
         try {
-            $ok = $this->syncService->performLiveAction($mailbox, $validated['folder'], (int) $validated['uid'], $validated['action']);
+            $ok = $this->syncService->performLiveAction($mailbox, $validated['folder'], (int) $validated['uid'], $action);
 
             return response()->json([
                 'success' => $ok,
                 'message' => $ok ? 'Action applied.' : 'Mail server did not accept action.',
             ], $ok ? 200 : 422);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            return SafeMailErrorResponder::respond(
+                $e,
+                'live_action',
+                $mailbox->id,
+                'Unable to apply this action on the mail server right now. Please try again later.',
+                422,
+            );
         }
     }
 
@@ -874,6 +935,9 @@ final class MailInboxController extends Controller
     {
         if (! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
             return response()->json(['success' => false, 'message' => 'Unauthorized mailbox access.'], 403);
+        }
+        if ($suspended = $this->suspendedLoginResponse($mailbox)) {
+            return $suspended;
         }
 
         $folder = (string) $request->query('folder', 'INBOX');
@@ -891,7 +955,13 @@ final class MailInboxController extends Controller
                 'X-Content-Type-Options' => 'nosniff',
             ]);
         } catch (\Throwable $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 404);
+            return SafeMailErrorResponder::respond(
+                $e,
+                'live_attachment',
+                $mailbox->id,
+                'Attachment not found or unavailable.',
+                404,
+            );
         }
     }
 
@@ -984,17 +1054,38 @@ final class MailInboxController extends Controller
         return null;
     }
 
-    private function hasMailboxAccess(User $user, StaffMailbox $mb, string $ability): bool
+    /**
+     * @return array{can_view: bool, can_reply: bool, can_assign: bool, can_manage: bool}|null
+     */
+    private function mailboxAccessFor(User $user, StaffMailbox $mb): ?array
     {
         if (! $mb->is_active || $mb->status === 'ARCHIVED') {
-            return false;
+            return null;
         }
         $member = MailMailboxMember::query()
             ->where('mailbox_id', $mb->id)
             ->where('user_id', $user->id)
             ->first();
-        $access = $this->resolveAccess($user, $mb, $member, $user->isSuperAdmin());
+
+        return $this->resolveAccess($user, $mb, $member, $user->isSuperAdmin());
+    }
+
+    private function hasMailboxAccess(User $user, StaffMailbox $mb, string $ability): bool
+    {
+        $access = $this->mailboxAccessFor($user, $mb);
 
         return $access !== null && (bool) ($access[$ability] ?? false);
+    }
+
+    private function suspendedLoginResponse(StaffMailbox $mailbox): ?JsonResponse
+    {
+        if (! $mailbox->suspended_login) {
+            return null;
+        }
+
+        return response()->json([
+            'success' => false,
+            'message' => 'Login access for this mailbox is currently suspended. Click Resume in Email Accounts (/mail-admin) first.',
+        ], 422);
     }
 }
