@@ -6,14 +6,14 @@ import path from "node:path";
  * Generates per-page SHA-256 script-src CSP rules in <targetDir>/.htaccess
  * so Next.js static export pages avoid needing 'unsafe-inline' in script-src.
  *
- * Defaults to Content-Security-Policy-Report-Only so violations can be verified
- * in browser DevTools before flipping to enforcing mode (set CSP_ENFORCE=true).
+ * Defaults to enforcing Content-Security-Policy (set CSP_REPORT_ONLY=true
+ * temporarily if debugging violations in browser DevTools).
  */
 const targetDir = path.resolve(process.argv[2] || path.join(import.meta.dirname, "..", "out"));
 const headerName =
-  process.env.CSP_ENFORCE === "true"
-    ? "Content-Security-Policy"
-    : "Content-Security-Policy-Report-Only";
+  process.env.CSP_REPORT_ONLY === "true"
+    ? "Content-Security-Policy-Report-Only"
+    : "Content-Security-Policy";
 
 if (!fs.existsSync(targetDir)) {
   console.error(`Target export directory does not exist: ${targetDir}`);
