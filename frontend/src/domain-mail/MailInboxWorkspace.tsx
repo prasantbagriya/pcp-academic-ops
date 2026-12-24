@@ -32,7 +32,7 @@ import { AppShell } from "@/components/AppShell";
 import { FlatSelect } from "@/components/FlatSelect";
 import { LoadingState } from "@/components/LoadingState";
 import { SideDrawer } from "@/components/SideDrawer";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, getSafeHttpUrl } from "@/lib/api";
 import {
   type InboxMailbox,
   type LiveFolderItem,
@@ -282,7 +282,12 @@ export function MailInboxWorkspace() {
         `/mail/mailboxes/${mb.id}/webmail-sso`,
         { method: "POST", body: JSON.stringify({}) }
       );
-      window.open(res.data.url, "_blank", "noopener,noreferrer");
+      const safeUrl = getSafeHttpUrl(res.data.url);
+      if (!safeUrl) {
+        setBanner({ kind: "err", text: "Blocked unsafe Webmail SSO URL returned by server." });
+        return;
+      }
+      window.open(safeUrl, "_blank", "noopener,noreferrer");
     } catch (e) {
       setBanner({ kind: "err", text: e instanceof Error ? e.message : "Webmail SSO unavailable right now." });
     }

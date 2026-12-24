@@ -42,7 +42,7 @@ final class SafeMailErrorResponder
         return response()->json($payload, $status);
     }
 
-    private static function redact(string $message): string
+    public static function redact(string $message): string
     {
         $snippet = substr(trim($message), 0, 500);
         if ($snippet === '') {

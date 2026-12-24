@@ -194,7 +194,7 @@ export function formatMailDate(iso: string | null | undefined): string {
 
 export function buildSandboxedEmailSrcDoc(html: string, allowRemoteImages: boolean): string {
   const safeHtml = allowRemoteImages
-    ? html.replace(/\bdata-blocked-src="/gi, 'src="')
+    ? html.replace(/\bdata-blocked-src="(https?:\/\/[^"]+)"/gi, 'src="$1"')
     : html;
   return `<!doctype html>
 <html>

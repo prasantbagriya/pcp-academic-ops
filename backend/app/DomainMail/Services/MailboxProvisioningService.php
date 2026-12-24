@@ -55,7 +55,7 @@ final class MailboxProvisioningService
                 'action' => 'SYNC_QUOTAS',
                 'status' => 'ERROR',
                 'items_processed' => 0,
-                'error_message' => mb_substr($e->getMessage(), 0, 580),
+                'error_message' => mb_substr(SafeMailErrorResponder::redact($e->getMessage()), 0, 580),
                 'meta_json' => ['domain' => $domain],
                 'triggered_by_user_id' => $actor?->id,
             ]);
@@ -189,6 +189,10 @@ final class MailboxProvisioningService
     {
         $localPart = strtolower(trim((string) $data['local_part']));
         $domain = strtolower(trim((string) $data['domain']));
+        $allowedDomains = array_map('strtolower', $this->availableDomains());
+        if ($allowedDomains !== [] && ! in_array($domain, $allowedDomains, true)) {
+            throw new \InvalidArgumentException("Domain {$domain} is not authorized for mailbox provisioning.");
+        }
         $email = "{$localPart}@{$domain}";
 
         if (StaffMailbox::query()->where('email_address', $email)->exists()) {

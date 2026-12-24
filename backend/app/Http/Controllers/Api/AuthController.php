@@ -138,6 +138,19 @@ final class AuthController extends Controller
                 ], 403);
             }
 
+            if (! $this->consumeHourlyOtpQuota('auth_2fa_hourly_user_'.$user->id, 10)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Too many verification codes were requested for this account. Please wait before trying again.',
+                ], 429);
+            }
+
+            $active2faKey = "auth_2fa_active_user_{$user->id}";
+            $prevChallenge = Cache::get($active2faKey);
+            if (is_string($prevChallenge) && $prevChallenge !== '') {
+                Cache::forget("auth_2fa_challenge_{$prevChallenge}");
+            }
+
             $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
             $challengeToken = Str::random(48);
             $expiresAt = now()->addMinutes(10);
@@ -148,10 +161,12 @@ final class AuthController extends Controller
                 'attempts' => 0,
                 'expires_at' => $expiresAt->getTimestamp(),
             ], $expiresAt);
+            Cache::put($active2faKey, $challengeToken, $expiresAt);
 
             $sendResult = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'TWO_FACTOR');
             if (! $sendResult['success']) {
                 Cache::forget("auth_2fa_challenge_{$challengeToken}");
+                Cache::forget($active2faKey);
 
                 return response()->json([
                     'success' => false,
@@ -271,6 +286,7 @@ final class AuthController extends Controller
             || ! $user->is_active
             || trim((string) $user->email) === ''
             || ! Cache::add("login_otp_cooldown_{$user->id}", 1, now()->addSeconds(45))
+            || ! $this->consumeHourlyOtpQuota("login_otp_hourly_user_{$user->id}", 10)
         ) {
             return response()->json([
                 'success' => true,
@@ -421,6 +437,7 @@ final class AuthController extends Controller
             ->delete();
         $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
         $this->securityState->revokeDatabaseSessionsForUser($user->id, $currentSessionId);
+        $this->clearPendingAuthOtps($user->id);
 
         return response()->json([
             'success' => true,
@@ -455,6 +472,7 @@ final class AuthController extends Controller
             || ! $user->is_active
             || trim((string) $user->email) === ''
             || ! Cache::add("pwd_reset_otp_cooldown_{$user->id}", 1, now()->addSeconds(45))
+            || ! $this->consumeHourlyOtpQuota("pwd_reset_otp_hourly_user_{$user->id}", 10)
         ) {
             return response()->json([
                 'success' => true,
@@ -567,7 +585,7 @@ final class AuthController extends Controller
         $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $user->tokens()->delete();
         $this->securityState->revokeDatabaseSessionsForUser($user->id);
-        Cache::forget($this->otpAttemptsKey($user->id));
+        $this->clearPendingAuthOtps($user->id);
 
         return response()->json([
             'success' => true,
@@ -646,7 +664,18 @@ final class AuthController extends Controller
 
         $rawPhone = trim((string) $validated['phone']);
         $digits = preg_replace('/\D+/', '', $rawPhone) ?: '';
-        $user = strlen($digits) >= 10 ? $this->resolveUserByPhone($rawPhone, excludeSupportOwner: true, activeOnly: true) : null;
+        $phoneMatches = strlen($digits) >= 10
+            ? $this->resolveUsersByPhone($rawPhone, excludeSupportOwner: true, activeOnly: true)
+            : collect();
+        if ($phoneMatches->count() > 1) {
+            Log::warning('phone_reset_ambiguous_duplicate_phone', ['match_count' => $phoneMatches->count()]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Multiple active accounts share this mobile number. Please reset using email OTP or contact Super Admin.',
+            ], 422);
+        }
+        $user = $phoneMatches->first();
         if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
@@ -1093,6 +1122,36 @@ final class AuthController extends Controller
     private function otpAttemptsKey(int $userId): string
     {
         return "pwd_reset_attempts_user_{$userId}";
+    }
+
+    private function consumeHourlyOtpQuota(string $key, int $maxPerHour): bool
+    {
+        $count = (int) Cache::get($key, 0);
+        if ($count >= $maxPerHour) {
+            return false;
+        }
+        if ($count === 0) {
+            Cache::put($key, 1, now()->addHour());
+        } else {
+            Cache::increment($key);
+        }
+
+        return true;
+    }
+
+    private function clearPendingAuthOtps(int $userId): void
+    {
+        Cache::forget("auth_login_otp_user_{$userId}");
+        Cache::forget("auth_login_otp_attempts_{$userId}");
+        Cache::forget($this->otpCacheKey($userId));
+        Cache::forget($this->otpAttemptsKey($userId));
+
+        $active2faKey = "auth_2fa_active_user_{$userId}";
+        $prevChallenge = Cache::get($active2faKey);
+        if (is_string($prevChallenge) && $prevChallenge !== '') {
+            Cache::forget("auth_2fa_challenge_{$prevChallenge}");
+        }
+        Cache::forget($active2faKey);
     }
 
     private function maskEmail(string $email): string

@@ -184,7 +184,7 @@ final class FirebasePhoneAuthService
         $provider = is_array($claims['firebase'] ?? null)
             ? (string) ($claims['firebase']['sign_in_provider'] ?? '')
             : '';
-        if ($provider !== '' && $provider !== 'phone') {
+        if ($provider !== 'phone') {
             return ['valid' => false, 'phone_number' => null, 'uid' => null, 'error' => 'Firebase token was not issued via Phone SMS authentication.', 'reason_code' => 'invalid_claims'];
         }
 

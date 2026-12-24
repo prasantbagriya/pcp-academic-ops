@@ -44,12 +44,24 @@ class AppServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('otp', function (Request $request): array {
-            $key = strtolower((string) ($request->input('identifier') ?? $request->input('phone') ?? 'anon'));
+            $rawId = trim((string) ($request->input('identifier') ?? $request->input('phone') ?? ''));
+            $challengeToken = trim((string) $request->input('challenge_token', ''));
+            $key = $rawId !== ''
+                ? strtolower($rawId)
+                : ($challengeToken !== '' ? '2fa|'.hash('sha256', $challengeToken) : 'anon');
 
-            return [
+            $limits = [
                 Limit::perMinute(8)->by($request->ip().'|'.$key),
                 Limit::perMinute(20)->by('otp-ip|'.$request->ip()),
             ];
+
+            if ($rawId !== '') {
+                $acctHash = hash('sha256', strtolower($rawId));
+                $limits[] = Limit::perMinute(15)->by('otp-acct|'.$acctHash);
+                $limits[] = Limit::perHour(60)->by('otp-acct-hr|'.$acctHash);
+            }
+
+            return $limits;
         });
 
         RateLimiter::for('phone-lookup', function (Request $request): array {

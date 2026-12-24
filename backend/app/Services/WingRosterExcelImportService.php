@@ -1101,10 +1101,44 @@ final class WingRosterExcelImportService
         }
 
         try {
+            $maxEntries = 500;
+            $maxXmlBytes = 50 * 1024 * 1024;
+            $maxTotalUncompressed = 100 * 1024 * 1024;
+            $archiveBytes = max(1, (int) (@filesize($path) ?: 1));
+            if ($zip->numFiles > $maxEntries) {
+                throw new \RuntimeException('XLSX archive exceeds maximum allowed entry count (500).');
+            }
+            $totalUncompressed = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryStat = $zip->statIndex($i);
+                if (is_array($entryStat)) {
+                    $totalUncompressed += max(0, (int) ($entryStat['size'] ?? 0));
+                    if ($totalUncompressed > $maxTotalUncompressed) {
+                        throw new \RuntimeException('XLSX archive uncompressed size exceeds 100 MB safety limit.');
+                    }
+                }
+            }
+            if ($archiveBytes > 1024 && $totalUncompressed > ($archiveBytes * 100)) {
+                throw new \RuntimeException('XLSX archive rejected due to excessive compression ratio.');
+            }
+
+            $readSafeXml = static function (ZipArchive $archive, string $entryName) use ($maxXmlBytes): ?string {
+                $stat = $archive->statName($entryName);
+                if ($stat === false || ($stat['size'] ?? 0) > $maxXmlBytes) {
+                    return null;
+                }
+                $raw = $archive->getFromName($entryName);
+                if (! is_string($raw) || trim($raw) === '' || preg_match('/<!\s*(DOCTYPE|ENTITY)\b/i', $raw) === 1) {
+                    return null;
+                }
+
+                return $raw;
+            };
+
             $strings = [];
             if ($zip->locateName('xl/sharedStrings.xml') !== false) {
-                $sstRaw = $zip->getFromName('xl/sharedStrings.xml');
-                if (is_string($sstRaw) && trim($sstRaw) !== '') {
+                $sstRaw = $readSafeXml($zip, 'xl/sharedStrings.xml');
+                if ($sstRaw !== null) {
                     $domStrings = new DOMDocument;
                     if (@$domStrings->loadXML($sstRaw, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
                         foreach ($domStrings->getElementsByTagName('si') as $si) {
@@ -1118,9 +1152,9 @@ final class WingRosterExcelImportService
                 }
             }
 
-            $wbRaw = $zip->getFromName('xl/workbook.xml');
-            $relsRaw = $zip->getFromName('xl/_rels/workbook.xml.rels');
-            if (! is_string($wbRaw) || trim($wbRaw) === '' || ! is_string($relsRaw) || trim($relsRaw) === '') {
+            $wbRaw = $readSafeXml($zip, 'xl/workbook.xml');
+            $relsRaw = $readSafeXml($zip, 'xl/_rels/workbook.xml.rels');
+            if ($wbRaw === null || $relsRaw === null) {
                 throw new \RuntimeException('Invalid or incomplete XLSX workbook XML structure.');
             }
 
@@ -1153,8 +1187,8 @@ final class WingRosterExcelImportService
                     $target = 'xl/'.$target;
                 }
 
-                $rawXml = $zip->getFromName($target);
-                if (! is_string($rawXml) || trim($rawXml) === '') {
+                $rawXml = $readSafeXml($zip, $target);
+                if ($rawXml === null) {
                     continue;
                 }
 

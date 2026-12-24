@@ -1498,30 +1498,69 @@ final class GovernanceController extends Controller
                 'message' => 'Forbidden: only Academic Head or Super Admin can generate official notices from fault entries.',
             ], 403);
         }
-        if ($entry->status !== 'ACTIVE') {
-            return response()->json([
-                'success' => false,
-                'message' => 'Only APPROVED / ACTIVE fault entries can generate a standalone notice. Use Approve + Send Notice for pending entries.',
-            ], 422);
-        }
-        if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $entry->teacher_notice_id !== null) {
-            return response()->json([
-                'success' => false,
-                'message' => 'A formal notice is already linked to this fault entry.',
-            ], 409);
-        }
 
         $data = $request->validate([
             'send_email' => ['nullable', 'boolean'],
             'send_push' => ['nullable', 'boolean'],
         ]);
 
-        $notice = $this->penaltyService->issueLinkedNoticeForEntry(
-            entry: $entry,
-            actor: $user,
-            sendEmail: (bool) ($data['send_email'] ?? true),
-            sendPush: (bool) ($data['send_push'] ?? true),
-        );
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
+
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+            $locked = FacultyPenaltyEntry::query()
+                ->with('faculty.campusAssignments')
+                ->whereKey($entry->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+                return ['outcome' => 'forbidden'];
+            }
+            if ($locked->status !== 'ACTIVE') {
+                return [
+                    'outcome' => 'not_active',
+                    'message' => 'Only APPROVED / ACTIVE fault entries can generate a standalone notice. Use Approve + Send Notice for pending entries.',
+                ];
+            }
+            if ($hasNoticeCol && $locked->teacher_notice_id !== null) {
+                return [
+                    'outcome' => 'already_linked',
+                    'message' => 'A formal notice is already linked to this fault entry.',
+                ];
+            }
+
+            $notice = $this->penaltyService->issueLinkedNoticeForEntry(
+                entry: $locked,
+                actor: $user,
+                sendEmail: (bool) ($data['send_email'] ?? true),
+                sendPush: (bool) ($data['send_push'] ?? true),
+            );
+
+            return ['outcome' => 'issued', 'notice' => $notice];
+        }, 3));
+
+        if ($txResult['outcome'] === 'forbidden') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: fault entry belongs to another wing.',
+            ], 403);
+        }
+        if ($txResult['outcome'] === 'already_linked') {
+            return response()->json([
+                'success' => false,
+                'message' => $txResult['message'],
+            ], 409);
+        }
+        if ($txResult['outcome'] !== 'issued') {
+            return response()->json([
+                'success' => false,
+                'message' => $txResult['message'],
+            ], 422);
+        }
+
+        /** @var TeacherNotice $notice */
+        $notice = $txResult['notice'];
 
         return response()->json([
             'success' => true,
@@ -2076,10 +2115,16 @@ final class GovernanceController extends Controller
                     ($leave->faculty !== null && $wingId !== null && $leave->faculty->isVisibleInCampus($wingId))
                     || ($leave->user !== null && $wingId !== null && (int) $leave->user->campus_id === $wingId)
                 );
+            $targetUserBuildings = $leave->user !== null
+                ? $leave->user->loadMissing('assignedBuildings')->assignedBuildingIds()
+                : [];
             $matchesBi = $actor->isBuildingIncharge()
-                && $leave->user?->assigned_building_id !== null
-                && in_array((int) $leave->user->assigned_building_id, $allowedBiBuildings, true);
-            $isOwnCancel = (int) $leave->user_id === $actor->id && strtoupper((string) $request->input('status')) === 'CANCELLED';
+                && $targetUserBuildings !== []
+                && array_intersect($targetUserBuildings, $allowedBiBuildings) !== [];
+            $leaveStatusUpper = strtoupper((string) ($leave->status ?: 'PENDING'));
+            $isOwnCancel = (int) $leave->user_id === $actor->id
+                && strtoupper((string) $request->input('status')) === 'CANCELLED'
+                && ($leaveStatusUpper === 'PENDING' || $leaveDateStr > now('Asia/Kolkata')->toDateString());
             if (! $matchesWing && ! $matchesBi && ! $isOwnCancel) {
                 return response()->json(['success' => false, 'message' => 'Forbidden: outside your assigned scope.'], 403);
             }

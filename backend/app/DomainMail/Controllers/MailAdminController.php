@@ -637,9 +637,28 @@ final class MailAdminController extends Controller
             'forward_to' => ['required', 'email', 'max:190'],
         ]);
 
+        $cleanDomain = strtolower(trim((string) $validated['domain']));
+        $rawEmail = strtolower(trim((string) $validated['email']));
+        if (str_contains($rawEmail, '@')) {
+            $emailDomain = substr(strrchr($rawEmail, '@') ?: '', 1);
+            if ($emailDomain !== $cleanDomain) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forwarder email domain must match the selected domain.',
+                ], 422);
+            }
+        }
+        $allowedDomains = array_map('strtolower', $this->provisioning->availableDomains());
+        if ($allowedDomains !== [] && ! in_array($cleanDomain, $allowedDomains, true)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Domain {$cleanDomain} is not authorized for mail forwarders.",
+            ], 422);
+        }
+
         $res = $this->provisioning->provider()->addForwarder(
             $validated['email'],
-            $validated['domain'],
+            $cleanDomain,
             $validated['forward_to'],
         );
 
@@ -765,7 +784,7 @@ final class MailAdminController extends Controller
                 'status' => $l->status,
                 'items_processed' => $l->items_processed,
                 'error_message' => $l->error_message !== null && $l->error_message !== ''
-                    ? mb_substr((string) preg_replace('/(password|api[_-]?token|secret|authorization|bearer)[:=\s]+([^\s&;,]+)/i', '$1=[REDACTED]', $l->error_message), 0, 240)
+                    ? mb_substr(SafeMailErrorResponder::redact($l->error_message), 0, 240)
                     : null,
                 'meta' => $l->meta_json,
                 'actor_name' => $l->triggeredBy?->name ?? 'System Cron',

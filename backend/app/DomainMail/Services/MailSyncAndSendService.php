@@ -126,7 +126,8 @@ final class MailSyncAndSendService
                 $this->notifySharedMailboxMembers($mailbox, $fetched);
             }
         } catch (\Throwable $e) {
-            $mailbox->last_sync_error = mb_substr($e->getMessage(), 0, 480);
+            $redactedErr = SafeMailErrorResponder::redact($e->getMessage());
+            $mailbox->last_sync_error = mb_substr($redactedErr, 0, 480);
             $mailbox->save();
 
             MailSyncLog::query()->create([
@@ -134,7 +135,7 @@ final class MailSyncAndSendService
                 'action' => 'SYNC_SHARED_INBOX',
                 'status' => 'ERROR',
                 'items_processed' => $fetched,
-                'error_message' => mb_substr($e->getMessage(), 0, 580),
+                'error_message' => mb_substr($redactedErr, 0, 580),
                 'triggered_by_user_id' => $actor?->id,
             ]);
 
@@ -202,9 +203,34 @@ final class MailSyncAndSendService
         ]);
 
         $maxBytes = max(1, (int) config('services.mail_ops.max_attachment_mb', 15)) * 1048576;
+        $scanner = app(AttachmentMalwareScannerService::class);
         foreach ($parsed['attachments'] as $att) {
             if ($att['size'] <= 0 || $att['size'] > $maxBytes) {
                 continue;
+            }
+            if ($scanner->isEnabled()) {
+                $tmpPath = tempnam(sys_get_temp_dir(), 'pcp_mail_av_');
+                if ($tmpPath === false) {
+                    if ($scanner->failClosed()) {
+                        Log::warning('domain_mail_inbound_av_temp_failed', ['mailbox_id' => $mailbox->id]);
+                        continue;
+                    }
+                } else {
+                    try {
+                        file_put_contents($tmpPath, $att['content']);
+                        $scan = $scanner->scanFile($tmpPath);
+                        if (! $scan['clean']) {
+                            Log::warning('domain_mail_inbound_attachment_blocked', [
+                                'mailbox_id' => $mailbox->id,
+                                'status' => $scan['status'],
+                                'reason' => $scan['reason'],
+                            ]);
+                            continue;
+                        }
+                    } finally {
+                        @unlink($tmpPath);
+                    }
+                }
             }
             $ext = strtolower(pathinfo($att['name'], PATHINFO_EXTENSION));
             $safeExt = preg_match('/^[a-z0-9]{1,10}$/', $ext) === 1 ? ".{$ext}" : '.bin';
@@ -450,7 +476,7 @@ final class MailSyncAndSendService
         try {
             $imap->selectFolder($folder, true);
             $criteria = 'ALL';
-            $cleanSearch = trim(preg_replace('/["\\\\\r\n]+/', ' ', $search) ?? '');
+            $cleanSearch = mb_substr(trim(preg_replace('/["\\\\\r\n\x00-\x1f\x7f]+/', ' ', $search) ?? ''), 0, 200);
             if ($cleanSearch !== '') {
                 $criteria = 'TEXT "'.$cleanSearch.'"';
             }
@@ -621,7 +647,7 @@ final class MailSyncAndSendService
                 $imap->disconnect();
             }
         } catch (\Throwable $e) {
-            Log::info("Sent folder append skipped for {$mailbox->email_address}: {$e->getMessage()}");
+            Log::info('Sent folder append skipped for '.$mailbox->email_address.': '.SafeMailErrorResponder::redact($e->getMessage()));
         }
     }
 

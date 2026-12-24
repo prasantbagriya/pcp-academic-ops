@@ -37,7 +37,16 @@ final class ImapSocketClient
     ): void {
         $this->disconnect();
 
-        $transport = strtolower($encryption) === 'ssl' ? 'ssl://' : 'tcp://';
+        $isLocalHost = in_array(strtolower(trim($host, '[]')), ['127.0.0.1', 'localhost', '::1'], true);
+        $enc = strtolower(trim($encryption));
+        if (app()->environment('production') && ! $isLocalHost) {
+            if ($enc !== 'ssl') {
+                $enc = 'ssl';
+            }
+            $verifySsl = true;
+        }
+
+        $transport = $enc === 'ssl' ? 'ssl://' : 'tcp://';
         $context = stream_context_create([
             'ssl' => [
                 'verify_peer' => $verifySsl,
@@ -398,7 +407,11 @@ final class ImapSocketClient
     {
         $this->ensureStream();
         $tag = $this->nextTag();
-        fwrite($this->stream, "{$tag} {$cmd}\r\n");
+        $payload = "{$tag} {$cmd}\r\n";
+        $written = @fwrite($this->stream, $payload);
+        if ($written === false || $written < strlen($payload)) {
+            throw new RuntimeException('IMAP command write failed.');
+        }
 
         return $this->readUntilTag($tag);
     }
@@ -412,6 +425,9 @@ final class ImapSocketClient
         $fetchItems = [];
         $statusLine = '';
         $ok = false;
+        $maxUntaggedLines = 50_000;
+        $maxTotalLiteralBytes = 52_428_800; // 50 MB cumulative per command
+        $totalLiteralBytes = 0;
 
         while (true) {
             $line = $this->readLine();
@@ -424,11 +440,19 @@ final class ImapSocketClient
                 break;
             }
 
+            if (count($untagged) >= $maxUntaggedLines) {
+                throw new RuntimeException('IMAP response exceeded maximum untagged line limit.');
+            }
+
             if (preg_match('/\{(\d+)\}$/', $trimmed, $m) === 1) {
                 $byteCount = (int) $m[1];
                 if ($byteCount < 0 || $byteCount > 26_214_400) {
                     throw new RuntimeException('IMAP message literal exceeds the 25 MB safety limit.');
                 }
+                if (($totalLiteralBytes + $byteCount) > $maxTotalLiteralBytes) {
+                    throw new RuntimeException('IMAP cumulative response exceeds the 50 MB safety limit.');
+                }
+                $totalLiteralBytes += $byteCount;
                 $literal = $this->readBytes($byteCount);
                 $closing = rtrim($this->readLine(), "\r\n");
                 $fetchItems[] = [

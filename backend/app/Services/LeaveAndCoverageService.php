@@ -223,6 +223,16 @@ final class LeaveAndCoverageService
                 ->first(fn (FacultyLeave $l): bool => $l->overlapsTimeWindow($startTime, $endTime));
 
             if ($existing !== null) {
+                $existingStatus = strtoupper((string) ($existing->status ?: 'PENDING'));
+                $incomingSource = strtoupper((string) ($attrs['source'] ?? 'MANUAL'));
+                // Never let a self-request or lower-status request overwrite or downgrade an already-APPROVED leave.
+                if ($existingStatus === 'APPROVED' && ($status !== 'APPROVED' || $incomingSource === 'SELF_REQUEST')) {
+                    $created->push($existing);
+                    $cursor->addDay();
+
+                    continue;
+                }
+
                 $existing->update([
                     'leave_type' => $attrs['leave_type'] ?? $existing->leave_type,
                     'leave_scope' => $scope,

@@ -435,7 +435,8 @@ final class MailInboxController extends Controller
     public function updateThread(Request $request, MailThread $thread): JsonResponse
     {
         $mailbox = StaffMailbox::query()->find($thread->mailbox_id);
-        if ($mailbox === null || ! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
+        $access = $mailbox !== null ? $this->mailboxAccessFor($request->user(), $mailbox) : null;
+        if ($mailbox === null || $access === null || ! $access['can_view']) {
             return response()->json(['success' => false, 'message' => 'Unauthorized thread access.'], 403);
         }
 
@@ -456,11 +457,50 @@ final class MailInboxController extends Controller
             'is_starred' => ['sometimes', 'boolean'],
         ]);
 
+        $wantsFolderMove = isset($validated['folder'])
+            || (isset($validated['status']) && $validated['status'] === 'ARCHIVED');
+        if ($wantsFolderMove && ! $access['can_manage']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: mailbox management permission is required to move, archive, or trash conversations.',
+            ], 403);
+        }
+
+        $wantsTriageUpdate = isset($validated['status'])
+            || isset($validated['priority'])
+            || isset($validated['labels'])
+            || array_key_exists('is_starred', $validated);
+        if ($wantsTriageUpdate && ! $access['can_reply'] && ! $access['can_manage']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: read-only mailbox members cannot modify conversation status or metadata.',
+            ], 403);
+        }
+
         if (array_key_exists('assigned_to_user_id', $validated)) {
-            if (! $this->hasMailboxAccess($request->user(), $mailbox, 'can_assign')) {
+            if (! $access['can_assign']) {
                 return response()->json(['success' => false, 'message' => 'You do not have permission to assign threads on this mailbox.'], 403);
             }
-            $thread->assigned_to_user_id = $validated['assigned_to_user_id'];
+            $assigneeId = $validated['assigned_to_user_id'] !== null ? (int) $validated['assigned_to_user_id'] : null;
+            if ($assigneeId !== null) {
+                $targetUser = User::query()->find($assigneeId);
+                $isAllowedAssignee = $targetUser !== null && (
+                    $targetUser->isSuperAdmin()
+                    || ($mailbox->user_id !== null && (int) $mailbox->user_id === $assigneeId)
+                    || MailMailboxMember::query()
+                        ->where('mailbox_id', $mailbox->id)
+                        ->where('user_id', $assigneeId)
+                        ->where('can_view', true)
+                        ->exists()
+                );
+                if (! $isAllowedAssignee) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Conversations can only be assigned to active members of this mailbox.',
+                    ], 422);
+                }
+            }
+            $thread->assigned_to_user_id = $assigneeId;
         }
         if (isset($validated['status'])) {
             $thread->status = $validated['status'];
@@ -759,8 +799,9 @@ final class MailInboxController extends Controller
     public function convertToTicket(Request $request, MailThread $thread): JsonResponse
     {
         $mailbox = StaffMailbox::query()->find($thread->mailbox_id);
-        if ($mailbox === null || ! $this->hasMailboxAccess($request->user(), $mailbox, 'can_view')) {
-            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
+        $access = $mailbox !== null ? $this->mailboxAccessFor($request->user(), $mailbox) : null;
+        if ($mailbox === null || $access === null || (! $access['can_reply'] && ! $access['can_manage'])) {
+            return response()->json(['success' => false, 'message' => 'Unauthorized: reply or manage permission is required to convert conversations to tickets.'], 403);
         }
 
         $firstMsg = MailMessage::query()
@@ -855,9 +896,16 @@ final class MailInboxController extends Controller
             return $suspended;
         }
 
-        $folder = (string) $request->query('folder', 'INBOX');
+        $folder = $this->validateImapFolderParam($request->query('folder', 'INBOX'));
+        if ($folder === null) {
+            return response()->json(['success' => false, 'message' => 'Invalid mail folder name.'], 422);
+        }
         $page = max(1, (int) $request->query('page', 1));
-        $search = (string) $request->query('search', '');
+        $rawSearch = (string) $request->query('search', '');
+        if (mb_strlen($rawSearch) > 200) {
+            return response()->json(['success' => false, 'message' => 'Search query must not exceed 200 characters.'], 422);
+        }
+        $search = preg_replace('/[\x00-\x1f\x7f]+/', ' ', $rawSearch) ?? '';
 
         try {
             $data = $this->syncService->listLiveMessages($mailbox, $folder, $page, 25, $search);
@@ -884,7 +932,10 @@ final class MailInboxController extends Controller
             return $suspended;
         }
 
-        $folder = (string) $request->query('folder', 'INBOX');
+        $folder = $this->validateImapFolderParam($request->query('folder', 'INBOX'));
+        if ($folder === null) {
+            return response()->json(['success' => false, 'message' => 'Invalid mail folder name.'], 422);
+        }
         $uid = (int) $request->query('uid', 0);
         $canMarkRead = $access['can_reply'] || $access['can_manage'];
 
@@ -961,7 +1012,10 @@ final class MailInboxController extends Controller
             return $suspended;
         }
 
-        $folder = (string) $request->query('folder', 'INBOX');
+        $folder = $this->validateImapFolderParam($request->query('folder', 'INBOX'));
+        if ($folder === null) {
+            return response()->json(['success' => false, 'message' => 'Invalid mail folder name.'], 422);
+        }
         $uid = (int) $request->query('uid', 0);
         $index = (int) $request->query('index', 0);
 
@@ -1138,11 +1192,14 @@ final class MailInboxController extends Controller
                 if ($entryExt !== '' && in_array($entryExt, $blockedInnerExtensions, true)) {
                     return 'Blocked ZIP archive containing unsafe executable, script, or HTML files.';
                 }
+                if ($isOoxml && preg_match('/(^|[\/\\\\])(vbaProject\.bin|vbaData\.xml|macrosheets?\/)/i', $entryName) === 1) {
+                    return 'Blocked Office document attachment containing macros.';
+                }
                 if (! $isOoxml && $entryExt !== '' && in_array($entryExt, $nestedArchiveExtensions, true)) {
                     return 'Blocked nested archive inside ZIP attachment. Please attach files directly instead of nested archives.';
                 }
 
-                // Scan inner entry magic bytes so renamed executables/scripts (e.g. readme.txt) cannot slip through.
+                // Scan inner entry magic bytes so renamed executables/scripts (e.g. readme.txt) or nested archives cannot slip through.
                 if (! str_ends_with($entryName, '/') && ($stat['size'] ?? 0) > 0) {
                     $stream = $zip->getStreamIndex($i);
                     if (is_resource($stream)) {
@@ -1150,6 +1207,9 @@ final class MailInboxController extends Controller
                         fclose($stream);
                         if ($this->hasUnsafeContentSignature($entryHead)) {
                             return 'Blocked ZIP archive containing a disguised executable, script, or HTML payload.';
+                        }
+                        if (! $isOoxml && $this->hasNestedArchiveSignature($entryHead)) {
+                            return 'Blocked disguised nested archive inside ZIP attachment.';
                         }
                     }
                 }
@@ -1294,6 +1354,29 @@ final class MailInboxController extends Controller
         $access = $this->mailboxAccessFor($user, $mb);
 
         return $access !== null && (bool) ($access[$ability] ?? false);
+    }
+
+    private function validateImapFolderParam(mixed $raw): ?string
+    {
+        if (! is_string($raw)) {
+            return null;
+        }
+        $folder = trim($raw);
+        if ($folder === '' || mb_strlen($folder) > 100 || preg_match('/[\x00-\x1f\x7f]/', $folder) === 1) {
+            return null;
+        }
+
+        return $folder;
+    }
+
+    private function hasNestedArchiveSignature(string $head): bool
+    {
+        return str_starts_with($head, "PK\x03\x04")
+            || str_starts_with($head, "PK\x05\x06")
+            || str_starts_with($head, "PK\x07\x08")
+            || str_starts_with($head, "\x1f\x8b")
+            || str_starts_with($head, "Rar!\x1a\x07")
+            || str_starts_with($head, "7z\xbc\xaf\x27\x1c");
     }
 
     private function suspendedLoginResponse(StaffMailbox $mailbox): ?JsonResponse

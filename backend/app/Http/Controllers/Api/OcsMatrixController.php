@@ -1195,11 +1195,10 @@ final class OcsMatrixController extends Controller
 
     public function destroy(Request $request, OcsSlot $ocsSlot): JsonResponse
     {
-        if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id)) {
+        $slotDate = $ocsSlot->schedule_date->toDateString();
+        if ($denied = $this->enforceWingScope($request->user(), (int) $ocsSlot->campus_id, $ocsSlot->ocs_division_id, null, $slotDate)) {
             return $denied;
         }
-
-        $slotDate = $ocsSlot->schedule_date->toDateString();
         $holidayCheck = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($slotDate, (int) $ocsSlot->campus_id);
         if ($holidayCheck !== null && $holidayCheck->blocksSchedule()) {
             return response()->json([
@@ -1458,11 +1457,15 @@ final class OcsMatrixController extends Controller
         }
 
         if ($buildingCode !== null && trim($buildingCode) !== '' && strtoupper(trim($buildingCode)) !== 'ALL') {
-            $bldCampusId = Building::query()
+            $bldCampusIds = Building::query()
                 ->when($campusId !== null && $campusId > 0, fn ($q) => $q->where('campus_id', $campusId))
                 ->whereRaw('UPPER(code) = ?', [strtoupper(trim($buildingCode))])
-                ->value('campus_id');
-            if ($bldCampusId !== null && ! in_array((int) $bldCampusId, $allowedIds, true)) {
+                ->pluck('campus_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+            if ($bldCampusIds !== [] && array_intersect($bldCampusIds, $allowedIds) === []) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: selected Building belongs to another wing.',

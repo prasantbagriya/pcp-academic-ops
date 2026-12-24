@@ -152,12 +152,23 @@ final class MimeMessageParser
             || ($filename !== null && $mime !== 'text/plain' && $mime !== 'text/html');
 
         if ($isAttachment) {
+            $maxAttachments = 25;
+            $maxTotalAttachmentBytes = 40 * 1024 * 1024;
+            $currentTotalBytes = 0;
+            foreach ($attachments as $existingAtt) {
+                $currentTotalBytes += (int) ($existingAtt['size'] ?? 0);
+            }
+            $size = strlen($decodedBytes);
+            if (count($attachments) >= $maxAttachments || ($currentTotalBytes + $size) > $maxTotalAttachmentBytes) {
+                return;
+            }
+
             $safeName = ($filename !== null && $filename !== '') ? $filename : 'attachment.bin';
             $attachments[] = [
                 'name' => $safeName,
                 'mime' => $mime !== '' ? mb_substr($mime, 0, 120) : 'application/octet-stream',
                 'content' => $decodedBytes,
-                'size' => strlen($decodedBytes),
+                'size' => $size,
             ];
 
             return;

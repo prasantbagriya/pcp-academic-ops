@@ -390,15 +390,38 @@ final class LegacyDprExcelImporter
 
         $result = [];
         try {
+            $maxEntries = 500;
             $maxXmlBytes = 50 * 1024 * 1024;
+            $maxTotalUncompressed = 100 * 1024 * 1024;
+            $archiveBytes = max(1, (int) (@filesize($path) ?: 1));
+            if ($zip->numFiles > $maxEntries) {
+                throw new RuntimeException('Excel archive exceeds maximum allowed entry count (500).');
+            }
+            $totalUncompressed = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryStat = $zip->statIndex($i);
+                if (is_array($entryStat)) {
+                    $totalUncompressed += max(0, (int) ($entryStat['size'] ?? 0));
+                    if ($totalUncompressed > $maxTotalUncompressed) {
+                        throw new RuntimeException('Excel archive uncompressed size exceeds 100 MB safety limit.');
+                    }
+                }
+            }
+            if ($archiveBytes > 1024 && $totalUncompressed > ($archiveBytes * 100)) {
+                throw new RuntimeException('Excel archive rejected due to excessive compression ratio.');
+            }
+
             $readZipEntry = static function (ZipArchive $archive, string $entryName) use ($maxXmlBytes): ?string {
                 $stat = $archive->statName($entryName);
                 if ($stat === false || ($stat['size'] ?? 0) > $maxXmlBytes) {
                     return null;
                 }
                 $raw = $archive->getFromName($entryName);
+                if (! is_string($raw) || preg_match('/<!\s*(DOCTYPE|ENTITY)\b/i', $raw) === 1) {
+                    return null;
+                }
 
-                return is_string($raw) ? $raw : null;
+                return $raw;
             };
 
             $sharedStrings = [];

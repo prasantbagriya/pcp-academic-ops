@@ -94,8 +94,12 @@ final class FloorAccountabilityReportService
         $allowedBuildingIds = null;
         if ($isBuildingViewer) {
             $assignedIds = $viewer->assignedBuildingIds();
-            if ($assignedIds !== []) {
-                $allowedBuildingIds = $assignedIds;
+            $coveringIds = $viewer->isBuildingIncharge()
+                ? app(LeaveAndCoverageService::class)->coveringBuildingIdsForIncharge($viewer, $periodEnd->toDateString())
+                : [];
+            $scopedIds = array_values(array_unique(array_merge($assignedIds, $coveringIds)));
+            if ($scopedIds !== []) {
+                $allowedBuildingIds = $scopedIds;
                 if ($buildingFilterId !== null && $buildingFilterId > 0) {
                     $allowedBuildingIds = in_array($buildingFilterId, $allowedBuildingIds, true)
                         ? [$buildingFilterId]

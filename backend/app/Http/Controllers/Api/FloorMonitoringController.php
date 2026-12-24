@@ -553,10 +553,15 @@ final class FloorMonitoringController extends Controller
             : null;
 
         if ($user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->hasPermission('reports_all_faculty', 'audit_alerts')) {
-            if ($buildingFilterId !== null && ! in_array($buildingFilterId, $user->assignedBuildingIds(), true)) {
+            $refDate = $date ?: ($dateTo ?: now('Asia/Kolkata')->toDateString());
+            $allowedBuildings = array_values(array_unique(array_merge(
+                $user->assignedBuildingIds(),
+                $this->leaveService->coveringBuildingIdsForIncharge($user, $refDate),
+            )));
+            if ($buildingFilterId !== null && ! in_array($buildingFilterId, $allowedBuildings, true)) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Forbidden: Building Incharge can inspect only their assigned building(s).',
+                    'message' => 'Forbidden: Building Incharge can inspect only their assigned or covered building(s).',
                 ], 403);
             }
         }
@@ -1275,7 +1280,8 @@ final class FloorMonitoringController extends Controller
         if (! $isAdmin && ! $isBuilding) {
             $query->where('floor_user_id', $user->id);
         } elseif ($isBuilding) {
-            $allowedBuildings = $user->assignedBuildingIds();
+            $coveringIds = $this->leaveService->coveringBuildingIdsForIncharge($user, now('Asia/Kolkata')->toDateString());
+            $allowedBuildings = array_values(array_unique(array_merge($user->assignedBuildingIds(), $coveringIds)));
             $query->whereIn('building_id', $allowedBuildings !== [] ? $allowedBuildings : [-1]);
             if ($request->filled('floor_user_id')) {
                 $query->where('floor_user_id', (int) $request->query('floor_user_id'));

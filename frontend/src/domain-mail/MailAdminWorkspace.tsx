@@ -30,7 +30,7 @@ import { FlatSelect } from "@/components/FlatSelect";
 import { LoadingState } from "@/components/LoadingState";
 import { ResponsiveTabs } from "@/components/ResponsiveTabs";
 import { SideDrawer } from "@/components/SideDrawer";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, getSafeHttpUrl } from "@/lib/api";
 import {
   type DnsCheckItem,
   type MailTemplateItem,
@@ -607,7 +607,12 @@ export function MailAdminWorkspace() {
         `/mail-admin/mailboxes/${mb.id}/webmail-sso`,
         { method: "POST", body: JSON.stringify({}) }
       );
-      window.open(res.data.url, "_blank", "noopener,noreferrer");
+      const safeUrl = getSafeHttpUrl(res.data.url);
+      if (!safeUrl) {
+        showToast("err", "Blocked unsafe Webmail SSO URL returned by server.");
+        return;
+      }
+      window.open(safeUrl, "_blank", "noopener,noreferrer");
     } catch (err) {
       showToast("err", err instanceof Error ? err.message : "SSO unavailable right now.");
     } finally {

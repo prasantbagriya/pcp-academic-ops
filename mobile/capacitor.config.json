@@ -13,7 +13,8 @@
       "*.web.app",
       "accounts.google.com",
       "www.google.com",
-      "recaptcha.google.com"
+      "recaptcha.google.com",
+      "challenges.cloudflare.com"
     ]
   },
   "android": {
