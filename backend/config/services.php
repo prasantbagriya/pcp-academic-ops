@@ -91,6 +91,10 @@ return [
         'owner_phone' => env('SUPPORT_OWNER_PHONE', ''),
         'owner_email' => env('SUPPORT_OWNER_EMAIL', 'support@example.com'),
         'owner_password' => env('SUPPORT_OWNER_PASSWORD'),
+        'captcha_provider' => strtolower(trim((string) env('SUPPORT_CAPTCHA_PROVIDER', ''))),
+        'captcha_site_key' => trim((string) env('SUPPORT_CAPTCHA_SITE_KEY', '')),
+        'captcha_secret_key' => trim((string) env('SUPPORT_CAPTCHA_SECRET_KEY', '')),
+        'captcha_min_score' => (float) env('SUPPORT_CAPTCHA_MIN_SCORE', 0.5),
     ],
 
     'mobile_app' => [

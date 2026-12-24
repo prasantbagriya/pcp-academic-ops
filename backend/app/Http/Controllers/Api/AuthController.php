@@ -49,6 +49,7 @@ final class AuthController extends Controller
                 'fcm_v1_ready' => $this->fcmService->isFcmConfigured(),
                 'web_push_ready' => $this->webPushService->isConfigured(),
                 'email_otp_ready' => $this->brevoEmailService->isConfigured(),
+                'support_captcha' => app(\App\SupportDesk\Services\SupportCaptchaService::class)->publicConfig(),
             ],
         ]);
     }
