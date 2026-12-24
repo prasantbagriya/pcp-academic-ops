@@ -1040,6 +1040,7 @@ final class MailInboxController extends Controller
                 return 'Blocked unsafe attachment content type. Please remove executable, script, or HTML files.';
             }
 
+            $ext = strtolower($file->getClientOriginalExtension());
             $realPath = $file->getRealPath();
             if ($realPath === false || ! is_file($realPath)) {
                 continue;
@@ -1056,6 +1057,114 @@ final class MailInboxController extends Controller
             ) {
                 return 'Blocked unsafe attachment content signature. Please attach safe document/media files only.';
             }
+
+            if ($ext === 'zip' && ($zipErr = $this->validateZipAttachment($realPath)) !== null) {
+                return $zipErr;
+            }
+
+            if (($ext === 'pdf' || str_starts_with($head, '%PDF-')) && ($pdfErr = $this->validatePdfAttachment($realPath)) !== null) {
+                return $pdfErr;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Inspect .zip archives for nested executables/scripts, path traversal, and zip-bomb expansion.
+     */
+    private function validateZipAttachment(string $realPath): ?string
+    {
+        if (! class_exists(\ZipArchive::class)) {
+            return 'ZIP attachments cannot be verified safely on this server right now.';
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($realPath) !== true) {
+            return 'Invalid or unreadable ZIP archive attachment.';
+        }
+
+        $blockedInnerExtensions = [
+            'exe', 'dll', 'bat', 'cmd', 'com', 'scr', 'pif', 'msi', 'vbs', 'vbe',
+            'js', 'jse', 'wsf', 'wsh', 'ps1', 'psm1', 'sh', 'bash', 'zsh',
+            'php', 'phtml', 'phar', 'py', 'rb', 'pl', 'jar', 'app', 'dmg', 'apk',
+            'deb', 'rpm', 'hta', 'html', 'htm', 'xhtml', 'svg', 'lnk', 'reg', 'chm',
+        ];
+        $maxEntries = 200;
+        $maxUncompressedBytes = 50 * 1024 * 1024;
+        $archiveBytes = max(1, (int) (@filesize($realPath) ?: 1));
+
+        try {
+            if ($zip->numFiles > $maxEntries) {
+                return 'ZIP archive contains too many files (maximum 200 entries allowed).';
+            }
+
+            $totalUncompressed = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $stat = $zip->statIndex($i);
+                if (! is_array($stat)) {
+                    continue;
+                }
+                $entryName = (string) ($stat['name'] ?? '');
+                if (
+                    str_contains($entryName, "\0")
+                    || str_starts_with($entryName, '/')
+                    || str_starts_with($entryName, '\\')
+                    || preg_match('/(^|[\/\\\\])\.\.([\/\\\\]|$)/', $entryName) === 1
+                ) {
+                    return 'Blocked unsafe path inside ZIP archive attachment.';
+                }
+
+                $entryExt = strtolower(pathinfo($entryName, PATHINFO_EXTENSION));
+                if ($entryExt !== '' && in_array($entryExt, $blockedInnerExtensions, true)) {
+                    return 'Blocked ZIP archive containing unsafe executable, script, or HTML files.';
+                }
+
+                $totalUncompressed += max(0, (int) ($stat['size'] ?? 0));
+                if ($totalUncompressed > $maxUncompressedBytes) {
+                    return 'ZIP archive uncompressed size exceeds the 50 MB safety limit.';
+                }
+            }
+
+            if ($archiveBytes > 1024 && $totalUncompressed > ($archiveBytes * 20)) {
+                return 'Blocked suspiciously high-compression ZIP archive attachment.';
+            }
+        } finally {
+            $zip->close();
+        }
+
+        return null;
+    }
+
+    /**
+     * Lightweight constant-memory scan blocking obvious active PDF dictionary actions.
+     */
+    private function validatePdfAttachment(string $realPath): ?string
+    {
+        $handle = @fopen($realPath, 'rb');
+        if ($handle === false) {
+            return 'Unable to verify PDF attachment.';
+        }
+
+        $chunkSize = 512 * 1024;
+        $overlap = 64;
+        $carry = '';
+        $pattern = '/\/(?:JavaScript|Launch|OpenAction|EmbeddedFile|RichMedia|JS(?=\s*[\(\[<\d\/]))/';
+
+        try {
+            while (! feof($handle)) {
+                $chunk = fread($handle, $chunkSize);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+                $window = $carry.$chunk;
+                if (preg_match($pattern, $window) === 1) {
+                    return 'Blocked PDF containing active JavaScript, launch, or embedded-file actions.';
+                }
+                $carry = strlen($window) > $overlap ? substr($window, -$overlap) : $window;
+            }
+        } finally {
+            fclose($handle);
         }
 
         return null;
