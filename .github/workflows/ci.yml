@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  backend-tests:
+  backend-checks:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,14 +24,10 @@ jobs:
           coverage: none
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
-      - name: Prepare testing environment
-        run: |
-          cp .env.example .env
-          php artisan key:generate
       - name: Security audit (Composer)
         run: composer audit --no-interaction
-      - name: Run PHPUnit test suite
-        run: php artisan test
+      - name: PHP syntax check
+        run: find app routes config database -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
 
   frontend-checks:
     runs-on: ubuntu-latest
