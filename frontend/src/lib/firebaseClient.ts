@@ -10,6 +10,7 @@ const DEFAULT_SENDER_ID = "1049460003770";
 let cachedClientConfig: ClientConfigResponse | null = null;
 let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
 let analyticsInitStarted = false;
+let appCheckInitPromise: Promise<void> | null = null;
 
 export async function fetchClientConfig(forceRefresh = false): Promise<ClientConfigResponse> {
   if (cachedClientConfig && !forceRefresh) return cachedClientConfig;
@@ -31,6 +32,14 @@ export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null
   const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID || serverCfg?.app_id || "";
   const measurementId =
     process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || serverCfg?.measurement_id || "";
+  const appCheckSiteKey =
+    process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_SITE_KEY ||
+    serverCfg?.app_check_site_key ||
+    "";
+  const appCheckProvider =
+    process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_PROVIDER ||
+    serverCfg?.app_check_provider ||
+    "recaptcha_v3";
   const messagingSenderId =
     process.env.NEXT_PUBLIC_FIREBASE_SENDER_ID ||
     serverCfg?.sender_id ||
@@ -47,6 +56,8 @@ export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null
     storageBucket,
     appId,
     measurementId,
+    appCheckSiteKey,
+    appCheckProvider,
     messagingSenderId,
     vapidKey,
     hasFullWebConfig: Boolean(apiKey && projectId && appId),
@@ -67,6 +78,35 @@ function initFirebaseAnalyticsSafely(app: FirebaseApp, measurementId: string): v
     });
 }
 
+function initFirebaseAppCheckSafely(
+  app: FirebaseApp,
+  siteKey: string,
+  providerKind: string
+): Promise<void> {
+  if (typeof window === "undefined" || !siteKey) {
+    return Promise.resolve();
+  }
+  if (appCheckInitPromise) {
+    return appCheckInitPromise;
+  }
+  appCheckInitPromise = import("firebase/app-check")
+    .then(({ initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider }) => {
+      const provider =
+        providerKind === "enterprise"
+          ? new ReCaptchaEnterpriseProvider(siteKey)
+          : new ReCaptchaV3Provider(siteKey);
+      initializeAppCheck(app, {
+        provider,
+        isTokenAutoRefreshEnabled: true,
+      });
+    })
+    .catch(() => {
+      // Allow a subsequent retry if lazy chunk loading fails transiently
+      appCheckInitPromise = null;
+    });
+  return appCheckInitPromise;
+}
+
 async function getOrInitFirebaseApp(serverCfg?: FirebasePublicConfig | null): Promise<FirebaseApp | null> {
   const cfg = resolveFirebaseWebConfig(serverCfg);
   if (!cfg.hasFullWebConfig) return null;
@@ -84,6 +124,10 @@ async function getOrInitFirebaseApp(serverCfg?: FirebasePublicConfig | null): Pr
           appId: cfg.appId,
           ...(cfg.measurementId ? { measurementId: cfg.measurementId } : {}),
         });
+
+  if (cfg.appCheckSiteKey) {
+    await initFirebaseAppCheckSafely(app, cfg.appCheckSiteKey, cfg.appCheckProvider);
+  }
 
   if (cfg.measurementId) {
     initFirebaseAnalyticsSafely(app, cfg.measurementId);

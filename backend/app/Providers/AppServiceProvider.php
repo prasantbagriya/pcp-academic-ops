@@ -52,11 +52,30 @@ class AppServiceProvider extends ServiceProvider
             $normalized = app(\App\Services\FirebasePhoneAuthService::class)
                 ->normalizePhone((string) $request->input('phone', ''));
             $phoneKey = hash('sha256', $normalized !== '' ? $normalized : 'anon');
+            $globalHourly = max(1, (int) config('services.firebase.phone_lookup_global_hourly_limit', 60));
+            $globalDaily = max(1, (int) config('services.firebase.phone_lookup_global_daily_limit', 250));
+            $limitResponse = static function (string $bucket): \Closure {
+                return static function (Request $req, array $headers) use ($bucket) {
+                    if (\Illuminate\Support\Facades\Cache::add("phone_lookup_alert_{$bucket}", 1, now()->addHour())) {
+                        \Illuminate\Support\Facades\Log::warning('phone_lookup_global_limit_hit', [
+                            'bucket' => $bucket,
+                            'ip_hash' => hash('sha256', (string) ($req->ip() ?? 'unknown')),
+                        ]);
+                    }
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Mobile verification is temporarily busy. Please try again later or use email OTP.',
+                    ], 429, $headers);
+                };
+            };
 
             return [
                 Limit::perMinute(2)->by('phone-lookup-min|'.$phoneKey),
                 Limit::perHour(5)->by('phone-lookup-hr|'.$phoneKey),
                 Limit::perHour(10)->by('phone-lookup-ip|'.$request->ip()),
+                Limit::perHour($globalHourly)->by('phone-lookup-global-hr')->response($limitResponse('hourly')),
+                Limit::perDay($globalDaily)->by('phone-lookup-global-day')->response($limitResponse('daily')),
             ];
         });
 

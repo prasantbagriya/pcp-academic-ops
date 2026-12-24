@@ -227,6 +227,8 @@ export interface FirebasePublicConfig {
   storage_bucket?: string | null;
   app_id: string | null;
   measurement_id?: string | null;
+  app_check_site_key?: string | null;
+  app_check_provider?: "recaptcha_v3" | "enterprise" | string;
 }
 
 export interface ClientConfigResponse {

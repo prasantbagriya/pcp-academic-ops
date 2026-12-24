@@ -66,6 +66,14 @@ return [
         'ios_app_id' => env('FIREBASE_IOS_APP_ID', '1:1049460003770:ios:438ecb9817b521fbc00383'),
         'ios_api_key' => env('FIREBASE_IOS_API_KEY'),
         'service_account_json' => env('FIREBASE_SERVICE_ACCOUNT_JSON'),
+        'app_check_site_key' => env('FIREBASE_APP_CHECK_SITE_KEY'),
+        'app_check_provider' => env('FIREBASE_APP_CHECK_PROVIDER', 'recaptcha_v3'),
+        'phone_lookup_global_hourly_limit' => max(1, (int) env('FIREBASE_PHONE_LOOKUP_GLOBAL_HOURLY_LIMIT', 60)),
+        'phone_lookup_global_daily_limit' => max(1, (int) env('FIREBASE_PHONE_LOOKUP_GLOBAL_DAILY_LIMIT', 250)),
+        'allowed_sms_prefixes' => array_values(array_filter(array_map(
+            static fn (string $prefix): string => trim($prefix),
+            explode(',', (string) env('FIREBASE_SMS_ALLOWED_PREFIXES', ''))
+        ))),
     ],
 
     'web_push' => [

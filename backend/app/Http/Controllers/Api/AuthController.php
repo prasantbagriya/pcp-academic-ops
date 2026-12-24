@@ -564,6 +564,27 @@ final class AuthController extends Controller
         // Uniform per-E.164-phone-hash cooldown (applies identically to registered and
         // unregistered numbers; prevents prefix bypasses without cross-country collisions).
         $submittedE164 = $this->firebasePhoneService->normalizePhone($rawPhone);
+        $allowedPrefixes = array_values(array_filter(array_map(
+            static fn (mixed $p): string => trim((string) $p),
+            (array) config('services.firebase.allowed_sms_prefixes', [])
+        )));
+        if ($allowedPrefixes !== []) {
+            $prefixAllowed = false;
+            foreach ($allowedPrefixes as $prefix) {
+                $normalizedPrefix = str_starts_with($prefix, '+') ? $prefix : '+'.$prefix;
+                if (str_starts_with($submittedE164, $normalizedPrefix)) {
+                    $prefixAllowed = true;
+                    break;
+                }
+            }
+            if (! $prefixAllowed) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Mobile SMS verification is only enabled for supported country codes. Please use email OTP instead.',
+                ], 422);
+            }
+        }
+
         $phoneHash = hash('sha256', $submittedE164);
         if (! Cache::add("phone_lookup_cooldown_{$phoneHash}", 1, now()->addSeconds(60))) {
             return response()->json([
@@ -1024,6 +1045,8 @@ final class AuthController extends Controller
             'storage_bucket' => config('services.firebase.storage_bucket') ?: null,
             'app_id' => config('services.firebase.app_id') ?: null,
             'measurement_id' => config('services.firebase.measurement_id') ?: null,
+            'app_check_site_key' => config('services.firebase.app_check_site_key') ?: null,
+            'app_check_provider' => (string) config('services.firebase.app_check_provider', 'recaptcha_v3'),
         ];
     }
 
@@ -1051,12 +1074,20 @@ final class AuthController extends Controller
 
     private function maskPhone(string $phone): string
     {
-        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        $trimmed = trim($phone);
+        $digits = preg_replace('/[^0-9]/', '', $trimmed) ?? '';
         if (strlen($digits) < 4) {
             return '******';
         }
+        $last4 = substr($digits, -4);
+        if (str_starts_with($trimmed, '+91') || strlen($digits) === 10) {
+            return '+91 ******'.$last4;
+        }
+        if (str_starts_with($trimmed, '+') && strlen($digits) > 10) {
+            return '+'.substr($digits, 0, strlen($digits) - 10).' ******'.$last4;
+        }
 
-        return '+91 ******'.substr($digits, -4);
+        return '+******'.$last4;
     }
 
     private function loginIpHash(Request $request): string
