@@ -7,6 +7,7 @@ namespace App\SupportDesk\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\SupportDesk\Models\SupportTicket;
+use App\SupportDesk\Services\SupportCaptchaService;
 use App\SupportDesk\Services\SupportDeskService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,10 @@ use Illuminate\Validation\Rule;
 
 final class SupportTicketController extends Controller
 {
-    public function __construct(private readonly SupportDeskService $service) {}
+    public function __construct(
+        private readonly SupportDeskService $service,
+        private readonly SupportCaptchaService $captcha,
+    ) {}
 
     public function store(Request $request): JsonResponse
     {
@@ -165,11 +169,35 @@ final class SupportTicketController extends Controller
 
     private function handleStore(Request $request, ?User $reporter): JsonResponse
     {
+        if ($reporter === null) {
+            // Silently reject bots that fill the hidden honeypot field.
+            $honeypot = trim((string) $request->input('website', ''));
+            if ($honeypot !== '') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unable to submit ticket.',
+                ], 422);
+            }
+
+            if ($this->captcha->isEnabled() && ! $this->captcha->verify(
+                is_string($request->input('captcha_token')) ? $request->input('captcha_token') : null,
+                $request->ip(),
+            )) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'CAPTCHA_FAILED',
+                    'message' => 'Please complete the bot verification check and try again.',
+                ], 422);
+            }
+        }
+
         $restrictedReporter = $reporter === null || (bool) ($reporter->must_change_password ?? false);
         $maxFileKb = $restrictedReporter ? 2048 : 5120;
         $maxDataUrlLen = $restrictedReporter ? 2850000 : 7200000;
 
         $validated = $request->validate([
+            'website' => ['nullable', 'string', 'max:255'],
+            'captcha_token' => ['nullable', 'string', 'max:4096'],
             'source_type' => ['sometimes', Rule::in(['RUNTIME_BUG', 'PROFILE_ENQUIRY'])],
             'error_title' => ['required', 'string', 'max:255'],
             'user_message' => ['nullable', 'string', 'max:3000'],

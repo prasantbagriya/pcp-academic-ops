@@ -25,6 +25,7 @@ const scriptOrigins = [
   "https://www.gstatic.com",
   "https://www.google.com",
   "https://www.googletagmanager.com",
+  "https://challenges.cloudflare.com",
 ];
 
 const commonDirectives = [
@@ -36,8 +37,8 @@ const commonDirectives = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://www.google.com https://www.gstatic.com",
   "font-src 'self' data:",
-  "connect-src 'self' https://scheduler.coachingsinsikar.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebase.googleapis.com https://firebaseinstallations.googleapis.com https://content-firebaseappcheck.googleapis.com https://fcm.googleapis.com https://fcmregistrations.googleapis.com https://www.google.com https://recaptcha.google.com https://www.gstatic.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com",
-  "frame-src 'self' https://*.firebaseapp.com https://*.web.app https://www.google.com https://recaptcha.google.com",
+  "connect-src 'self' https://scheduler.coachingsinsikar.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firebase.googleapis.com https://firebaseinstallations.googleapis.com https://content-firebaseappcheck.googleapis.com https://fcm.googleapis.com https://fcmregistrations.googleapis.com https://www.google.com https://recaptcha.google.com https://www.gstatic.com https://analytics.google.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://challenges.cloudflare.com",
+  "frame-src 'self' https://*.firebaseapp.com https://*.web.app https://www.google.com https://recaptcha.google.com https://challenges.cloudflare.com",
 ];
 
 const htmlFiles = fs

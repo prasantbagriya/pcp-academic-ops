@@ -32,6 +32,28 @@ interface SubmittedResult {
   whatsappNumber: string;
 }
 
+interface SupportCaptchaConfig {
+  enabled: boolean;
+  provider: "turnstile" | "recaptcha" | "";
+  site_key: string;
+}
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        el: HTMLElement,
+        opts: { sitekey: string; callback: (token: string) => void; "expired-callback"?: () => void }
+      ) => string;
+      remove?: (id: string) => void;
+    };
+    grecaptcha?: {
+      ready: (cb: () => void) => void;
+      execute: (siteKey: string, opts: { action: string }) => Promise<string>;
+    };
+  }
+}
+
 export function FloatingSupportWidget() {
   const pathname = usePathname() || "";
   const [state, setState] = useState<SupportDeskState>({
@@ -45,6 +67,16 @@ export function FloatingSupportWidget() {
   const [message, setMessage] = useState("");
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
+  const [honeypot, setHoneypot] = useState("");
+  const [captchaCfg, setCaptchaCfg] = useState<SupportCaptchaConfig>({
+    enabled: false,
+    provider: "",
+    site_key: "",
+  });
+  const [captchaToken, setCaptchaToken] = useState("");
+  const captchaContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
+  const captchaLoadedRef = useRef(false);
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -119,6 +151,58 @@ export function FloatingSupportWidget() {
     };
   }, []);
 
+  useEffect(() => {
+    const loggedIn = Boolean(getStoredUser());
+    if (!state.drawerOpen || loggedIn || captchaLoadedRef.current) return;
+    captchaLoadedRef.current = true;
+    apiRequest<{ data?: { support_captcha?: SupportCaptchaConfig } }>("/auth/client-config", {
+      timeoutMs: 8000,
+      skipAuthRedirect: true,
+    })
+      .then((res) => {
+        const cfg = res?.data?.support_captcha;
+        if (cfg?.enabled && cfg.site_key && (cfg.provider === "turnstile" || cfg.provider === "recaptcha")) {
+          setCaptchaCfg(cfg);
+        }
+      })
+      .catch(() => {
+        // Optional captcha metadata; backend fails closed if enabled server-side.
+      });
+  }, [state.drawerOpen]);
+
+  useEffect(() => {
+    if (!state.drawerOpen || !captchaCfg.enabled || !captchaCfg.site_key) return;
+    if (captchaCfg.provider === "turnstile") {
+      const renderWidget = () => {
+        if (!captchaContainerRef.current || !window.turnstile) return;
+        if (turnstileWidgetIdRef.current && window.turnstile.remove) {
+          window.turnstile.remove(turnstileWidgetIdRef.current);
+        }
+        turnstileWidgetIdRef.current = window.turnstile.render(captchaContainerRef.current, {
+          sitekey: captchaCfg.site_key,
+          callback: (token) => setCaptchaToken(token),
+          "expired-callback": () => setCaptchaToken(""),
+        });
+      };
+      if (window.turnstile) {
+        renderWidget();
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      script.onload = renderWidget;
+      document.head.appendChild(script);
+    } else if (captchaCfg.provider === "recaptcha" && !window.grecaptcha) {
+      const script = document.createElement("script");
+      script.src = `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(captchaCfg.site_key)}`;
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+  }, [state.drawerOpen, captchaCfg]);
+
   if (pathname.startsWith("/support-admin")) {
     return null;
   }
@@ -142,8 +226,9 @@ export function FloatingSupportWidget() {
       setSubmitErr("Please attach a valid screenshot (PNG, JPG, WebP only).");
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setSubmitErr("Screenshot must be 5 MB or smaller.");
+    const maxMb = hasSession ? 5 : 2;
+    if (file.size > maxMb * 1024 * 1024) {
+      setSubmitErr(`Screenshot must be ${maxMb} MB or smaller.`);
       return;
     }
     setSubmitErr(null);
@@ -197,6 +282,19 @@ export function FloatingSupportWidget() {
       if (!hasSession) {
         if (guestName.trim()) form.append("reporter_name", guestName.trim());
         if (guestPhone.trim()) form.append("reporter_phone", guestPhone.trim());
+        if (honeypot) form.append("website", honeypot);
+        if (captchaCfg.enabled && captchaCfg.provider === "recaptcha" && window.grecaptcha) {
+          const recaptchaToken = await new Promise<string>((resolve) => {
+            window.grecaptcha!.ready(() => {
+              window.grecaptcha!.execute(captchaCfg.site_key, { action: "support_ticket" })
+                .then(resolve)
+                .catch(() => resolve(""));
+            });
+          });
+          if (recaptchaToken) form.append("captcha_token", recaptchaToken);
+        } else if (captchaCfg.enabled && captchaToken) {
+          form.append("captcha_token", captchaToken);
+        }
       }
       if (screenshotFile) {
         form.append("screenshot", screenshotFile);
@@ -364,28 +462,43 @@ export function FloatingSupportWidget() {
             )}
 
             {!hasSession && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <label className="space-y-1">
-                  <span className="font-semibold text-[#010440] block">Your Name</span>
-                  <input
-                    type="text"
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    placeholder="Optional"
-                    className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-semibold text-[#010440] block">Mobile Number</span>
-                  <input
-                    type="text"
-                    value={guestPhone}
-                    onChange={(e) => setGuestPhone(e.target.value)}
-                    placeholder="Optional"
-                    className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
-                  />
-                </label>
-              </div>
+              <>
+                <input
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                  className="sr-only"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#010440] block">Your Name</span>
+                    <input
+                      type="text"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold text-[#010440] block">Mobile Number</span>
+                    <input
+                      type="text"
+                      value={guestPhone}
+                      onChange={(e) => setGuestPhone(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full px-3 py-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white"
+                    />
+                  </label>
+                </div>
+                {captchaCfg.enabled && captchaCfg.provider === "turnstile" && (
+                  <div ref={captchaContainerRef} className="pt-1" />
+                )}
+              </>
             )}
 
             <label className="block space-y-1">
