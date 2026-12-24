@@ -434,6 +434,107 @@ final class SecurityAuditFixesRegressionTest extends TestCase
         $ref->invoke($provider);
     }
 
+    public function test_ca_ledger_review_locks_and_blocks_double_approval(): void
+    {
+        $teacherUser = $this->makeUser('audit.ca.t@pcp.local', UserRole::TEACHER, false, ['teacher_portal']);
+        $faculty = Faculty::query()->create([
+            'user_id' => $teacherUser->id,
+            'faculty_code' => 'AUDCA',
+            'name' => 'CA Audit Teacher',
+            'subject' => 'Maths',
+            'home_campus_id' => $this->campus->id,
+        ]);
+
+        $ledger = \App\Models\FacultyPenaltyMonthlyLedger::query()->create([
+            'faculty_id' => $faculty->id,
+            'billing_month' => now('Asia/Kolkata')->format('Y-m'),
+            'opening_carry_forward_points' => 0,
+            'month_fault_points' => 3,
+            'gross_points' => 3,
+            'points_per_half_cl' => 3,
+            'half_cl_units' => 1,
+            'cl_deducted' => 0.5,
+            'closing_carry_forward_points' => 0,
+            'cc_accounts' => true,
+            'ca_status' => 'SENT_TO_CA',
+            'sent_to_ca_at' => now(),
+            'sent_to_ca_by_user_id' => $this->superAdmin->id,
+            'generated_by_user_id' => $this->superAdmin->id,
+        ]);
+
+        $service = app(\App\Services\PenaltyLedgerService::class);
+        $approved = $service->reviewLedgerByCa($ledger, 'APPROVED', 'Verified ok', $this->superAdmin);
+        $this->assertSame('APPROVED', $approved->ca_status);
+
+        // Stale model instance attempting concurrent double-approval MUST fail with DomainException.
+        $this->expectException(\DomainException::class);
+        $service->reviewLedgerByCa($ledger, 'APPROVED', 'Duplicate approve', $this->superAdmin);
+    }
+
+    public function test_assign_dpr_task_substitute_blocks_deactivated_and_overlapping_faculty(): void
+    {
+        $origUser = $this->makeUser('audit.sub.orig@pcp.local', UserRole::TEACHER, false, ['teacher_portal']);
+        $subUser = $this->makeUser('audit.sub.act@pcp.local', UserRole::TEACHER, false, ['teacher_portal']);
+        $subUser->forceFill(['is_active' => false])->save();
+
+        $origFac = Faculty::query()->create([
+            'user_id' => $origUser->id,
+            'faculty_code' => 'ASORIG',
+            'name' => 'Orig Teacher',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->campus->id,
+        ]);
+        $inactiveSub = Faculty::query()->create([
+            'user_id' => $subUser->id,
+            'faculty_code' => 'ASDEAD',
+            'name' => 'Inactive Sub',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->campus->id,
+        ]);
+        $busyUser = $this->makeUser('audit.sub.busy@pcp.local', UserRole::TEACHER, false, ['teacher_portal']);
+        $busySub = Faculty::query()->create([
+            'user_id' => $busyUser->id,
+            'faculty_code' => 'ASBUSY',
+            'name' => 'Busy Sub',
+            'subject' => 'Physics',
+            'home_campus_id' => $this->campus->id,
+        ]);
+
+        $date = now('Asia/Kolkata')->toDateString();
+        $targetTask = \App\Models\FacultyDprTask::query()->create([
+            'campus_id' => $this->campus->id,
+            'credit_campus_id' => $this->campus->id,
+            'faculty_id' => $origFac->id,
+            'schedule_date' => $date,
+            'start_time' => '09:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'task_type' => 'CLASS',
+            'status' => 'PUBLISHED',
+        ]);
+        \App\Models\FacultyDprTask::query()->create([
+            'campus_id' => $this->campus->id,
+            'credit_campus_id' => $this->campus->id,
+            'faculty_id' => $busySub->id,
+            'schedule_date' => $date,
+            'start_time' => '09:30:00',
+            'end_time' => '10:30:00',
+            'duration_minutes' => 60,
+            'task_type' => 'CLASS',
+            'status' => 'PUBLISHED',
+        ]);
+
+        $leaveService = app(\App\Services\LeaveAndCoverageService::class);
+        $deactivatedRes = $leaveService->assignDprTaskSubstitute($targetTask, $inactiveSub, $this->superAdmin);
+        $this->assertFalse($deactivatedRes['ok']);
+        $this->assertSame(422, $deactivatedRes['status']);
+
+        $clashRes = $leaveService->assignDprTaskSubstitute($targetTask, $busySub, $this->superAdmin);
+        $this->assertFalse($clashRes['ok']);
+        $this->assertSame(409, $clashRes['status']);
+        $this->assertSame('SUBSTITUTE_CLASH', $clashRes['code']);
+    }
+
     /**
      * @param  list<string>  $permissions
      */

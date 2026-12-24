@@ -1197,34 +1197,48 @@ final class PenaltyLedgerService
             throw new \InvalidArgumentException('Invalid CA review decision. Use APPROVED or RETURNED.');
         }
 
-        $currentStatus = strtoupper((string) ($ledger->ca_status ?? 'DRAFT'));
-        $allowedCurrent = $upperDecision === 'RETURNED'
-            ? ['SENT_TO_CA', 'RETURNED', 'APPROVED']
-            : ['SENT_TO_CA', 'RETURNED'];
-        if (! in_array($currentStatus, $allowedCurrent, true)) {
-            throw new \DomainException("Ledger in status {$currentStatus} cannot transition to {$upperDecision}.");
-        }
+        $txResult = Cache::lock("ca_ledger_review_{$ledger->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($ledger, $upperDecision, $remarks, $actor): array {
+            $locked = FacultyPenaltyMonthlyLedger::query()
+                ->whereKey($ledger->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
+            $currentStatus = strtoupper((string) ($locked->ca_status ?? 'DRAFT'));
+            $allowedCurrent = $upperDecision === 'RETURNED'
+                ? ['SENT_TO_CA', 'RETURNED', 'APPROVED']
+                : ['SENT_TO_CA', 'RETURNED'];
+            if (! in_array($currentStatus, $allowedCurrent, true)) {
+                throw new \DomainException("Ledger in status {$currentStatus} cannot transition to {$upperDecision}.");
+            }
+
+            $old = $locked->toArray();
+
+            $locked->update([
+                'ca_status' => $upperDecision,
+                'ca_reviewed_by_user_id' => $actor->id,
+                'ca_reviewed_at' => now(),
+                'ca_remarks' => $remarks !== null && trim($remarks) !== '' ? trim($remarks) : ($upperDecision === 'APPROVED' ? 'Verified and approved for monthly payroll / CL.' : null),
+            ]);
+
+            $fresh = $locked->fresh();
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'FacultyPenaltyMonthlyLedger',
+                'entity_id' => $locked->id,
+                'action' => $upperDecision === 'APPROVED' ? 'CA_APPROVE_CL_LEDGER' : 'CA_RETURN_CL_LEDGER',
+                'old_values' => $old,
+                'new_values' => $fresh->toArray(),
+                'reason' => $fresh->ca_remarks,
+                'created_at' => now(),
+            ]);
+
+            return ['ledger' => $fresh, 'previous_status' => $currentStatus];
+        }, 3));
+
+        /** @var FacultyPenaltyMonthlyLedger $ledger */
+        $ledger = $txResult['ledger'];
+        $previousStatus = (string) $txResult['previous_status'];
         $normalized = $upperDecision;
-        $old = $ledger->toArray();
-
-        $ledger->update([
-            'ca_status' => $normalized,
-            'ca_reviewed_by_user_id' => $actor->id,
-            'ca_reviewed_at' => now(),
-            'ca_remarks' => $remarks !== null && trim($remarks) !== '' ? trim($remarks) : ($normalized === 'APPROVED' ? 'Verified and approved for monthly payroll / CL.' : null),
-        ]);
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $actor->id,
-            'entity_type' => 'FacultyPenaltyMonthlyLedger',
-            'entity_id' => $ledger->id,
-            'action' => $normalized === 'APPROVED' ? 'CA_APPROVE_CL_LEDGER' : 'CA_RETURN_CL_LEDGER',
-            'old_values' => $old,
-            'new_values' => $ledger->fresh()->toArray(),
-            'reason' => $ledger->ca_remarks,
-            'created_at' => now(),
-        ]);
 
         $ledger->loadMissing(['faculty.user', 'sentToCaBy']);
         $todayIst = now('Asia/Kolkata')->toDateString();
@@ -1232,7 +1246,7 @@ final class PenaltyLedgerService
             ['field' => 'Billing Month', 'old' => '—', 'new' => $ledger->billing_month],
             ['field' => 'CL Deducted', 'old' => '—', 'new' => "{$ledger->cl_deducted} CL"],
             ['field' => 'Carry-Forward', 'old' => '—', 'new' => "{$ledger->closing_carry_forward_points} pts"],
-            ['field' => 'CA Status', 'old' => 'SENT_TO_CA', 'new' => $normalized],
+            ['field' => 'CA Status', 'old' => $previousStatus, 'new' => $normalized],
         ];
 
         if ($normalized === 'APPROVED') {

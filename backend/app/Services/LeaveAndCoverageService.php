@@ -21,6 +21,8 @@ use App\Models\User;
 use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -497,58 +499,82 @@ final class LeaveAndCoverageService
             ];
         }
 
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $dateStr,
-            facultyId: $substituteFaculty->id,
-            campusId: (int) $slot->campus_id,
-            buildingId: $slot->building_id,
-            roomId: null,
-            startTime: (string) $slot->start_time,
-            endTime: (string) $slot->end_time,
-            taskType: $slot->task_type,
-            ignoreOcsSlotId: $slot->id,
-            ignoreDprTaskId: $slot->dprTask?->id,
-        );
+        $outcome = Cache::lock("ocs_slot_write_{$dateStr}", 10)->block(5, function () use ($slot, $substituteFaculty, $actor, $allowClash, $dateStr): array {
+            return DB::transaction(function () use ($slot, $substituteFaculty, $actor, $allowClash, $dateStr): array {
+                $lockedSlot = OcsSlot::query()
+                    ->with(['faculty', 'substituteFaculty', 'campus:id,code', 'building:id,code', 'room:id,room_no', 'dprTask'])
+                    ->whereKey($slot->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-        if (! empty($clash['faculty_clashes']) && ! $allowClash) {
-            return [
-                'ok' => false,
-                'status' => 409,
-                'code' => 'SUBSTITUTE_CLASH',
-                'message' => "Substitute teacher {$substituteFaculty->faculty_code} already has an overlapping class/duty during this time.",
-                'data' => $clash,
-            ];
+                $clash = $this->clashService->detectForCandidate(
+                    scheduleDate: $dateStr,
+                    facultyId: $substituteFaculty->id,
+                    campusId: (int) $lockedSlot->campus_id,
+                    buildingId: $lockedSlot->building_id,
+                    roomId: null,
+                    startTime: (string) $lockedSlot->start_time,
+                    endTime: (string) $lockedSlot->end_time,
+                    taskType: $lockedSlot->task_type,
+                    ignoreOcsSlotId: $lockedSlot->id,
+                    ignoreDprTaskId: $lockedSlot->dprTask?->id,
+                );
+
+                if (! empty($clash['faculty_clashes']) && ! $allowClash) {
+                    return [
+                        'ok' => false,
+                        'status' => 409,
+                        'code' => 'SUBSTITUTE_CLASH',
+                        'message' => "Substitute teacher {$substituteFaculty->faculty_code} already has an overlapping class/duty during this time.",
+                        'data' => $clash,
+                    ];
+                }
+
+                $oldSubCode = $lockedSlot->substituteFaculty?->faculty_code ?? 'None';
+                $lockedSlot->substitute_faculty_id = $substituteFaculty->id;
+                $lockedSlot->has_unpublished_changes = true;
+                $lockedSlot->last_change_note = "Substitute assigned: {$substituteFaculty->faculty_code}";
+                $lockedSlot->save();
+
+                $dprTask = $this->syncService->syncSlot($lockedSlot);
+
+                // Link leave record's replacement_user_id if substitute has a linked user account
+                if ($lockedSlot->faculty_id !== null && $substituteFaculty->user_id !== null) {
+                    FacultyLeave::query()
+                        ->where('faculty_id', $lockedSlot->faculty_id)
+                        ->where('status', 'APPROVED')
+                        ->tap(fn ($q) => DateFilter::eq($q, 'leave_date', $dateStr))
+                        ->update(['replacement_user_id' => $substituteFaculty->user_id]);
+                }
+
+                AuditTrail::query()->create([
+                    'actor_user_id' => $actor->id,
+                    'entity_type' => 'OcsSlot',
+                    'entity_id' => $lockedSlot->id,
+                    'action' => 'ASSIGN_SUBSTITUTE',
+                    'old_values' => ['substitute_faculty' => $oldSubCode],
+                    'new_values' => ['substitute_faculty' => $substituteFaculty->faculty_code, 'substitute_faculty_id' => $substituteFaculty->id],
+                ]);
+
+                return [
+                    'ok' => true,
+                    'slot' => $lockedSlot->fresh(['faculty', 'substituteFaculty', 'campus', 'building', 'room', 'dprTask']),
+                    'dpr_task' => $dprTask,
+                ];
+            }, 3);
+        });
+
+        if (! $outcome['ok']) {
+            return $outcome;
         }
 
-        $oldSubCode = $slot->substituteFaculty?->faculty_code ?? 'None';
-        $slot->substitute_faculty_id = $substituteFaculty->id;
-        $slot->has_unpublished_changes = true;
-        $slot->last_change_note = "Substitute assigned: {$substituteFaculty->faculty_code}";
-        $slot->save();
+        /** @var OcsSlot $updatedSlot */
+        $updatedSlot = $outcome['slot'];
+        $dprTask = $outcome['dpr_task'];
 
-        $dprTask = $this->syncService->syncSlot($slot);
-
-        // Link leave record's replacement_user_id if substitute has a linked user account
-        if ($slot->faculty_id !== null && $substituteFaculty->user_id !== null) {
-            FacultyLeave::query()
-                ->where('faculty_id', $slot->faculty_id)
-                ->where('status', 'APPROVED')
-                ->tap(fn ($q) => DateFilter::eq($q, 'leave_date', $dateStr))
-                ->update(['replacement_user_id' => $substituteFaculty->user_id]);
-        }
-
-        AuditTrail::query()->create([
-            'actor_user_id' => $actor->id,
-            'entity_type' => 'OcsSlot',
-            'entity_id' => $slot->id,
-            'action' => 'ASSIGN_SUBSTITUTE',
-            'old_values' => ['substitute_faculty' => $oldSubCode],
-            'new_values' => ['substitute_faculty' => $substituteFaculty->faculty_code, 'substitute_faculty_id' => $substituteFaculty->id],
-        ]);
-
-        $timeLabel = substr((string) $slot->start_time, 0, 5).'–'.substr((string) $slot->end_time, 0, 5);
-        $locLabel = trim(($slot->campus?->code ?? '').' '.($slot->building?->code ?? '').' '.($slot->room?->room_no ?? 'COMMON'));
-        $origCode = $slot->faculty?->faculty_code ?? 'Faculty';
+        $timeLabel = substr((string) $updatedSlot->start_time, 0, 5).'–'.substr((string) $updatedSlot->end_time, 0, 5);
+        $locLabel = trim(($updatedSlot->campus?->code ?? '').' '.($updatedSlot->building?->code ?? '').' '.($updatedSlot->room?->room_no ?? 'COMMON'));
+        $origCode = $updatedSlot->faculty?->faculty_code ?? 'Faculty';
         $this->notificationService->notifyChange(
             faculty: $substituteFaculty,
             targetUser: $substituteFaculty->user,
@@ -556,10 +582,10 @@ final class LeaveAndCoverageService
             eventType: 'SUBSTITUTE_DUTY_ASSIGNED',
             eventLabel: 'Substitute Class Assigned',
             title: "Substitute Duty ({$dateStr} · {$timeLabel})",
-            reason: "Assigned to cover {$origCode} in {$locLabel} ({$slot->batch_display}).",
+            reason: "Assigned to cover {$origCode} in {$locLabel} ({$updatedSlot->batch_display}).",
             changes: [
                 ['field' => 'Time & Room', 'old' => '—', 'new' => "{$timeLabel} · {$locLabel}"],
-                ['field' => 'Covering For', 'old' => $origCode, 'new' => "{$substituteFaculty->faculty_code} ({$slot->subject})"],
+                ['field' => 'Covering For', 'old' => $origCode, 'new' => "{$substituteFaculty->faculty_code} ({$updatedSlot->subject})"],
             ],
             actor: $actor,
             targetUrl: '/teacher?date='.$dateStr,
@@ -570,7 +596,7 @@ final class LeaveAndCoverageService
             'status' => 200,
             'message' => "Substitute {$substituteFaculty->faculty_code} assigned cleanly for {$timeLabel}.",
             'data' => [
-                'slot' => $slot->fresh(['faculty', 'substituteFaculty', 'campus', 'building', 'room', 'dprTask']),
+                'slot' => $updatedSlot,
                 'dpr_task' => $dprTask,
             ],
         ];
@@ -619,6 +645,13 @@ final class LeaveAndCoverageService
         }
 
         $substituteFaculty->loadMissing(['user.pushSubscriptions', 'campusAssignments']);
+        if ($substituteFaculty->user !== null && ! $substituteFaculty->user->is_active) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'message' => "Selected substitute {$substituteFaculty->faculty_code} is deactivated.",
+            ];
+        }
         if (! $substituteFaculty->isVisibleInCampus((int) $task->campus_id)) {
             return [
                 'ok' => false,
@@ -637,32 +670,54 @@ final class LeaveAndCoverageService
             ];
         }
 
-        $clash = $this->clashService->detectForCandidate(
-            scheduleDate: $dateStr,
-            facultyId: $substituteFaculty->id,
-            campusId: (int) $task->campus_id,
-            buildingId: $task->building_id,
-            roomId: null,
-            startTime: (string) $task->start_time,
-            endTime: (string) $task->end_time,
-            taskType: $task->task_type,
-            ignoreDprTaskId: $task->id,
-        );
-        if (! empty($clash['faculty_clashes']) && ! $allowClash) {
-            return [
-                'ok' => false,
-                'status' => 409,
-                'code' => 'SUBSTITUTE_CLASH',
-                'message' => "Substitute {$substituteFaculty->faculty_code} already has an overlapping task.",
-                'data' => $clash,
-            ];
+        $outcome = Cache::lock("ocs_slot_write_{$dateStr}", 10)->block(5, function () use ($task, $substituteFaculty, $allowClash, $dateStr): array {
+            return DB::transaction(function () use ($task, $substituteFaculty, $allowClash, $dateStr): array {
+                $lockedTask = FacultyDprTask::query()
+                    ->with(['faculty', 'substituteFaculty', 'campus', 'building', 'room'])
+                    ->whereKey($task->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $clash = $this->clashService->detectForCandidate(
+                    scheduleDate: $dateStr,
+                    facultyId: $substituteFaculty->id,
+                    campusId: (int) $lockedTask->campus_id,
+                    buildingId: $lockedTask->building_id,
+                    roomId: null,
+                    startTime: (string) $lockedTask->start_time,
+                    endTime: (string) $lockedTask->end_time,
+                    taskType: $lockedTask->task_type,
+                    ignoreDprTaskId: $lockedTask->id,
+                );
+                if (! empty($clash['faculty_clashes']) && ! $allowClash) {
+                    return [
+                        'ok' => false,
+                        'status' => 409,
+                        'code' => 'SUBSTITUTE_CLASH',
+                        'message' => "Substitute {$substituteFaculty->faculty_code} already has an overlapping task.",
+                        'data' => $clash,
+                    ];
+                }
+
+                $lockedTask->substitute_faculty_id = $substituteFaculty->id;
+                $lockedTask->save();
+                $this->clashService->recomputeForDate($dateStr);
+
+                return [
+                    'ok' => true,
+                    'dpr_task' => $lockedTask->fresh(['faculty', 'substituteFaculty', 'campus', 'building', 'room']),
+                ];
+            }, 3);
+        });
+
+        if (! $outcome['ok']) {
+            return $outcome;
         }
 
-        $task->substitute_faculty_id = $substituteFaculty->id;
-        $task->save();
-        $this->clashService->recomputeForDate($dateStr);
+        /** @var FacultyDprTask $updatedTask */
+        $updatedTask = $outcome['dpr_task'];
 
-        $timeLabel = substr((string) $task->start_time, 0, 5).'–'.substr((string) $task->end_time, 0, 5);
+        $timeLabel = substr((string) $updatedTask->start_time, 0, 5).'–'.substr((string) $updatedTask->end_time, 0, 5);
         $this->notificationService->notifyChange(
             faculty: $substituteFaculty,
             targetUser: $substituteFaculty->user,
@@ -670,10 +725,10 @@ final class LeaveAndCoverageService
             eventType: 'SUBSTITUTE_DUTY_ASSIGNED',
             eventLabel: 'Substitute Duty Assigned',
             title: "Substitute Duty ({$dateStr} · {$timeLabel})",
-            reason: "Assigned to cover {$task->faculty?->faculty_code} ({$task->task_type}).",
+            reason: "Assigned to cover {$updatedTask->faculty?->faculty_code} ({$updatedTask->task_type}).",
             changes: [
                 ['field' => 'Time', 'old' => '—', 'new' => $timeLabel],
-                ['field' => 'Covering For', 'old' => (string) ($task->faculty?->faculty_code ?? 'Faculty'), 'new' => $substituteFaculty->faculty_code],
+                ['field' => 'Covering For', 'old' => (string) ($updatedTask->faculty?->faculty_code ?? 'Faculty'), 'new' => $substituteFaculty->faculty_code],
             ],
             actor: $actor,
             targetUrl: '/teacher?date='.$dateStr,
@@ -683,7 +738,7 @@ final class LeaveAndCoverageService
             'ok' => true,
             'status' => 200,
             'message' => "Substitute {$substituteFaculty->faculty_code} assigned.",
-            'data' => ['dpr_task' => $task->fresh(['faculty', 'substituteFaculty', 'campus', 'building', 'room'])],
+            'data' => ['dpr_task' => $updatedTask],
         ];
     }
 

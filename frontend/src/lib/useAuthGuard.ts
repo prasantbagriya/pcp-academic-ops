@@ -189,11 +189,34 @@ export function useAuthGuard(
         setUser(updated);
       }
     };
+    const handleStorage = (evt: StorageEvent) => {
+      if (cancelled || (evt.key !== "pcp_ops_user" && evt.key !== null)) return;
+      if (!evt.newValue) {
+        setUser(null);
+        navigateClientHref("/login", router);
+        return;
+      }
+      try {
+        const nextUser = JSON.parse(evt.newValue) as AuthUser;
+        if (!isAuthorizedUser(nextUser, allowedSet, permSet)) {
+          setUser(null);
+          navigateClientHref(defaultRouteForUser(nextUser), router);
+          return;
+        }
+        setUser(nextUser);
+      } catch {
+        clearAuthSession();
+        setUser(null);
+        navigateClientHref("/login", router);
+      }
+    };
     window.addEventListener("pcp:user-updated", handleUserUpdated);
+    window.addEventListener("storage", handleStorage);
 
     return () => {
       cancelled = true;
       window.removeEventListener("pcp:user-updated", handleUserUpdated);
+      window.removeEventListener("storage", handleStorage);
     };
   }, [router, allowedKey, permsKey]);
 

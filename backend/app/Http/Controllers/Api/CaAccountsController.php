@@ -140,13 +140,18 @@ final class CaAccountsController extends Controller
 
         $approvedCount = 0;
         foreach ($ledgers as $ledger) {
-            $this->penaltyService->reviewLedgerByCa(
-                ledger: $ledger,
-                decision: 'APPROVED',
-                remarks: $data['remarks'] ?? 'Bulk approved by CA / Accounts for monthly payroll.',
-                actor: $user,
-            );
-            $approvedCount++;
+            try {
+                $this->penaltyService->reviewLedgerByCa(
+                    ledger: $ledger,
+                    decision: 'APPROVED',
+                    remarks: $data['remarks'] ?? 'Bulk approved by CA / Accounts for monthly payroll.',
+                    actor: $user,
+                );
+                $approvedCount++;
+            } catch (\DomainException) {
+                // Skip ledgers concurrently transitioned out of reviewable state.
+                continue;
+            }
         }
 
         return response()->json([
