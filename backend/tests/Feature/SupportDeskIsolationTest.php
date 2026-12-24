@@ -111,10 +111,20 @@ final class SupportDeskIsolationTest extends TestCase
         $owner = app(SupportDeskService::class)->ensureOwnerAccount();
         $this->assertSame(UserRole::PLATFORM_OWNER, $owner->role);
 
-        // Phone belongs ONLY to PLATFORM_OWNER right now -> forgot-password phone lookup returns 404
+        // Phone belongs ONLY to PLATFORM_OWNER right now -> generic 200 response (no account enumeration),
+        // and reset attempt must still fail without touching PLATFORM_OWNER.
         $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
             'phone' => '9000000001',
-        ])->assertStatus(404);
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.masked_phone', '+91 ******0001');
+
+        $this->postJson('/api/v1/auth/forgot-password/firebase-phone-reset', [
+            'phone' => '9000000001',
+            'firebase_id_token' => str_repeat('x', 32),
+            'password' => 'OwnerAttempt!99',
+            'password_confirmation' => 'OwnerAttempt!99',
+        ])->assertStatus(422);
 
         // Now an active institutional ADMIN_HEAD also shares the same mobile number
         $admin = User::query()->where('email', 'pandey@pcp.edu')->firstOrFail();

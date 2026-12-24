@@ -225,10 +225,12 @@ final class AuditRemediationRegressionTest extends TestCase
         ])->assertStatus(422);
 
         // PLATFORM_OWNER must be excluded from password-reset email OTP generation
+        // while returning the same generic 200 response (no account enumeration).
         $owner = app(SupportDeskService::class)->ensureOwnerAccount();
-        $this->postJson('/api/v1/auth/forgot-password/send-email-otp', [
+        $ownerRes = $this->postJson('/api/v1/auth/forgot-password/send-email-otp', [
             'identifier' => $owner->email,
-        ])->assertStatus(404);
+        ])->assertOk()->assertJsonPath('success', true);
+        $this->assertNull($ownerRes->json('data.debug_otp'));
 
         $this->assertFalse(
             \Illuminate\Support\Facades\Cache::has("pwd_reset_otp_user_{$owner->id}")

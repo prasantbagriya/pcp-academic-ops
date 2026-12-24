@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -239,34 +240,31 @@ final class AuthController extends Controller
             'identifier' => ['required', 'string', 'max:160'],
         ]);
 
-        $user = $this->resolveUserByIdentifier(trim((string) $validated['identifier']));
-        if ($user === null || $user->isSupportOwner()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No active account found with that email, faculty code, or mobile number.',
-            ], 404);
-        }
-
-        if (! $user->is_active) {
-            return response()->json([
-                'success' => false,
-                'message' => 'This account is inactive. Please contact Academic Head.',
-            ], 403);
-        }
-
-        if (trim((string) $user->email) === '') {
-            return response()->json([
-                'success' => false,
-                'message' => 'No email address is registered for this account. Please sign in with your password.',
-            ], 422);
-        }
-
-        $cooldownKey = "login_otp_cooldown_{$user->id}";
+        $identifier = trim((string) $validated['identifier']);
+        $cooldownKey = 'login_otp_id_cooldown_'.hash('sha256', strtolower($identifier));
         if (! Cache::add($cooldownKey, 1, now()->addSeconds(45))) {
             return response()->json([
                 'success' => false,
-                'message' => 'An OTP was already sent recently. Please wait 45 seconds before requesting another.',
+                'message' => 'An OTP request was submitted recently. Please wait 45 seconds before requesting another.',
             ], 429);
+        }
+
+        $genericMessage = 'If an active account matches those details, a 6-digit sign-in OTP has been sent to its registered email address.';
+        $user = $this->resolveUserByIdentifier($identifier);
+        if (
+            $user === null
+            || $user->isSupportOwner()
+            || ! $user->is_active
+            || trim((string) $user->email) === ''
+            || ! Cache::add("login_otp_cooldown_{$user->id}", 1, now()->addSeconds(45))
+        ) {
+            return response()->json([
+                'success' => true,
+                'message' => $genericMessage,
+                'data' => [
+                    'debug_otp' => null,
+                ],
+            ]);
         }
 
         $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -282,19 +280,21 @@ final class AuthController extends Controller
         $result = $this->brevoEmailService->sendVerificationOtp($user, $otp, 'LOGIN');
         if (! $result['success']) {
             Cache::forget($otpKey);
-            Cache::forget($cooldownKey);
+            Log::warning("Login OTP delivery failed for user #{$user->id}");
 
             return response()->json([
-                'success' => false,
-                'message' => $result['message'],
-            ], 502);
+                'success' => true,
+                'message' => $genericMessage,
+                'data' => [
+                    'debug_otp' => null,
+                ],
+            ]);
         }
 
         return response()->json([
             'success' => true,
-            'message' => '6-digit sign-in OTP sent to '.$this->maskEmail((string) $user->email).'.',
+            'message' => $genericMessage,
             'data' => [
-                'masked_email' => $this->maskEmail((string) $user->email),
                 'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
             ],
         ]);
@@ -312,22 +312,22 @@ final class AuthController extends Controller
         if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
-                'message' => 'No active account found for that identifier.',
-            ], 404);
+                'message' => 'Invalid or expired sign-in OTP.',
+            ], 422);
         }
 
         $cacheKey = "auth_login_otp_user_{$user->id}";
         $outcome = Cache::lock("lock_{$cacheKey}", 5)->block(3, static function () use ($cacheKey, $validated): array {
             $state = Cache::get($cacheKey);
             if (! is_array($state) || empty($state['otp_hash'])) {
-                return ['ok' => false, 'status' => 422, 'message' => 'Sign-in OTP has expired or was not requested. Please request a new code.'];
+                return ['ok' => false, 'status' => 422, 'message' => 'Invalid or expired sign-in OTP.'];
             }
 
             $expiresAtTs = (int) ($state['expires_at'] ?? 0);
             if ($expiresAtTs > 0 && $expiresAtTs <= now()->getTimestamp()) {
                 Cache::forget($cacheKey);
 
-                return ['ok' => false, 'status' => 422, 'message' => 'Sign-in OTP has expired or was not requested. Please request a new code.'];
+                return ['ok' => false, 'status' => 422, 'message' => 'Invalid or expired sign-in OTP.'];
             }
             $remainingExpiry = $expiresAtTs > 0 ? Carbon::createFromTimestamp($expiresAtTs) : now()->addMinutes(10);
 
@@ -346,7 +346,7 @@ final class AuthController extends Controller
                     Cache::put($cacheKey, $state, $remainingExpiry);
                 }
 
-                return ['ok' => false, 'status' => 422, 'message' => 'Incorrect 6-digit OTP code.'];
+                return ['ok' => false, 'status' => 422, 'message' => 'Invalid or expired sign-in OTP.'];
             }
 
             Cache::forget($cacheKey);
@@ -428,35 +428,31 @@ final class AuthController extends Controller
         ]);
 
         $identifier = trim((string) $validated['identifier']);
-        $user = $this->resolveUserByIdentifier($identifier);
-
-        if ($user === null || $user->isSupportOwner()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No active account found with that email, faculty code, or mobile number.',
-            ], 404);
-        }
-
-        if (! $user->is_active) {
-            return response()->json([
-                'success' => false,
-                'message' => 'This account is inactive. Please contact Academic Head.',
-            ], 403);
-        }
-
-        if (trim((string) $user->email) === '') {
-            return response()->json([
-                'success' => false,
-                'message' => 'No email address is registered for this account. Try Mobile OTP reset.',
-            ], 422);
-        }
-
-        $cooldownKey = "pwd_reset_otp_cooldown_{$user->id}";
+        $cooldownKey = 'pwd_reset_otp_id_cooldown_'.hash('sha256', strtolower($identifier));
         if (! Cache::add($cooldownKey, 1, now()->addSeconds(45))) {
             return response()->json([
                 'success' => false,
-                'message' => 'An OTP was already sent recently. Please wait 45 seconds before requesting a new code.',
+                'message' => 'An OTP request was submitted recently. Please wait 45 seconds before requesting a new code.',
             ], 429);
+        }
+
+        $genericMessage = 'If an active account matches those details, a 6-digit password reset OTP has been sent to its registered email address.';
+        $user = $this->resolveUserByIdentifier($identifier);
+
+        if (
+            $user === null
+            || $user->isSupportOwner()
+            || ! $user->is_active
+            || trim((string) $user->email) === ''
+            || ! Cache::add("pwd_reset_otp_cooldown_{$user->id}", 1, now()->addSeconds(45))
+        ) {
+            return response()->json([
+                'success' => true,
+                'message' => $genericMessage,
+                'data' => [
+                    'debug_otp' => null,
+                ],
+            ]);
         }
 
         $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -472,20 +468,21 @@ final class AuthController extends Controller
         $result = $this->brevoEmailService->sendPasswordResetOtp($user, $otp);
         if (! $result['success']) {
             Cache::forget($otpKey);
-            Cache::forget($cooldownKey);
+            Log::warning("Password reset OTP delivery failed for user #{$user->id}");
 
             return response()->json([
-                'success' => false,
-                'message' => $result['message'],
-            ], 502);
+                'success' => true,
+                'message' => $genericMessage,
+                'data' => [
+                    'debug_otp' => null,
+                ],
+            ]);
         }
 
         return response()->json([
             'success' => true,
-            'message' => '6-digit verification OTP sent to '.$this->maskEmail((string) $user->email).'.',
+            'message' => $genericMessage,
             'data' => [
-                'masked_email' => $this->maskEmail((string) $user->email),
-                'delivery_provider' => $result['provider'],
                 'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
             ],
         ]);
@@ -503,22 +500,22 @@ final class AuthController extends Controller
         if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
-                'message' => 'No active account found for that identifier.',
-            ], 404);
+                'message' => 'Invalid or expired verification OTP.',
+            ], 422);
         }
 
         $cacheKey = $this->otpCacheKey($user->id);
         $outcome = Cache::lock("lock_{$cacheKey}", 5)->block(3, static function () use ($cacheKey, $validated): array {
             $state = Cache::get($cacheKey);
             if (! is_array($state) || empty($state['otp_hash'])) {
-                return ['ok' => false, 'status' => 422, 'message' => 'OTP has expired or was not requested. Please request a new code.'];
+                return ['ok' => false, 'status' => 422, 'message' => 'Invalid or expired verification OTP.'];
             }
 
             $expiresAtTs = (int) ($state['expires_at'] ?? 0);
             if ($expiresAtTs > 0 && $expiresAtTs <= now()->getTimestamp()) {
                 Cache::forget($cacheKey);
 
-                return ['ok' => false, 'status' => 422, 'message' => 'OTP has expired or was not requested. Please request a new code.'];
+                return ['ok' => false, 'status' => 422, 'message' => 'Invalid or expired verification OTP.'];
             }
             $remainingExpiry = $expiresAtTs > 0 ? Carbon::createFromTimestamp($expiresAtTs) : now()->addMinutes(15);
 
@@ -537,7 +534,7 @@ final class AuthController extends Controller
                     Cache::put($cacheKey, $state, $remainingExpiry);
                 }
 
-                return ['ok' => false, 'status' => 422, 'message' => 'Incorrect 6-digit OTP code.'];
+                return ['ok' => false, 'status' => 422, 'message' => 'Invalid or expired verification OTP.'];
             }
 
             Cache::forget($cacheKey);
@@ -581,30 +578,15 @@ final class AuthController extends Controller
             ], 422);
         }
 
-        $user = $this->resolveUserByPhone($rawPhone, excludeSupportOwner: true, activeOnly: true);
-
-        if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'No active account is linked to that mobile number.',
-            ], 404);
-        }
-
-        $registeredPhone = trim((string) ($user->phone ?: $user->faculty?->phone ?: ''));
-        if ($registeredPhone === '') {
-            return response()->json([
-                'success' => false,
-                'message' => 'No mobile number is registered on this account. Try Email OTP reset.',
-            ], 422);
-        }
-
-        $e164Phone = $this->firebasePhoneService->normalizePhone($registeredPhone);
+        // Always return the same generic 200 shape using only the submitted phone
+        // so callers cannot enumerate whether a mobile number is registered or active.
+        $submittedE164 = $this->firebasePhoneService->normalizePhone($rawPhone);
 
         return response()->json([
             'success' => true,
-            'message' => 'Registered mobile confirmed. Ready for Mobile SMS OTP.',
+            'message' => 'If an active account is linked to this mobile number, mobile verification is ready.',
             'data' => [
-                'masked_phone' => $this->maskPhone($e164Phone),
+                'masked_phone' => $this->maskPhone($submittedE164),
                 'firebase_phone_ready' => $this->fcmService->isPhoneAuthConfigured(),
                 'firebase' => $this->publicFirebaseConfig(),
             ],
@@ -625,8 +607,8 @@ final class AuthController extends Controller
         if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
             return response()->json([
                 'success' => false,
-                'message' => 'No active account found for that mobile number.',
-            ], 404);
+                'message' => 'Unable to verify this mobile reset request. Please request a fresh SMS OTP.',
+            ], 422);
         }
 
         $tokenHash = hash('sha256', trim((string) $validated['firebase_id_token']));

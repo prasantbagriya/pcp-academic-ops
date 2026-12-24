@@ -223,7 +223,7 @@ export default function LoginPage() {
       setPhoneE164(targetE164);
       if (!lookup.data.firebase_phone_ready) {
         setResetError(
-          `Registered number ${lookup.data.masked_phone} confirmed. Mobile SMS OTP is not active on server yet — please contact Super Admin.`
+          "Mobile SMS OTP is not active on server yet — please contact Super Admin."
         );
         return;
       }
@@ -234,7 +234,7 @@ export default function LoginPage() {
         lookup.data.firebase
       );
       setPhoneConfirm(confirm);
-      setPhoneInfo(`Mobile SMS OTP sent to ${lookup.data.masked_phone}.`);
+      setPhoneInfo(`If an active account is linked to ${lookup.data.masked_phone}, a mobile SMS OTP has been sent.`);
       setPhoneStep("verify");
     } catch (err) {
       setResetError(err instanceof Error ? err.message : "Failed to start mobile verification.");

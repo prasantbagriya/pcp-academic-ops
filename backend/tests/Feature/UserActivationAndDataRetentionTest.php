@@ -135,13 +135,17 @@ final class UserActivationAndDataRetentionTest extends TestCase
             'password' => 'Pass@2026',
         ])->assertStatus(403);
 
-        $this->postJson('/api/v1/auth/forgot-password/send-email-otp', [
+        $inactiveResetRes = $this->postJson('/api/v1/auth/forgot-password/send-email-otp', [
             'identifier' => 'dtf@pcp.edu',
-        ])->assertStatus(403);
+        ])->assertOk()->assertJsonPath('success', true);
+        $this->assertNull($inactiveResetRes->json('data.debug_otp'));
+        $this->assertFalse(
+            \Illuminate\Support\Facades\Cache::has("pwd_reset_otp_user_{$teacherId}")
+        );
 
         $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
             'phone' => '9829099111',
-        ])->assertStatus(404);
+        ])->assertOk()->assertJsonPath('success', true);
 
         // Admin activates teacher
         Sanctum::actingAs($this->admin);
