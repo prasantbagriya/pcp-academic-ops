@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, LogIn, Trash2 } from "lucide-react";
-import { ApiError, apiRequest, getStoredToken, getStoredUser } from "@/lib/api";
+import { ApiError, apiRequest, getStoredUser } from "@/lib/api";
 
 interface DeletionRequestRow {
   id: number;
@@ -24,9 +24,8 @@ export function AccountDeletionRequestForm() {
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
-    const token = getStoredToken();
     const user = getStoredUser();
-    if (!token || !user) {
+    if (!user) {
       Promise.resolve().then(() => setLoading(false));
       return;
     }

@@ -19,7 +19,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -147,15 +149,7 @@ final class AuthController extends Controller
             ]);
         }
 
-        $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
-
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'token' => $token,
-                'user' => $this->serializeUser($user),
-            ],
-        ]);
+        return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
     }
 
     public function verifyTwoFactorLoginOtp(Request $request): JsonResponse
@@ -223,15 +217,8 @@ final class AuthController extends Controller
         $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
 
         $deviceName = (string) ($validated['device_name'] ?? $state['device_name'] ?? 'web-client');
-        $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
 
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'token' => $token,
-                'user' => $this->serializeUser($user),
-            ],
-        ]);
+        return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
     }
 
     public function sendLoginOtp(Request $request): JsonResponse
@@ -364,15 +351,8 @@ final class AuthController extends Controller
         $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
 
         $deviceName = (string) ($validated['device_name'] ?? 'web-client');
-        $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
 
-        return response()->json([
-            'success' => true,
-            'data' => [
-                'token' => $token,
-                'user' => $this->serializeUser($user),
-            ],
-        ]);
+        return $this->issueSessionOrTokenResponse($request, $user, $deviceName);
     }
 
     public function changePassword(Request $request): JsonResponse
@@ -405,12 +385,14 @@ final class AuthController extends Controller
         $user->forceFill($updates)->save();
         $this->clearLoginLockoutState($user, $request, false);
 
-        // Revoke all other Sanctum device tokens while preserving the active session token used by the UI.
+        // Revoke all other Sanctum device tokens and DB browser sessions while preserving the current session.
         $currentToken = $user->currentAccessToken();
         $currentTokenId = $currentToken instanceof PersonalAccessToken ? $currentToken->id : null;
         $user->tokens()
             ->when($currentTokenId !== null, fn ($q) => $q->where('id', '!=', $currentTokenId))
             ->delete();
+        $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
+        $this->revokeDatabaseSessionsForUser($user->id, $currentSessionId);
 
         return response()->json([
             'success' => true,
@@ -555,6 +537,7 @@ final class AuthController extends Controller
         }
         $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $user->tokens()->delete();
+        $this->revokeDatabaseSessionsForUser($user->id);
         Cache::forget($this->otpAttemptsKey($user->id));
 
         return response()->json([
@@ -684,12 +667,61 @@ final class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()?->currentAccessToken()?->delete();
+        $token = $request->user()?->currentAccessToken();
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
+
+        if ($request->hasSession()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return response()->json([
             'success' => true,
             'message' => 'Logged out.',
         ]);
+    }
+
+    private function issueSessionOrTokenResponse(Request $request, User $user, string $deviceName): JsonResponse
+    {
+        if ($request->hasSession()) {
+            Auth::guard('web')->login($user);
+            $request->session()->regenerate();
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'auth_mode' => 'cookie',
+                    'token' => null,
+                    'user' => $this->serializeUser($user),
+                ],
+            ]);
+        }
+
+        $token = $user->createToken($deviceName, array_merge([$user->role->value], $user->resolvedPermissions()))->plainTextToken;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'auth_mode' => 'bearer',
+                'token' => $token,
+                'user' => $this->serializeUser($user),
+            ],
+        ]);
+    }
+
+    private function revokeDatabaseSessionsForUser(int $userId, ?string $exceptSessionId = null): void
+    {
+        if (config('session.driver') !== 'database' || ! Schema::hasTable('sessions')) {
+            return;
+        }
+
+        DB::table('sessions')
+            ->where('user_id', $userId)
+            ->when($exceptSessionId !== null && $exceptSessionId !== '', fn ($q) => $q->where('id', '!=', $exceptSessionId))
+            ->delete();
     }
 
     public function subscribePush(Request $request): JsonResponse

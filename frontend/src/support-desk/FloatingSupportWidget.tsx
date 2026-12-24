@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
-import { apiRequest, getStoredToken, getStoredUser } from "@/lib/api";
+import { apiRequest, getStoredUser } from "@/lib/api";
 import {
   closeSupportDrawer,
   dismissRuntimeBug,
@@ -129,7 +129,7 @@ export function FloatingSupportWidget() {
   }
 
   const storedUser = getStoredUser();
-  const hasToken = Boolean(getStoredToken());
+  const hasSession = Boolean(storedUser);
 
   function attachScreenshot(file: File | null) {
     if (!file) {
@@ -194,7 +194,7 @@ export function FloatingSupportWidget() {
       if (state.bugInfo?.technicalContext) {
         form.append("technical_context", JSON.stringify(state.bugInfo.technicalContext));
       }
-      if (!hasToken) {
+      if (!hasSession) {
         if (guestName.trim()) form.append("reporter_name", guestName.trim());
         if (guestPhone.trim()) form.append("reporter_phone", guestPhone.trim());
       }
@@ -202,7 +202,7 @@ export function FloatingSupportWidget() {
         form.append("screenshot", screenshotFile);
       }
 
-      const endpoint = getStoredToken() ? "/support-desk/tickets" : "/support-desk/public-tickets";
+      const endpoint = hasSession ? "/support-desk/tickets" : "/support-desk/public-tickets";
       const json = await apiRequest<{
         data?: {
           ticket?: { ticket_code?: string };
@@ -363,7 +363,7 @@ export function FloatingSupportWidget() {
               </div>
             )}
 
-            {!hasToken && (
+            {!hasSession && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="space-y-1">
                   <span className="font-semibold text-[#010440] block">Your Name</span>

@@ -19,7 +19,7 @@ import type { ConfirmationResult } from "firebase/auth";
 import {
   ApiError,
   apiRequest,
-  getStoredToken,
+  clearAuthSession,
   getStoredUser,
   navigateClientHref,
   setAuthSession,
@@ -92,11 +92,25 @@ export default function LoginPage() {
   const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
-    const token = getStoredToken();
     const existing = getStoredUser();
-    if (token && existing) {
-      navigateClientHref(defaultRouteForUser(existing), router);
-      return;
+    if (existing) {
+      let cancelled = false;
+      apiRequest<{ success: boolean; data: { user: AuthUser } }>("/auth/me", {
+        skipAuthRedirect: true,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setAuthSession(res.data.user);
+          navigateClientHref(defaultRouteForUser(res.data.user), router);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            clearAuthSession();
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
     }
 
     if (typeof window !== "undefined") {
@@ -149,8 +163,8 @@ export default function LoginPage() {
         return;
       }
 
-      if (res.data.token && res.data.user) {
-        setAuthSession(res.data.token, res.data.user);
+      if (res.data.user) {
+        setAuthSession(res.data.user);
         navigateClientHref(defaultRouteForUser(res.data.user), router);
       }
     } catch (err) {
@@ -185,7 +199,7 @@ export default function LoginPage() {
           device_name: "pcp-web-pwa",
         }),
       });
-      setAuthSession(res.data.token, res.data.user);
+      setAuthSession(res.data.user);
       navigateClientHref(defaultRouteForUser(res.data.user), router);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Two-factor verification failed.");

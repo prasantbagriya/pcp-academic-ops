@@ -2,16 +2,15 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { getStoredToken, getStoredUser, navigateClientHref } from "@/lib/api";
+import { getStoredUser, navigateClientHref } from "@/lib/api";
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
 
 export default function HomePage() {
   const router = useRouter();
 
   useEffect(() => {
-    const token = getStoredToken();
     const user = getStoredUser();
-    if (!token || !user) {
+    if (!user) {
       navigateClientHref("/login", router);
       return;
     }

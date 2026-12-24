@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, apiRequest, clearAuthSession, getStoredToken, getStoredUser, navigateClientHref } from "./api";
+import { ApiError, apiRequest, clearAuthSession, getStoredUser, hasStoredSession, navigateClientHref } from "./api";
 import type { AuthUser, UserRole } from "./types";
 
 const ROLE_DEFAULT_PERMS: Record<UserRole, string[]> = {
@@ -136,8 +136,8 @@ export function useAuthGuard(
     Promise.resolve().then(async () => {
       if (cancelled) return;
 
-      const token = getStoredToken();
-      if (!token) {
+      const hasSession = hasStoredSession();
+      if (!hasSession) {
         navigateClientHref("/login", router);
         setLoading(false);
         return;

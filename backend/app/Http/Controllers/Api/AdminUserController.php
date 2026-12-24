@@ -30,6 +30,7 @@ use App\Support\RoomFloorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 final class AdminUserController extends Controller
@@ -868,6 +869,9 @@ final class AdminUserController extends Controller
 
             if (! $nextActive || ! empty($validated['password'])) {
                 $targetUser->tokens()->delete();
+                if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
+                    DB::table('sessions')->where('user_id', $targetUser->id)->delete();
+                }
             }
 
             AuditTrail::query()->create([
@@ -1026,6 +1030,9 @@ final class AdminUserController extends Controller
 
             if (! $nextActive) {
                 $targetUser->tokens()->delete();
+                if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
+                    DB::table('sessions')->where('user_id', $targetUser->id)->delete();
+                }
             }
 
             AuditTrail::query()->create([
@@ -1120,6 +1127,9 @@ final class AdminUserController extends Controller
             $removedId = $lockedUser->id;
 
             $lockedUser->tokens()->delete();
+            if (config('session.driver') === 'database' && Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $lockedUser->id)->delete();
+            }
             $lockedUser->delete();
 
             AuditTrail::query()->create([

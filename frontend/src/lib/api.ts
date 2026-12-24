@@ -49,8 +49,50 @@ export function navigateClientHref(
   }
 }
 
-const TOKEN_STORAGE_KEY = "pcp_ops_token";
+const LEGACY_TOKEN_STORAGE_KEY = "pcp_ops_token";
 const USER_STORAGE_KEY = "pcp_ops_user";
+let inflightCsrfPromise: Promise<void> | null = null;
+
+function getCookieValue(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return trimmed.slice(prefix.length);
+    }
+  }
+  return null;
+}
+
+function getSanctumCsrfUrl(): string {
+  const apiBase = getApiBaseUrl();
+  const root = apiBase.replace(/\/api\/v1\/?$/i, "");
+  return `${root}/sanctum/csrf-cookie`;
+}
+
+async function ensureCsrfCookie(forceRefresh = false): Promise<void> {
+  if (typeof window === "undefined") return;
+  if (!forceRefresh && getCookieValue("XSRF-TOKEN")) return;
+  if (!inflightCsrfPromise) {
+    inflightCsrfPromise = fetch(getSanctumCsrfUrl(), {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    })
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        inflightCsrfPromise = null;
+      });
+  }
+  await inflightCsrfPromise;
+}
+
+function isMutatingMethod(method?: string): boolean {
+  const upper = (method || "GET").toUpperCase();
+  return !["GET", "HEAD", "OPTIONS"].includes(upper);
+}
 
 export class ApiError extends Error {
   status: number;
@@ -84,8 +126,11 @@ export function getApiBaseUrl(): string {
 }
 
 export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  return null;
+}
+
+export function hasStoredSession(): boolean {
+  return Boolean(getStoredUser());
 }
 
 export function getStoredUser(): AuthUser | null {
@@ -99,9 +144,9 @@ export function getStoredUser(): AuthUser | null {
   }
 }
 
-export function setAuthSession(token: string, user: AuthUser): void {
+export function setAuthSession(user: AuthUser): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
   window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
   window.dispatchEvent(new CustomEvent("pcp:user-updated", { detail: user }));
 }
@@ -116,7 +161,7 @@ export function updateStoredUser(partialOrFull: AuthUser | Partial<AuthUser>): v
 
 export function clearAuthSession(): void {
   if (typeof window === "undefined") return;
-  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
   window.localStorage.removeItem(USER_STORAGE_KEY);
 }
 
@@ -143,15 +188,27 @@ export async function apiRequest<T>(
   path: string,
   options: RequestInit & { isFormData?: boolean; timeoutMs?: number; skipAuthRedirect?: boolean } = {}
 ): Promise<T> {
-  const token = getStoredToken();
-  const headers = new Headers(options.headers);
-  headers.set("Accept", "application/json");
-  if (!options.isFormData && options.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
+  const mutating = isMutatingMethod(options.method);
+  if (mutating) {
+    await ensureCsrfCookie();
   }
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
+
+  const buildHeaders = (): Headers => {
+    const headers = new Headers(options.headers);
+    headers.set("Accept", "application/json");
+    if (!options.isFormData && options.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    const xsrf = getCookieValue("XSRF-TOKEN");
+    if (xsrf && !headers.has("X-XSRF-TOKEN")) {
+      try {
+        headers.set("X-XSRF-TOKEN", decodeURIComponent(xsrf));
+      } catch {
+        headers.set("X-XSRF-TOKEN", xsrf);
+      }
+    }
+    return headers;
+  };
 
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 25000;
@@ -164,9 +221,19 @@ export async function apiRequest<T>(
   try {
     res = await fetch(`${getApiBaseUrl()}${path}`, {
       ...fetchOptions,
-      headers,
+      credentials: "include",
+      headers: buildHeaders(),
       signal: options.signal ?? controller.signal,
     });
+    if (res.status === 419 && mutating) {
+      await ensureCsrfCookie(true);
+      res = await fetch(`${getApiBaseUrl()}${path}`, {
+        ...fetchOptions,
+        credentials: "include",
+        headers: buildHeaders(),
+        signal: options.signal ?? controller.signal,
+      });
+    }
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === "AbortError";
     const safePath = path.split(/[?#]/, 1)[0] || path;
@@ -210,11 +277,24 @@ export async function downloadAuthorizedFile(
   fallbackFilename: string,
   init: { method?: string; body?: BodyInit | null; headers?: HeadersInit; timeoutMs?: number } = {}
 ): Promise<void> {
-  const token = getStoredToken();
-  const headers = new Headers(init.headers);
-  if (token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
+  const method = init.method ?? "GET";
+  const mutating = isMutatingMethod(method);
+  if (mutating) {
+    await ensureCsrfCookie();
   }
+
+  const buildHeaders = (): Headers => {
+    const headers = new Headers(init.headers);
+    const xsrf = getCookieValue("XSRF-TOKEN");
+    if (xsrf && !headers.has("X-XSRF-TOKEN")) {
+      try {
+        headers.set("X-XSRF-TOKEN", decodeURIComponent(xsrf));
+      } catch {
+        headers.set("X-XSRF-TOKEN", xsrf);
+      }
+    }
+    return headers;
+  };
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), init.timeoutMs ?? 45000);
@@ -223,11 +303,22 @@ export async function downloadAuthorizedFile(
   let res: Response;
   try {
     res = await fetch(`${getApiBaseUrl()}${pathWithQuery}`, {
-      method: init.method ?? "GET",
+      method,
       body: init.body,
-      headers,
+      credentials: "include",
+      headers: buildHeaders(),
       signal: controller.signal,
     });
+    if (res.status === 419 && mutating) {
+      await ensureCsrfCookie(true);
+      res = await fetch(`${getApiBaseUrl()}${pathWithQuery}`, {
+        method,
+        body: init.body,
+        credentials: "include",
+        headers: buildHeaders(),
+        signal: controller.signal,
+      });
+    }
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === "AbortError";
     if (!safePath.startsWith("/support-desk")) {

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { KeyRound } from "lucide-react";
-import { apiRequest, getStoredToken, setAuthSession } from "@/lib/api";
+import { apiRequest, updateStoredUser } from "@/lib/api";
 import type { AuthUser } from "@/lib/types";
 
 export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
@@ -41,9 +41,8 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
           password_confirmation: confirmPassword,
         }),
       });
-      const token = getStoredToken();
-      if (token && res.data.user) {
-        setAuthSession(token, res.data.user);
+      if (res.data.user) {
+        updateStoredUser(res.data.user);
       }
       setCompleted(true);
     } catch (error) {
