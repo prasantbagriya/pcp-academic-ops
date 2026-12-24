@@ -126,11 +126,18 @@ final class AuthController extends Controller
         $adminRequiresMfa = (bool) config('auth.admin_require_mfa', false)
             && ($user->isSuperAdmin() || $user->role === UserRole::ACADEMIC_HEAD);
         $distributedStepUp = $this->securityState->requiresDistributedStepUp($user);
+        $requiresOtp = ($hasSecurityCols && ((bool) ($user->two_factor_otp_enabled ?? false) || $adminRequiresMfa))
+            || $distributedStepUp;
 
-        if (
-            (($hasSecurityCols && ((bool) ($user->two_factor_otp_enabled ?? false) || $adminRequiresMfa)) || $distributedStepUp)
-            && trim((string) $user->email) !== ''
-        ) {
+        if ($requiresOtp) {
+            if (trim((string) $user->email) === '') {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'MFA_EMAIL_REQUIRED',
+                    'message' => 'Additional verification is required for this account, but no email address is registered. Please contact Super Admin.',
+                ], 403);
+            }
+
             $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
             $challengeToken = Str::random(48);
             $expiresAt = now()->addMinutes(10);
