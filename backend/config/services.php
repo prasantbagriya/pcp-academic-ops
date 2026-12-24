@@ -120,4 +120,15 @@ return [
         'max_csv_rows' => max(100, (int) env('REPORT_MAX_EXPORT_ROWS', 10000)),
     ],
 
+    'malware_scan' => [
+        'enabled' => filter_var(env('MAIL_AV_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'driver' => strtolower(trim((string) env('MAIL_AV_DRIVER', 'clamd'))),
+        'clamd_host' => trim((string) env('MAIL_AV_CLAMD_HOST', '127.0.0.1')),
+        'clamd_port' => max(1, (int) env('MAIL_AV_CLAMD_PORT', 3310)),
+        'clamd_socket' => trim((string) env('MAIL_AV_CLAMD_SOCKET', '')),
+        'clamd_timeout' => max(1, min(30, (int) env('MAIL_AV_TIMEOUT_SECONDS', 5))),
+        'clamscan_binary' => trim((string) env('MAIL_AV_CLAMSCAN_BINARY', 'clamdscan')),
+        'fail_closed' => filter_var(env('MAIL_AV_FAIL_CLOSED', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
 ];

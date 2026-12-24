@@ -10,6 +10,7 @@ use App\DomainMail\Models\MailMessage;
 use App\DomainMail\Models\MailTemplate;
 use App\DomainMail\Models\MailThread;
 use App\DomainMail\Models\StaffMailbox;
+use App\DomainMail\Services\AttachmentMalwareScannerService;
 use App\DomainMail\Services\EmailHtmlSanitizer;
 use App\DomainMail\Services\MailboxProvisioningService;
 use App\DomainMail\Services\MailSyncAndSendService;
@@ -32,6 +33,7 @@ final class MailInboxController extends Controller
         private readonly MailboxProvisioningService $provisioning,
         private readonly MailSyncAndSendService $syncService,
         private readonly SupportDeskService $supportDesk,
+        private readonly AttachmentMalwareScannerService $avScanner,
     ) {}
 
     public function myMailboxes(Request $request): JsonResponse
@@ -1060,6 +1062,13 @@ final class MailInboxController extends Controller
 
             if (($ext === 'pdf' || str_starts_with($head, '%PDF-')) && ($pdfErr = $this->validatePdfAttachment($realPath)) !== null) {
                 return $pdfErr;
+            }
+
+            if ($this->avScanner->isEnabled()) {
+                $scan = $this->avScanner->scanFile($realPath);
+                if (! $scan['clean']) {
+                    return $scan['reason'] ?: 'Blocked attachment: malware scan flagged or could not verify this file.';
+                }
             }
         }
 
