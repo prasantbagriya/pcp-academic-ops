@@ -1074,31 +1074,6 @@ function SlotFormDrawerInner(props: SlotFormDrawerProps & { meta: BootstrapData 
                 );
               })}
             </select>
-
-            <div className="flex flex-wrap gap-1.5">
-              {drawerWingTimeSlots.map((wts) => {
-                const active = formStartTime === wts.start_time && formEndTime === wts.end_time;
-                const dur = wts.duration_minutes ?? (hhmmToMinutes(wts.end_time) - hhmmToMinutes(wts.start_time));
-                return (
-                  <button
-                    key={wts.id}
-                    type="button"
-                    onClick={() => {
-                      setFormStartTime(wts.start_time);
-                      setFormEndTime(wts.end_time);
-                    }}
-                    className={`px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums btn-tactile ${
-                      active
-                        ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                        : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                    }`}
-                  >
-                    {wts.label ? `${wts.label} · ` : ""}
-                    {wts.time_key} ({dur}m)
-                  </button>
-                );
-              })}
-            </div>
             <div className="text-[10px] text-slate-500">
               Time strictly comes from this wing&apos;s configured slots. To change a slot time from a future date, use Settings → Wing Time Slots → Replace Time.
             </div>

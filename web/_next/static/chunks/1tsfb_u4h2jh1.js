@@ -1,1 +1,0 @@
-(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["object"==typeof document?document.currentScript:void 0,88396,a=>{"use strict";var b=a.i(81018);(0,b.V)("firebase","13.4.0","app"),a.S([b,"getApps,Y,initializeApp,W"],16075),a.i(16075),a.S([b,"getApps,Y,initializeApp,W"],88396)}]);
