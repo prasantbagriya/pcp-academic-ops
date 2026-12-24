@@ -2568,14 +2568,42 @@ final class GovernanceController extends Controller
 
         $campus = Campus::query()->findOrFail((int) $data['campus_id']);
         $building = ! empty($data['building_id']) ? Building::query()->findOrFail((int) $data['building_id']) : null;
+        if ($building !== null && (int) $building->campus_id !== (int) $campus->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Selected Building does not belong to the specified Campus.',
+            ], 422);
+        }
+
         $origUser = User::query()->findOrFail((int) $data['original_user_id']);
         $replUser = User::query()->with('pushSubscriptions')->findOrFail((int) $data['replacement_user_id']);
+
+        if ($origUser->role === UserRole::PLATFORM_OWNER || $origUser->role === UserRole::TEACHER) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Select a Scheduler, Building Incharge, or Admin account as the original staff member.',
+            ], 422);
+        }
 
         if (! $replUser->is_active || $replUser->role === UserRole::TEACHER || $replUser->role === UserRole::PLATFORM_OWNER) {
             return response()->json([
                 'success' => false,
                 'message' => 'Select an active Scheduler, Building Incharge, or Admin user as covering backup.',
             ], 422);
+        }
+
+        if (! $isAdmin) {
+            if (
+                $origUser->isSuperAdmin()
+                || ! $origUser->isVisibleInCampus((int) $campus->id)
+                || $replUser->isSuperAdmin()
+                || ! $replUser->isVisibleInCampus((int) $campus->id)
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin can delegate coverage only between non-Super-Admin staff visible in their assigned wing.',
+                ], 403);
+            }
         }
 
         $override = $this->leaveService->assignStaffReplacement(

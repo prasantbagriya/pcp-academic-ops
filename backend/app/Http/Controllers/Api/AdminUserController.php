@@ -1073,34 +1073,54 @@ final class AdminUserController extends Controller
             return $otpError;
         }
 
-        $hasHistory = Faculty::query()->where('user_id', $targetUser->id)->exists()
-            || MonitoringLog::query()->where('logged_by_user_id', $targetUser->id)->orWhere('corrected_by_user_id', $targetUser->id)->exists()
-            || PunctualityObjection::query()->where('reviewed_by_user_id', $targetUser->id)->exists()
-            || TeacherNotice::query()->where('issued_by_user_id', $targetUser->id)->exists()
-            || FloorInchargeWarning::query()->where('floor_user_id', $targetUser->id)->orWhere('issued_by_user_id', $targetUser->id)->exists()
-            || FloorMissedEscalation::query()->where('floor_user_id', $targetUser->id)->orWhere('resolved_by_user_id', $targetUser->id)->exists()
-            || OfficeComplianceScore::query()->where('evaluator_user_id', $targetUser->id)->exists()
-            || TeacherPunctualityFlag::query()->where('flagged_by_user_id', $targetUser->id)->orWhere('resolved_by_user_id', $targetUser->id)->exists()
-            || TeacherDailyEodReport::query()->where('submitted_by_user_id', $targetUser->id)->exists()
-            || ImportRun::query()->where('imported_by_user_id', $targetUser->id)->exists()
-            || OperationalPolicy::query()->where('updated_by_user_id', $targetUser->id)->exists()
-            || OcsSlot::query()->where('published_by', $targetUser->id)->exists()
-            || SchedulePublication::query()->where('published_by', $targetUser->id)->exists()
-            || AuditTrail::query()->where('actor_user_id', $targetUser->id)->exists();
+        return DB::transaction(function () use ($actor, $targetUser): JsonResponse {
+            $lockedUser = User::query()->whereKey($targetUser->id)->lockForUpdate()->first();
+            if ($lockedUser === null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'User account no longer exists.',
+                ], 404);
+            }
 
-        if ($hasHistory) {
-            return response()->json([
-                'success' => false,
-                'message' => "Cannot delete {$targetUser->name} because historical faculty/schedule/audit records exist. Use Deactivate instead to block login while keeping all past data saved.",
-            ], 422);
-        }
+            $freshGuardError = $this->ensureSafeAdminState(
+                actor: $actor,
+                targetUser: $lockedUser,
+                nextRole: $lockedUser->role,
+                nextSuperAdmin: false,
+                nextActive: false,
+                isDeletion: true,
+            );
+            if ($freshGuardError !== null) {
+                return $freshGuardError;
+            }
 
-        $removedEmail = $targetUser->email;
-        $removedId = $targetUser->id;
+            $hasHistory = Faculty::query()->where('user_id', $lockedUser->id)->exists()
+                || MonitoringLog::query()->where('logged_by_user_id', $lockedUser->id)->orWhere('corrected_by_user_id', $lockedUser->id)->exists()
+                || PunctualityObjection::query()->where('reviewed_by_user_id', $lockedUser->id)->exists()
+                || TeacherNotice::query()->where('issued_by_user_id', $lockedUser->id)->exists()
+                || FloorInchargeWarning::query()->where('floor_user_id', $lockedUser->id)->orWhere('issued_by_user_id', $lockedUser->id)->exists()
+                || FloorMissedEscalation::query()->where('floor_user_id', $lockedUser->id)->orWhere('resolved_by_user_id', $lockedUser->id)->exists()
+                || OfficeComplianceScore::query()->where('evaluator_user_id', $lockedUser->id)->exists()
+                || TeacherPunctualityFlag::query()->where('flagged_by_user_id', $lockedUser->id)->orWhere('resolved_by_user_id', $lockedUser->id)->exists()
+                || TeacherDailyEodReport::query()->where('submitted_by_user_id', $lockedUser->id)->exists()
+                || ImportRun::query()->where('imported_by_user_id', $lockedUser->id)->exists()
+                || OperationalPolicy::query()->where('updated_by_user_id', $lockedUser->id)->exists()
+                || OcsSlot::query()->where('published_by', $lockedUser->id)->exists()
+                || SchedulePublication::query()->where('published_by', $lockedUser->id)->exists()
+                || AuditTrail::query()->where('actor_user_id', $lockedUser->id)->exists();
 
-        DB::transaction(function () use ($actor, $targetUser, $removedEmail, $removedId): void {
-            $targetUser->tokens()->delete();
-            $targetUser->delete();
+            if ($hasHistory) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Cannot delete {$lockedUser->name} because historical faculty/schedule/audit records exist. Use Deactivate instead to block login while keeping all past data saved.",
+                ], 422);
+            }
+
+            $removedEmail = $lockedUser->email;
+            $removedId = $lockedUser->id;
+
+            $lockedUser->tokens()->delete();
+            $lockedUser->delete();
 
             AuditTrail::query()->create([
                 'actor_user_id' => $actor->id,
@@ -1112,12 +1132,12 @@ final class AdminUserController extends Controller
                 'reason' => 'Removed unused account by Super Admin in Access Control Manager',
                 'created_at' => now(),
             ]);
-        });
 
-        return response()->json([
-            'success' => true,
-            'message' => "User account ({$removedEmail}) removed.",
-        ]);
+            return response()->json([
+                'success' => true,
+                'message' => "User account ({$removedEmail}) removed.",
+            ]);
+        });
     }
 
     private function ensureSafeAdminState(
