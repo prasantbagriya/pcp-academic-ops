@@ -48,6 +48,17 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        RateLimiter::for('phone-lookup', function (Request $request): array {
+            $digits = preg_replace('/\D+/', '', (string) $request->input('phone', '')) ?: 'anon';
+            $phoneKey = hash('sha256', strlen($digits) >= 10 ? substr($digits, -10) : $digits);
+
+            return [
+                Limit::perMinute(2)->by('phone-lookup-min|'.$phoneKey),
+                Limit::perHour(5)->by('phone-lookup-hr|'.$phoneKey),
+                Limit::perHour(10)->by('phone-lookup-ip|'.$request->ip()),
+            ];
+        });
+
         RateLimiter::for('api', function (Request $request): Limit {
             $actorKey = $request->user()?->id ? 'user|'.$request->user()->id : 'ip|'.$request->ip();
 

@@ -34,7 +34,7 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/login-otp/verify', [AuthController::class, 'verifyLoginOtp'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/send-email-otp', [AuthController::class, 'sendEmailResetOtp'])->middleware('throttle:otp');
     Route::post('/auth/forgot-password/verify-email-reset', [AuthController::class, 'verifyEmailResetOtp'])->middleware('throttle:otp');
-    Route::post('/auth/forgot-password/phone-lookup', [AuthController::class, 'phoneLookup'])->middleware('throttle:otp');
+    Route::post('/auth/forgot-password/phone-lookup', [AuthController::class, 'phoneLookup'])->middleware('throttle:phone-lookup');
     Route::post('/auth/forgot-password/firebase-phone-reset', [AuthController::class, 'resetPasswordWithFirebasePhone'])->middleware('throttle:otp');
 
     Route::post('/auth/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');

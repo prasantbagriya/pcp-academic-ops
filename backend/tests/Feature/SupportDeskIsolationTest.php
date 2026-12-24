@@ -131,6 +131,9 @@ final class SupportDeskIsolationTest extends TestCase
         $admin->phone = '9000000001';
         $admin->save();
 
+        // Advance past the uniform 60s phone-lookup cooldown before re-checking the same number
+        $this->travel(61)->seconds();
+
         // Phone lookup must skip PLATFORM_OWNER and find the active ADMIN_HEAD account cleanly
         $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
             'phone' => '9000000001',

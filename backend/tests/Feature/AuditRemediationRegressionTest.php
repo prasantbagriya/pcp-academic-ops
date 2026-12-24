@@ -236,6 +236,28 @@ final class AuditRemediationRegressionTest extends TestCase
             \Illuminate\Support\Facades\Cache::has("pwd_reset_otp_user_{$owner->id}")
         );
 
+        // Phone lookup enforces uniform 60s cooldown identically for unregistered and registered numbers
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '9111222333',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '9111222333',
+        ])->assertStatus(429);
+
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '9829012345',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '9829012345',
+        ])->assertStatus(429);
+
+        $this->travel(61)->seconds();
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '9111222333',
+        ])->assertOk()->assertJsonPath('success', true);
+
         // BrevoEmailService::isConfigured requires real SMTP creds when mail.default is smtp
         config([
             'services.brevo.api_key' => '',

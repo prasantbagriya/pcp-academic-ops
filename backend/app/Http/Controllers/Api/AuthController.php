@@ -578,6 +578,16 @@ final class AuthController extends Controller
             ], 422);
         }
 
+        // Uniform per-phone-hash cooldown (applies identically to registered and
+        // unregistered numbers to slow automated SMS-pumping without account enumeration).
+        $phoneHash = hash('sha256', substr($digits, -10));
+        if (! Cache::add("phone_lookup_cooldown_{$phoneHash}", 1, now()->addSeconds(60))) {
+            return response()->json([
+                'success' => false,
+                'message' => 'A mobile verification request was submitted recently. Please wait 60 seconds before trying again.',
+            ], 429);
+        }
+
         // Always return the same generic 200 shape using only the submitted phone
         // so callers cannot enumerate whether a mobile number is registered or active.
         $submittedE164 = $this->firebasePhoneService->normalizePhone($rawPhone);
