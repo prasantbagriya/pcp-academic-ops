@@ -237,6 +237,7 @@ final class AuditRemediationRegressionTest extends TestCase
         );
 
         // Phone lookup enforces uniform 60s cooldown identically for unregistered and registered numbers
+        config(['services.firebase.allowed_sms_prefixes' => []]);
         $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
             'phone' => '9111222333',
         ])->assertOk()->assertJsonPath('success', true);
