@@ -7,6 +7,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -24,6 +25,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'perm' => CheckPermission::class,
             'active' => EnsureActiveUser::class,
         ]);
+        // Reject deactivated / must_change_password accounts before route-model binding to avoid 404-vs-403 ID probing.
+        $middleware->prependToPriorityList(SubstituteBindings::class, EnsureActiveUser::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

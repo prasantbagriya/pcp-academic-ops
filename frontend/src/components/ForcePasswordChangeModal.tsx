@@ -76,11 +76,11 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
             />
           </div>
           <div>
-            <label className="block font-semibold text-[#010440] mb-1">New Password (min 8 chars)</label>
+            <label className="block font-semibold text-[#010440] mb-1">New Password (min 12 chars)</label>
             <input
               type="password"
               required
-              minLength={8}
+              minLength={12}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
@@ -91,7 +91,7 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
             <input
               type="password"
               required
-              minLength={8}
+              minLength={12}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
