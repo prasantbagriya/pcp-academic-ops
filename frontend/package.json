@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "build:export": "NEXT_EXPORT=true next build",
+    "csp:generate": "node scripts/generate-csp-htaccess.mjs",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit"

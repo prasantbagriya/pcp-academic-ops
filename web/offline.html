@@ -39,7 +39,8 @@
     }
     h1 { font-size: 18px; margin: 0 0 8px; }
     p { font-size: 13px; line-height: 1.5; color: #475569; margin: 0 0 18px; }
-    button {
+    .retry-link {
+      display: block;
       width: 100%;
       padding: 11px 16px;
       border: 0;
@@ -48,9 +49,10 @@
       color: #ffffff;
       font-size: 13px;
       font-weight: 600;
+      text-decoration: none;
       cursor: pointer;
     }
-    button:hover { background: #010440; }
+    .retry-link:hover { background: #010440; }
     .meta { margin-top: 14px; font-size: 11px; color: #64748b; }
   </style>
 </head>
@@ -69,7 +71,7 @@
     </div>
     <h1>No Internet Connection</h1>
     <p>PCP Academic Ops needs an active connection to load live OCS timetables, DPR tasks, and notices. Please reconnect and tap retry.</p>
-    <button type="button" onclick="window.location.reload()">Retry Connection</button>
+    <a class="retry-link" href="">Retry Connection</a>
     <div class="meta">Prince Eduhub, Sikar · scheduler.coachingsinsikar.com</div>
   </main>
 </body>
