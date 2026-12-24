@@ -16,8 +16,10 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: "8.4"
           extensions: mbstring, xml, zip, sqlite3, pdo_sqlite, intl, gd, openssl, curl
@@ -33,17 +35,77 @@ jobs:
       - name: Run PHPUnit test suite
         run: php artisan test
 
+  mariadb-integration:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root_ci_password
+          MARIADB_DATABASE: pcp_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=6
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: pcp_test
+      DB_USERNAME: root
+      DB_PASSWORD: root_ci_password
+      CACHE_STORE: database
+      SESSION_DRIVER: database
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, xml, zip, pdo_mysql, mysqli, sqlite3, pdo_sqlite, intl, gd, openssl, curl
+          coverage: none
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare MariaDB testing environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: Verify additive migrations on MariaDB 10.11
+        run: php artisan migrate --force
+      - name: Run critical workflow, JSON, import, and reporting tests on MariaDB
+        run: |
+          php artisan test \
+            tests/Feature/SeniorAuditBatchOneFixesTest.php \
+            tests/Feature/AuthorizationMatrixTest.php \
+            tests/Feature/IdorAuditFixesTest.php \
+            tests/Feature/ExactE164PhoneVerificationTest.php \
+            tests/Feature/AdminActionOtpSecurityTest.php \
+            tests/Feature/SprintSecurityRegressionTest.php \
+            tests/Feature/DomainMailSecurityHardeningTest.php \
+            tests/Feature/DomainMailSystemTest.php \
+            tests/Feature/ComprehensiveOpsAuditAndExportTest.php \
+            tests/Feature/WingRulesRoomTypesFloorsAndTeacherScopeTest.php
+
   frontend-checks:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12.18.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: pnpm

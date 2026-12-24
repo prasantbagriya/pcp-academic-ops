@@ -10,6 +10,7 @@ use App\Http\Requests\LoginRequest;
 use App\Models\Faculty;
 use App\Models\PushSubscription;
 use App\Models\User;
+use App\Services\AuthSecurityStateService;
 use App\Services\BrevoEmailService;
 use App\Services\DualNotificationService;
 use App\Services\FcmNotificationService;
@@ -21,7 +22,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -36,6 +36,7 @@ final class AuthController extends Controller
         private readonly FcmNotificationService $fcmService,
         private readonly DualNotificationService $notificationService,
         private readonly WebPushService $webPushService,
+        private readonly AuthSecurityStateService $securityState,
     ) {}
 
     public function clientConfig(): JsonResponse
@@ -62,7 +63,7 @@ final class AuthController extends Controller
         $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
 
         if ($user !== null) {
-            $activeLockUntil = $this->activeLoginLockUntil($user, $request, $hasSecurityCols);
+            $activeLockUntil = $this->securityState->activeLoginLockUntil($user, $request, $hasSecurityCols);
             if ($activeLockUntil !== null) {
                 $minsLeft = max(1, (int) ceil(now()->diffInSeconds($activeLockUntil) / 60));
 
@@ -80,7 +81,7 @@ final class AuthController extends Controller
 
         if ($user === null || ! Hash::check($password, (string) $user->password)) {
             if ($user !== null) {
-                $lockedUntil = $this->recordFailedLoginAttempt($user, $request);
+                $lockedUntil = $this->securityState->recordFailedLoginAttempt($user, $request);
                 if ($lockedUntil !== null) {
                     return response()->json([
                         'success' => false,
@@ -109,7 +110,7 @@ final class AuthController extends Controller
             ], 403);
         }
 
-        $this->clearLoginLockoutState($user, $request, $hasSecurityCols);
+        $this->securityState->clearLoginLockoutState($user, $request, $hasSecurityCols);
 
         if (
             $hasSecurityCols
@@ -214,7 +215,7 @@ final class AuthController extends Controller
             ], 403);
         }
 
-        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
+        $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
 
         $deviceName = (string) ($validated['device_name'] ?? $state['device_name'] ?? 'web-client');
 
@@ -348,7 +349,7 @@ final class AuthController extends Controller
             ], $outcome['status']);
         }
 
-        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
+        $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
 
         $deviceName = (string) ($validated['device_name'] ?? 'web-client');
 
@@ -383,7 +384,7 @@ final class AuthController extends Controller
         }
 
         $user->forceFill($updates)->save();
-        $this->clearLoginLockoutState($user, $request, false);
+        $this->securityState->clearLoginLockoutState($user, $request, false);
 
         // Revoke all other Sanctum device tokens and DB browser sessions while preserving the current session.
         $currentToken = $user->currentAccessToken();
@@ -392,7 +393,7 @@ final class AuthController extends Controller
             ->when($currentTokenId !== null, fn ($q) => $q->where('id', '!=', $currentTokenId))
             ->delete();
         $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
-        $this->revokeDatabaseSessionsForUser($user->id, $currentSessionId);
+        $this->securityState->revokeDatabaseSessionsForUser($user->id, $currentSessionId);
 
         return response()->json([
             'success' => true,
@@ -535,9 +536,9 @@ final class AuthController extends Controller
         if (Schema::hasColumn('users', 'must_change_password')) {
             $user->forceFill(['must_change_password' => false])->save();
         }
-        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
+        $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $user->tokens()->delete();
-        $this->revokeDatabaseSessionsForUser($user->id);
+        $this->securityState->revokeDatabaseSessionsForUser($user->id);
         Cache::forget($this->otpAttemptsKey($user->id));
 
         return response()->json([
@@ -671,9 +672,9 @@ final class AuthController extends Controller
         if (Schema::hasColumn('users', 'must_change_password')) {
             $user->forceFill(['must_change_password' => false])->save();
         }
-        $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
+        $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $user->tokens()->delete();
-        $this->revokeDatabaseSessionsForUser($user->id);
+        $this->securityState->revokeDatabaseSessionsForUser($user->id);
 
         return response()->json([
             'success' => true,
@@ -739,18 +740,6 @@ final class AuthController extends Controller
                 'user' => $this->serializeUser($user),
             ],
         ]);
-    }
-
-    private function revokeDatabaseSessionsForUser(int $userId, ?string $exceptSessionId = null): void
-    {
-        if (config('session.driver') !== 'database' || ! Schema::hasTable('sessions')) {
-            return;
-        }
-
-        DB::table('sessions')
-            ->where('user_id', $userId)
-            ->when($exceptSessionId !== null && $exceptSessionId !== '', fn ($q) => $q->where('id', '!=', $exceptSessionId))
-            ->delete();
     }
 
     public function subscribePush(Request $request): JsonResponse
@@ -1105,159 +1094,6 @@ final class AuthController extends Controller
         }
 
         return '+******'.$last4;
-    }
-
-    private function loginIpHash(Request $request): string
-    {
-        return hash('sha256', (string) ($request->ip() ?? 'unknown'));
-    }
-
-    private function loginIpAttemptsKey(int $userId, Request $request): string
-    {
-        return "auth_login_attempts_{$userId}_{$this->loginIpHash($request)}";
-    }
-
-    private function loginIpLockKey(int $userId, Request $request): string
-    {
-        return "auth_login_lock_{$userId}_{$this->loginIpHash($request)}";
-    }
-
-    private function activeLoginLockUntil(User $user, Request $request, bool $hasSecurityCols): ?Carbon
-    {
-        if ($hasSecurityCols && $user->locked_until !== null && $user->locked_until->isFuture()) {
-            return $user->locked_until;
-        }
-
-        $lockTs = Cache::get($this->loginIpLockKey($user->id, $request));
-        if (is_numeric($lockTs) && (int) $lockTs > now()->getTimestamp()) {
-            return Carbon::createFromTimestamp((int) $lockTs);
-        }
-
-        return null;
-    }
-
-    private function recordFailedLoginAttempt(User $user, Request $request): ?Carbon
-    {
-        $attemptsKey = $this->loginIpAttemptsKey($user->id, $request);
-        $lockKey = $this->loginIpLockKey($user->id, $request);
-
-        $lockedUntil = Cache::lock("lock_{$attemptsKey}", 5)->block(3, function () use ($attemptsKey, $lockKey, $user, $request): ?Carbon {
-            $nowTs = now()->getTimestamp();
-            $state = Cache::get($attemptsKey);
-            if (! is_array($state) || (int) ($state['expires_at'] ?? 0) <= $nowTs) {
-                $attempts = 1;
-                $expiresAtTs = $nowTs + 900;
-            } else {
-                $attempts = (int) ($state['count'] ?? 0) + 1;
-                $expiresAtTs = (int) $state['expires_at'];
-            }
-
-            if ($attempts >= 5) {
-                Cache::forget($attemptsKey);
-                $lockedUntil = now()->addMinutes(15);
-                Cache::put($lockKey, $lockedUntil->getTimestamp(), $lockedUntil);
-                $alertKey = "auth_lockout_alert_{$user->id}_{$this->loginIpHash($request)}";
-                if (Cache::add($alertKey, 1, now()->addMinutes(15))) {
-                    $this->notifyOwnerOfLockout($user, $request);
-                }
-
-                return $lockedUntil;
-            }
-
-            Cache::put($attemptsKey, [
-                'count' => $attempts,
-                'expires_at' => $expiresAtTs,
-            ], Carbon::createFromTimestamp($expiresAtTs));
-
-            return null;
-        });
-
-        // Track high-volume distributed password-spraying across IPs without locking out legitimate networks.
-        $globalKey = "auth_login_global_fail_{$user->id}";
-        $shouldAlertDistributed = Cache::lock("lock_{$globalKey}", 5)->block(3, function () use ($globalKey, $user): bool {
-            $nowTs = now()->getTimestamp();
-            $state = Cache::get($globalKey);
-            if (! is_array($state) || (int) ($state['expires_at'] ?? 0) <= $nowTs) {
-                $count = 1;
-                $expiresAtTs = $nowTs + 900;
-            } else {
-                $count = (int) ($state['count'] ?? 0) + 1;
-                $expiresAtTs = (int) $state['expires_at'];
-            }
-
-            Cache::put($globalKey, [
-                'count' => $count,
-                'expires_at' => $expiresAtTs,
-            ], Carbon::createFromTimestamp($expiresAtTs));
-
-            return $count >= 20 && Cache::add("auth_dist_alert_{$user->id}", 1, now()->addMinutes(15));
-        });
-
-        if ($shouldAlertDistributed) {
-            $this->notifyOwnerOfLockout(
-                $user,
-                $request,
-                eventType: 'SECURITY_DISTRIBUTED_LOGIN_ATTACK',
-                eventLabel: 'Distributed Sign-In Alert',
-                title: "Multiple Failed Logins: {$user->email}",
-                reason: '20+ failed password attempts detected across networks in 15 minutes (account kept accessible to legitimate networks).',
-            );
-        }
-
-        return $lockedUntil;
-    }
-
-    private function clearLoginLockoutState(User $user, Request $request, bool $hasSecurityCols): void
-    {
-        Cache::forget($this->loginIpAttemptsKey($user->id, $request));
-        Cache::forget($this->loginIpLockKey($user->id, $request));
-
-        if ($hasSecurityCols && ((int) ($user->failed_login_attempts ?? 0) > 0 || $user->locked_until !== null)) {
-            $user->forceFill([
-                'failed_login_attempts' => 0,
-                'locked_until' => null,
-            ])->save();
-        }
-    }
-
-    private function notifyOwnerOfLockout(
-        User $lockedUser,
-        Request $request,
-        string $eventType = 'SECURITY_ACCOUNT_LOCKOUT',
-        string $eventLabel = 'Security Lockout Alert',
-        ?string $title = null,
-        string $reason = '5 consecutive failed password attempts from this network triggered a 15-minute IP-scoped lockout.',
-    ): void {
-        $owners = User::query()
-            ->where('is_active', true)
-            ->where('id', '!=', $lockedUser->id)
-            ->where(function ($q): void {
-                $q->where('role', 'ADMIN_HEAD')
-                    ->orWhere('is_super_admin', true)
-                    ->orWhere('role', 'PLATFORM_OWNER');
-            })
-            ->limit(5)
-            ->get();
-
-        $today = now('Asia/Kolkata')->toDateString();
-        $ip = (string) ($request->ip() ?? 'unknown');
-        foreach ($owners as $owner) {
-            $this->notificationService->notifyChange(
-                faculty: null,
-                targetUser: $owner,
-                scheduleDate: $today,
-                eventType: $eventType,
-                eventLabel: $eventLabel,
-                title: $title ?? "Account Locked (IP): {$lockedUser->email}",
-                reason: $reason,
-                changes: [
-                    ['field' => 'Account', 'old' => 'Active', 'new' => $eventType === 'SECURITY_ACCOUNT_LOCKOUT' ? "IP Locked 15m ({$lockedUser->email})" : "Alert Only ({$lockedUser->email})"],
-                    ['field' => 'Source IP', 'old' => '—', 'new' => $ip],
-                ],
-                actor: $lockedUser,
-                targetUrl: '/setup',
-            );
-        }
     }
 
     /**

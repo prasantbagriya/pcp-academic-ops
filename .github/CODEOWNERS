@@ -1,0 +1,21 @@
+# Security-sensitive and CI/CD paths require explicit owner review.
+# Enable "Require review from Code Owners" in GitHub Branch Protection settings.
+
+/.github/                                           @prasantbagriya
+/AGENTS.md                                          @prasantbagriya
+/.htaccess                                          @prasantbagriya
+/web/.htaccess                                      @prasantbagriya
+
+/backend/app/Http/Controllers/Api/AuthController.php        @prasantbagriya
+/backend/app/Http/Controllers/Api/AdminUserController.php   @prasantbagriya
+/backend/app/Http/Controllers/Api/GovernanceController.php  @prasantbagriya
+/backend/app/Http/Middleware/                               @prasantbagriya
+/backend/app/Services/AdminActionOtpService.php             @prasantbagriya
+/backend/app/Services/FirebasePhoneAuthService.php          @prasantbagriya
+/backend/app/DomainMail/                                    @prasantbagriya
+/backend/config/                                            @prasantbagriya
+/backend/routes/                                            @prasantbagriya
+
+/frontend/src/lib/api.ts                                    @prasantbagriya
+/frontend/src/lib/firebaseClient.ts                         @prasantbagriya
+/frontend/scripts/generate-csp-htaccess.mjs                 @prasantbagriya
