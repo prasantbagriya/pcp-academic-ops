@@ -335,6 +335,123 @@ PHP);
         $this->assertSame('false', $res->headers->get('X-Export-Truncated'));
     }
 
+    public function test_end_to_end_parallel_http_otp_deactivate_executes_once(): void
+    {
+        $tmpDir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'pcp_otp_e2e_'.bin2hex(random_bytes(6));
+        mkdir($tmpDir, 0700, true);
+        $cacheDir = $tmpDir.DIRECTORY_SEPARATOR.'cache';
+        mkdir($cacheDir, 0700, true);
+        $dbPath = $tmpDir.DIRECTORY_SEPARATOR.'otp_e2e.sqlite';
+        touch($dbPath);
+        $goFile = $tmpDir.DIRECTORY_SEPARATOR.'go';
+        $backendDir = base_path();
+
+        $seedScript = $tmpDir.DIRECTORY_SEPARATOR.'seed.php';
+        $workerScript = $tmpDir.DIRECTORY_SEPARATOR.'worker.php';
+
+        file_put_contents($seedScript, <<<'PHP'
+<?php
+declare(strict_types=1);
+$backendDir = $argv[1]; $dbPath = $argv[2]; $cacheDir = $argv[3];
+foreach (['APP_ENV' => 'testing', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => $dbPath, 'CACHE_STORE' => 'file', 'SESSION_DRIVER' => 'array', 'MAIL_MAILER' => 'array', 'FIREBASE_WEB_API_KEY' => '', 'FIREBASE_PROJECT_ID' => ''] as $k => $v) {
+    putenv("{$k}={$v}"); $_ENV[$k] = $v; $_SERVER[$k] = $v;
+}
+require $backendDir . '/vendor/autoload.php';
+$app = require $backendDir . '/bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => $dbPath, 'cache.default' => 'file', 'cache.stores.file.path' => $cacheDir, 'cache.stores.file.lock_path' => $cacheDir, 'services.firebase.web_api_key' => '', 'services.firebase.project_id' => '']);
+Illuminate\Support\Facades\DB::purge('sqlite');
+Illuminate\Support\Facades\DB::statement('PRAGMA journal_mode=WAL;');
+Illuminate\Support\Facades\DB::statement('PRAGMA busy_timeout=5000;');
+Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+$campus = App\Models\Campus::query()->create(['code' => 'E2EA', 'name' => 'OTP E2E', 'short_name' => 'E2', 'sort_order' => 1]);
+$admin = new App\Models\User(['name' => 'E2E Admin', 'email' => 'e2e.admin@pcp.local', 'phone' => '+919829223344', 'password' => Illuminate\Support\Facades\Hash::make('StrongPass@2026!')]);
+$admin->role = App\Enums\UserRole::ADMIN_HEAD; $admin->campus_id = $campus->id; $admin->is_super_admin = true; $admin->is_active = true; $admin->permissions = ['user_access_management']; $admin->save();
+$token = $admin->createToken('e2e-otp')->plainTextToken;
+$target = new App\Models\User(['name' => 'E2E Target', 'email' => 'e2e.target@pcp.local', 'password' => Illuminate\Support\Facades\Hash::make('StrongPass@2026!')]);
+$target->role = App\Enums\UserRole::SCHEDULER; $target->campus_id = $campus->id; $target->is_active = true; $target->save();
+$ch = app(App\Services\AdminActionOtpService::class)->issueChallenge($admin, 'DEACTIVATE', 'USER', $target->id)->getData(true)['data'];
+echo json_encode(['token' => $token, 'target_id' => $target->id, 'challenge_id' => $ch['challenge_id'], 'otp' => $ch['debug_otp']]);
+PHP);
+
+        file_put_contents($workerScript, <<<'PHP'
+<?php
+declare(strict_types=1);
+$backendDir = $argv[1]; $dbPath = $argv[2]; $cacheDir = $argv[3];
+$token = $argv[4]; $targetId = (int) $argv[5]; $cid = $argv[6]; $otp = $argv[7];
+$readyFile = $argv[8]; $goFile = $argv[9];
+foreach (['APP_ENV' => 'testing', 'DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => $dbPath, 'CACHE_STORE' => 'file', 'SESSION_DRIVER' => 'array', 'MAIL_MAILER' => 'array', 'FIREBASE_WEB_API_KEY' => '', 'FIREBASE_PROJECT_ID' => ''] as $k => $v) {
+    putenv("{$k}={$v}"); $_ENV[$k] = $v; $_SERVER[$k] = $v;
+}
+require $backendDir . '/vendor/autoload.php';
+$app = require $backendDir . '/bootstrap/app.php';
+$httpKernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => $dbPath, 'cache.default' => 'file', 'cache.stores.file.path' => $cacheDir, 'cache.stores.file.lock_path' => $cacheDir, 'services.firebase.web_api_key' => '', 'services.firebase.project_id' => '']);
+Illuminate\Support\Facades\DB::purge('sqlite');
+Illuminate\Support\Facades\DB::statement('PRAGMA busy_timeout=5000;');
+file_put_contents($readyFile, '1');
+$deadline = microtime(true) + 10.0;
+while (! file_exists($goFile) && microtime(true) < $deadline) { usleep(2000); }
+$req = Illuminate\Http\Request::create(
+    "/api/v1/admin/users/{$targetId}/toggle-active",
+    'POST',
+    ['is_active' => false, 'otp_challenge_id' => $cid, 'action_otp' => $otp],
+    [], [],
+    ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => "Bearer {$token}"],
+);
+$res = $httpKernel->handle($req);
+$httpKernel->terminate($req, $res);
+echo json_encode(['status' => $res->getStatusCode()]);
+PHP);
+
+        try {
+            $sp = proc_open([PHP_BINARY, $seedScript, $backendDir, $dbPath, $cacheDir], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $sPipes);
+            $this->assertIsResource($sp);
+            $sOut = (string) stream_get_contents($sPipes[1]); $sErr = (string) stream_get_contents($sPipes[2]);
+            fclose($sPipes[1]); fclose($sPipes[2]);
+            $this->assertSame(0, proc_close($sp), "Seed failed: {$sErr} {$sOut}");
+            $seed = json_decode($sOut, true, 512, JSON_THROW_ON_ERROR);
+
+            $r1 = $tmpDir.DIRECTORY_SEPARATOR.'r1';
+            $r2 = $tmpDir.DIRECTORY_SEPARATOR.'r2';
+            $p1 = proc_open([PHP_BINARY, $workerScript, $backendDir, $dbPath, $cacheDir, $seed['token'], (string) $seed['target_id'], $seed['challenge_id'], $seed['otp'], $r1, $goFile], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes1);
+            $p2 = proc_open([PHP_BINARY, $workerScript, $backendDir, $dbPath, $cacheDir, $seed['token'], (string) $seed['target_id'], $seed['challenge_id'], $seed['otp'], $r2, $goFile], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes2);
+            $this->assertIsResource($p1); $this->assertIsResource($p2);
+
+            $deadline = microtime(true) + 10.0;
+            while ((! file_exists($r1) || ! file_exists($r2)) && microtime(true) < $deadline) { usleep(5000); }
+            file_put_contents($goFile, 'go');
+
+            $o1 = (string) stream_get_contents($pipes1[1]); $e1 = (string) stream_get_contents($pipes1[2]);
+            $o2 = (string) stream_get_contents($pipes2[1]); $e2 = (string) stream_get_contents($pipes2[2]);
+            fclose($pipes1[1]); fclose($pipes1[2]); fclose($pipes2[1]); fclose($pipes2[2]);
+            $this->assertSame(0, proc_close($p1), "Worker 1 failed: {$e1} {$o1}");
+            $this->assertSame(0, proc_close($p2), "Worker 2 failed: {$e2} {$o2}");
+
+            $statuses = [(int) json_decode($o1, true, 512, JSON_THROW_ON_ERROR)['status'], (int) json_decode($o2, true, 512, JSON_THROW_ON_ERROR)['status']];
+            sort($statuses);
+            $this->assertSame([200, 422], $statuses, "Expected single HTTP OTP winner [200, 422], got {$o1} | {$o2}");
+
+            $pdo = new \PDO("sqlite:{$dbPath}");
+            $isActive = (int) $pdo->query("SELECT is_active FROM users WHERE id = {$seed['target_id']}")->fetchColumn();
+            $auditCount = (int) $pdo->query("SELECT COUNT(*) FROM audit_trails WHERE entity_type = 'user' AND entity_id = {$seed['target_id']} AND action = 'ADMIN_USER_DEACTIVATED'")->fetchColumn();
+            $this->assertSame(0, $isActive);
+            $this->assertSame(1, $auditCount);
+        } finally {
+            if (is_dir($tmpDir)) {
+                $it = new \RecursiveIteratorIterator(
+                    new \RecursiveDirectoryIterator($tmpDir, \FilesystemIterator::SKIP_DOTS),
+                    \RecursiveIteratorIterator::CHILD_FIRST,
+                );
+                foreach ($it as $item) {
+                    $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+                }
+                @rmdir($tmpDir);
+            }
+        }
+    }
+
     /**
      * @param  list<string>  $permissions
      */

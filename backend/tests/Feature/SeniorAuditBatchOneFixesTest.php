@@ -60,14 +60,14 @@ final class SeniorAuditBatchOneFixesTest extends TestCase
         $this->superAdmin->save();
     }
 
-    public function test_admin_user_create_and_update_enforce_min_8_char_password(): void
+    public function test_admin_user_create_and_update_enforce_min_12_char_password(): void
     {
         Sanctum::actingAs($this->superAdmin);
 
         $this->postJson('/api/v1/admin/users', [
             'name' => 'Short Pass User',
             'email' => 'shortpass@pcp.local',
-            'password' => '1234567',
+            'password' => 'ShortPass@1',
             'role' => UserRole::SCHEDULER->value,
             'campus_id' => $this->campusA->id,
         ])->assertStatus(422)->assertJsonValidationErrors(['password']);
@@ -75,7 +75,7 @@ final class SeniorAuditBatchOneFixesTest extends TestCase
         $created = $this->postJson('/api/v1/admin/users', [
             'name' => 'Valid Pass User',
             'email' => 'validpass@pcp.local',
-            'password' => 'ValidPass@8',
+            'password' => 'ValidPass@2026!',
             'role' => UserRole::SCHEDULER->value,
             'campus_id' => $this->campusA->id,
         ])->assertCreated();
@@ -83,11 +83,11 @@ final class SeniorAuditBatchOneFixesTest extends TestCase
         $userId = (int) $created->json('data.user.id');
 
         $this->putJson("/api/v1/admin/users/{$userId}", [
-            'password' => '123456',
+            'password' => 'ShortPass@2',
         ])->assertStatus(422)->assertJsonValidationErrors(['password']);
 
         $this->putJson("/api/v1/admin/users/{$userId}", [
-            'password' => 'UpdatedPass@9',
+            'password' => 'UpdatedPass@2026!',
         ])->assertOk();
     }
 

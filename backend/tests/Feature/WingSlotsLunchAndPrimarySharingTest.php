@@ -205,7 +205,7 @@ final class WingSlotsLunchAndPrimarySharingTest extends TestCase
         $createRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'Primary Branch Physics Sir',
             'email' => 'primary.phy@pcp.edu',
-            'password' => 'Teacher#123',
+            'password' => 'TeacherPass@123',
             'role' => 'TEACHER',
             'campus_id' => $this->parc->id,
             'create_faculty_code' => 'PBP',
@@ -311,7 +311,7 @@ final class WingSlotsLunchAndPrimarySharingTest extends TestCase
         $createRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'No Overlap Chemistry Sir',
             'email' => 'nooverlap.chem@pcp.edu',
-            'password' => 'Teacher#123',
+            'password' => 'TeacherPass@123',
             'role' => 'TEACHER',
             'campus_id' => $this->parc->id,
             'create_faculty_code' => 'NOC',
@@ -422,7 +422,7 @@ final class WingSlotsLunchAndPrimarySharingTest extends TestCase
         $createFac = $this->postJson('/api/v1/admin/users', [
             'name' => 'Deletable Slot Teacher',
             'email' => 'deletable.teacher@pcp.edu',
-            'password' => 'Teacher#123',
+            'password' => 'TeacherPass@123',
             'role' => 'TEACHER',
             'campus_id' => $this->parc->id,
             'create_faculty_code' => 'DST',

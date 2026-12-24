@@ -204,8 +204,8 @@ final class AuditRemediationRegressionTest extends TestCase
         $this->postJson('/api/v1/auth/forgot-password/firebase-phone-reset', [
             'phone' => '9829012345',
             'firebase_id_token' => $badJwt,
-            'password' => 'Pass@2026',
-            'password_confirmation' => 'Pass@2026',
+            'password' => 'StrongPass@2026!',
+            'password_confirmation' => 'StrongPass@2026!',
         ])->assertStatus(422);
 
         // Testing opaque non-JWT token works once and cannot be replayed
@@ -213,15 +213,15 @@ final class AuditRemediationRegressionTest extends TestCase
         $this->postJson('/api/v1/auth/forgot-password/firebase-phone-reset', [
             'phone' => '9829012345',
             'firebase_id_token' => $opaqueToken,
-            'password' => 'Pass@2026',
-            'password_confirmation' => 'Pass@2026',
+            'password' => 'StrongPass@2026!',
+            'password_confirmation' => 'StrongPass@2026!',
         ])->assertOk();
 
         $this->postJson('/api/v1/auth/forgot-password/firebase-phone-reset', [
             'phone' => '9829012345',
             'firebase_id_token' => $opaqueToken,
-            'password' => 'Pass2@2026',
-            'password_confirmation' => 'Pass2@2026',
+            'password' => 'StrongPass2@2026!',
+            'password_confirmation' => 'StrongPass2@2026!',
         ])->assertStatus(422);
 
         // PLATFORM_OWNER must be excluded from password-reset email OTP generation

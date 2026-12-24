@@ -33,7 +33,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->superAdmin = User::query()->create([
             'name' => 'Main Super Admin',
             'email' => 'rkr@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
         ]);
         $this->superAdmin->role = UserRole::ADMIN_HEAD;
         $this->superAdmin->is_super_admin = true;
@@ -43,7 +43,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->teacherUser = User::query()->create([
             'name' => 'Rajendra Sewada',
             'email' => 'rsz@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
         ]);
         $this->teacherUser->role = UserRole::TEACHER;
         $this->teacherUser->campus_id = $this->parc->id;
@@ -84,7 +84,7 @@ final class SuperAdminAccessControlTest extends TestCase
             'name' => 'Timetable Coordinator',
             'email' => 'scheduler1@pcp.edu',
             'phone' => '9829000111',
-            'password' => 'Sched@2026',
+            'password' => 'SchedulerPass@2026!',
             'role' => 'SCHEDULER',
             'campus_id' => $this->parc->id,
             'employee_code' => 'SCH-01',
@@ -136,7 +136,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $secondAdmin = User::query()->create([
             'name' => 'Second Admin',
             'email' => 'admin2@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
         ]);
         $secondAdmin->role = UserRole::ADMIN_HEAD;
         $secondAdmin->is_super_admin = true;
@@ -182,7 +182,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $otherWingTeacher = User::query()->create([
             'name' => 'PiRC Teacher',
             'email' => 'pirc.teacher@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
         ]);
         $otherWingTeacher->role = UserRole::TEACHER;
         $otherWingTeacher->campus_id = $pirc->id;
@@ -196,7 +196,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->postJson('/api/v1/admin/users', [
             'name' => 'Bad AH Global',
             'email' => 'bad.ah1@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'ACADEMIC_HEAD',
             'visibility_mode' => 'GLOBAL',
         ])->assertStatus(422);
@@ -204,7 +204,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->postJson('/api/v1/admin/users', [
             'name' => 'Bad AH Super',
             'email' => 'bad.ah2@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'ACADEMIC_HEAD',
             'campus_id' => $this->parc->id,
             'is_super_admin' => true,
@@ -214,7 +214,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $ahRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'PaRC Academic Head',
             'email' => 'ah.parc@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'ACADEMIC_HEAD',
             'campus_id' => $this->parc->id,
             'visibility_mode' => 'WING_SCOPED',
@@ -248,7 +248,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->postJson('/api/v1/admin/users', [
             'name' => 'Escalate Super',
             'email' => 'esc.sa@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'ADMIN_HEAD',
             'campus_id' => $this->parc->id,
         ])->assertStatus(403);
@@ -256,7 +256,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->postJson('/api/v1/admin/users', [
             'name' => 'Escalate AH',
             'email' => 'esc.ah@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'ACADEMIC_HEAD',
             'campus_id' => $this->parc->id,
         ])->assertStatus(403);
@@ -264,7 +264,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->postJson('/api/v1/admin/users', [
             'name' => 'Cross Wing Teacher',
             'email' => 'cross.t@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'TEACHER',
             'campus_id' => $pirc->id,
         ])->assertStatus(403);
@@ -273,7 +273,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $this->postJson('/api/v1/admin/users', [
             'name' => 'Mail Escalation',
             'email' => 'mail.esc@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'SCHEDULER',
             'campus_id' => $this->parc->id,
             'use_role_defaults' => false,
@@ -284,7 +284,7 @@ final class SuperAdminAccessControlTest extends TestCase
         $wingSchedRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'PaRC Wing Scheduler',
             'email' => 'parc.sched@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'SCHEDULER',
             'campus_id' => $this->parc->id,
             'visibility_mode' => 'WING_SCOPED',

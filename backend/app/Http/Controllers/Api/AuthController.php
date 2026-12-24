@@ -112,9 +112,12 @@ final class AuthController extends Controller
 
         $this->securityState->clearLoginLockoutState($user, $request, $hasSecurityCols);
 
+        $adminRequiresMfa = (bool) config('auth.admin_require_mfa', false)
+            && ($user->isSuperAdmin() || $user->role === UserRole::ACADEMIC_HEAD);
+
         if (
             $hasSecurityCols
-            && (bool) ($user->two_factor_otp_enabled ?? false)
+            && ((bool) ($user->two_factor_otp_enabled ?? false) || $adminRequiresMfa)
             && trim((string) $user->email) !== ''
         ) {
             $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -360,9 +363,10 @@ final class AuthController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
         $validated = $request->validate([
             'current_password' => ['required', 'string', 'max:128'],
-            'password' => ['required', 'string', 'min:8', 'max:128', 'confirmed', 'different:current_password'],
+            'password' => ['required', 'string', "min:{$minPasswordLen}", 'max:128', 'confirmed', 'different:current_password'],
         ]);
 
         if (! Hash::check((string) $validated['current_password'], (string) $user->password)) {
@@ -473,10 +477,11 @@ final class AuthController extends Controller
 
     public function verifyEmailResetOtp(Request $request): JsonResponse
     {
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
         $validated = $request->validate([
             'identifier' => ['required', 'string', 'max:160'],
             'otp' => ['required', 'string', 'digits:6'],
-            'password' => ['required', 'string', 'min:8', 'max:128', 'confirmed'],
+            'password' => ['required', 'string', "min:{$minPasswordLen}", 'max:128', 'confirmed'],
         ]);
 
         $user = $this->resolveUserByIdentifier(trim((string) $validated['identifier']));
@@ -609,10 +614,11 @@ final class AuthController extends Controller
 
     public function resetPasswordWithFirebasePhone(Request $request): JsonResponse
     {
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
         $validated = $request->validate([
             'phone' => ['required', 'string', 'max:32'],
             'firebase_id_token' => ['required', 'string', 'min:20', 'max:4096'],
-            'password' => ['required', 'string', 'min:8', 'max:128', 'confirmed'],
+            'password' => ['required', 'string', "min:{$minPasswordLen}", 'max:128', 'confirmed'],
         ]);
 
         $rawPhone = trim((string) $validated['phone']);

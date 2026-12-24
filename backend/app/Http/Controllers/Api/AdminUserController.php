@@ -128,11 +128,12 @@ final class AdminUserController extends Controller
         $actor = $request->user();
         $validKeys = PermissionCatalog::keys();
 
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'],
             'email' => ['required', 'email', 'max:160', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:24'],
-            'password' => ['required', 'string', 'min:8', 'max:128'],
+            'password' => ['required', 'string', "min:{$minPasswordLen}", 'max:128'],
             'role' => ['required', 'string', Rule::in(array_map(
                 fn (UserRole $r) => $r->value,
                 array_filter(UserRole::cases(), fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER),
@@ -415,11 +416,12 @@ final class AdminUserController extends Controller
         $actor = $request->user();
         $validKeys = PermissionCatalog::keys();
 
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:160'],
             'email' => ['sometimes', 'required', 'email', 'max:160', Rule::unique('users', 'email')->ignore($targetUser->id)],
             'phone' => ['nullable', 'string', 'max:24'],
-            'password' => ['nullable', 'string', 'min:8', 'max:128'],
+            'password' => ['nullable', 'string', "min:{$minPasswordLen}", 'max:128'],
             'role' => ['sometimes', 'required', 'string', Rule::in(array_map(
                 fn (UserRole $r) => $r->value,
                 array_filter(UserRole::cases(), fn (UserRole $r): bool => $r !== UserRole::PLATFORM_OWNER),

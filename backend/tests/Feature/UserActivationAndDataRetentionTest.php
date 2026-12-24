@@ -118,7 +118,7 @@ final class UserActivationAndDataRetentionTest extends TestCase
             'name' => 'Dr. Test Faculty',
             'email' => 'dtf@pcp.edu',
             'phone' => '9829099111',
-            'password' => 'Pass@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'TEACHER',
             'campus_id' => $this->parc->id,
             'is_active' => false,
@@ -132,7 +132,7 @@ final class UserActivationAndDataRetentionTest extends TestCase
         // Inactive teacher cannot log in or request password reset
         $this->postJson('/api/v1/auth/login', [
             'identifier' => 'dtf@pcp.edu',
-            'password' => 'Pass@2026',
+            'password' => 'StrongPass@2026!',
         ])->assertStatus(403);
 
         $inactiveResetRes = $this->postJson('/api/v1/auth/forgot-password/send-email-otp', [
@@ -157,7 +157,7 @@ final class UserActivationAndDataRetentionTest extends TestCase
         // Teacher logs in and acquires live Sanctum bearer token
         $loginRes = $this->postJson('/api/v1/auth/login', [
             'identifier' => 'DTF',
-            'password' => 'Pass@2026',
+            'password' => 'StrongPass@2026!',
         ])->assertOk();
         $token = (string) $loginRes->json('data.token');
 
@@ -212,7 +212,7 @@ final class UserActivationAndDataRetentionTest extends TestCase
         // Fresh login & OTP blocked
         $this->postJson('/api/v1/auth/login', [
             'identifier' => 'DTF',
-            'password' => 'Pass@2026',
+            'password' => 'StrongPass@2026!',
         ])->assertStatus(403);
 
         // Future slot / DPR task assignment & notifications are blocked for deactivated teacher
@@ -274,7 +274,7 @@ final class UserActivationAndDataRetentionTest extends TestCase
         $fmRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'Floor Manager One',
             'email' => 'fm1@pcp.edu',
-            'password' => 'Floor@2026',
+            'password' => 'FloorPass@2026!',
             'role' => UserRole::FLOOR_INCHARGE->value,
             'campus_id' => $this->parc->id,
             'assigned_building_id' => $this->b4->id,
@@ -286,7 +286,7 @@ final class UserActivationAndDataRetentionTest extends TestCase
 
         $fmLogin = $this->postJson('/api/v1/auth/login', [
             'identifier' => 'fm1@pcp.edu',
-            'password' => 'Floor@2026',
+            'password' => 'FloorPass@2026!',
         ])->assertOk();
         $fmToken = (string) $fmLogin->json('data.token');
 
@@ -333,7 +333,7 @@ final class UserActivationAndDataRetentionTest extends TestCase
         $this->withToken($fmToken)->getJson('/api/v1/floor/queue?date=2026-12-08')->assertStatus(401);
         $this->postJson('/api/v1/auth/login', [
             'identifier' => 'fm1@pcp.edu',
-            'password' => 'Floor@2026',
+            'password' => 'FloorPass@2026!',
         ])->assertStatus(403);
 
         // Past monitoring log & delete guard preserved

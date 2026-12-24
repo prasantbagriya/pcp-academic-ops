@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\DomainMail\Services\EmailHtmlSanitizer;
+use App\Enums\UserRole;
+use App\Models\Campus;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+final class EmailHtmlSanitizerAndMfaSecurityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_email_html_sanitizer_blocks_xss_malformed_svg_and_obfuscated_links(): void
+    {
+        $payloads = [
+            '<script>alert(1)</script><p>Safe</p>',
+            '<img src=x onerror="alert(1)" alt="bad">',
+            '<svg><script>alert(1)</script><animate onbegin="alert(1)"/></svg><p>Ok</p>',
+            '<math><mtext><img src=x onerror=alert(1)></mtext></math>',
+            '<iframe srcdoc="<script>alert(1)</script>"></iframe>',
+            '<form action="https://evil.example"><input name="pw"><button>Go</button></form>',
+            '<a href="javascript:alert(1)">click</a>',
+            '<a href="&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;:alert(1)">entity</a>',
+            "<a href=\"java\tscript:alert(1)\">tab</a>",
+            '<a href="data:text/html,<script>alert(1)</script>">data</a>',
+            '<img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+">',
+            '<p style="background:url(javascript:alert(1))" onclick="evil()">hi</p>',
+        ];
+
+        foreach ($payloads as $payload) {
+            $res = EmailHtmlSanitizer::sanitize($payload);
+            $html = strtolower($res['html']);
+            $this->assertStringNotContainsString('<script', $html, "Script leaked for: {$payload}");
+            $this->assertStringNotContainsString('<svg', $html, "SVG leaked for: {$payload}");
+            $this->assertStringNotContainsString('<math', $html, "MathML leaked for: {$payload}");
+            $this->assertStringNotContainsString('<iframe', $html, "Iframe leaked for: {$payload}");
+            $this->assertStringNotContainsString('<form', $html, "Form leaked for: {$payload}");
+            $this->assertStringNotContainsString('onerror', $html, "onerror leaked for: {$payload}");
+            $this->assertStringNotContainsString('onclick', $html, "onclick leaked for: {$payload}");
+            $this->assertStringNotContainsString('onbegin', $html, "onbegin leaked for: {$payload}");
+            $this->assertStringNotContainsString('javascript:', $html, "javascript: leaked for: {$payload}");
+            $this->assertStringNotContainsString('data:text/html', $html, "data:text/html leaked for: {$payload}");
+            $this->assertStringNotContainsString('data:image/svg+xml', $html, "svg data URI leaked for: {$payload}");
+            $this->assertStringNotContainsString('style=', $html, "style attr leaked for: {$payload}");
+        }
+
+        // Valid remote image is blocked as data-blocked-src and flagged
+        $remote = EmailHtmlSanitizer::sanitize('<img src="https://tracker.example/pixel.png" alt="Logo">');
+        $this->assertTrue($remote['has_remote_images']);
+        $this->assertStringContainsString('data-blocked-src="https://tracker.example/pixel.png"', $remote['html']);
+        $this->assertStringNotContainsString(' src="https://tracker.example/pixel.png"', $remote['html']);
+
+        // Safe link keeps canonicalized URL + noopener/noreferrer/nofollow
+        $safeLink = EmailHtmlSanitizer::sanitize('<a href="  https://coachingsinsikar.com/help  ">Help</a>');
+        $this->assertStringContainsString('href="https://coachingsinsikar.com/help"', $safeLink['html']);
+        $this->assertStringContainsString('rel="noopener noreferrer nofollow"', $safeLink['html']);
+
+        // Oversized (> 512 KB) HTML falls back safely without DOMDocument DoS
+        $huge = '<script>alert(1)</script><div>'.str_repeat('A', 600_000).'</div>';
+        $hugeRes = EmailHtmlSanitizer::sanitize($huge);
+        $this->assertFalse($hugeRes['has_remote_images']);
+        $this->assertStringContainsString('exceeded 512 KB HTML limit', $hugeRes['html']);
+        $this->assertStringNotContainsString('<script', strtolower($hugeRes['html']));
+    }
+
+    public function test_admin_require_mfa_enforces_two_factor_otp_for_admins_and_min_12_password_on_reset(): void
+    {
+        config([
+            'auth.admin_require_mfa' => true,
+            'auth.min_password_length' => 12,
+        ]);
+
+        $campus = Campus::query()->create(['code' => 'MFAC', 'name' => 'MFA Campus', 'short_name' => 'MC', 'sort_order' => 1]);
+        $admin = new User([
+            'name' => 'MFA Admin',
+            'email' => 'mfa.admin@pcp.local',
+            'password' => Hash::make('Legacy8!'),
+        ]);
+        $admin->role = UserRole::ADMIN_HEAD;
+        $admin->campus_id = $campus->id;
+        $admin->is_super_admin = true;
+        $admin->is_active = true;
+        $admin->two_factor_otp_enabled = false;
+        $admin->save();
+
+        // Login still accepts existing legacy password, but triggers mandatory MFA challenge
+        $loginRes = $this->postJson('/api/v1/auth/login', [
+            'identifier' => 'mfa.admin@pcp.local',
+            'password' => 'Legacy8!',
+        ])->assertOk()
+            ->assertJsonPath('data.requires_2fa', true);
+        $this->assertNull($loginRes->json('data.token'));
+
+        // Password change rejects 8-char password when min_password_length is 12
+        $token = $admin->createToken('mfa-test')->plainTextToken;
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'Legacy8!',
+                'password' => 'Short123!',
+                'password_confirmation' => 'Short123!',
+            ])->assertStatus(422)
+            ->assertJsonValidationErrors(['password']);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'Legacy8!',
+                'password' => 'StrongPass@2026!',
+                'password_confirmation' => 'StrongPass@2026!',
+            ])->assertOk();
+    }
+}
