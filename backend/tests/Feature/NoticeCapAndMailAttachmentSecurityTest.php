@@ -98,4 +98,104 @@ final class NoticeCapAndMailAttachmentSecurityTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('success', false);
     }
+
+    public function test_mail_compose_scans_zip_entries_traversal_and_pdf_active_content(): void
+    {
+        $campus = Campus::query()->create(['code' => 'MZIP', 'name' => 'Mail Zip', 'short_name' => 'MZ', 'sort_order' => 1]);
+        $user = new User([
+            'name' => 'Zip Sender',
+            'email' => 'zipsender@pcp.local',
+            'password' => Hash::make('StrongPass@2026!'),
+        ]);
+        $user->role = UserRole::ACADEMIC_HEAD;
+        $user->campus_id = $campus->id;
+        $user->is_active = true;
+        $user->permissions = ['mail_inbox'];
+        $user->save();
+
+        $mailbox = StaffMailbox::query()->create([
+            'user_id' => $user->id,
+            'campus_id' => $campus->id,
+            'domain' => 'coachingsinsikar.com',
+            'local_part' => 'zipsender',
+            'email_address' => 'zipsender@coachingsinsikar.com',
+            'display_name' => 'Zip Sender',
+            'mailbox_type' => 'PERSONAL',
+            'provider' => 'CPANEL',
+            'status' => 'ACTIVE',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($user);
+
+        // 1) ZIP containing an executable (.exe) -> 422
+        $exeZip = $this->makeZipUpload('bundle.zip', ['docs/readme.txt' => 'ok', 'tools/run.exe' => 'bytes']);
+        $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Zip exe',
+            'body_text' => 'Body',
+            'attachments' => [$exeZip],
+        ], ['Accept' => 'application/json'])->assertStatus(422);
+
+        // 2) ZIP containing path traversal (../../evil.txt) -> 422
+        $travZip = $this->makeZipUpload('trav.zip', ['../../evil.txt' => 'bad']);
+        $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Zip trav',
+            'body_text' => 'Body',
+            'attachments' => [$travZip],
+        ], ['Accept' => 'application/json'])->assertStatus(422);
+
+        // 3) PDF with /JavaScript action -> 422
+        $jsPdf = UploadedFile::fake()->createWithContent('bad.pdf', "%PDF-1.4\n1 0 obj << /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >> endobj\n%%EOF");
+        $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Bad PDF',
+            'body_text' => 'Body',
+            'attachments' => [$jsPdf],
+        ], ['Accept' => 'application/json'])->assertStatus(422);
+
+        // 4) Clean ZIP passes attachment validation (fails only later at offline SMTP transport, not 422)
+        $cleanZip = $this->makeZipUpload('clean.zip', ['notes.txt' => 'hello world']);
+        $cleanZipRes = $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Clean ZIP',
+            'body_text' => 'Body',
+            'attachments' => [$cleanZip],
+        ], ['Accept' => 'application/json']);
+        $this->assertNotSame(422, $cleanZipRes->getStatusCode(), 'Clean ZIP should pass attachment security check.');
+
+        // 5) Clean PDF passes attachment validation
+        $cleanPdf = UploadedFile::fake()->createWithContent('clean.pdf', "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF");
+        $cleanPdfRes = $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Clean PDF',
+            'body_text' => 'Body',
+            'attachments' => [$cleanPdf],
+        ], ['Accept' => 'application/json']);
+        $this->assertNotSame(422, $cleanPdfRes->getStatusCode(), 'Clean PDF should pass attachment security check.');
+    }
+
+    /**
+     * @param  array<string, string>  $entries
+     */
+    private function makeZipUpload(string $filename, array $entries): UploadedFile
+    {
+        $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.'pcp_zip_'.bin2hex(random_bytes(5)).'.zip';
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        foreach ($entries as $name => $content) {
+            $zip->addFromString($name, $content);
+        }
+        $zip->close();
+        $bytes = (string) file_get_contents($path);
+        @unlink($path);
+
+        return UploadedFile::fake()->createWithContent($filename, $bytes);
+    }
 }
