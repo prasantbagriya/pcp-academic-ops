@@ -255,6 +255,7 @@ final class EmailHtmlSanitizerAndMfaSecurityTest extends TestCase
 
         $exitCode = Artisan::call('support-desk:prune-screenshots', ['--days' => 90, '--open-days' => 180]);
         $this->assertSame(0, $exitCode);
+        $this->assertStringContainsString('1 resolved/closed >90d, 1 open/in-progress >180d', Artisan::output());
 
         // Expired resolved & ancient open screenshots removed, DB ticket rows preserved
         Storage::disk('local')->assertMissing('support-screenshots/old-resolved.png');

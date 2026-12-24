@@ -47,7 +47,8 @@ final class PruneSupportScreenshotsCommand extends Command
             ->get();
 
         $filesRemoved = 0;
-        $recordsCleared = 0;
+        $resolvedCleared = 0;
+        $openCleared = 0;
 
         foreach ($tickets as $ticket) {
             $path = trim((string) $ticket->screenshot_path);
@@ -55,8 +56,10 @@ final class PruneSupportScreenshotsCommand extends Command
                 continue;
             }
 
+            $isResolved = in_array(strtoupper((string) $ticket->status), ['RESOLVED', 'CLOSED'], true);
+
             if ($dryRun) {
-                $recordsCleared++;
+                $isResolved ? $resolvedCleared++ : $openCleared++;
                 if (Storage::disk('local')->exists($path)) {
                     $filesRemoved++;
                 }
@@ -72,11 +75,11 @@ final class PruneSupportScreenshotsCommand extends Command
             $ticket->screenshot_path = null;
             $ticket->screenshot_mime = null;
             $ticket->save();
-            $recordsCleared++;
+            $isResolved ? $resolvedCleared++ : $openCleared++;
         }
 
         $prefix = $dryRun ? '[DRY-RUN] ' : '';
-        $this->info("{$prefix}Pruned {$filesRemoved} expired screenshot file(s) across {$recordsCleared} resolved/closed ticket(s) (older than {$days} day(s)). All DB ticket records retained.");
+        $this->info("{$prefix}Pruned {$filesRemoved} expired screenshot file(s) ({$resolvedCleared} resolved/closed >{$days}d, {$openCleared} open/in-progress >{$openDays}d). All DB ticket records retained.");
 
         return self::SUCCESS;
     }
