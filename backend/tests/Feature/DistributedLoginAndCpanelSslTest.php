@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 final class DistributedLoginAndCpanelSslTest extends TestCase
@@ -125,5 +126,84 @@ final class DistributedLoginAndCpanelSslTest extends TestCase
         } finally {
             $this->app['env'] = $originalEnv;
         }
+    }
+
+    public function test_missing_email_fails_closed_when_mfa_or_distributed_step_up_is_required(): void
+    {
+        $campus = Campus::query()->create(['code' => 'NOEM', 'name' => 'No Email Wing', 'short_name' => 'NE', 'sort_order' => 1]);
+
+        // 1) Privileged admin with blank email when ADMIN_REQUIRE_MFA=true -> 403 MFA_EMAIL_REQUIRED
+        config(['auth.admin_require_mfa' => true]);
+        $admin = new User([
+            'name' => 'No Email Admin',
+            'email' => '',
+            'phone' => '9829099001',
+            'password' => Hash::make('StrongPass@2026!'),
+        ]);
+        $admin->role = UserRole::ACADEMIC_HEAD;
+        $admin->campus_id = $campus->id;
+        $admin->is_active = true;
+        $admin->save();
+
+        $resAdmin = $this->postJson('/api/v1/auth/login', [
+            'identifier' => '9829099001',
+            'password' => 'StrongPass@2026!',
+        ])
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'MFA_EMAIL_REQUIRED');
+        $this->assertNull($resAdmin->json('data.token'));
+
+        // 2) Regular teacher with blank email under distributed-attack step-up -> 403 MFA_EMAIL_REQUIRED
+        config(['auth.admin_require_mfa' => false]);
+        $teacher = new User([
+            'name' => 'No Email Teacher',
+            'email' => '   ',
+            'phone' => '9829099002',
+            'password' => Hash::make('StrongPass@2026!'),
+        ]);
+        $teacher->role = UserRole::TEACHER;
+        $teacher->campus_id = $campus->id;
+        $teacher->is_active = true;
+        $teacher->save();
+
+        Cache::put(app(AuthSecurityStateService::class)->distributedStepUpKey($teacher->id), 1, now()->addMinutes(15));
+
+        $resTeacher = $this->postJson('/api/v1/auth/login', [
+            'identifier' => '9829099002',
+            'password' => 'StrongPass@2026!',
+        ])
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'MFA_EMAIL_REQUIRED');
+        $this->assertNull($resTeacher->json('data.token'));
+    }
+
+    public function test_otp_mail_outage_fails_closed_with_502_during_distributed_step_up(): void
+    {
+        config([
+            'auth.admin_require_mfa' => false,
+            'services.brevo.api_key' => '',
+        ]);
+        $campus = Campus::query()->create(['code' => 'MOUT', 'name' => 'Outage Wing', 'short_name' => 'MO', 'sort_order' => 1]);
+        $teacher = new User([
+            'name' => 'Outage Teacher',
+            'email' => 'outage.teacher@pcp.local',
+            'password' => Hash::make('StrongPass@2026!'),
+        ]);
+        $teacher->role = UserRole::TEACHER;
+        $teacher->campus_id = $campus->id;
+        $teacher->is_active = true;
+        $teacher->save();
+
+        Cache::put(app(AuthSecurityStateService::class)->distributedStepUpKey($teacher->id), 1, now()->addMinutes(15));
+
+        Mail::shouldReceive('send')->once()->andThrow(new \RuntimeException('SMTP outage'));
+
+        $res = $this->postJson('/api/v1/auth/login', [
+            'identifier' => 'outage.teacher@pcp.local',
+            'password' => 'StrongPass@2026!',
+        ])->assertStatus(502);
+
+        $this->assertNull($res->json('data.token'));
+        $this->assertNull($res->json('data.challenge_token'));
     }
 }
