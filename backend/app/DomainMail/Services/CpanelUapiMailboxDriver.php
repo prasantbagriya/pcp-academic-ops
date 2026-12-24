@@ -453,10 +453,17 @@ final class CpanelUapiMailboxDriver implements MailboxProviderInterface
         $user = trim((string) config('services.mail_ops.cpanel.username', ''));
         $token = trim((string) config('services.mail_ops.cpanel.api_token', ''));
 
+        $isLocalHost = in_array(strtolower(trim($host, '[]')), ['127.0.0.1', 'localhost', '::1'], true);
         $verifySslCfg = config('services.mail_ops.cpanel.verify_ssl');
         $verifySsl = $verifySslCfg !== null
             ? filter_var($verifySslCfg, FILTER_VALIDATE_BOOL)
-            : ! in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+            : ! $isLocalHost;
+
+        // Hard-enforce TLS verification for non-local cPanel hosts in production regardless of env overrides.
+        if (app()->environment('production') && ! $isLocalHost && ! $verifySsl) {
+            Log::warning('cpanel_ssl_verify_forced_enabled', ['host' => $host]);
+            $verifySsl = true;
+        }
 
         $url = "{$scheme}://{$host}:{$port}/execute/{$module}/{$function}";
 

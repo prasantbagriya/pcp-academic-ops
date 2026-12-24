@@ -32,6 +32,16 @@ final class AuthSecurityStateService
         return "auth_login_lock_{$userId}_{$this->loginIpHash($request)}";
     }
 
+    public function distributedStepUpKey(int $userId): string
+    {
+        return "auth_login_stepup_{$userId}";
+    }
+
+    public function requiresDistributedStepUp(User $user): bool
+    {
+        return Cache::has($this->distributedStepUpKey($user->id));
+    }
+
     public function activeLoginLockUntil(User $user, Request $request, bool $hasSecurityCols): ?Carbon
     {
         if ($hasSecurityCols && $user->locked_until !== null && $user->locked_until->isFuture()) {
@@ -100,6 +110,11 @@ final class AuthSecurityStateService
                 'expires_at' => $expiresAtTs,
             ], Carbon::createFromTimestamp($expiresAtTs));
 
+            if ($count >= 20) {
+                // Activate 15-minute mandatory Email OTP step-up across all IPs without locking out legitimate users.
+                Cache::put($this->distributedStepUpKey($user->id), 1, now()->addMinutes(15));
+            }
+
             return $count >= 20 && Cache::add("auth_dist_alert_{$user->id}", 1, now()->addMinutes(15));
         });
 
@@ -110,7 +125,7 @@ final class AuthSecurityStateService
                 eventType: 'SECURITY_DISTRIBUTED_LOGIN_ATTACK',
                 eventLabel: 'Distributed Sign-In Alert',
                 title: "Multiple Failed Logins: {$user->email}",
-                reason: '20+ failed password attempts detected across networks in 15 minutes (account kept accessible to legitimate networks).',
+                reason: '20+ failed password attempts detected across networks in 15 minutes. Mandatory Email OTP step-up activated for 15 minutes while keeping legitimate sign-in available.',
             );
         }
 
@@ -173,7 +188,7 @@ final class AuthSecurityStateService
                 title: $title ?? "Account Locked (IP): {$lockedUser->email}",
                 reason: $reason,
                 changes: [
-                    ['field' => 'Account', 'old' => 'Active', 'new' => $eventType === 'SECURITY_ACCOUNT_LOCKOUT' ? "IP Locked 15m ({$lockedUser->email})" : "Alert Only ({$lockedUser->email})"],
+                    ['field' => 'Account', 'old' => 'Active', 'new' => $eventType === 'SECURITY_ACCOUNT_LOCKOUT' ? "IP Locked 15m ({$lockedUser->email})" : "OTP Step-Up 15m ({$lockedUser->email})"],
                     ['field' => 'Source IP', 'old' => '—', 'new' => $ip],
                 ],
                 actor: $lockedUser,

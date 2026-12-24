@@ -125,10 +125,10 @@ final class AuthController extends Controller
 
         $adminRequiresMfa = (bool) config('auth.admin_require_mfa', false)
             && ($user->isSuperAdmin() || $user->role === UserRole::ACADEMIC_HEAD);
+        $distributedStepUp = $this->securityState->requiresDistributedStepUp($user);
 
         if (
-            $hasSecurityCols
-            && ((bool) ($user->two_factor_otp_enabled ?? false) || $adminRequiresMfa)
+            (($hasSecurityCols && ((bool) ($user->two_factor_otp_enabled ?? false) || $adminRequiresMfa)) || $distributedStepUp)
             && trim((string) $user->email) !== ''
         ) {
             $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -152,15 +152,20 @@ final class AuthController extends Controller
                 ], 502);
             }
 
+            $challengeData = [
+                'requires_2fa' => true,
+                'challenge_token' => $challengeToken,
+                'masked_email' => $this->maskEmail((string) $user->email),
+                'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
+            ];
+            if ($distributedStepUp) {
+                $challengeData['step_up_reason'] = 'DISTRIBUTED_ATTACK';
+            }
+
             return response()->json([
                 'success' => true,
                 'message' => 'Verification OTP sent to '.$this->maskEmail((string) $user->email).'.',
-                'data' => [
-                    'requires_2fa' => true,
-                    'challenge_token' => $challengeToken,
-                    'masked_email' => $this->maskEmail((string) $user->email),
-                    'debug_otp' => app()->environment(['local', 'testing']) ? $otp : null,
-                ],
+                'data' => $challengeData,
             ]);
         }
 
