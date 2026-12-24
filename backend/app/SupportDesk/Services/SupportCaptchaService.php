@@ -21,6 +21,11 @@ final class SupportCaptchaService
         return trim((string) config('services.support_desk.captcha_site_key', ''));
     }
 
+    public function isRequired(): bool
+    {
+        return (bool) config('services.support_desk.captcha_required', false);
+    }
+
     public function isEnabled(): bool
     {
         $secret = trim((string) config('services.support_desk.captcha_secret_key', ''));
@@ -28,10 +33,45 @@ final class SupportCaptchaService
         return $this->provider() !== '' && $this->siteKey() !== '' && $secret !== '';
     }
 
+    public function expectedAction(): string
+    {
+        return trim((string) config('services.support_desk.captcha_expected_action', 'support_ticket'));
+    }
+
+    /**
+     * Allowed hostnames for Turnstile/reCAPTCHA Siteverify response validation.
+     *
+     * @return list<string>
+     */
+    public function allowedHostnames(): array
+    {
+        $configured = config('services.support_desk.captcha_allowed_hostnames', []);
+        if (is_array($configured) && $configured !== []) {
+            return array_values(array_unique(array_filter(array_map(
+                static fn (mixed $h): string => strtolower(trim((string) $h)),
+                $configured,
+            ))));
+        }
+
+        $hosts = [];
+        $candidates = array_merge(
+            [(string) config('app.url', '')],
+            (array) config('cors.allowed_origins', []),
+        );
+        foreach ($candidates as $url) {
+            $host = parse_url(trim((string) $url), PHP_URL_HOST);
+            if (is_string($host) && $host !== '') {
+                $hosts[] = strtolower($host);
+            }
+        }
+
+        return array_values(array_unique($hosts));
+    }
+
     /**
      * Public non-secret metadata safe to expose via /auth/client-config.
      *
-     * @return array{enabled: bool, provider: string, site_key: string}
+     * @return array{enabled: bool, required: bool, provider: string, site_key: string, action: string}
      */
     public function publicConfig(): array
     {
@@ -39,14 +79,25 @@ final class SupportCaptchaService
 
         return [
             'enabled' => $enabled,
+            'required' => $this->isRequired(),
             'provider' => $enabled ? $this->provider() : '',
             'site_key' => $enabled ? $this->siteKey() : '',
+            'action' => $this->expectedAction(),
         ];
     }
 
     public function verify(?string $token, ?string $remoteIp = null): bool
     {
         if (! $this->isEnabled()) {
+            if ($this->isRequired()) {
+                Log::error('support_captcha_misconfigured_fail_closed', [
+                    'provider_configured' => $this->provider() !== '',
+                    'site_key_configured' => $this->siteKey() !== '',
+                ]);
+
+                return false;
+            }
+
             return true;
         }
 
@@ -84,6 +135,36 @@ final class SupportCaptchaService
             $body = $response->json() ?? [];
             if (($body['success'] ?? false) !== true) {
                 return false;
+            }
+
+            $allowedHosts = $this->allowedHostnames();
+            if ($allowedHosts !== []) {
+                $responseHost = is_string($body['hostname'] ?? null)
+                    ? strtolower(trim($body['hostname']))
+                    : '';
+                if ($responseHost === '' || ! in_array($responseHost, $allowedHosts, true)) {
+                    Log::warning('support_captcha_hostname_mismatch', [
+                        'provider' => $provider,
+                        'hostname' => $responseHost !== '' ? $responseHost : 'missing',
+                    ]);
+
+                    return false;
+                }
+            }
+
+            $expectedAction = $this->expectedAction();
+            if ($expectedAction !== '') {
+                $responseAction = is_string($body['action'] ?? null)
+                    ? trim($body['action'])
+                    : '';
+                if ($responseAction === '' || ! hash_equals($expectedAction, $responseAction)) {
+                    Log::warning('support_captcha_action_mismatch', [
+                        'provider' => $provider,
+                        'action' => $responseAction !== '' ? $responseAction : 'missing',
+                    ]);
+
+                    return false;
+                }
             }
 
             if ($provider === 'recaptcha' && isset($body['score'])) {

@@ -34,8 +34,10 @@ interface SubmittedResult {
 
 interface SupportCaptchaConfig {
   enabled: boolean;
+  required?: boolean;
   provider: "turnstile" | "recaptcha" | "";
   site_key: string;
+  action?: string;
 }
 
 declare global {
@@ -43,7 +45,12 @@ declare global {
     turnstile?: {
       render: (
         el: HTMLElement,
-        opts: { sitekey: string; callback: (token: string) => void; "expired-callback"?: () => void }
+        opts: {
+          sitekey: string;
+          action?: string;
+          callback: (token: string) => void;
+          "expired-callback"?: () => void;
+        }
       ) => string;
       remove?: (id: string) => void;
     };
@@ -180,6 +187,7 @@ export function FloatingSupportWidget() {
         }
         turnstileWidgetIdRef.current = window.turnstile.render(captchaContainerRef.current, {
           sitekey: captchaCfg.site_key,
+          action: captchaCfg.action || "support_ticket",
           callback: (token) => setCaptchaToken(token),
           "expired-callback": () => setCaptchaToken(""),
         });
@@ -286,7 +294,7 @@ export function FloatingSupportWidget() {
         if (captchaCfg.enabled && captchaCfg.provider === "recaptcha" && window.grecaptcha) {
           const recaptchaToken = await new Promise<string>((resolve) => {
             window.grecaptcha!.ready(() => {
-              window.grecaptcha!.execute(captchaCfg.site_key, { action: "support_ticket" })
+              window.grecaptcha!.execute(captchaCfg.site_key, { action: captchaCfg.action || "support_ticket" })
                 .then(resolve)
                 .catch(() => resolve(""));
             });

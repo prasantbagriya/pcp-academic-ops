@@ -179,7 +179,7 @@ final class SupportTicketController extends Controller
                 ], 422);
             }
 
-            if ($this->captcha->isEnabled() && ! $this->captcha->verify(
+            if (($this->captcha->isEnabled() || $this->captcha->isRequired()) && ! $this->captcha->verify(
                 is_string($request->input('captcha_token')) ? $request->input('captcha_token') : null,
                 $request->ip(),
             )) {
