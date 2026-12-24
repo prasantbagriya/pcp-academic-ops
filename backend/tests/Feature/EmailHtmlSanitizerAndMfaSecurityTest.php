@@ -161,12 +161,61 @@ final class EmailHtmlSanitizerAndMfaSecurityTest extends TestCase
         $this->assertFalse((bool) $strongUser->fresh()->must_change_password);
     }
 
+    public function test_must_change_password_blocks_protected_apis_server_side_until_updated(): void
+    {
+        config(['auth.min_password_length' => 12]);
+        $campus = Campus::query()->create(['code' => 'ENFC', 'name' => 'Enforce Campus', 'short_name' => 'EC', 'sort_order' => 1]);
+        $user = new User([
+            'name' => 'Forced User',
+            'email' => 'forced.user@pcp.local',
+            'password' => Hash::make('Legacy8!'),
+        ]);
+        $user->role = UserRole::SCHEDULER;
+        $user->campus_id = $campus->id;
+        $user->permissions = ['ocs_scheduler', 'reports_all_faculty'];
+        $user->is_active = true;
+        $user->must_change_password = true;
+        $user->save();
+
+        $token = $user->createToken('forced-session')->plainTextToken;
+
+        // Allowed endpoints remain reachable
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.user.must_change_password', true);
+
+        // Non-auth protected APIs are blocked server-side with 403 PASSWORD_CHANGE_REQUIRED
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/v1/meta/bootstrap')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'PASSWORD_CHANGE_REQUIRED');
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/v1/reports/overview')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'PASSWORD_CHANGE_REQUIRED');
+
+        // After changing password to 12+ chars, access resumes immediately
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'Legacy8!',
+                'password' => 'NewStrongPass@2026!',
+                'password_confirmation' => 'NewStrongPass@2026!',
+            ])->assertOk();
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/v1/meta/bootstrap')
+            ->assertOk();
+    }
+
     public function test_support_desk_prune_screenshots_clears_only_expired_resolved_files_and_keeps_rows(): void
     {
         Storage::fake('local');
         Storage::disk('local')->put('support-screenshots/old-resolved.png', 'old-bytes');
         Storage::disk('local')->put('support-screenshots/recent-resolved.png', 'recent-bytes');
         Storage::disk('local')->put('support-screenshots/old-open.png', 'open-bytes');
+        Storage::disk('local')->put('support-screenshots/ancient-open.png', 'ancient-open-bytes');
 
         $oldResolved = SupportTicket::query()->create([
             'ticket_code' => 'SUP-OLD-001',
@@ -194,15 +243,26 @@ final class EmailHtmlSanitizerAndMfaSecurityTest extends TestCase
             'screenshot_mime' => 'image/png',
             'status' => 'OPEN',
         ]);
+        $ancientOpen = SupportTicket::query()->create([
+            'ticket_code' => 'SUP-OPN-004',
+            'source_type' => 'MANUAL',
+            'error_title' => 'Ancient open ticket',
+            'screenshot_path' => 'support-screenshots/ancient-open.png',
+            'screenshot_mime' => 'image/png',
+            'status' => 'OPEN',
+        ]);
+        SupportTicket::query()->whereKey($ancientOpen->id)->update(['created_at' => now()->subDays(200)]);
 
-        $exitCode = Artisan::call('support-desk:prune-screenshots', ['--days' => 90]);
+        $exitCode = Artisan::call('support-desk:prune-screenshots', ['--days' => 90, '--open-days' => 180]);
         $this->assertSame(0, $exitCode);
 
-        // Expired resolved screenshot removed, DB ticket row preserved
+        // Expired resolved & ancient open screenshots removed, DB ticket rows preserved
         Storage::disk('local')->assertMissing('support-screenshots/old-resolved.png');
         $this->assertDatabaseHas('support_tickets', ['id' => $oldResolved->id, 'screenshot_path' => null]);
+        Storage::disk('local')->assertMissing('support-screenshots/ancient-open.png');
+        $this->assertDatabaseHas('support_tickets', ['id' => $ancientOpen->id, 'screenshot_path' => null]);
 
-        // Recent resolved & old open screenshots untouched
+        // Recent resolved & within-cap open screenshots untouched
         Storage::disk('local')->assertExists('support-screenshots/recent-resolved.png');
         $this->assertSame('support-screenshots/recent-resolved.png', $recentResolved->fresh()->screenshot_path);
         Storage::disk('local')->assertExists('support-screenshots/old-open.png');

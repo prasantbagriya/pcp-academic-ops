@@ -23,6 +23,27 @@ final class EnsureActiveUser
             ], 401);
         }
 
+        // Enforce must_change_password server-side so callers cannot bypass the UI modal via direct API requests.
+        if (
+            (bool) ($user->must_change_password ?? false)
+            && ! $request->is(
+                'api/v1/auth/me',
+                'api/v1/auth/change-password',
+                'api/v1/auth/logout',
+                'api/v1/auth/client-config',
+                'api/v1/profile/deletion-request',
+                'api/v1/support-desk/tickets',
+            )
+        ) {
+            $minLen = max(8, (int) config('auth.min_password_length', 12));
+
+            return response()->json([
+                'success' => false,
+                'code' => 'PASSWORD_CHANGE_REQUIRED',
+                'message' => "Password change required before accessing this resource. Please set a new password with at least {$minLen} characters.",
+            ], 403);
+        }
+
         return $next($request);
     }
 }

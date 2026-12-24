@@ -31,7 +31,8 @@ Schedule::command('papers:flag-overdue')
     ->timezone('Asia/Kolkata')
     ->withoutOverlapping();
 
-Schedule::command('support-desk:prune-screenshots --days=90')
-    ->dailyAt('03:15')
+// Scheduled at :00 so it fires reliably even on cPanel */19 minute cron schedules.
+Schedule::command('support-desk:prune-screenshots --days=90 --open-days=180')
+    ->dailyAt('03:00')
     ->timezone('Asia/Kolkata')
     ->withoutOverlapping();

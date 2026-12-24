@@ -12,6 +12,7 @@ final class PruneSupportScreenshotsCommand extends Command
 {
     protected $signature = 'support-desk:prune-screenshots
                             {--days=90 : Remove screenshot files from RESOLVED/CLOSED tickets older than N days (min 7)}
+                            {--open-days=180 : Maximum retention for OPEN/IN_PROGRESS ticket screenshot files (min 30)}
                             {--dry-run : Report how many screenshots would be cleared without removing files}';
 
     protected $description = 'Safely prune expired support-ticket screenshot files from disk while retaining all ticket records.';
@@ -19,18 +20,27 @@ final class PruneSupportScreenshotsCommand extends Command
     public function handle(): int
     {
         $days = max(7, (int) $this->option('days'));
+        $openDays = max(30, (int) $this->option('open-days'));
         $dryRun = (bool) $this->option('dry-run');
-        $cutoff = now()->subDays($days);
+        $resolvedCutoff = now()->subDays($days);
+        $openCutoff = now()->subDays($openDays);
 
         $tickets = SupportTicket::query()
-            ->whereIn('status', ['RESOLVED', 'CLOSED'])
             ->whereNotNull('screenshot_path')
-            ->where(function ($q) use ($cutoff): void {
-                $q->where('resolved_at', '<=', $cutoff)
-                    ->orWhere(function ($fallback) use ($cutoff): void {
-                        $fallback->whereNull('resolved_at')
-                            ->where('updated_at', '<=', $cutoff);
-                    });
+            ->where(function ($outer) use ($resolvedCutoff, $openCutoff): void {
+                $outer->where(function ($resolved) use ($resolvedCutoff): void {
+                    $resolved->whereIn('status', ['RESOLVED', 'CLOSED'])
+                        ->where(function ($q) use ($resolvedCutoff): void {
+                            $q->where('resolved_at', '<=', $resolvedCutoff)
+                                ->orWhere(function ($fallback) use ($resolvedCutoff): void {
+                                    $fallback->whereNull('resolved_at')
+                                        ->where('updated_at', '<=', $resolvedCutoff);
+                                });
+                        });
+                })->orWhere(function ($open) use ($openCutoff): void {
+                    $open->whereNotIn('status', ['RESOLVED', 'CLOSED'])
+                        ->where('created_at', '<=', $openCutoff);
+                });
             })
             ->orderBy('id')
             ->limit(500)

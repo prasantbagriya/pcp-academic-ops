@@ -19,8 +19,8 @@ export function ForcePasswordChangeModal({ user }: { user: AuthUser }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      setErr("New password must be at least 8 characters.");
+    if (newPassword.length < 12) {
+      setErr("New password must be at least 12 characters.");
       return;
     }
     if (newPassword !== confirmPassword) {
