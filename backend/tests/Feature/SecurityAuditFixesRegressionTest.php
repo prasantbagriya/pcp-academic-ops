@@ -400,6 +400,38 @@ final class SecurityAuditFixesRegressionTest extends TestCase
 
         $this->assertStringContainsString('https://challenges.cloudflare.com', $htaccess);
         $this->assertStringContainsString('"challenges.cloudflare.com"', $cap);
+        $this->assertMatchesRegularExpression('/script-src\s+[^;]*;/', $htaccess);
+        preg_match('/script-src\s+([^;]*);/', $htaccess, $m);
+        $this->assertStringNotContainsString("'unsafe-inline'", $m[1] ?? '');
+    }
+
+    public function test_production_security_config_audit_logs_critical_on_weak_defaults(): void
+    {
+        config([
+            'app.debug' => true,
+            'session.encrypt' => false,
+            'auth.admin_require_mfa' => false,
+            'cache.default' => 'array',
+            'services.malware_scan.enabled' => false,
+        ]);
+        Cache::store('array')->forget('prod_sec_config_alert_v1');
+
+        \Illuminate\Support\Facades\Log::shouldReceive('critical')
+            ->once()
+            ->withArgs(static function (string $msg, array $ctx): bool {
+                $issues = $ctx['issues'] ?? [];
+
+                return $msg === 'production_security_config_weak'
+                    && in_array('APP_DEBUG=true', $issues, true)
+                    && in_array('SESSION_ENCRYPT=false', $issues, true)
+                    && in_array('ADMIN_REQUIRE_MFA=false', $issues, true)
+                    && in_array('CACHE_STORE=array', $issues, true)
+                    && in_array('MAIL_AV_ENABLED=false', $issues, true);
+            });
+
+        $provider = new \App\Providers\AppServiceProvider($this->app);
+        $ref = new ReflectionMethod($provider, 'auditProductionSecurityConfig');
+        $ref->invoke($provider);
     }
 
     /**

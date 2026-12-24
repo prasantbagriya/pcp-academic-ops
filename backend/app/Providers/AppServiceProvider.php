@@ -28,6 +28,7 @@ class AppServiceProvider extends ServiceProvider
 
         if ($this->app->environment('production')) {
             URL::forceScheme('https');
+            $this->auditProductionSecurityConfig();
         }
 
         RateLimiter::for('login', function (Request $request): array {
@@ -127,5 +128,45 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(180)->by($actorKey);
         });
+    }
+
+    /**
+     * Log structured critical alerts (rate-limited to once/hour via cache) if production
+     * runs with unsafe security configuration defaults. Never throws so CLI/recovery stays operable.
+     */
+    private function auditProductionSecurityConfig(): void
+    {
+        $issues = [];
+        if ((bool) config('app.debug', false)) {
+            $issues[] = 'APP_DEBUG=true';
+        }
+        if (! (bool) config('session.encrypt', false)) {
+            $issues[] = 'SESSION_ENCRYPT=false';
+        }
+        if (! (bool) config('auth.admin_require_mfa', false)) {
+            $issues[] = 'ADMIN_REQUIRE_MFA=false';
+        }
+        $cacheDefault = strtolower((string) config('cache.default', 'file'));
+        if (in_array($cacheDefault, ['file', 'array', 'null', ''], true)) {
+            $issues[] = "CACHE_STORE={$cacheDefault}";
+        }
+        if (! (bool) config('services.malware_scan.enabled', false)) {
+            $issues[] = 'MAIL_AV_ENABLED=false';
+        }
+        if ($issues === []) {
+            return;
+        }
+
+        try {
+            if (\Illuminate\Support\Facades\Cache::add('prod_sec_config_alert_v1', 1, now()->addHour())) {
+                \Illuminate\Support\Facades\Log::critical('production_security_config_weak', [
+                    'issues' => $issues,
+                ]);
+            }
+        } catch (\Throwable) {
+            \Illuminate\Support\Facades\Log::critical('production_security_config_weak', [
+                'issues' => $issues,
+            ]);
+        }
     }
 }
