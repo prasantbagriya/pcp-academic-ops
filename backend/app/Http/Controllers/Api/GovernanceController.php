@@ -741,28 +741,86 @@ final class GovernanceController extends Controller
             'approval_note' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $updates = ['status' => 'ACTIVE'];
-        if (Schema::hasColumn('dsp_plans', 'approved_by_user_id')) {
-            $updates['approved_by_user_id'] = $user->id;
-            $updates['approved_at'] = now();
-            $updates['approval_note'] = isset($data['approval_note']) ? trim((string) $data['approval_note']) : null;
-        }
-        $plan->update($updates);
+        $hasApprovalCols = Schema::hasColumn('dsp_plans', 'approved_by_user_id');
+        $txResult = DB::transaction(function () use ($plan, $user, $wingCampusId, $data, $hasApprovalCols): array {
+            $locked = DspPlan::query()
+                ->whereKey($plan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if (Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id') && $plan->submitted_by_faculty_id) {
-            $subFac = Faculty::query()->with('user')->find($plan->submitted_by_faculty_id);
+            if ($wingCampusId !== null && (int) $locked->campus_id !== $wingCampusId) {
+                return ['outcome' => 'forbidden'];
+            }
+
+            $oldStatus = strtoupper(trim((string) ($locked->status ?? '')));
+            if ($oldStatus === 'ARCHIVED') {
+                return ['outcome' => 'archived', 'plan' => $locked, 'old_status' => $oldStatus];
+            }
+            if ($oldStatus === 'ACTIVE') {
+                return ['outcome' => 'already_active', 'plan' => $locked, 'old_status' => $oldStatus];
+            }
+            if ($oldStatus !== 'PENDING_APPROVAL') {
+                return ['outcome' => 'invalid_status', 'plan' => $locked, 'old_status' => $oldStatus];
+            }
+
+            $updates = ['status' => 'ACTIVE'];
+            if ($hasApprovalCols) {
+                $updates['approved_by_user_id'] = $user->id;
+                $updates['approved_at'] = now();
+                $updates['approval_note'] = isset($data['approval_note']) ? trim((string) $data['approval_note']) : null;
+            }
+            $locked->update($updates);
+
+            return [
+                'outcome' => 'approved',
+                'plan' => $locked->fresh(),
+                'old_status' => $oldStatus,
+            ];
+        });
+
+        if ($txResult['outcome'] === 'forbidden') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: Wing Admin can approve DSP plans only for their assigned wing.',
+            ], 403);
+        }
+
+        /** @var DspPlan $lockedPlan */
+        $lockedPlan = $txResult['plan'];
+        if ($txResult['outcome'] === 'archived') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Archived DSP plans cannot be approved or activated.',
+            ], 422);
+        }
+        if ($txResult['outcome'] === 'invalid_status') {
+            return response()->json([
+                'success' => false,
+                'message' => "Only pending DSP plans can be approved (current status: {$txResult['old_status']}).",
+            ], 422);
+        }
+        if ($txResult['outcome'] === 'already_active') {
+            return response()->json([
+                'success' => true,
+                'message' => "DSP plan '{$lockedPlan->title}' is already active.",
+                'data' => $lockedPlan->fresh(['campus:id,code,name', 'lectures']),
+            ]);
+        }
+
+        if (Schema::hasColumn('dsp_plans', 'submitted_by_faculty_id') && $lockedPlan->submitted_by_faculty_id) {
+            $subFac = Faculty::query()->with('user')->find($lockedPlan->submitted_by_faculty_id);
             if ($subFac !== null) {
                 $this->notificationService->notifyChange(
                     faculty: $subFac,
                     targetUser: $subFac->user,
-                    scheduleDate: $plan->start_date->toDateString(),
+                    scheduleDate: $lockedPlan->start_date->toDateString(),
                     eventType: 'DSP_PLAN_APPROVED',
                     eventLabel: 'DSP Approved',
-                    title: "Lecture Plan Approved: {$plan->batch_display} · {$plan->subject}",
-                    reason: $plan->approval_note ?: "Your submitted DSP '{$plan->title}' is now ACTIVE.",
+                    title: "Lecture Plan Approved: {$lockedPlan->batch_display} · {$lockedPlan->subject}",
+                    reason: $lockedPlan->approval_note ?: "Your submitted DSP '{$lockedPlan->title}' is now ACTIVE.",
                     changes: [
-                        ['field' => 'Status', 'old' => 'PENDING_APPROVAL', 'new' => 'ACTIVE'],
-                        ['field' => 'Lectures', 'old' => '—', 'new' => "{$plan->total_lectures} lectures"],
+                        ['field' => 'Status', 'old' => $txResult['old_status'], 'new' => 'ACTIVE'],
+                        ['field' => 'Lectures', 'old' => '—', 'new' => "{$lockedPlan->total_lectures} lectures"],
                     ],
                     actor: $user,
                     targetUrl: '/teacher',
@@ -772,8 +830,8 @@ final class GovernanceController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "DSP plan '{$plan->title}' approved & activated.",
-            'data' => $plan->fresh(['campus:id,code,name', 'lectures']),
+            'message' => "DSP plan '{$lockedPlan->title}' approved & activated.",
+            'data' => $lockedPlan->fresh(['campus:id,code,name', 'lectures']),
         ]);
     }
 
@@ -1322,44 +1380,6 @@ final class GovernanceController extends Controller
                 'message' => 'Forbidden: only Academic Head or Super Admin can approve fault points.',
             ], 403);
         }
-        $entry->loadMissing('faculty.campusAssignments');
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ($entry->faculty === null || ! $entry->faculty->isVisibleInCampus($wingCampusId))) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Forbidden: fault entry belongs to another wing.',
-            ], 403);
-        }
-        if ($entry->status !== 'PENDING_APPROVAL') {
-            return response()->json([
-                'success' => false,
-                'message' => 'Only pending fault points can be approved.',
-            ], 422);
-        }
-        if ($lockErr = $this->penaltyMonthLockError((int) $entry->faculty_id, (string) $entry->billing_month)) {
-            return $lockErr;
-        }
-
-        if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $entry->teacher_notice_id !== null) {
-            $linkedNotice = TeacherNotice::query()->find($entry->teacher_notice_id);
-            if ($linkedNotice !== null) {
-                $rStatus = strtoupper((string) ($linkedNotice->reply_status ?: 'NONE'));
-                if ($rStatus === 'OBJECTION_PENDING') {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Teacher raised an objection on this notice ('
-                            .($linkedNotice->reference_no ?: "#{$linkedNotice->id}")
-                            .'). Please decide Approve/Reject Notice in Notices & Objections so notice and fault points stay in sync.',
-                    ], 422);
-                }
-                if (in_array($rStatus, ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Cannot approve fault points for a notice that was already rejected & removed.',
-                    ], 422);
-                }
-            }
-        }
 
         $data = $request->validate([
             'note' => ['nullable', 'string', 'max:500'],
@@ -1368,7 +1388,76 @@ final class GovernanceController extends Controller
             'send_push' => ['nullable', 'boolean'],
         ]);
 
-        $fresh = $this->penaltyService->approveEntry($entry, $user, $data['note'] ?? null);
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
+
+        $txResult = DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+            $locked = FacultyPenaltyEntry::query()
+                ->with('faculty.campusAssignments')
+                ->whereKey($entry->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+                return ['outcome' => 'forbidden'];
+            }
+            if ($locked->status !== 'PENDING_APPROVAL') {
+                return ['outcome' => 'not_pending'];
+            }
+            if (($lockReason = $this->lockedPenaltyMonthLockReason((int) $locked->faculty_id, (string) $locked->billing_month)) !== null) {
+                return ['outcome' => 'month_locked', 'message' => $lockReason];
+            }
+
+            if ($hasNoticeCol && $locked->teacher_notice_id !== null) {
+                $linkedNotice = TeacherNotice::query()
+                    ->whereKey($locked->teacher_notice_id)
+                    ->lockForUpdate()
+                    ->first();
+                if ($linkedNotice !== null) {
+                    $rStatus = strtoupper((string) ($linkedNotice->reply_status ?: 'NONE'));
+                    if ($rStatus === 'OBJECTION_PENDING') {
+                        return [
+                            'outcome' => 'notice_objection_pending',
+                            'message' => 'Teacher raised an objection on this notice ('
+                                .($linkedNotice->reference_no ?: "#{$linkedNotice->id}")
+                                .'). Please decide Approve/Reject Notice in Notices & Objections so notice and fault points stay in sync.',
+                        ];
+                    }
+                    if (in_array($rStatus, ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
+                        return [
+                            'outcome' => 'notice_rejected',
+                            'message' => 'Cannot approve fault points for a notice that was already rejected & removed.',
+                        ];
+                    }
+                }
+            }
+
+            $fresh = $this->penaltyService->approveEntry($locked, $user, $data['note'] ?? null);
+
+            return ['outcome' => 'approved', 'entry' => $fresh];
+        });
+
+        if ($txResult['outcome'] === 'forbidden') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: fault entry belongs to another wing.',
+            ], 403);
+        }
+        if ($txResult['outcome'] === 'not_pending') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only pending fault points can be approved.',
+            ], 422);
+        }
+        if ($txResult['outcome'] !== 'approved') {
+            return response()->json([
+                'success' => false,
+                'message' => $txResult['message'],
+            ], 422);
+        }
+
+        /** @var FacultyPenaltyEntry $fresh */
+        $fresh = $txResult['entry'];
 
         $policyAutoNotice = Schema::hasColumn('operational_policies', 'auto_notice_on_late_approval')
             && (bool) (OperationalPolicy::current()->auto_notice_on_late_approval ?? false);
@@ -1377,7 +1466,7 @@ final class GovernanceController extends Controller
             : ($policyAutoNotice && $fresh->source === 'AUTO_LATE');
 
         $issuedNotice = null;
-        if ($wantsNotice && Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $fresh->teacher_notice_id === null) {
+        if ($wantsNotice && $hasNoticeCol && $fresh->teacher_notice_id === null) {
             $issuedNotice = $this->penaltyService->issueLinkedNoticeForEntry(
                 entry: $fresh,
                 actor: $user,
@@ -1449,48 +1538,81 @@ final class GovernanceController extends Controller
                 'message' => 'Forbidden: only Academic Head or Super Admin can reject pending fault points.',
             ], 403);
         }
-        $entry->loadMissing('faculty.campusAssignments');
-        $wingCampusId = $user->wingRestrictedCampusId();
-        if ($wingCampusId !== null && ($entry->faculty === null || ! $entry->faculty->isVisibleInCampus($wingCampusId))) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Forbidden: fault entry belongs to another wing.',
-            ], 403);
-        }
-        if ($entry->status !== 'PENDING_APPROVAL') {
-            return response()->json([
-                'success' => false,
-                'message' => 'Only pending fault points can be rejected.',
-            ], 422);
-        }
-        if ($lockErr = $this->penaltyMonthLockError((int) $entry->faculty_id, (string) $entry->billing_month)) {
-            return $lockErr;
-        }
 
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        $fresh = $this->penaltyService->rejectEntry($entry, $data['reason'], $user);
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
 
-        if (Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id') && $entry->teacher_notice_id !== null) {
-            $linkedNotice = TeacherNotice::query()->find($entry->teacher_notice_id);
-            if ($linkedNotice !== null && ! in_array((string) $linkedNotice->reply_status, ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
-                $linkedNotice->update([
-                    'reply_status' => 'NOTICE_REJECTED',
-                    'ah_reviewed_by_user_id' => $user->id,
-                    'ah_review_note' => trim((string) $data['reason']),
-                    'ah_reviewed_at' => now(),
-                ]);
+        $txResult = DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+            $locked = FacultyPenaltyEntry::query()
+                ->with('faculty.campusAssignments')
+                ->whereKey($entry->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+                return ['outcome' => 'forbidden'];
             }
+            if ($locked->status !== 'PENDING_APPROVAL') {
+                return ['outcome' => 'not_pending'];
+            }
+            if (($lockReason = $this->lockedPenaltyMonthLockReason((int) $locked->faculty_id, (string) $locked->billing_month)) !== null) {
+                return ['outcome' => 'month_locked', 'message' => $lockReason];
+            }
+
+            $fresh = $this->penaltyService->rejectEntry($locked, $data['reason'], $user);
+
+            $hasNotice = $hasNoticeCol && $locked->teacher_notice_id !== null;
+            if ($hasNotice) {
+                $linkedNotice = TeacherNotice::query()
+                    ->whereKey($locked->teacher_notice_id)
+                    ->lockForUpdate()
+                    ->first();
+                if ($linkedNotice !== null && ! in_array((string) $linkedNotice->reply_status, ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
+                    $linkedNotice->update([
+                        'reply_status' => 'NOTICE_REJECTED',
+                        'ah_reviewed_by_user_id' => $user->id,
+                        'ah_review_note' => trim((string) $data['reason']),
+                        'ah_reviewed_at' => now(),
+                    ]);
+                }
+            }
+
+            return [
+                'outcome' => 'rejected',
+                'entry' => $fresh,
+                'has_notice' => $hasNotice,
+            ];
+        });
+
+        if ($txResult['outcome'] === 'forbidden') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: fault entry belongs to another wing.',
+            ], 403);
+        }
+        if ($txResult['outcome'] === 'not_pending') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only pending fault points can be rejected.',
+            ], 422);
+        }
+        if ($txResult['outcome'] !== 'rejected') {
+            return response()->json([
+                'success' => false,
+                'message' => $txResult['message'],
+            ], 422);
         }
 
         return response()->json([
             'success' => true,
-            'message' => $entry->teacher_notice_id !== null
+            'message' => $txResult['has_notice']
                 ? 'Pending fault point rejected and linked notice removed from teacher profile & reports.'
                 : 'Pending fault point rejected and kept in audit trail.',
-            'data' => $fresh,
+            'data' => $txResult['entry'],
         ]);
     }
 
@@ -1508,24 +1630,69 @@ final class GovernanceController extends Controller
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        if ($entry->status !== 'ACTIVE') {
+        $wingCampusId = $user->wingRestrictedCampusId();
+        $txResult = DB::transaction(function () use ($entry, $user, $wingCampusId, $data): array {
+            $locked = FacultyPenaltyEntry::query()
+                ->with('faculty.campusAssignments')
+                ->whereKey($entry->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($wingCampusId !== null && ($locked->faculty === null || ! $locked->faculty->isVisibleInCampus($wingCampusId))) {
+                return ['outcome' => 'forbidden'];
+            }
+            if ($locked->status !== 'ACTIVE') {
+                return [
+                    'outcome' => 'not_active',
+                    'message' => "Only ACTIVE fault entries can be waived (current status: {$locked->status}).",
+                ];
+            }
+            if (($lockReason = $this->lockedPenaltyMonthLockReason((int) $locked->faculty_id, (string) $locked->billing_month)) !== null) {
+                return ['outcome' => 'month_locked', 'message' => $lockReason];
+            }
+
+            $waived = $this->penaltyService->waiveEntry($locked, $data['reason'], $user);
+
+            return ['outcome' => 'waived', 'entry' => $waived];
+        });
+
+        if ($txResult['outcome'] === 'forbidden') {
             return response()->json([
                 'success' => false,
-                'message' => "Only ACTIVE fault entries can be waived (current status: {$entry->status}).",
+                'message' => 'Forbidden: fault entry belongs to another wing.',
+            ], 403);
+        }
+        if ($txResult['outcome'] !== 'waived') {
+            return response()->json([
+                'success' => false,
+                'message' => $txResult['message'],
             ], 422);
         }
-
-        if ($lockErr = $this->penaltyMonthLockError((int) $entry->faculty_id, (string) $entry->billing_month)) {
-            return $lockErr;
-        }
-
-        $waived = $this->penaltyService->waiveEntry($entry, $data['reason'], $user);
 
         return response()->json([
             'success' => true,
             'message' => 'Fault entry waived safely (audit trail retained).',
-            'data' => $waived,
+            'data' => $txResult['entry'],
         ]);
+    }
+
+    private function lockedPenaltyMonthLockReason(int $facultyId, string $billingMonth): ?string
+    {
+        if (! Schema::hasTable('faculty_penalty_monthly_ledgers') || ! Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status')) {
+            return null;
+        }
+
+        $knownCaStatus = FacultyPenaltyMonthlyLedger::query()
+            ->where('faculty_id', $facultyId)
+            ->where('billing_month', $billingMonth)
+            ->lockForUpdate()
+            ->value('ca_status');
+
+        return $this->penaltyService->waiveLockReasonForMonth(
+            $facultyId,
+            $billingMonth,
+            $knownCaStatus !== null ? (string) $knownCaStatus : '',
+        );
     }
 
     private function penaltyMonthLockError(int $facultyId, string $billingMonth): ?JsonResponse
