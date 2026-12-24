@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\AcademicCalendarController;
 use App\Http\Controllers\Api\AdminActionOtpController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AnalyticsController;
@@ -293,8 +294,8 @@ Route::prefix('v1')->group(function (): void {
         // Academic Governance Hub: DSP Plans, Negative Penalty Ledger, Leaves & Floor Coverage, Scheduler Compliance, Birthdays
         Route::prefix('governance')->group(function (): void {
             Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management,teacher_portal,floor_manager,building_incharge,ca_accounts')->group(function (): void {
-                Route::get('/calendar-days', [GovernanceController::class, 'indexCalendarDays']);
-                Route::get('/calendar-days/summary', [GovernanceController::class, 'calendarSummary']);
+                Route::get('/calendar-days', [AcademicCalendarController::class, 'indexCalendarDays']);
+                Route::get('/calendar-days/summary', [AcademicCalendarController::class, 'calendarSummary']);
             });
             Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management')->group(function (): void {
                 Route::get('/dsp', [GovernanceController::class, 'indexDsp']);
@@ -314,12 +315,12 @@ Route::prefix('v1')->group(function (): void {
                 Route::put('/dsp/{plan}/approve', [GovernanceController::class, 'approveDsp']);
                 Route::put('/dsp/{plan}/archive', [GovernanceController::class, 'archiveDsp']);
                 Route::post('/dsp-change-requests/{changeRequest}/review', [GovernanceController::class, 'reviewDspChangeRequest']);
-                Route::post('/calendar-days', [GovernanceController::class, 'storeCalendarDay']);
-                Route::post('/calendar-days/load-fixed-holidays', [GovernanceController::class, 'loadFixedHolidays']);
-                Route::put('/calendar-days/{calendarDay}', [GovernanceController::class, 'updateCalendarDay']);
-                Route::post('/calendar-days/{calendarDay}/archive', [GovernanceController::class, 'archiveCalendarDay']);
-                Route::post('/calendar-days/{calendarDay}/restore', [GovernanceController::class, 'restoreCalendarDay']);
-                Route::delete('/calendar-days/{calendarDay}', [GovernanceController::class, 'destroyCalendarDay']);
+                Route::post('/calendar-days', [AcademicCalendarController::class, 'storeCalendarDay']);
+                Route::post('/calendar-days/load-fixed-holidays', [AcademicCalendarController::class, 'loadFixedHolidays']);
+                Route::put('/calendar-days/{calendarDay}', [AcademicCalendarController::class, 'updateCalendarDay']);
+                Route::post('/calendar-days/{calendarDay}/archive', [AcademicCalendarController::class, 'archiveCalendarDay']);
+                Route::post('/calendar-days/{calendarDay}/restore', [AcademicCalendarController::class, 'restoreCalendarDay']);
+                Route::delete('/calendar-days/{calendarDay}', [AcademicCalendarController::class, 'destroyCalendarDay']);
             });
 
             Route::middleware('perm:faculty_dpr,ocs_scheduler,resolutions_approval,user_access_management,notices_dispatch')->group(function (): void {
