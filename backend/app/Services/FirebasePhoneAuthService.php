@@ -21,6 +21,10 @@ final class FirebasePhoneAuthService
             return '+91'.$digits;
         }
 
+        if (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+            return '+91'.substr($digits, 1);
+        }
+
         if (strlen($digits) === 12 && str_starts_with($digits, '91')) {
             return '+'.$digits;
         }

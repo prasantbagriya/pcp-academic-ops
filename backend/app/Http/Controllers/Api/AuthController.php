@@ -578,9 +578,10 @@ final class AuthController extends Controller
             ], 422);
         }
 
-        // Uniform per-phone-hash cooldown (applies identically to registered and
-        // unregistered numbers to slow automated SMS-pumping without account enumeration).
-        $phoneHash = hash('sha256', substr($digits, -10));
+        // Uniform per-E.164-phone-hash cooldown (applies identically to registered and
+        // unregistered numbers; prevents prefix bypasses without cross-country collisions).
+        $submittedE164 = $this->firebasePhoneService->normalizePhone($rawPhone);
+        $phoneHash = hash('sha256', $submittedE164);
         if (! Cache::add("phone_lookup_cooldown_{$phoneHash}", 1, now()->addSeconds(60))) {
             return response()->json([
                 'success' => false,
@@ -590,8 +591,6 @@ final class AuthController extends Controller
 
         // Always return the same generic 200 shape using only the submitted phone
         // so callers cannot enumerate whether a mobile number is registered or active.
-        $submittedE164 = $this->firebasePhoneService->normalizePhone($rawPhone);
-
         return response()->json([
             'success' => true,
             'message' => 'If an active account is linked to this mobile number, mobile verification is ready.',

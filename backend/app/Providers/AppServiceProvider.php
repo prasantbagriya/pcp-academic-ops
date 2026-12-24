@@ -49,8 +49,9 @@ class AppServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('phone-lookup', function (Request $request): array {
-            $digits = preg_replace('/\D+/', '', (string) $request->input('phone', '')) ?: 'anon';
-            $phoneKey = hash('sha256', strlen($digits) >= 10 ? substr($digits, -10) : $digits);
+            $normalized = app(\App\Services\FirebasePhoneAuthService::class)
+                ->normalizePhone((string) $request->input('phone', ''));
+            $phoneKey = hash('sha256', $normalized !== '' ? $normalized : 'anon');
 
             return [
                 Limit::perMinute(2)->by('phone-lookup-min|'.$phoneKey),

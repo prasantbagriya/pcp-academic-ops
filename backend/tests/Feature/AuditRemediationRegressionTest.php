@@ -245,6 +245,20 @@ final class AuditRemediationRegressionTest extends TestCase
             'phone' => '9111222333',
         ])->assertStatus(429);
 
+        // Leading-0 / +91 Indian variants share the same E.164 cooldown bucket
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '09111222333',
+        ])->assertStatus(429);
+
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '+919111222333',
+        ])->assertStatus(429);
+
+        // Different country code sharing last 10 digits does NOT collide
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '+19111222333',
+        ])->assertOk()->assertJsonPath('success', true);
+
         $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
             'phone' => '9829012345',
         ])->assertOk()->assertJsonPath('success', true);
