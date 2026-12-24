@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\DomainMail\Models\StaffMailbox;
+use App\Enums\UserRole;
+use App\Models\Campus;
+use App\Models\User;
+use App\Support\NoticeHtmlSanitizer;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+final class NoticeCapAndMailAttachmentSecurityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_notice_html_sanitizer_caps_oversized_html_at_128kb(): void
+    {
+        $huge = '<script>alert(1)</script><p>'.str_repeat('A', 150_000).'</p>';
+        $out = NoticeHtmlSanitizer::sanitize($huge);
+
+        $this->assertStringContainsString('exceeded 128 KB safety limit', $out);
+        $this->assertStringNotContainsString('<script', strtolower($out));
+        $this->assertLessThan(200, strlen($out));
+
+        // Normal rich notice still sanitizes and keeps allowed formatting
+        $normal = NoticeHtmlSanitizer::sanitize('<p onclick="evil()"><strong>Hello</strong></p><script>bad()</script>');
+        $this->assertSame('<p><strong>Hello</strong></p>', $normal);
+    }
+
+    public function test_mail_compose_blocks_disguised_executable_and_script_attachments(): void
+    {
+        $campus = Campus::query()->create(['code' => 'MSEC', 'name' => 'Mail Sec', 'short_name' => 'MS', 'sort_order' => 1]);
+        $user = new User([
+            'name' => 'Mail Sender',
+            'email' => 'sender@pcp.local',
+            'password' => Hash::make('StrongPass@2026!'),
+        ]);
+        $user->role = UserRole::ACADEMIC_HEAD;
+        $user->campus_id = $campus->id;
+        $user->is_active = true;
+        $user->permissions = ['mail_inbox'];
+        $user->save();
+
+        $mailbox = StaffMailbox::query()->create([
+            'user_id' => $user->id,
+            'campus_id' => $campus->id,
+            'domain' => 'coachingsinsikar.com',
+            'local_part' => 'sender',
+            'email_address' => 'sender@coachingsinsikar.com',
+            'display_name' => 'Sender',
+            'mailbox_type' => 'PERSONAL',
+            'provider' => 'CPANEL',
+            'status' => 'ACTIVE',
+            'is_active' => true,
+        ]);
+
+        Sanctum::actingAs($user);
+
+        // Windows PE header disguised as .pdf
+        $fakePdf = UploadedFile::fake()->createWithContent('invoice.pdf', "MZ\x90\x00\x03\x00\x00\x00fake-exe-bytes");
+        $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Test PE',
+            'body_text' => 'Body',
+            'attachments' => [$fakePdf],
+        ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        // PHP payload disguised as .txt
+        $fakeTxt = UploadedFile::fake()->createWithContent('notes.txt', '<?php system($_GET["c"]);');
+        $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Test PHP',
+            'body_text' => 'Body',
+            'attachments' => [$fakeTxt],
+        ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        // HTML/script disguised as .txt
+        $fakeHtml = UploadedFile::fake()->createWithContent('readme.txt', '<script>alert(1)</script>');
+        $this->post('/api/v1/mail/compose', [
+            'mailbox_id' => $mailbox->id,
+            'to' => 'target@example.com',
+            'subject' => 'Test HTML',
+            'body_text' => 'Body',
+            'attachments' => [$fakeHtml],
+        ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+    }
+}

@@ -583,6 +583,9 @@ final class MailInboxController extends Controller
 
         /** @var list<UploadedFile> $uploads */
         $uploads = array_values(array_filter((array) $request->file('attachments', [])));
+        if ($rejectedMsg = $this->validateOutboundAttachmentContents($uploads)) {
+            return response()->json(['success' => false, 'message' => $rejectedMsg], 422);
+        }
 
         $sendRes = $this->syncService->sendOutbound(
             mailbox: $mailbox,
@@ -674,6 +677,9 @@ final class MailInboxController extends Controller
 
         /** @var list<UploadedFile> $uploads */
         $uploads = array_values(array_filter((array) $request->file('attachments', [])));
+        if ($rejectedMsg = $this->validateOutboundAttachmentContents($uploads)) {
+            return response()->json(['success' => false, 'message' => $rejectedMsg], 422);
+        }
 
         $sendRes = $this->syncService->sendOutbound(
             mailbox: $mailbox,
@@ -999,6 +1005,60 @@ final class MailInboxController extends Controller
         }
 
         return $mime;
+    }
+
+    /**
+     * Block disguised executables/active web content even when renamed to an allowed extension.
+     *
+     * @param  list<UploadedFile>  $uploads
+     */
+    private function validateOutboundAttachmentContents(array $uploads): ?string
+    {
+        $blockedMimes = [
+            'application/x-dosexec',
+            'application/x-msdownload',
+            'application/x-msdos-program',
+            'application/x-executable',
+            'application/x-elf',
+            'application/x-sharedlib',
+            'application/x-mach-binary',
+            'application/x-php',
+            'text/x-php',
+            'application/x-httpd-php',
+            'application/x-sh',
+            'text/x-shellscript',
+            'application/javascript',
+            'text/javascript',
+            'text/html',
+            'application/xhtml+xml',
+            'image/svg+xml',
+        ];
+
+        foreach ($uploads as $file) {
+            $detectedMime = strtolower(trim((string) ($file->getMimeType() ?? '')));
+            if ($detectedMime !== '' && in_array($detectedMime, $blockedMimes, true)) {
+                return 'Blocked unsafe attachment content type. Please remove executable, script, or HTML files.';
+            }
+
+            $realPath = $file->getRealPath();
+            if ($realPath === false || ! is_file($realPath)) {
+                continue;
+            }
+            $head = (string) (@file_get_contents($realPath, false, null, 0, 64) ?: '');
+            $trimmedHead = ltrim($head);
+            if (
+                str_starts_with($head, 'MZ')
+                || str_starts_with($head, "\x7fELF")
+                || str_starts_with($head, "\xfe\xed\xfa\xce")
+                || str_starts_with($head, "\xfe\xed\xfa\xcf")
+                || str_starts_with($head, "\xca\xfe\xba\xbe")
+                || preg_match('/^(<\?php|#!\/|<!doctype\s+html|<html\b|<script\b|<svg\b)/i', $trimmedHead) === 1
+            ) {
+                return 'Blocked unsafe attachment content signature. Please attach safe document/media files only.';
+            }
+        }
+
+        return null;
     }
 
     /**
