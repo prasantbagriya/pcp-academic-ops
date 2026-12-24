@@ -118,8 +118,8 @@ final class ExactE164PhoneVerificationTest extends TestCase
         $this->postJson('/api/v1/auth/forgot-password/firebase-phone-reset', [
             'phone' => '+19876543210',
             'firebase_id_token' => $wrongCountryJwt,
-            'password' => 'NewPass@456',
-            'password_confirmation' => 'NewPass@456',
+            'password' => 'NewStrongPass@456',
+            'password_confirmation' => 'NewStrongPass@456',
         ])->assertStatus(422);
         $this->assertTrue(Hash::check('OldPass@123', $this->user->fresh()->password));
 
@@ -127,8 +127,8 @@ final class ExactE164PhoneVerificationTest extends TestCase
         $this->postJson('/api/v1/auth/forgot-password/firebase-phone-reset', [
             'phone' => '+919876543210',
             'firebase_id_token' => $wrongCountryJwt,
-            'password' => 'NewPass@456',
-            'password_confirmation' => 'NewPass@456',
+            'password' => 'NewStrongPass@456',
+            'password_confirmation' => 'NewStrongPass@456',
         ])->assertStatus(422);
         $this->assertTrue(Hash::check('OldPass@123', $this->user->fresh()->password));
         $this->assertSame(1, $this->user->tokens()->count());
@@ -140,11 +140,11 @@ final class ExactE164PhoneVerificationTest extends TestCase
         $this->postJson('/api/v1/auth/forgot-password/firebase-phone-reset', [
             'phone' => '+919876543210',
             'firebase_id_token' => $matchingIndiaJwt,
-            'password' => 'NewPass@456',
-            'password_confirmation' => 'NewPass@456',
+            'password' => 'NewStrongPass@456',
+            'password_confirmation' => 'NewStrongPass@456',
         ])->assertOk()->assertJsonPath('success', true);
 
-        $this->assertTrue(Hash::check('NewPass@456', $this->user->fresh()->password));
+        $this->assertTrue(Hash::check('NewStrongPass@456', $this->user->fresh()->password));
         $this->assertSame(0, $this->user->tokens()->count());
         if (Schema::hasTable('sessions')) {
             $this->assertSame(0, DB::table('sessions')->where('user_id', $this->user->id)->count());

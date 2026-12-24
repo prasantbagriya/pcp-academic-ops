@@ -458,7 +458,7 @@ final class WingIsolationAndProfileScopeTest extends TestCase
         $createRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'PiRC Isolated Teacher',
             'email' => 'pirc.only@pcp.edu',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => UserRole::TEACHER->value,
             'campus_id' => $this->pirc->id,
             'create_faculty_code' => 'PR99',

@@ -727,7 +727,7 @@ final class TeacherResolutionNoticeAndFloorTest extends TestCase
             'name' => 'Devendra Building Head',
             'email' => 'devendra.bi@pcp.edu',
             'phone' => '9800007788',
-            'password' => 'Pcp@2026',
+            'password' => 'StrongPass@2026!',
             'role' => 'BUILDING_INCHARGE',
             'campus_id' => $this->parc->id,
             'assigned_building_ids' => [$this->b4->id, $pircBld->id],

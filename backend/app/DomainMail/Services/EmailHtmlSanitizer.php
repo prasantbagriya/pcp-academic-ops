@@ -10,6 +10,8 @@ use DOMNode;
 
 final class EmailHtmlSanitizer
 {
+    private const MAX_INPUT_BYTES = 524_288;
+
     /**
      * @var list<string>
      */
@@ -42,6 +44,17 @@ final class EmailHtmlSanitizer
         $raw = trim((string) ($html ?? ''));
         if ($raw === '') {
             return ['html' => '', 'has_remote_images' => false];
+        }
+
+        // Guard DOMDocument against oversized HTML DoS payloads (512 KB cap).
+        if (strlen($raw) > self::MAX_INPUT_BYTES) {
+            $truncated = substr($raw, 0, self::MAX_INPUT_BYTES);
+            $safePlain = self::plainTextToHtml(self::toPlainText($truncated));
+
+            return [
+                'html' => $safePlain.'<p><em>[Email truncated for security — exceeded 512 KB HTML limit.]</em></p>',
+                'has_remote_images' => false,
+            ];
         }
 
         if (preg_match('/<[a-zA-Z][^>]*>/', $raw) !== 1) {
@@ -180,9 +193,9 @@ final class EmailHtmlSanitizer
         $keep = [];
 
         if ($tag === 'a') {
-            $href = trim($el->getAttribute('href'));
-            if (self::isSafeLinkUrl($href)) {
-                $keep['href'] = $href;
+            $safeHref = self::sanitizeLinkUrl($el->getAttribute('href'));
+            if ($safeHref !== null) {
+                $keep['href'] = $safeHref;
                 $keep['target'] = '_blank';
                 $keep['rel'] = 'noopener noreferrer nofollow';
             }
@@ -224,14 +237,19 @@ final class EmailHtmlSanitizer
         }
     }
 
-    private static function isSafeLinkUrl(string $url): bool
+    private static function sanitizeLinkUrl(string $url): ?string
     {
-        if ($url === '') {
-            return false;
+        $trimmed = trim($url);
+        if ($trimmed === '') {
+            return null;
         }
-        $decoded = trim(html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $decoded = trim(html_entity_decode($trimmed, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $cleaned = preg_replace('/[\x00-\x20\x7f]+/', '', $decoded) ?? '';
 
-        return preg_match('/^(?:https?:\/\/|mailto:|tel:)/i', $cleaned) === 1;
+        if (preg_match('/^(?:https?:\/\/|mailto:|tel:)/i', $cleaned) !== 1) {
+            return null;
+        }
+
+        return $cleaned;
     }
 }

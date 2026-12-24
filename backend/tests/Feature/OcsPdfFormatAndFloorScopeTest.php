@@ -122,7 +122,7 @@ final class OcsPdfFormatAndFloorScopeTest extends TestCase
             $this->postJson('/api/v1/admin/users', [
                 'name' => 'B5 Third Floor Lead',
                 'email' => 'b5.f3@pcp.edu',
-                'password' => 'Pcp@2026',
+                'password' => 'StrongPass@2026!',
                 'role' => UserRole::FLOOR_INCHARGE->value,
                 'campus_id' => $this->parc->id,
                 'assigned_building_id' => $this->b5->id,
@@ -244,7 +244,7 @@ final class OcsPdfFormatAndFloorScopeTest extends TestCase
             $fiRes = $this->postJson('/api/v1/admin/users', [
                 'name' => 'B5 3rd Floor Incharge',
                 'email' => 'fi.b5.3f@pcp.edu',
-                'password' => 'Pcp@2026',
+                'password' => 'StrongPass@2026!',
                 'role' => UserRole::FLOOR_INCHARGE->value,
                 'campus_id' => $this->parc->id,
                 'assigned_building_id' => $this->b5->id,

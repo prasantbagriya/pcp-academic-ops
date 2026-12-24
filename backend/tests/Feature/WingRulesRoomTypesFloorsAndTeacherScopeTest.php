@@ -145,7 +145,7 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         $createRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'Scoped Physics Faculty',
             'email' => 'scoped.phy@pcp.edu',
-            'password' => 'Teacher#123',
+            'password' => 'TeacherPass@123',
             'role' => 'TEACHER',
             'campus_id' => $this->parc->id,
             'create_faculty_code' => 'SCP',
@@ -162,7 +162,7 @@ final class WingRulesRoomTypesFloorsAndTeacherScopeTest extends TestCase
         $globalRes = $this->postJson('/api/v1/admin/users', [
             'name' => 'Global Chemistry Faculty',
             'email' => 'global.chem@pcp.edu',
-            'password' => 'Teacher#123',
+            'password' => 'TeacherPass@123',
             'role' => 'TEACHER',
             'campus_id' => $this->parc->id,
             'create_faculty_code' => 'GLB',

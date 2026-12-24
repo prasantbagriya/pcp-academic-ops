@@ -114,4 +114,13 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Password Policy & Privileged Admin MFA Enforcement
+    |--------------------------------------------------------------------------
+    */
+
+    'min_password_length' => max(8, (int) env('AUTH_MIN_PASSWORD_LENGTH', 12)),
+    'admin_require_mfa' => (bool) env('ADMIN_REQUIRE_MFA', false),
+
 ];

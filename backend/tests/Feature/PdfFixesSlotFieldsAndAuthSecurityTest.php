@@ -442,15 +442,15 @@ final class PdfFixesSlotFieldsAndAuthSecurityTest extends TestCase
         $this->withHeader('Authorization', "Bearer {$token}")
             ->postJson('/api/v1/auth/change-password', [
                 'current_password' => 'WrongOld',
-                'password' => 'NewPass@999',
-                'password_confirmation' => 'NewPass@999',
+                'password' => 'NewStrongPass@999',
+                'password_confirmation' => 'NewStrongPass@999',
             ])->assertStatus(422);
 
         $this->withHeader('Authorization', "Bearer {$token}")
             ->postJson('/api/v1/auth/change-password', [
                 'current_password' => 'Teacher@123',
-                'password' => 'NewPass@999',
-                'password_confirmation' => 'NewPass@999',
+                'password' => 'NewStrongPass@999',
+                'password_confirmation' => 'NewStrongPass@999',
             ])->assertOk()
             ->assertJsonPath('data.user.must_change_password', false);
 
