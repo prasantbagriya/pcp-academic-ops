@@ -123,7 +123,7 @@ final class AdminActionOtpService
                     'action_type' => $normAction,
                     'entity_type' => $normEntity,
                     'entity_id' => $entityId,
-                    'phone_last10' => $last10,
+                    'phone_e164' => $e164Phone,
                     'attempts' => 0,
                     'expires_at' => $expiresAtTs,
                 ],
@@ -349,10 +349,10 @@ final class AdminActionOtpService
                     ], 422);
                 }
 
-                $verifiedLast10 = $this->firebasePhoneService->lastTenDigits((string) $verified['phone_number']);
-                $expectedLast10 = (string) ($challenge['phone_last10'] ?? '');
+                $verifiedE164 = $this->firebasePhoneService->normalizePhone((string) $verified['phone_number']);
+                $expectedE164 = (string) ($challenge['phone_e164'] ?? '');
 
-                if ($expectedLast10 === '' || $verifiedLast10 !== $expectedLast10) {
+                if ($expectedE164 === '' || $verifiedE164 === '' || ! hash_equals($expectedE164, $verifiedE164)) {
                     $challenge['attempts'] = $attempts + 1;
                     if ($challenge['attempts'] >= 5) {
                         Cache::forget($cacheKey);

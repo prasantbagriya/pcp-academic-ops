@@ -29,6 +29,7 @@ use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -742,7 +743,7 @@ final class GovernanceController extends Controller
         ]);
 
         $hasApprovalCols = Schema::hasColumn('dsp_plans', 'approved_by_user_id');
-        $txResult = DB::transaction(function () use ($plan, $user, $wingCampusId, $data, $hasApprovalCols): array {
+        $txResult = Cache::lock("dsp_approve_{$plan->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($plan, $user, $wingCampusId, $data, $hasApprovalCols): array {
             $locked = DspPlan::query()
                 ->whereKey($plan->id)
                 ->lockForUpdate()
@@ -776,7 +777,7 @@ final class GovernanceController extends Controller
                 'plan' => $locked->fresh(),
                 'old_status' => $oldStatus,
             ];
-        });
+        }, 3));
 
         if ($txResult['outcome'] === 'forbidden') {
             return response()->json([
@@ -1391,7 +1392,7 @@ final class GovernanceController extends Controller
         $wingCampusId = $user->wingRestrictedCampusId();
         $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
 
-        $txResult = DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
             $locked = FacultyPenaltyEntry::query()
                 ->with('faculty.campusAssignments')
                 ->whereKey($entry->id)
@@ -1435,7 +1436,7 @@ final class GovernanceController extends Controller
             $fresh = $this->penaltyService->approveEntry($locked, $user, $data['note'] ?? null);
 
             return ['outcome' => 'approved', 'entry' => $fresh];
-        });
+        }, 3));
 
         if ($txResult['outcome'] === 'forbidden') {
             return response()->json([
@@ -1546,7 +1547,7 @@ final class GovernanceController extends Controller
         $wingCampusId = $user->wingRestrictedCampusId();
         $hasNoticeCol = Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id');
 
-        $txResult = DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data, $hasNoticeCol): array {
             $locked = FacultyPenaltyEntry::query()
                 ->with('faculty.campusAssignments')
                 ->whereKey($entry->id)
@@ -1586,7 +1587,7 @@ final class GovernanceController extends Controller
                 'entry' => $fresh,
                 'has_notice' => $hasNotice,
             ];
-        });
+        }, 3));
 
         if ($txResult['outcome'] === 'forbidden') {
             return response()->json([
@@ -1631,7 +1632,7 @@ final class GovernanceController extends Controller
         ]);
 
         $wingCampusId = $user->wingRestrictedCampusId();
-        $txResult = DB::transaction(function () use ($entry, $user, $wingCampusId, $data): array {
+        $txResult = Cache::lock("penalty_transition_{$entry->id}", 10)->block(5, fn (): array => DB::transaction(function () use ($entry, $user, $wingCampusId, $data): array {
             $locked = FacultyPenaltyEntry::query()
                 ->with('faculty.campusAssignments')
                 ->whereKey($entry->id)
@@ -1654,7 +1655,7 @@ final class GovernanceController extends Controller
             $waived = $this->penaltyService->waiveEntry($locked, $data['reason'], $user);
 
             return ['outcome' => 'waived', 'entry' => $waived];
-        });
+        }, 3));
 
         if ($txResult['outcome'] === 'forbidden') {
             return response()->json([

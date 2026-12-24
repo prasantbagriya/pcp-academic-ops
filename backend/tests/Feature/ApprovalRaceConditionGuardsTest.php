@@ -294,6 +294,221 @@ final class ApprovalRaceConditionGuardsTest extends TestCase
         );
     }
 
+    public function test_parallel_http_penalty_approve_creates_single_approval_audit_and_notification(): void
+    {
+        $tmpDir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'pcp_race_'.bin2hex(random_bytes(6));
+        mkdir($tmpDir, 0700, true);
+        $cacheDir = $tmpDir.DIRECTORY_SEPARATOR.'cache';
+        mkdir($cacheDir, 0700, true);
+        $dbPath = $tmpDir.DIRECTORY_SEPARATOR.'race.sqlite';
+        touch($dbPath);
+        $barrierGo = $tmpDir.DIRECTORY_SEPARATOR.'go';
+        $backendDir = base_path();
+
+        $workerScript = $tmpDir.DIRECTORY_SEPARATOR.'worker.php';
+        $seedScript = $tmpDir.DIRECTORY_SEPARATOR.'seed.php';
+
+        file_put_contents($seedScript, <<<'PHP'
+<?php
+declare(strict_types=1);
+$backendDir = $argv[1];
+$dbPath = $argv[2];
+$cacheDir = $argv[3];
+foreach ([
+    'APP_ENV' => 'testing',
+    'DB_CONNECTION' => 'sqlite',
+    'DB_DATABASE' => $dbPath,
+    'CACHE_STORE' => 'file',
+    'SESSION_DRIVER' => 'array',
+    'MAIL_MAILER' => 'array',
+] as $k => $v) {
+    putenv("{$k}={$v}");
+    $_ENV[$k] = $v;
+    $_SERVER[$k] = $v;
+}
+require $backendDir . '/vendor/autoload.php';
+$app = require $backendDir . '/bootstrap/app.php';
+$kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
+$kernel->bootstrap();
+config([
+    'database.default' => 'sqlite',
+    'database.connections.sqlite.database' => $dbPath,
+    'cache.default' => 'file',
+    'cache.stores.file.path' => $cacheDir,
+    'cache.stores.file.lock_path' => $cacheDir,
+]);
+Illuminate\Support\Facades\DB::purge('sqlite');
+Illuminate\Support\Facades\DB::statement('PRAGMA journal_mode=WAL;');
+Illuminate\Support\Facades\DB::statement('PRAGMA busy_timeout=5000;');
+Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+App\Models\PenaltyRule::ensureDefaults();
+$rule = App\Models\PenaltyRule::query()->where('code', 'PAPER_CORRECTION')->firstOrFail();
+$campus = App\Models\Campus::query()->create(['code' => 'PARC', 'name' => 'Parallel Wing', 'short_name' => 'PW', 'sort_order' => 1]);
+$admin = new App\Models\User(['name' => 'Race Admin', 'email' => 'race.admin@pcp.local', 'password' => Illuminate\Support\Facades\Hash::make('StrongPass@123')]);
+$admin->role = App\Enums\UserRole::ADMIN_HEAD;
+$admin->campus_id = $campus->id;
+$admin->is_super_admin = true;
+$admin->is_active = true;
+$admin->permissions = ['ocs_scheduler', 'resolutions_approval', 'audit_alerts', 'user_access_management'];
+$admin->save();
+$token = $admin->createToken('race-worker')->plainTextToken;
+$teacher = new App\Models\User(['name' => 'Race Teacher', 'email' => 'race.teacher@pcp.local', 'password' => Illuminate\Support\Facades\Hash::make('StrongPass@123')]);
+$teacher->role = App\Enums\UserRole::TEACHER;
+$teacher->campus_id = $campus->id;
+$teacher->is_active = true;
+$teacher->save();
+$faculty = App\Models\Faculty::query()->create(['user_id' => $teacher->id, 'faculty_code' => 'PR1', 'name' => 'Parallel Faculty', 'subject' => 'Physics', 'home_campus_id' => $campus->id, 'min_daily_duty_minutes' => 480]);
+$entry = App\Models\FacultyPenaltyEntry::query()->create([
+    'faculty_id' => $faculty->id, 'campus_id' => $campus->id, 'penalty_rule_id' => $rule->id,
+    'entry_date' => '2026-12-20', 'billing_month' => '2026-12', 'rule_code' => $rule->code,
+    'rule_name' => $rule->name, 'points' => 2, 'quantity' => 1, 'total_points' => 2,
+    'source' => 'MANUAL', 'status' => 'PENDING_APPROVAL', 'reason' => 'Parallel race test',
+    'recorded_by_user_id' => $admin->id,
+]);
+echo json_encode(['token' => $token, 'entry_id' => $entry->id, 'faculty_id' => $faculty->id]);
+PHP);
+
+        file_put_contents($workerScript, <<<'PHP'
+<?php
+declare(strict_types=1);
+$backendDir = $argv[1];
+$dbPath = $argv[2];
+$token = $argv[3];
+$entryId = (int) $argv[4];
+$readyFile = $argv[5];
+$goFile = $argv[6];
+$cacheDir = $argv[7];
+foreach ([
+    'APP_ENV' => 'testing',
+    'DB_CONNECTION' => 'sqlite',
+    'DB_DATABASE' => $dbPath,
+    'CACHE_STORE' => 'file',
+    'SESSION_DRIVER' => 'array',
+    'MAIL_MAILER' => 'array',
+] as $k => $v) {
+    putenv("{$k}={$v}");
+    $_ENV[$k] = $v;
+    $_SERVER[$k] = $v;
+}
+require $backendDir . '/vendor/autoload.php';
+$app = require $backendDir . '/bootstrap/app.php';
+$httpKernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+config([
+    'database.default' => 'sqlite',
+    'database.connections.sqlite.database' => $dbPath,
+    'cache.default' => 'file',
+    'cache.stores.file.path' => $cacheDir,
+    'cache.stores.file.lock_path' => $cacheDir,
+]);
+Illuminate\Support\Facades\DB::purge('sqlite');
+Illuminate\Support\Facades\DB::statement('PRAGMA busy_timeout=5000;');
+file_put_contents($readyFile, '1');
+$deadline = microtime(true) + 10.0;
+while (! file_exists($goFile) && microtime(true) < $deadline) {
+    usleep(2000);
+}
+$request = Illuminate\Http\Request::create(
+    "/api/v1/governance/penalties/{$entryId}/approve",
+    'POST',
+    ['note' => 'Concurrent approval'],
+    [],
+    [],
+    [
+        'HTTP_ACCEPT' => 'application/json',
+        'HTTP_AUTHORIZATION' => "Bearer {$token}",
+    ],
+);
+$response = $httpKernel->handle($request);
+$httpKernel->terminate($request, $response);
+echo json_encode(['status' => $response->getStatusCode(), 'body' => $response->getContent()]);
+PHP);
+
+        try {
+            $seedProc = proc_open(
+                [PHP_BINARY, $seedScript, $backendDir, $dbPath, $cacheDir],
+                [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $seedPipes,
+            );
+            $this->assertIsResource($seedProc);
+            $seedOut = (string) stream_get_contents($seedPipes[1]);
+            $seedErr = (string) stream_get_contents($seedPipes[2]);
+            fclose($seedPipes[1]);
+            fclose($seedPipes[2]);
+            $seedExit = proc_close($seedProc);
+            $this->assertSame(0, $seedExit, "Seed subprocess failed: {$seedErr} {$seedOut}");
+
+            /** @var array{token: string, entry_id: int, faculty_id: int} $seed */
+            $seed = json_decode($seedOut, true, 512, JSON_THROW_ON_ERROR);
+
+            $ready1 = $tmpDir.DIRECTORY_SEPARATOR.'ready1';
+            $ready2 = $tmpDir.DIRECTORY_SEPARATOR.'ready2';
+
+            $p1 = proc_open(
+                [PHP_BINARY, $workerScript, $backendDir, $dbPath, $seed['token'], (string) $seed['entry_id'], $ready1, $barrierGo, $cacheDir],
+                [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $pipes1,
+            );
+            $p2 = proc_open(
+                [PHP_BINARY, $workerScript, $backendDir, $dbPath, $seed['token'], (string) $seed['entry_id'], $ready2, $barrierGo, $cacheDir],
+                [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $pipes2,
+            );
+            $this->assertIsResource($p1);
+            $this->assertIsResource($p2);
+
+            $deadline = microtime(true) + 10.0;
+            while ((! file_exists($ready1) || ! file_exists($ready2)) && microtime(true) < $deadline) {
+                usleep(5000);
+            }
+            $this->assertTrue(file_exists($ready1) && file_exists($ready2), 'Both parallel workers must reach the start barrier.');
+
+            // Release both HTTP requests simultaneously
+            file_put_contents($barrierGo, 'go');
+
+            $out1 = (string) stream_get_contents($pipes1[1]);
+            $err1 = (string) stream_get_contents($pipes1[2]);
+            $out2 = (string) stream_get_contents($pipes2[1]);
+            $err2 = (string) stream_get_contents($pipes2[2]);
+            fclose($pipes1[1]);
+            fclose($pipes1[2]);
+            fclose($pipes2[1]);
+            fclose($pipes2[2]);
+            $exit1 = proc_close($p1);
+            $exit2 = proc_close($p2);
+
+            $this->assertSame(0, $exit1, "Worker 1 failed: {$err1} {$out1}");
+            $this->assertSame(0, $exit2, "Worker 2 failed: {$err2} {$out2}");
+
+            $r1 = json_decode($out1, true, 512, JSON_THROW_ON_ERROR);
+            $r2 = json_decode($out2, true, 512, JSON_THROW_ON_ERROR);
+            $statuses = [(int) $r1['status'], (int) $r2['status']];
+            sort($statuses);
+
+            $this->assertSame([200, 422], $statuses, "Expected [200, 422], got: {$out1} | {$out2}");
+
+            $pdo = new \PDO("sqlite:{$dbPath}");
+            $status = (string) $pdo->query("SELECT status FROM faculty_penalty_entries WHERE id = {$seed['entry_id']}")->fetchColumn();
+            $auditCount = (int) $pdo->query("SELECT COUNT(*) FROM audit_trails WHERE entity_type = 'FacultyPenaltyEntry' AND entity_id = {$seed['entry_id']} AND action = 'APPROVE_PENALTY_FAULT'")->fetchColumn();
+            $notifCount = (int) $pdo->query("SELECT COUNT(*) FROM notification_logs WHERE event_type = 'PENALTY_POINT_ADDED' AND faculty_id = {$seed['faculty_id']}")->fetchColumn();
+
+            $this->assertSame('ACTIVE', $status);
+            $this->assertSame(1, $auditCount);
+            $this->assertSame(1, $notifCount);
+        } finally {
+            if (is_dir($tmpDir)) {
+                $it = new \RecursiveIteratorIterator(
+                    new \RecursiveDirectoryIterator($tmpDir, \FilesystemIterator::SKIP_DOTS),
+                    \RecursiveIteratorIterator::CHILD_FIRST,
+                );
+                foreach ($it as $item) {
+                    $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+                }
+                @rmdir($tmpDir);
+            }
+        }
+    }
+
     private function createPenaltyEntry(
         Faculty $faculty,
         string $status,

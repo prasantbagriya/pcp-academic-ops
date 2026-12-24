@@ -643,10 +643,17 @@ final class AuthController extends Controller
             ], 422);
         }
 
-        $expectedLast10 = $this->firebasePhoneService->lastTenDigits($registeredPhone);
-        $verifiedLast10 = $this->firebasePhoneService->lastTenDigits((string) $verified['phone_number']);
+        $expectedE164 = $this->firebasePhoneService->normalizePhone($registeredPhone);
+        $submittedE164 = $this->firebasePhoneService->normalizePhone($rawPhone);
+        $verifiedE164 = $this->firebasePhoneService->normalizePhone((string) $verified['phone_number']);
 
-        if ($expectedLast10 === '' || $expectedLast10 !== $verifiedLast10) {
+        if (
+            $expectedE164 === ''
+            || $submittedE164 === ''
+            || $verifiedE164 === ''
+            || ! hash_equals($expectedE164, $verifiedE164)
+            || ! hash_equals($submittedE164, $verifiedE164)
+        ) {
             return response()->json([
                 'success' => false,
                 'message' => 'Verified Firebase mobile number does not match this account.',
@@ -666,6 +673,7 @@ final class AuthController extends Controller
         }
         $this->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
         $user->tokens()->delete();
+        $this->revokeDatabaseSessionsForUser($user->id);
 
         return response()->json([
             'success' => true,
@@ -976,12 +984,18 @@ final class AuthController extends Controller
         bool $excludeSupportOwner = false,
         bool $activeOnly = false,
     ): Collection {
+        $targetE164 = $this->firebasePhoneService->normalizePhone($raw);
         $last10 = $this->firebasePhoneService->lastTenDigits($raw);
-        if (strlen($last10) < 10) {
+        if ($targetE164 === '' || strlen($last10) < 10) {
             return collect();
         }
 
-        $candidates = [$last10, '+91'.$last10, '91'.$last10, '0'.$last10];
+        $candidates = [$targetE164, ltrim($targetE164, '+')];
+        if (str_starts_with($targetE164, '+91')) {
+            $candidates[] = $last10;
+            $candidates[] = '0'.$last10;
+        }
+        $candidates = array_values(array_unique($candidates));
 
         $applyUserFilters = static function ($query) use ($excludeSupportOwner, $activeOnly): void {
             if ($activeOnly) {
@@ -999,7 +1013,9 @@ final class AuthController extends Controller
                     ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', '') LIKE ?", ['%'.$last10]);
             });
         $applyUserFilters($directQuery);
-        $directUsers = $directQuery->get();
+        $directUsers = $directQuery->get()->filter(
+            fn (User $u): bool => $this->firebasePhoneService->normalizePhone((string) ($u->phone ?? '')) === $targetE164
+        );
 
         $facultyQuery = Faculty::query()
             ->with('user.campus')
@@ -1012,6 +1028,7 @@ final class AuthController extends Controller
             $facultyQuery->whereHas('user', $applyUserFilters);
         }
         $facultyUsers = $facultyQuery->get()
+            ->filter(fn (Faculty $f): bool => $this->firebasePhoneService->normalizePhone((string) ($f->phone ?? '')) === $targetE164)
             ->map(static fn (Faculty $f): ?User => $f->user?->loadMissing(['campus', 'faculty.homeCampus']))
             ->filter();
 
