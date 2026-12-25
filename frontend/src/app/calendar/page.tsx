@@ -712,12 +712,12 @@ export default function AcademicCalendarPage() {
           <div className="space-y-4">
             {/* Monthly Calendar Grid */}
             <div className="card-clean rounded-[4px] bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5">
                   <CalendarDays className="w-3.5 h-3.5" />
                   {monthInfo.label} — Visual Schedule Calendar
                 </span>
-                <span className="text-[11px] font-normal text-slate-200">
+                <span className="text-[11px] font-normal text-slate-500">
                   {canManage ? "Click any date cell to add a holiday / exam day" : "Read-only calendar view"}
                 </span>
               </div>
@@ -818,12 +818,12 @@ export default function AcademicCalendarPage() {
 
             {/* Register Table */}
             <div className="card-clean rounded-[4px] bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>Calendar Entries Register ({days.length})</span>
                 <button
                   type="button"
                   onClick={() => void handleExportCsv("holiday_register")}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold"
                 >
                   <Download className="w-3 h-3" />
                   Export Register CSV
@@ -1023,7 +1023,7 @@ export default function AcademicCalendarPage() {
 
             {/* Per-Person Holiday & Leave Summary */}
             <div className="card-clean rounded-[4px] bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Staff &amp; Teacher Holiday, Sunday Off &amp; Leave Summary ({filteredPeople.length})
                 </span>
@@ -1033,12 +1033,12 @@ export default function AcademicCalendarPage() {
                     value={personSearch}
                     onChange={(e) => setPersonSearch(e.target.value)}
                     placeholder="Search teacher / staff..."
-                    className="px-2 py-1 rounded-[4px] bg-white text-[#010440] text-[11px] w-44"
+                    className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-[11px] w-44"
                   />
                   <button
                     type="button"
                     onClick={() => void handleExportCsv("sunday_duty_log")}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3 h-3 shrink-0" />
                     Sunday Duty CSV
@@ -1046,7 +1046,7 @@ export default function AcademicCalendarPage() {
                   <button
                     type="button"
                     onClick={() => void handleExportCsv("holiday_leave_summary")}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-white hover:border-[#3B4FBF]/45 border border-slate-200 text-[#010440] text-[11px] font-semibold whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3 h-3 shrink-0" />
                     Leave Summary CSV
@@ -1114,11 +1114,11 @@ export default function AcademicCalendarPage() {
 
             {/* Sunday Duty Log (Faculty Called on Weekly Off) */}
             <div className="card-clean rounded-[4px] bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Sunday Duty Log — Faculty Called on Weekly Off ({report?.sunday_duty_records?.length ?? 0})
                 </span>
-                <span className="text-[11px] font-normal text-slate-200 tabular-nums">
+                <span className="text-[11px] font-normal text-slate-500 tabular-nums">
                   {sum?.sunday_off_days ?? 0} Sunday off(s) · {sum?.sunday_duty_hours ?? 0}h duty logged
                 </span>
               </div>
@@ -1169,7 +1169,7 @@ export default function AcademicCalendarPage() {
             {/* Individual Leave History Entries */}
             {report?.leave_entries && report.leave_entries.length > 0 && (
               <div className="card-clean rounded-[4px] bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Detailed Leave Entries ({report.leave_entries.length})
                 </div>
                 <div className="overflow-x-auto ocs-scroll">

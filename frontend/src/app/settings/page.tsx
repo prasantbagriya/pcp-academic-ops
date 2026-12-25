@@ -568,19 +568,6 @@ export default function SettingsPage() {
           ? "Publish timing, lunch breaks, period length, fault rules & wing overrides"
           : "Configure your wing's lunch break and default period duration"
       }
-      headerActions={
-        !busy && isSuperAdmin ? (
-          <button
-            type="submit"
-            form="policy-settings-form"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile disabled:opacity-50"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? "Saving..." : "Save Policy"}
-          </button>
-        ) : undefined
-      }
     >
       {busy ? (
         <LoadingState label="Fetching live settings & wing slots..." compact />
@@ -606,13 +593,13 @@ export default function SettingsPage() {
 
           {/* Section 0: Live Rule Overview Card */}
           <div className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold inline-flex items-center gap-1.5">
-                <Settings className="w-3.5 h-3.5 text-[#99A637]" />
+                <Settings className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Active Operational Policy Summary
               </div>
               {policy?.updated_at && (
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-[4px] bg-white/10 text-[#CCD3D9]">
+                <span className="text-[10px] font-medium px-2 py-0.5 rounded-[4px] bg-white border border-slate-200 text-slate-600">
                   Last updated by {policy.updated_by?.name || "System"}
                 </span>
               )}
@@ -678,9 +665,9 @@ export default function SettingsPage() {
           {/* Wing Admin Single-Wing Config (Super Admin manages all wings inside Per-Wing Rules below — no duplicate card) */}
           {!isSuperAdmin && (
             <div id="wing-slots" className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold inline-flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-[#99A637]" />
+                  <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   Wing Lunch &amp; Period Defaults
                   <InfoHint
                     title="Wing Defaults"
@@ -804,9 +791,9 @@ export default function SettingsPage() {
 
           {/* Per-Wing Standard Time Slots & Effective-Date Replacement (Super Admin & Academic Head) */}
           <div id="wing-time-slots" className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-semibold inline-flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#99A637]" />
+                <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
                 Wing-Wise Time Slots &amp; Date-Effective Slot Replacement
                 <InfoHint
                   title="Wing Time Slots"
@@ -814,7 +801,7 @@ export default function SettingsPage() {
                 />
               </div>
               {activeWingCfg && (
-                <span className="text-[10px] font-mono text-[#99A637]">
+                <span className="text-[10px] font-mono font-semibold text-[#495113]">
                   {activeWingCfg.code} · {(activeWingCfg.time_slots || []).filter((s) => s.is_active && !s.replaced_by_id).length} active slot(s)
                 </span>
               )}
@@ -990,7 +977,7 @@ export default function SettingsPage() {
                   {replacingSlot && (
                     <form
                       onSubmit={handleConfirmReplaceWingSlot}
-                      className="p-3.5 rounded-[4px] border-2 border-[#3B4FBF]/40 bg-[#EEF2FF]/45 space-y-3"
+                      className="p-3.5 rounded-[4px] border border-[#3B4FBF]/30 bg-[#EEF2FF]/45 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="font-bold text-[#010440]">
@@ -1127,9 +1114,9 @@ export default function SettingsPage() {
             <form id="policy-settings-form" onSubmit={savePolicy} className="space-y-4">
               {/* Super Admin Daily Scheduled Publish Dispatch Time */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
-                    <Send className="w-3.5 h-3.5 text-[#99A637]" />
+                    <Send className="w-3.5 h-3.5 text-[#3B4FBF]" />
                     Daily Publish &amp; Submission Timing
                     <InfoHint
                       title="Publish Timing"
@@ -1293,12 +1280,12 @@ export default function SettingsPage() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* Section 1: Cross-Wing Break & Lunch Window */}
                 <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white flex items-center justify-between gap-2">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                     <h2 className="text-xs font-semibold flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-[#99A637]" />
+                      <Clock className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       1. Cross-Wing Mid-Break &amp; Lunch Rules
                     </h2>
-                    <span className="text-[10px] text-[#CCD3D9]">Global Defaults</span>
+                    <span className="text-[10px] font-medium text-slate-500">Global Defaults</span>
                   </div>
 
                   <div className="p-4 space-y-3">
@@ -1366,12 +1353,12 @@ export default function SettingsPage() {
 
                 {/* Section 2: Academic Head Punctuality Flag & Lunch Alert */}
                 <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white flex items-center justify-between gap-2">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                     <h2 className="text-xs font-semibold flex items-center gap-1.5">
-                      <Bell className="w-3.5 h-3.5 text-[#99A637]" />
+                      <Bell className="w-3.5 h-3.5 text-[#3B4FBF]" />
                       2. Academic Head Late Flags &amp; Lunch Late Alert
                     </h2>
-                    <span className="text-[10px] text-[#CCD3D9]">Punctuality Rules</span>
+                    <span className="text-[10px] font-medium text-slate-500">Punctuality Rules</span>
                   </div>
 
                   <div className="p-4 space-y-3">
@@ -1456,11 +1443,11 @@ export default function SettingsPage() {
 
               {/* Section 3: Floor Manager Submission Window & Monthly Penalty Cycle */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold">
                     3. Floor Window &amp; Negative Penalty Credit Cycle
                   </div>
-                  <span className="text-[10px] font-mono text-[#99A637]">
+                  <span className="text-[10px] font-mono font-semibold text-[#495113]">
                     {penaltyPointsPerHalfCl || 9} pts = 0.5 CL · Cycle Day {penaltyCycleDay || 10}
                   </span>
                 </div>
@@ -1635,11 +1622,11 @@ export default function SettingsPage() {
               {/* Section 3B: Fault Point Rules Catalog (Academic Head / Super Admin) */}
               {(canEditPenaltyRules || penaltyRules.length > 0) && (
                 <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-semibold">
                       Fault / Credit Point Rules Catalog ({penaltyRules.length})
                     </div>
-                    <span className="text-[10px] text-[#CCD3D9]">
+                    <span className="text-[10px] font-medium text-slate-500">
                       Set custom Min–Max late minutes for AUTO rules (leave Max blank for open-ended like 20+ min)
                     </span>
                   </div>
@@ -1955,7 +1942,7 @@ export default function SettingsPage() {
 
               {/* Section 4: Per-Wing Threshold Overrides */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
                     Lecture Plan Tracking Rules
                     <InfoHint
@@ -1963,7 +1950,7 @@ export default function SettingsPage() {
                       text="Controls default period length (20–240 min), slip alert limits, and automatic date shifting on holidays or leave."
                     />
                   </div>
-                  <span className="text-[10px] text-[#99A637]">
+                  <span className="text-[10px] font-semibold text-[#495113]">
                     {defaultPeriodMinutes || 80}m / period · Alert: {dspSlipAlertLectures || 2}L / {dspSlipAlertDays || 2}d
                   </span>
                 </div>
@@ -2046,9 +2033,9 @@ export default function SettingsPage() {
               </div>
 
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold inline-flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-[#99A637]" />
+                    <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                     Per-Wing Lunch, Period &amp; Break Rules
                     <InfoHint
                       title="Per-Wing Overrides"

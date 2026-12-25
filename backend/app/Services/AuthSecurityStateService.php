@@ -170,8 +170,7 @@ final class AuthSecurityStateService
             ->where('id', '!=', $lockedUser->id)
             ->where(function ($q): void {
                 $q->where('role', 'ADMIN_HEAD')
-                    ->orWhere('is_super_admin', true)
-                    ->orWhere('role', 'PLATFORM_OWNER');
+                    ->orWhere('is_super_admin', true);
             })
             ->limit(5)
             ->get();

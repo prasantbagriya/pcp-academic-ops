@@ -217,7 +217,7 @@
             </tr>
         </thead>
         <tbody>
-            @forelse($report['daily_rows'] as $d)
+            @forelse($report['daily_rows'] ?? [] as $d)
                 <tr>
                     <td>
                         <strong>{{ $d['day_name'] }} · {{ $d['date'] }}</strong>

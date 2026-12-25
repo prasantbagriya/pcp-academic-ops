@@ -472,8 +472,9 @@ final class AdminActionOtpService
         if (strlen($digits) < 4) {
             return '******';
         }
+        $prefix = strlen($digits) > 10 ? '+'.substr($digits, 0, strlen($digits) - 10).' ' : '';
 
-        return '+91 ******'.substr($digits, -4);
+        return $prefix.'******'.substr($digits, -4);
     }
 
     /**

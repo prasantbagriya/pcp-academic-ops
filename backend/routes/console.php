@@ -36,3 +36,7 @@ Schedule::command('support-desk:prune-screenshots --days=90 --open-days=180')
     ->dailyAt('03:00')
     ->timezone('Asia/Kolkata')
     ->withoutOverlapping();
+
+Schedule::command('mail:sync')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

@@ -267,14 +267,22 @@ final class AdminUserController extends Controller
             ], 403);
         }
         if ($actorWingId !== null && ! $useDefaults) {
+            $requestedPerms = array_values(array_unique(array_map('strval', $validated['permissions'] ?? [])));
             $restrictedPerms = array_intersect(
                 ['user_access_management', 'mailbox_management', 'ca_payroll_approval'],
-                $validated['permissions'] ?? [],
+                $requestedPerms,
             );
             if ($restrictedPerms !== []) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Forbidden: only Super Admin can delegate User Management, Domain Email Manager, or CA Payroll permissions.',
+                ], 403);
+            }
+            $unauthorizedDelegations = array_diff($requestedPerms, $actor->resolvedPermissions());
+            if ($unauthorizedDelegations !== []) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: Wing Admin cannot grant permissions they do not hold themselves.',
                 ], 403);
             }
         }
@@ -581,13 +589,24 @@ final class AdminUserController extends Controller
                 ], 403);
             }
             if (array_key_exists('permissions', $validated)) {
+                $requestedPerms = array_values(array_unique(array_map('strval', $validated['permissions'] ?? [])));
+                $actorPerms = $actor->resolvedPermissions();
+                $targetExistingPerms = $targetUser->resolvedPermissions();
                 foreach (['user_access_management', 'mailbox_management', 'ca_payroll_approval'] as $restrictedKey) {
-                    if (in_array($restrictedKey, $validated['permissions'] ?? [], true) && ! $targetUser->hasPermission($restrictedKey)) {
+                    if (in_array($restrictedKey, $requestedPerms, true) && ! $targetUser->hasPermission($restrictedKey)) {
                         return response()->json([
                             'success' => false,
                             'message' => 'Forbidden: only Super Admin can delegate User Management, Domain Email Manager, or CA Payroll permissions.',
                         ], 403);
                     }
+                }
+                $newlyAddedPerms = array_diff($requestedPerms, $targetExistingPerms);
+                $unauthorizedDelegations = array_diff($newlyAddedPerms, $actorPerms);
+                if ($unauthorizedDelegations !== []) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Forbidden: Wing Admin cannot grant permissions they do not hold themselves.',
+                    ], 403);
                 }
             }
         }

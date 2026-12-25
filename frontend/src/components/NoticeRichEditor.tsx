@@ -166,9 +166,20 @@ export function NoticeRichEditor({
   function syncFromDom() {
     const el = editorRef.current;
     if (!el) return;
-    const html = el.innerHTML;
+    const html = sanitizeNoticeEditorHtml(el.innerHTML);
     lastRawPropRef.current = html;
     onChange(html);
+  }
+
+  function handlePaste(e: React.ClipboardEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const html = e.clipboardData.getData("text/html");
+    const text = e.clipboardData.getData("text/plain");
+    const clean = html ? sanitizeNoticeEditorHtml(html) : escapeHtml(text).replace(/\r?\n/g, "<br />");
+    if (clean) {
+      document.execCommand("insertHTML", false, clean);
+      syncFromDom();
+    }
   }
 
   function applyCommand(cmd: string, arg?: string) {
@@ -380,6 +391,7 @@ export function NoticeRichEditor({
         suppressContentEditableWarning
         onInput={syncFromDom}
         onBlur={syncFromDom}
+        onPaste={handlePaste}
         data-placeholder={placeholder}
         className="min-h-[190px] max-h-[340px] overflow-y-auto ocs-scroll px-3 py-2.5 text-xs text-[#010440] leading-relaxed focus:outline-none [&_p]:mb-2 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-2 [&_blockquote]:border-l-2 [&_blockquote]:border-[#99A637] [&_blockquote]:pl-2.5 [&_blockquote]:py-1 [&_blockquote]:bg-[#F6F8FA] [&_blockquote]:my-1.5 empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400"
       />

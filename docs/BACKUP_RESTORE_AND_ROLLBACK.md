@@ -58,4 +58,4 @@ Because branch protection rules live in GitHub repository settings (not Git file
    - Restrict SMS Region Policy to `+91`.
    - Create App Check reCAPTCHA site key, add `FIREBASE_APP_CHECK_SITE_KEY` to live `.env`, then enable Enforcement.
    - Configure daily SMS quota cap and Cloud Billing budget alerts.
-4. **CSP Enforcement:** After confirming zero violations in live browser DevTools (`Content-Security-Policy-Report-Only`), run `CSP_ENFORCE=true node scripts/generate-csp-htaccess.mjs out`.
+4. **CSP Enforcement:** `node scripts/generate-csp-htaccess.mjs out` enforces strict SHA-256 CSP by default (pass `CSP_REPORT_ONLY=true` only when validating changes in report-only mode).

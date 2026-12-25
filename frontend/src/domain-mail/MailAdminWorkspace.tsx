@@ -155,6 +155,7 @@ export function MailAdminWorkspace() {
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
   const [busySync, setBusySync] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -261,13 +262,18 @@ export function MailAdminWorkspace() {
     }
   }, [showToast]);
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const loadMailboxes = useCallback(async () => {
     try {
       const qs = new URLSearchParams({
         domain: domainFilter,
         type: typeFilter,
         status: statusFilter,
-        search: search.trim(),
+        search: debouncedSearch.trim(),
         per_page: "100",
       });
       const res = await apiRequest<{
@@ -278,7 +284,7 @@ export function MailAdminWorkspace() {
     } catch (e) {
       showToast("err", e instanceof Error ? e.message : "Failed to load mailboxes.");
     }
-  }, [domainFilter, typeFilter, statusFilter, search, showToast]);
+  }, [domainFilter, typeFilter, statusFilter, debouncedSearch, showToast]);
 
   const loadDns = useCallback(
     async (domain: string) => {
@@ -342,12 +348,23 @@ export function MailAdminWorkspace() {
       if (cancelled) return;
       void loadOverviewAndLookups();
       void loadMailboxes();
-      void loadDns("coachingsinsikar.com");
     });
     return () => {
       cancelled = true;
     };
-  }, [user, loadOverviewAndLookups, loadMailboxes, loadDns]);
+  }, [user, loadOverviewAndLookups, loadMailboxes]);
+
+  useEffect(() => {
+    if (!user || !overview?.default_domain) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      void loadDns(overview.default_domain);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, overview?.default_domain, loadDns]);
 
   useEffect(() => {
     if (!user) return;
@@ -582,6 +599,13 @@ export function MailAdminWorkspace() {
   }
 
   async function handleToggleSuspension(mb: ManagedMailbox, scope: "LOGIN" | "INCOMING" | "OUTGOING", suspended: boolean) {
+    if (
+      suspended &&
+      typeof window !== "undefined" &&
+      !window.confirm(`Suspend ${scope} access for ${mb.email_address}? History will be preserved.`)
+    ) {
+      return;
+    }
     setBusyId(mb.id);
     try {
       const res = await apiRequest<{ success: boolean; message: string }>(
@@ -728,6 +752,12 @@ export function MailAdminWorkspace() {
   }
 
   async function handleRemoveForwarder(item: ForwarderItem) {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Remove forwarder ${item.email} -> ${item.forward_to}?`)
+    ) {
+      return;
+    }
     try {
       const res = await apiRequest<{ success: boolean; message: string }>("/mail-admin/forwarders", {
         method: "DELETE",
@@ -856,8 +886,14 @@ export function MailAdminWorkspace() {
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(revealedSecret.password);
-                  setCopiedSecret(true);
+                  if (!navigator.clipboard) {
+                    showToast("err", "Clipboard access unavailable. Please copy manually.");
+                    return;
+                  }
+                  void navigator.clipboard
+                    .writeText(revealedSecret.password)
+                    .then(() => setCopiedSecret(true))
+                    .catch(() => showToast("err", "Clipboard copy failed. Please copy manually."));
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-amber-300 bg-white text-[11px] font-semibold text-[#010440] btn-tactile"
               >

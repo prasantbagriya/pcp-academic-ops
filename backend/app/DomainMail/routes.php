@@ -39,7 +39,7 @@ Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function ()
         Route::get('/mailboxes', [MailInboxController::class, 'myMailboxes']);
         Route::get('/templates', [MailInboxController::class, 'templates']);
         Route::get('/team-members', [MailInboxController::class, 'teamMembers']);
-        Route::post('/mailboxes/{mailbox}/connect-inapp', [MailInboxController::class, 'connectInApp']);
+        Route::post('/mailboxes/{mailbox}/connect-inapp', [MailInboxController::class, 'connectInApp'])->middleware('throttle:password-verify');
         Route::post('/mailboxes/{mailbox}/disconnect-inapp', [MailInboxController::class, 'disconnectInApp']);
         Route::post('/mailboxes/{mailbox}/webmail-sso', [MailInboxController::class, 'webmailSso']);
         Route::post('/mailboxes/{mailbox}/sync', [MailInboxController::class, 'syncShared']);

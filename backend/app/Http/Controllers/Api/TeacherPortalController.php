@@ -224,12 +224,14 @@ final class TeacherPortalController extends Controller
             if ($hasOwnerCol) {
                 $hasMasterCol = Schema::hasColumn('dsp_plans', 'is_master_plan');
                 $teacherDspPlans = \App\Models\DspPlan::query()
-                    ->with('campus:id,code')
+                    ->with($hasMasterCol ? ['campus:id,code', 'masterPlan:id,title'] : ['campus:id,code'])
                     ->where('status', 'ACTIVE')
                     ->when($hasMasterCol, fn ($q) => $q->where('is_master_plan', false))
                     ->where('owner_faculty_id', $faculty->id)
                     ->orderByDesc('id')
-                    ->get(['id', 'campus_id', 'batch_id', 'batch_display', 'subject', 'title', 'total_lectures'])
+                    ->get($hasMasterCol
+                        ? ['id', 'campus_id', 'batch_id', 'batch_display', 'class_label', 'master_plan_id', 'subject', 'title', 'total_lectures']
+                        : ['id', 'campus_id', 'batch_id', 'batch_display', 'subject', 'title', 'total_lectures'])
                     ->map(static fn ($p): array => [
                         'id' => (int) $p->id,
                         'campus_id' => (int) $p->campus_id,

@@ -26,7 +26,16 @@ return [
 
     'allowed_origins_patterns' => [],
 
-    'allowed_headers' => ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'X-XSRF-TOKEN'],
+    'allowed_headers' => [
+        'Content-Type',
+        'Authorization',
+        'X-Requested-With',
+        'Accept',
+        'X-XSRF-TOKEN',
+        'X-Action-Otp-Challenge',
+        'X-Action-Firebase-Token',
+        'X-Action-Otp',
+    ],
 
     'exposed_headers' => [],
 

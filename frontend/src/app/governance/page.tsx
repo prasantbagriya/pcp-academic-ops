@@ -964,9 +964,9 @@ export default function GovernancePage() {
 
             {/* Subject + Class Master Lecture Plans (Shared across multiple Batches & Teachers) */}
             <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-[#99A637]" />
+                  <BookOpen className="w-3.5 h-3.5 text-[#3B4FBF]" />
                   <span>Subject + Class Master Lecture Plans ({masterPlans.length})</span>
                   <InfoHint
                     title="Shared Master Plans"
@@ -1103,13 +1103,13 @@ export default function GovernancePage() {
               });
               return (
                 <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                     <span>Subject Comparison Report — Per Class / Batch / Teacher</span>
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
                       <select
                         value={compSubjectFilter}
                         onChange={(e) => setCompSubjectFilter(e.target.value)}
-                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border-0"
+                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
                       >
                         <option value="ALL">All Subjects</option>
                         {compSubjects.map((s) => (
@@ -1119,7 +1119,7 @@ export default function GovernancePage() {
                       <select
                         value={compClassFilter}
                         onChange={(e) => setCompClassFilter(e.target.value)}
-                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border-0"
+                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
                       >
                         <option value="ALL">All Classes</option>
                         {compClasses.map((c) => (
@@ -1242,12 +1242,12 @@ export default function GovernancePage() {
 
             {dspPlans.some((p) => p.status === "PENDING_APPROVAL") && (
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
                   <span>
                     Teacher-Submitted Lecture Plans — Pending Approval (
                     {dspPlans.filter((p) => p.status === "PENDING_APPROVAL").length})
                   </span>
-                  <span className="text-[10px] text-[#CCD3D9]">Approve to activate auto-tracking</span>
+                  <span className="text-[10px] font-medium text-slate-500">Approve to activate auto-tracking</span>
                 </div>
                 <div className="overflow-x-auto ocs-scroll">
                   <table className="w-full text-xs text-left tabular-nums">
@@ -1311,9 +1311,9 @@ export default function GovernancePage() {
             )}
 
             <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                 <span>DSP Adherence Overview ({dspAdherence.length})</span>
-                <span className="text-[11px] font-normal text-[#CCD3D9]">
+                <span className="text-[11px] font-normal text-slate-500">
                   Tip: Teacher-wise plans can also be created &amp; viewed directly inside Faculty DPR (/faculty).
                 </span>
               </div>
@@ -1475,7 +1475,7 @@ export default function GovernancePage() {
             <div className="grid grid-cols-1 gap-4">
               {/* Teacher Revision / Extension Requests Queue */}
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Teacher Revision Requests ({dspChangeReqs.filter((r) => r.status === "PENDING").length} Pending)
                 </div>
                 <div className="p-3 space-y-2 text-xs max-h-72 overflow-y-auto ocs-scroll">
@@ -1548,7 +1548,7 @@ export default function GovernancePage() {
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4">
               <div className="card-clean rounded-md bg-white overflow-hidden flex flex-col justify-between">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center gap-1.5">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center gap-1.5">
                   Monthly CL Deduction Run
                   <InfoHint
                     title="Monthly CL Calculation"
@@ -1594,7 +1594,7 @@ export default function GovernancePage() {
 
             {monthlyLedgers.length > 0 && (
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Monthly Statements ({billingMonth})
                 </div>
                 <div className="overflow-x-auto">
@@ -1732,7 +1732,7 @@ export default function GovernancePage() {
             })()}
 
             <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                 Fault Entries ({penaltyEntries.length})
               </div>
               <div className="overflow-x-auto ocs-scroll">
@@ -1957,7 +1957,7 @@ export default function GovernancePage() {
 
             {(uncoveredTeacherSlots.length > 0 || coveredTeacherSlots.length > 0) && (
               <div className="card-clean rounded-md border-amber-300 bg-white overflow-hidden text-xs">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                   <span>
                     Teacher Leave Slot Substitutions ({uncoveredTeacherSlots.length} Uncovered ·{" "}
                     {coveredTeacherSlots.length} Covered)
@@ -2124,7 +2124,7 @@ export default function GovernancePage() {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Leaves on {leaveDate} ({leaves.length})
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
@@ -2200,7 +2200,7 @@ export default function GovernancePage() {
 
               <div className="space-y-4">
                 <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                     Active Floor Replacements ({overrides.length})
                   </div>
                   <div className="divide-y divide-slate-100 text-xs">
@@ -2223,7 +2223,7 @@ export default function GovernancePage() {
                 </div>
 
                 <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                     Active Scheduler / Building Cover Delegations ({staffOverrides.length})
                   </div>
                   <div className="divide-y divide-slate-100 text-xs">
@@ -2262,9 +2262,9 @@ export default function GovernancePage() {
         {/* TAB 4: SCHEDULER COMPLIANCE */}
         {tab === "compliance" && (
           <div className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
               <span>Scheduler Publish Compliance &amp; Post-Cutoff Audit ({complianceLogs.length})</span>
-              <Link href="/reports" className="text-[11px] font-semibold text-amber-200 hover:text-white underline whitespace-nowrap">
+              <Link href="/reports" className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap">
                 Full All-Wings Early / Late Report →
               </Link>
             </div>
@@ -2613,7 +2613,7 @@ export default function GovernancePage() {
                   const wkDone = wkLecs.filter((l) => l.status === "COMPLETED" || (l.completion_pct ?? 0) >= 100).length;
                   return (
                     <div key={weekNo} className="space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[5px] bg-[#010440] text-white">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[5px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                         <span className="font-bold">Week {weekNo}</span>
                         <span className="tabular-nums text-[11px]">
                           {wkDone}/{wkLecs.length} Lectures Done · {wkPct}%

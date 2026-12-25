@@ -78,6 +78,7 @@ export function MailInboxWorkspace() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [starredOnly, setStarredOnly] = useState(false);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [threads, setThreads] = useState<MailThreadItem[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<number | null>(null);
   const [activeThread, setActiveThread] = useState<MailThreadItem | null>(null);
@@ -144,13 +145,18 @@ export function MailInboxWorkspace() {
     }
   }, []);
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const loadSharedThreads = useCallback(async (mbId: number) => {
     try {
       const qs = new URLSearchParams({
         mailbox_id: String(mbId),
         folder: sharedFolder,
         assigned: assignedFilter,
-        search: search.trim(),
+        search: debouncedSearch.trim(),
         per_page: "50",
       });
       if (unreadOnly) qs.set("unread", "1");
@@ -162,7 +168,7 @@ export function MailInboxWorkspace() {
     } catch (e) {
       setBanner({ kind: "err", text: e instanceof Error ? e.message : "Failed to load threads." });
     }
-  }, [sharedFolder, assignedFilter, unreadOnly, starredOnly, search]);
+  }, [sharedFolder, assignedFilter, unreadOnly, starredOnly, debouncedSearch]);
 
   const loadSharedContext = useCallback(async (mbId: number) => {
     try {
@@ -236,19 +242,21 @@ export function MailInboxWorkspace() {
       if (selectedMb.mailbox_type === "SHARED") {
         void loadSharedThreads(selectedMb.id);
       } else if (selectedMb.has_inapp_credentials && !selectedMb.suspended_login) {
-        void loadLiveFoldersAndList(selectedMb.id, liveFolder, search, livePage);
+        void loadLiveFoldersAndList(selectedMb.id, liveFolder, debouncedSearch, livePage);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [selectedMb, loadSharedContext, loadSharedThreads, loadLiveFoldersAndList, liveFolder, search, livePage]);
+  }, [selectedMb, loadSharedContext, loadSharedThreads, loadLiveFoldersAndList, liveFolder, debouncedSearch, livePage]);
 
   function handleSelectMailbox(mbId: number) {
     setSelectedMbId(mbId);
     setSelectedThreadId(null);
     setActiveThread(null);
+    setThreads([]);
     setThreadMessages([]);
+    setLiveHeaders([]);
     setLiveDetail(null);
     setLiveFolder("INBOX");
     setLivePage(1);
@@ -317,6 +325,9 @@ export function MailInboxWorkspace() {
 
   async function handleDisconnectPersonal() {
     if (!selectedMb) return;
+    if (typeof window !== "undefined" && !window.confirm(`Disconnect stored IMAP login for ${selectedMb.email_address}?`)) {
+      return;
+    }
     try {
       await apiRequest(`/mail/mailboxes/${selectedMb.id}/disconnect-inapp`, { method: "POST" });
       setLiveHeaders([]);
@@ -932,7 +943,9 @@ export function MailInboxWorkspace() {
             {/* RIGHT PANE: Reading & Actions */}
             <section
               className={`lg:col-span-5 card-clean rounded-md flex flex-col overflow-hidden ${
-                !hasSelection && selectedMb?.has_inapp_credentials ? "hidden lg:flex" : "flex"
+                !hasSelection && (selectedMb?.has_inapp_credentials || threads.length > 0)
+                  ? "hidden lg:flex"
+                  : "flex"
               }`}
             >
               {selectedMb && selectedMb.suspended_login && !activeThread ? (
@@ -1001,6 +1014,7 @@ export function MailInboxWorkspace() {
                       <div className="flex items-start gap-2 min-w-0">
                         <button
                           type="button"
+                          aria-label="Back to messages"
                           onClick={() => {
                             setSelectedThreadId(null);
                             setActiveThread(null);
@@ -1012,59 +1026,71 @@ export function MailInboxWorkspace() {
                         <div className="min-w-0">
                           <h2 className="text-sm font-bold text-[#010440] break-words">{activeThread.subject}</h2>
                           <div className="text-[11px] text-[#64748B]">
-                            {activeThread.counterparty_name} &lt;{activeThread.counterparty_email}&gt;
+                            {activeThread.counterparty_name || "Unknown Sender"}
+                            {activeThread.counterparty_email ? ` <${activeThread.counterparty_email}>` : ""}
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const lastMsg = [...threadMessages].reverse().find((m) => m.direction !== "INTERNAL_NOTE");
-                            if (!lastMsg) return;
-                            openCompose({
-                              to: "",
-                              subject: activeThread.subject.toLowerCase().startsWith("fwd:") ? activeThread.subject : `Fwd: ${activeThread.subject}`,
-                              body: buildQuotedBlock(lastMsg, true),
-                            });
-                          }}
-                          className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
-                          title="Forward latest message"
-                        >
-                          <Forward className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handlePatchThread({ is_starred: !activeThread.is_starred })}
-                          className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
-                          title="Star"
-                        >
-                          <Star className={`w-3.5 h-3.5 ${activeThread.is_starred ? "text-amber-500 fill-amber-400" : "text-[#64748B]"}`} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handlePatchThread({ folder: "ARCHIVED", status: "ARCHIVED" })}
-                          className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
-                          title="Archive"
-                        >
-                          <Archive className="w-3.5 h-3.5 text-[#334155]" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handlePatchThread({ folder: "TRASH" })}
-                          className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
-                          title="Move to Trash (Safe)"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 text-red-600" />
-                        </button>
+                        {selectedMb?.access.can_reply && (
+                          <button
+                            type="button"
+                            aria-label="Forward latest message"
+                            onClick={() => {
+                              const lastMsg = [...threadMessages].reverse().find((m) => m.direction !== "INTERNAL_NOTE");
+                              if (!lastMsg) return;
+                              openCompose({
+                                to: "",
+                                subject: activeThread.subject.toLowerCase().startsWith("fwd:") ? activeThread.subject : `Fwd: ${activeThread.subject}`,
+                                body: buildQuotedBlock(lastMsg, true),
+                              });
+                            }}
+                            className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
+                            title="Forward latest message"
+                          >
+                            <Forward className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                          </button>
+                        )}
+                        {(selectedMb?.access.can_reply || selectedMb?.access.can_manage) && (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={activeThread.is_starred ? "Unstar conversation" : "Star conversation"}
+                              onClick={() => void handlePatchThread({ is_starred: !activeThread.is_starred })}
+                              className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
+                              title="Star"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${activeThread.is_starred ? "text-amber-500 fill-amber-400" : "text-[#64748B]"}`} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Archive conversation"
+                              onClick={() => void handlePatchThread({ folder: "ARCHIVED", status: "ARCHIVED" })}
+                              className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
+                              title="Archive"
+                            >
+                              <Archive className="w-3.5 h-3.5 text-[#334155]" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Move conversation to trash"
+                              onClick={() => void handlePatchThread({ folder: "TRASH" })}
+                              className="p-1.5 rounded-[4px] border border-slate-200 bg-white"
+                              title="Move to Trash (Safe)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 text-red-600" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
                       <select
+                        disabled={!selectedMb?.access.can_reply && !selectedMb?.access.can_manage}
                         value={activeThread.status}
                         onChange={(e) => void handlePatchThread({ status: e.target.value })}
-                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white font-semibold text-[#010440]"
+                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white font-semibold text-[#010440] disabled:opacity-60"
                       >
                         <option value="OPEN">OPEN</option>
                         <option value="PENDING">PENDING</option>
@@ -1072,9 +1098,10 @@ export function MailInboxWorkspace() {
                         <option value="ARCHIVED">ARCHIVED</option>
                       </select>
                       <select
+                        disabled={!selectedMb?.access.can_reply && !selectedMb?.access.can_manage}
                         value={activeThread.priority}
                         onChange={(e) => void handlePatchThread({ priority: e.target.value })}
-                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white font-semibold text-[#010440]"
+                        className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white font-semibold text-[#010440] disabled:opacity-60"
                       >
                         <option value="LOW">LOW</option>
                         <option value="NORMAL">NORMAL</option>
@@ -1099,7 +1126,7 @@ export function MailInboxWorkspace() {
                         <span className="px-2 py-1 rounded-[4px] bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
                           Ticket #{activeThread.linked_entity_id}
                         </span>
-                      ) : (
+                      ) : (selectedMb?.access.can_reply || selectedMb?.access.can_manage) ? (
                         <button
                           type="button"
                           onClick={() => void handleConvertToTicket()}
@@ -1108,36 +1135,42 @@ export function MailInboxWorkspace() {
                           <Ticket className="w-3 h-3" />
                           <span>Convert to Ticket</span>
                         </button>
-                      )}
+                      ) : null}
                     </div>
 
                     {/* Labels */}
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Tag className="w-3 h-3 text-[#64748B]" />
-                      {activeThread.labels.map((lbl) => (
+                      {Array.from(new Set(activeThread.labels)).map((lbl) => (
                         <button
                           key={lbl}
                           type="button"
+                          disabled={!selectedMb?.access.can_reply && !selectedMb?.access.can_manage}
                           onClick={() => void handlePatchThread({ labels: activeThread.labels.filter((x) => x !== lbl) })}
-                          className="px-1.5 py-0.5 rounded-[3px] bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-[#3B4FBF]"
+                          className="px-1.5 py-0.5 rounded-[3px] bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-[#3B4FBF] disabled:opacity-70"
                           title="Click to remove label"
                         >
                           {lbl} ×
                         </button>
                       ))}
-                      <input
-                        value={labelInput}
-                        onChange={(e) => setLabelInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && labelInput.trim()) {
-                            e.preventDefault();
-                            void handlePatchThread({ labels: [...activeThread.labels, labelInput.trim()] });
-                            setLabelInput("");
-                          }
-                        }}
-                        placeholder="+ label + Enter"
-                        className="px-2 py-0.5 text-[10.5px] rounded-[3px] border border-slate-200 bg-white w-28"
-                      />
+                      {(selectedMb?.access.can_reply || selectedMb?.access.can_manage) && (
+                        <input
+                          value={labelInput}
+                          onChange={(e) => setLabelInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && labelInput.trim()) {
+                              e.preventDefault();
+                              const nextLabel = labelInput.trim();
+                              if (!activeThread.labels.includes(nextLabel)) {
+                                void handlePatchThread({ labels: [...activeThread.labels, nextLabel] });
+                              }
+                              setLabelInput("");
+                            }
+                          }}
+                          placeholder="+ label + Enter"
+                          className="px-2 py-0.5 text-[10.5px] rounded-[3px] border border-slate-200 bg-white w-28"
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -1248,6 +1281,7 @@ export function MailInboxWorkspace() {
                   </div>
 
                   {/* Reply / Internal Note Composer */}
+                  {(selectedMb?.access.can_reply || selectedMb?.access.can_manage) && (
                   <form onSubmit={handleSendReply} className="p-3 border-t border-slate-200 bg-[#F6F8FA] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1">
@@ -1370,6 +1404,7 @@ export function MailInboxWorkspace() {
                       </button>
                     </div>
                   </form>
+                  )}
                 </div>
               ) : liveDetail ? (
                 /* PERSONAL LIVE IMAP MESSAGE VIEW */
@@ -1379,6 +1414,7 @@ export function MailInboxWorkspace() {
                       <div className="flex items-start gap-2 min-w-0">
                         <button
                           type="button"
+                          aria-label="Back to messages"
                           onClick={() => setLiveDetail(null)}
                           className="lg:hidden p-1 rounded-[4px] border border-slate-200 bg-white"
                         >

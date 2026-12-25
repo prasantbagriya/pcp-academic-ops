@@ -263,17 +263,21 @@ final class QuestionPaperTaskController extends Controller
         $lateMins = $isLate ? max(1, (int) ceil($dueIst->diffInSeconds($nowIst) / 60)) : 0;
         $newStatus = $isLate ? 'SUBMITTED_LATE' : 'SUBMITTED_ON_TIME';
 
+        $effectiveLateMins = $task->status === 'VERIFIED'
+            ? (int) $task->late_by_minutes
+            : ($isLate ? ($task->submitted_at !== null ? (int) $task->late_by_minutes : $lateMins) : 0);
+
         $task->update([
             'status' => $task->status === 'VERIFIED' ? 'VERIFIED' : $newStatus,
             'submitted_at' => $task->submitted_at ?? QuestionPaperTaskService::toStorageTz($nowIst),
-            'late_by_minutes' => $task->submitted_at !== null ? (int) $task->late_by_minutes : $lateMins,
+            'late_by_minutes' => $effectiveLateMins,
             'submission_note' => isset($data['submission_note']) ? trim($data['submission_note']) : $task->submission_note,
             'submission_link' => isset($data['submission_link']) && trim($data['submission_link']) !== '' ? trim($data['submission_link']) : $task->submission_link,
             'question_count' => isset($data['question_count']) ? (int) $data['question_count'] : $task->question_count,
         ]);
 
-        if ($isLate || (int) $task->late_by_minutes > 0) {
-            $this->paperService->queueDelayPenaltyIfNeeded($task, max($lateMins, (int) $task->late_by_minutes), $user, false);
+        if ($effectiveLateMins > 0) {
+            $this->paperService->queueDelayPenaltyIfNeeded($task, max($lateMins, $effectiveLateMins), $user, false);
         } else {
             $task->loadMissing('faculty');
             $this->paperService->notifyAcademicHeads(
@@ -397,7 +401,18 @@ final class QuestionPaperTaskController extends Controller
             return response()->json(['success' => false, 'message' => 'Only pending unassigned/unsubmitted tasks can be cancelled.'], 422);
         }
 
+        $oldStatus = $task->status;
         $task->update(['status' => 'CANCELLED']);
+        \App\Models\AuditTrail::query()->create([
+            'actor_user_id' => $user->id,
+            'entity_type' => 'QUESTION_PAPER_TASK',
+            'entity_id' => $task->id,
+            'action' => 'CANCEL',
+            'old_values' => ['status' => $oldStatus],
+            'new_values' => ['status' => 'CANCELLED'],
+            'reason' => "Cancelled question paper task #{$task->id} ({$task->title})",
+            'created_at' => now('Asia/Kolkata'),
+        ]);
 
         return response()->json([
             'success' => true,

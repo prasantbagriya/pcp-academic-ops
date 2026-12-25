@@ -173,7 +173,8 @@ export function FloatingSupportWidget() {
         }
       })
       .catch(() => {
-        // Optional captcha metadata; backend fails closed if enabled server-side.
+        // Allow retry on transient error if drawer is reopened.
+        captchaLoadedRef.current = false;
       });
   }, [state.drawerOpen]);
 
@@ -340,6 +341,15 @@ export function FloatingSupportWidget() {
       setMessage("");
       setScreenshotFile(null);
       setScreenshotPreview(null);
+      setCaptchaToken("");
+      if (captchaCfg.provider === "turnstile" && turnstileWidgetIdRef.current && window.turnstile?.remove) {
+        try {
+          window.turnstile.remove(turnstileWidgetIdRef.current);
+          turnstileWidgetIdRef.current = null;
+        } catch {
+          // ignore widget cleanup errors
+        }
+      }
     } catch (err) {
       setSubmitErr(err instanceof Error ? err.message : "Could not submit ticket.");
     } finally {
@@ -413,33 +423,41 @@ export function FloatingSupportWidget() {
                 <div>
                   <div className="font-bold text-sm text-[#010440]">{submitted.ownerName}</div>
                   <div className="text-[11px] text-slate-600 font-mono">
-                    Direct Support: +91 {submitted.ownerPhone}
+                    {submitted.ownerPhone
+                      ? `Direct Support: +91 ${submitted.ownerPhone}`
+                      : "Support ticket logged successfully."}
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <a
-                  href={`tel:+91${submitted.ownerPhone}`}
-                  className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-bold btn-tactile"
-                >
-                  <PhoneCall className="w-3.5 h-3.5" />
-                  Call {submitted.ownerPhone}
-                </a>
-                <a
-                  href={`https://wa.me/${submitted.whatsappNumber}?text=${encodeURIComponent(
-                    `Hi ${submitted.ownerName}, I submitted Ticket ${submitted.ticketCode} (${submitted.summary})${
-                      storedUser ? ` — ${storedUser.name} (${storedUser.role})` : ""
-                    }.`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882b] !text-[#010440] text-xs font-bold btn-tactile"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  WhatsApp Support
-                </a>
-              </div>
+              {(submitted.ownerPhone || submitted.whatsappNumber) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {submitted.ownerPhone && (
+                    <a
+                      href={`tel:+91${submitted.ownerPhone}`}
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-[4px] bg-[#010440] hover:bg-[#3B4FBF] !text-white text-xs font-bold btn-tactile"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5" />
+                      Call {submitted.ownerPhone}
+                    </a>
+                  )}
+                  {submitted.whatsappNumber && (
+                    <a
+                      href={`https://wa.me/${submitted.whatsappNumber}?text=${encodeURIComponent(
+                        `Hi ${submitted.ownerName}, I submitted Ticket ${submitted.ticketCode} (${submitted.summary})${
+                          storedUser ? ` — ${storedUser.name} (${storedUser.role})` : ""
+                        }.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882b] !text-[#010440] text-xs font-bold btn-tactile"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp Support
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
 
             <button

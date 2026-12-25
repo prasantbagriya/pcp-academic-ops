@@ -209,7 +209,7 @@ export function TeacherMyPlanView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-300 bg-[#F6F8FA] hover:bg-white text-xs font-bold text-[#010440] btn-tactile"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              {backLabel || "Back to Schedule & EOD"}
+              {backLabel || "Back to Faculty Home"}
             </button>
           )}
           <div>

@@ -1101,7 +1101,7 @@ export default function TeacherPortalPage() {
   return (
     <AppShell
       user={user}
-      title="Faculty Home — Schedule & EOD"
+      title="Faculty Home"
       subtitle="Today's classes, Evening DPR submission, past history & direct corrections"
       headerActions={
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
@@ -1133,14 +1133,16 @@ export default function TeacherPortalPage() {
         <RoleAppHomeHero
           monogram={getInitialsMonogram(activeFacultyName, activeFacultyCode)}
           avatarUrl={schedule?.is_teacher_owner || !canPreviewFaculty ? user.avatar_url : undefined}
-          eyebrow={
-            canPreviewFaculty && !schedule?.is_teacher_owner ? "Faculty Schedule Preview" : "Teacher Schedule Home"
-          }
+          eyebrow={canPreviewFaculty && !schedule?.is_teacher_owner ? "Schedule Preview" : ""}
           title={activeFacultyName}
           subtitle={`${activeSubject}${activeEmpCode ? ` · EMP ${activeEmpCode}` : ""} · ${formatShortIstDate(date)}`}
           badges={[
             { label: activeCampusCode, accent: "olive" },
-            ...(activeFacultyCode ? [{ label: activeFacultyCode, accent: "cobalt" as const }] : []),
+            ...(activeFacultyCode &&
+            activeFacultyCode.toUpperCase() !==
+              getInitialsMonogram(activeFacultyName, activeFacultyCode)
+              ? [{ label: activeFacultyCode, accent: "cobalt" as const }]
+              : []),
             ...(user.is_birthday_today && (schedule?.is_teacher_owner || !canPreviewFaculty)
               ? [{ label: "Happy Birthday!", accent: "olive" as const }]
               : []),
@@ -1286,33 +1288,52 @@ export default function TeacherPortalPage() {
           ]}
           footerNote={
             win ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] bg-white border border-slate-200 min-w-0">
                   {win.is_finalized ? (
                     <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                   ) : (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#99A637] shrink-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#5c6619] shrink-0" />
                   )}
-                  <span>
-                    Week <strong>{win.week_label}</strong>:{" "}
+                  <span className="truncate text-[11px] text-slate-600">
+                    Week <strong className="text-[#010440]">{win.week_label}</strong>:{" "}
                     {win.is_finalized ? (
                       <strong className="text-rose-700">Finalized ({win.resolution_deadline_label})</strong>
                     ) : (
-                      <span>Resolutions open until <strong>{win.resolution_deadline_label}</strong></span>
+                      <span>
+                        Resolutions till <strong className="text-[#010440]">{win.resolution_deadline_label}</strong>
+                      </span>
                     )}
                   </span>
                 </div>
                 {eodWindow && (
-                  <span className={isLateEodWindow ? "font-semibold text-amber-800" : canEditEod ? "font-semibold text-[#010440]" : "font-semibold text-slate-600"}>
-                    EOD ({date}):{" "}
-                    {date > todayIst
-                      ? `Opens on ${date} (Read-Only Tomorrow)`
-                      : isLateEodWindow
-                      ? `Open — Late Window (+${lateEodMinutes}m after 12:00 AM, marked Late)`
-                      : canEditEod
-                      ? `Open till ${eodWindow.eod_deadline_label}`
-                      : "Read-Only"}
-                  </span>
+                  <div
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] border min-w-0 text-[11px] ${
+                      isLateEodWindow
+                        ? "bg-amber-50 border-amber-200 text-amber-900"
+                        : canEditEod
+                        ? "bg-white border-slate-200 text-slate-600"
+                        : "bg-slate-50 border-slate-200 text-slate-600"
+                    }`}
+                  >
+                    <ClipboardCheck
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isLateEodWindow ? "text-amber-700" : canEditEod ? "text-[#3B4FBF]" : "text-slate-400"
+                      }`}
+                    />
+                    <span className="truncate">
+                      EOD (<span className="tabular-nums">{date}</span>):{" "}
+                      <strong className={isLateEodWindow ? "text-amber-950" : "text-[#010440]"}>
+                        {date > todayIst
+                          ? `Opens on ${date}`
+                          : isLateEodWindow
+                          ? `Late (+${lateEodMinutes}m)`
+                          : canEditEod
+                          ? `Open till ${eodWindow.eod_deadline_label}`
+                          : "Read-Only"}
+                      </strong>
+                    </span>
+                  </div>
                 )}
               </div>
             ) : undefined
@@ -1987,7 +2008,7 @@ export default function TeacherPortalPage() {
                 <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full text-xs text-left tabular-nums">
-                    <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                    <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                       <tr>
                         <th className="px-2.5 py-2 whitespace-nowrap">Time</th>
                         <th className="px-2.5 py-2">Location</th>
@@ -2218,8 +2239,8 @@ export default function TeacherPortalPage() {
         {tab === "eod" && (
           <form onSubmit={submitDailyEodReport} className="space-y-4">
             {/* Official Excel DPR Sheet Header Strip (Faculty Code | Dept | Name | Status=Present | Date) */}
-            <div className="card-clean rounded-xl overflow-hidden bg-white">
-              <div className="bg-[#010440] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="card-clean rounded-lg overflow-hidden bg-white">
+              <div className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold inline-flex items-center gap-1.5">
                     Daily Record (EOD)
@@ -2627,14 +2648,14 @@ export default function TeacherPortalPage() {
         {tab === "weekly_grid" && (
           <div className="space-y-3">
             <div className="card-clean rounded-md overflow-hidden bg-white">
-              <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs sm:text-sm font-bold">
                     Weekly Rectangular Timetable — {schedule?.window?.week_label || date}
                   </div>
-                  <div className="text-[11px] text-[#CCD3D9]">
+                  <div className="text-[11px] text-slate-500">
                     {activeFacultyCode} · {activeFacultyName} · Wing Lunch Window:{" "}
-                    <strong className="text-[#99A637]">
+                    <strong className="text-[#495113]">
                       {weeklyGrid?.lunch_window || schedule?.daily_pattern?.lunch_window || "13:00–13:40"}
                     </strong>{" "}
                     · {weeklyGrid?.total_tasks ?? 0} periods ({formatDurationHours(weeklyGrid?.total_scheduled_hours ?? 0)})
@@ -2644,7 +2665,7 @@ export default function TeacherPortalPage() {
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-white/25 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440] text-xs font-semibold"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     Print Grid

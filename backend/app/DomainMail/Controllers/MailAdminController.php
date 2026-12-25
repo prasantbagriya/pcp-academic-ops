@@ -695,15 +695,37 @@ final class MailAdminController extends Controller
             'forward_to' => ['required', 'email', 'max:190'],
         ]);
 
-        $res = $this->provisioning->provider()->removeForwarder($validated['email'], $validated['forward_to']);
+        $email = strtolower(trim((string) $validated['email']));
+        $forwardTo = strtolower(trim((string) $validated['forward_to']));
+        $domain = substr(strrchr($email, '@') ?: '', 1);
+        $allowedDomains = array_map('strtolower', $this->provisioning->availableDomains());
+        if ($domain === '' || ($allowedDomains !== [] && ! in_array($domain, $allowedDomains, true))) {
+            return response()->json([
+                'success' => false,
+                'message' => "Domain {$domain} is not authorized for mail forwarders.",
+            ], 422);
+        }
+
+        $res = $this->provisioning->provider()->removeForwarder($email, $forwardTo);
         if (! $res['success']) {
             return response()->json(['success' => false, 'message' => $res['message']], 422);
         }
 
         StaffMailbox::query()
-            ->where('email_address', strtolower(trim($validated['email'])))
-            ->where('forward_to_email', strtolower(trim($validated['forward_to'])))
+            ->where('email_address', $email)
+            ->where('forward_to_email', $forwardTo)
             ->update(['forward_to_email' => null]);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $request->user()?->id,
+            'entity_type' => 'STAFF_MAILBOX',
+            'entity_id' => 0,
+            'action' => 'MAILBOX_FORWARDER_REMOVED',
+            'old_values' => null,
+            'new_values' => ['email' => $email, 'forward_to' => $forwardTo],
+            'reason' => "Removed domain email forwarder {$email} -> {$forwardTo}",
+            'created_at' => now('Asia/Kolkata'),
+        ]);
 
         return response()->json(['success' => true, 'message' => $res['message']]);
     }

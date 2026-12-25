@@ -16,6 +16,10 @@ final class EnsureActiveUser
 
         if (! $user || ! $user->is_active) {
             $user?->currentAccessToken()?->delete();
+            if ($request->hasSession()) {
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
 
             return response()->json([
                 'success' => false,

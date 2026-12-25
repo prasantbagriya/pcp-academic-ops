@@ -65,15 +65,16 @@ final class SupportTicketController extends Controller
             $query->where('source_type', $sourceType);
         }
         if ($search !== '') {
-            $like = '%'.strtolower($search).'%';
+            $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], strtolower($search));
+            $like = '%'.$escaped.'%';
             $query->where(function ($sub) use ($like): void {
-                $sub->whereRaw('LOWER(ticket_code) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(reporter_name, \'\')) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(reporter_email, \'\')) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(reporter_phone, \'\')) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(error_title) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(user_message, \'\')) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(page_url, \'\')) LIKE ?', [$like]);
+                $sub->whereRaw('LOWER(ticket_code) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(reporter_name, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(reporter_email, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(reporter_phone, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(error_title) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(user_message, \'\')) LIKE ? ESCAPE \'!\'', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(page_url, \'\')) LIKE ? ESCAPE \'!\'', [$like]);
             });
         }
 

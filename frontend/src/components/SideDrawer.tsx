@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { X } from "lucide-react";
 
 export function SideDrawer({
@@ -22,6 +22,8 @@ export function SideDrawer({
   disableEscape?: boolean;
   children: React.ReactNode;
 }) {
+  const titleId = useId();
+
   useEffect(() => {
     if (!open || disableEscape) return;
     function onKey(e: KeyboardEvent) {
@@ -30,6 +32,15 @@ export function SideDrawer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, disableEscape, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -41,12 +52,13 @@ export function SideDrawer({
       <div
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         className={`bg-white h-full ${widthClass} w-full border-l border-slate-200 flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-[#F6F8FA] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[#010440] truncate">{title}</h2>
+            <h2 id={titleId} className="text-sm font-bold text-[#010440] truncate">{title}</h2>
             {subtitle && (
               <p className="text-[11px] text-[#4B71BF] mt-0.5 truncate">{subtitle}</p>
             )}

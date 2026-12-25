@@ -162,8 +162,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/teacher",
-    label: "Schedule & EOD",
-    mobileLabel: "Schedule",
+    label: "Faculty Home",
+    mobileLabel: "Home",
     group: "Live Operations",
     icon: <CalendarDays className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
     permissions: ["teacher_portal"],
@@ -750,20 +750,6 @@ export function AppShell({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto nav-scroll px-2.5 py-3 space-y-3.5 bg-white">
-          {isMobileDrawer && canQuickJump && (
-            <button
-              type="button"
-              onClick={() => {
-                setMobileNavOpen(false);
-                setCmdOpen(true);
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md bg-[#F6F8FA] hover:bg-[#F1F4F7] border border-slate-200 text-xs font-medium text-[#010440] btn-tactile"
-            >
-              <Search className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.6} />
-              <span>Quick Jump Faculty</span>
-            </button>
-          )}
-
           {groups.map((grp) => (
             <div key={grp}>
               {!isSlim && (
@@ -1078,6 +1064,9 @@ export function AppShell({
           onClick={() => setNotifOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notifications"
             className="bg-white h-full max-w-lg w-full border-l border-slate-200 flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1216,7 +1205,8 @@ export function AppShell({
                       <span className="font-semibold text-[#010440]">
                         {pub.campus?.code || "ALL"} ·{" "}
                         {pub.published_at
-                          ? new Date(pub.published_at).toLocaleTimeString([], {
+                          ? new Date(pub.published_at).toLocaleTimeString("en-IN", {
+                              timeZone: "Asia/Kolkata",
                               hour: "2-digit",
                               minute: "2-digit",
                             })
@@ -1253,6 +1243,9 @@ export function AppShell({
           onClick={() => setCmdOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick Jump Faculty"
             className="bg-white rounded-xl border border-slate-200 max-w-lg w-full overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1268,6 +1261,7 @@ export function AppShell({
               />
               <button
                 type="button"
+                aria-label="Close quick jump"
                 onClick={() => setCmdOpen(false)}
                 className="p-1 rounded-md text-slate-400 hover:bg-[#F6F8FA]"
               >

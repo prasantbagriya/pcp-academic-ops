@@ -215,7 +215,7 @@ final class CaAccountsController extends Controller
         $includeReasons = filter_var($request->query('include_reasons', '1'), FILTER_VALIDATE_BOOLEAN);
         $includeCarry = filter_var($request->query('include_carry', '1'), FILTER_VALIDATE_BOOLEAN);
         $includeRemarks = filter_var($request->query('include_remarks', '1'), FILTER_VALIDATE_BOOLEAN);
-        $customTitle = trim((string) $request->query('title', 'Monthly CL Deduction & Carry-Forward Statement'));
+        $customTitle = mb_substr(trim((string) $request->query('title', 'Monthly CL Deduction & Carry-Forward Statement')), 0, 120);
 
         $overview = $this->penaltyService->buildCaOverview($billingMonth, $campusId, $caStatus);
         $pdf = Pdf::loadView('pdf.ca_monthly_summary', [
@@ -294,7 +294,11 @@ final class CaAccountsController extends Controller
             foreach ($rows as $row) {
                 fputcsv($handle, array_map(static function ($v): string {
                     $str = (string) ($v ?? '');
-                    if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                    $trimmed = ltrim($str, " \t\r\n");
+                    if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@'], true)) {
+                        return "'".$str;
+                    }
+                    if ($str !== '' && in_array($str[0], ["\t", "\r", "\n"], true)) {
                         return "'".$str;
                     }
 
@@ -304,6 +308,7 @@ final class CaAccountsController extends Controller
             fclose($handle);
         }, "PCP_CA_CL_Statement_{$billingMonth}.csv", [
             'Content-Type' => 'text/csv; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 }

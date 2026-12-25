@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, BookOpenCheck, Users } from "lucide-react";
+import { BookOpenCheck, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LoadingState } from "@/components/LoadingState";
 import {
@@ -161,7 +161,7 @@ function MyPlanContent() {
             headerTitle={
               viewingOtherTeacher
                 ? `${facultyMeta?.faculty_code || ""} ${facultyMeta?.name || "Teacher"} — Lecture Plan`
-                : "My Lecture Plan (Lecture-by-Lecture Sheet)"
+                : "Lecture-by-Lecture Sheet"
             }
             headerSubtitle={
               viewingOtherTeacher
@@ -182,14 +182,6 @@ function MyPlanContent() {
                   <BookOpenCheck className="w-3.5 h-3.5 text-[#99A637]" />
                   Add / Manage Plan in DPR
                 </Link>
-              ) : !viewingOtherTeacher ? (
-                <Link
-                  href="/teacher"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] hover:bg-white text-xs font-semibold text-[#010440]"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                  Schedule &amp; EOD
-                </Link>
               ) : null
             }
             onBack={() => {
@@ -202,7 +194,7 @@ function MyPlanContent() {
                 navigateClientHref("/teacher", router);
               }
             }}
-            backLabel={viewingOtherTeacher ? "Back to Faculty DPR" : "Back to Schedule & EOD"}
+            backLabel={viewingOtherTeacher ? "Back to Faculty DPR" : "Back to Faculty Home"}
             onSubmitRevisionRequest={handleSubmitRevisionRequest}
           />
         )}

@@ -9,8 +9,7 @@
     "errorPath": "offline.html",
     "allowNavigation": [
       "scheduler.coachingsinsikar.com",
-      "*.firebaseapp.com",
-      "*.web.app",
+      "peh-management.firebaseapp.com",
       "accounts.google.com",
       "www.google.com",
       "recaptcha.google.com",

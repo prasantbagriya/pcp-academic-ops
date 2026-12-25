@@ -141,8 +141,12 @@ final class MailInboxController extends Controller
 
         $users = User::query()
             ->where('is_active', true)
-            ->where(function ($q) use ($memberIds): void {
+            ->where('role', '!=', 'PLATFORM_OWNER')
+            ->where(function ($q) use ($memberIds, $mb): void {
                 $q->where('is_super_admin', true);
+                if ($mb->user_id !== null) {
+                    $q->orWhere('id', (int) $mb->user_id);
+                }
                 if ($memberIds !== []) {
                     $q->orWhereIn('id', $memberIds);
                 }
@@ -602,11 +606,20 @@ final class MailInboxController extends Controller
             return response()->json(['success' => false, 'message' => 'You do not have reply permission on this mailbox.'], 403);
         }
 
-        $to = $this->parseEmails($validated['to'] ?? (string) $thread->counterparty_email);
-        if ($to === []) {
-            return response()->json(['success' => false, 'message' => 'Valid recipient email address is required.'], 422);
+        [$to, $badTo] = $this->parseEmailsStrict($validated['to'] ?? (string) $thread->counterparty_email);
+        if ($badTo !== [] || $to === []) {
+            return response()->json([
+                'success' => false,
+                'message' => $badTo !== [] ? 'Invalid recipient email address: '.implode(', ', $badTo) : 'Valid recipient email address is required.',
+            ], 422);
         }
-        $cc = $this->parseEmails($validated['cc'] ?? '');
+        [$cc, $badCc] = $this->parseEmailsStrict($validated['cc'] ?? '');
+        if ($badCc !== []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid CC email address: '.implode(', ', $badCc),
+            ], 422);
+        }
 
         $lastExternal = MailMessage::query()
             ->where('thread_id', $thread->id)
@@ -710,12 +723,21 @@ final class MailInboxController extends Controller
             return response()->json(['success' => false, 'message' => 'You do not have permission to send from this mailbox.'], 403);
         }
 
-        $to = $this->parseEmails($validated['to']);
-        if ($to === []) {
-            return response()->json(['success' => false, 'message' => 'Enter at least one valid recipient email address.'], 422);
+        [$to, $badTo] = $this->parseEmailsStrict($validated['to']);
+        if ($badTo !== [] || $to === []) {
+            return response()->json([
+                'success' => false,
+                'message' => $badTo !== [] ? 'Invalid recipient email address: '.implode(', ', $badTo) : 'Enter at least one valid recipient email address.',
+            ], 422);
         }
-        $cc = $this->parseEmails($validated['cc'] ?? '');
-        $bcc = $this->parseEmails($validated['bcc'] ?? '');
+        [$cc, $badCc] = $this->parseEmailsStrict($validated['cc'] ?? '');
+        [$bcc, $badBcc] = $this->parseEmailsStrict($validated['bcc'] ?? '');
+        if ($badCc !== [] || $badBcc !== []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid CC/BCC email address: '.implode(', ', array_merge($badCc, $badBcc)),
+            ], 422);
+        }
 
         /** @var list<UploadedFile> $uploads */
         $uploads = array_values(array_filter((array) $request->file('attachments', [])));
@@ -985,8 +1007,13 @@ final class MailInboxController extends Controller
             ], 403);
         }
 
+        $folder = $this->validateImapFolderParam($validated['folder']);
+        if ($folder === null) {
+            return response()->json(['success' => false, 'message' => 'Invalid mail folder name.'], 422);
+        }
+
         try {
-            $ok = $this->syncService->performLiveAction($mailbox, $validated['folder'], (int) $validated['uid'], $action);
+            $ok = $this->syncService->performLiveAction($mailbox, $folder, (int) $validated['uid'], $action);
 
             return response()->json([
                 'success' => $ok,
@@ -1291,20 +1318,26 @@ final class MailInboxController extends Controller
     }
 
     /**
-     * @return list<string>
+     * @return array{0: list<string>, 1: list<string>}
      */
-    private function parseEmails(string $raw): array
+    private function parseEmailsStrict(string $raw): array
     {
         $parts = preg_split('/[,;\s]+/', trim($raw)) ?: [];
-        $out = [];
+        $valid = [];
+        $invalid = [];
         foreach ($parts as $p) {
             $email = strtolower(trim($p));
-            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $out[] = $email;
+            if ($email === '') {
+                continue;
+            }
+            if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $valid[] = $email;
+            } else {
+                $invalid[] = mb_substr($email, 0, 100);
             }
         }
 
-        return array_values(array_unique($out));
+        return [array_values(array_unique($valid)), array_values(array_unique($invalid))];
     }
 
     /**

@@ -168,6 +168,42 @@ final class User extends Authenticatable
             : ($this->visibleCampusIds()[0] ?? null);
 
         if ($effectiveCampusId === null) {
+            // Centralized CA/Accounts and pure Teacher accounts operate without a fixed campus assignment.
+            if ($this->role === UserRole::CA_ACCOUNTS) {
+                return null;
+            }
+
+            // Fail closed when a non-super scoped/privileged user has no campus assigned.
+            if (
+                $this->role === UserRole::ACADEMIC_HEAD
+                || ($this->role === UserRole::SCHEDULER && strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL')
+                || $this->hasPermission(
+                    'ocs_scheduler',
+                    'reports_all_faculty',
+                    'audit_alerts',
+                    'user_access_management',
+                    'profile_directory',
+                )
+                || strtoupper((string) ($this->visibility_mode ?: 'WING_SCOPED')) !== 'GLOBAL'
+            ) {
+                if ($this->role === UserRole::TEACHER && ! $this->hasPermission(
+                    'ocs_scheduler',
+                    'reports_all_faculty',
+                    'audit_alerts',
+                    'user_access_management',
+                    'profile_directory',
+                    'resolutions_approval',
+                    'notices_dispatch',
+                    'faculty_dpr',
+                    'floor_manager',
+                    'building_incharge',
+                )) {
+                    return null;
+                }
+
+                return -1;
+            }
+
             return null;
         }
 

@@ -123,6 +123,17 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        RateLimiter::for('password-verify', function (Request $request): array {
+            $user = $request->user();
+            $actorKey = $user?->id ? 'user|'.$user->id : 'ip|'.hash('sha256', (string) ($request->ip() ?? 'unknown'));
+            $ipHash = hash('sha256', (string) ($request->ip() ?? 'unknown'));
+
+            return [
+                Limit::perMinute(10)->by('pw-verify-user|'.$actorKey),
+                Limit::perMinute(20)->by('pw-verify-ip|'.$ipHash),
+            ];
+        });
+
         RateLimiter::for('api', function (Request $request): Limit {
             $actorKey = $request->user()?->id ? 'user|'.$request->user()->id : 'ip|'.$request->ip();
 

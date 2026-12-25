@@ -92,7 +92,7 @@ export function RoleAppHomeHero({
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-              <span className="text-[#3B4FBF] font-semibold">{eyebrow}</span>
+              {eyebrow && <span className="text-[#3B4FBF] font-semibold">{eyebrow}</span>}
               {badges.map((b, idx) => (
                 <span
                   key={`${b.label}-${idx}`}

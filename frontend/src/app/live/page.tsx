@@ -5,8 +5,6 @@ import {
   Building2,
   Clock,
   DoorOpen,
-  Radio,
-  RefreshCw,
   Search,
   Users,
 } from "lucide-react";
@@ -340,37 +338,12 @@ export default function LiveClassesPage() {
   return (
     <AppShell
       user={user}
-      title="Live Classes Now (Wing-Wise)"
-      subtitle="Dekhein is samay kis wing, block, floor aur room me kaun sa batch & teacher chal raha hai"
-      headerActions={
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-[11px] font-bold tabular-nums ${
-              isLiveMode
-                ? "bg-[#99A637]/20 border-[#99A637] text-[#010440]"
-                : "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-            }`}
-          >
-            <Radio className={`w-3.5 h-3.5 ${isLiveMode ? "text-[#495113]" : "text-[#3B4FBF]"}`} />
-            {isLiveMode
-              ? `LIVE ${data?.checked_time_ist || "--:--"} IST`
-              : `Viewing ${data?.checked_time_ist || customTime || "--:--"} IST`}
-          </span>
-          <button
-            type="button"
-            onClick={() => void loadLive()}
-            disabled={busy}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF] text-xs font-semibold text-[#010440] disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#3B4FBF] ${busy ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-        </div>
-      }
+      title="Live Classes"
+      subtitle="Active classes, batches, rooms, and teachers right now"
     >
       <div className="space-y-4">
         {/* Wing-Wise Tabs (Live Count Badge on Every Wing) */}
-        <div className="card-clean rounded-xl p-3 bg-white space-y-3">
+        <div className="card-clean rounded-lg p-3 bg-white space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {!isWingLocked && (data?.wings.length || 0) > 1 && (
               <button
@@ -380,10 +353,10 @@ export default function LiveClassesPage() {
                   setBuildingFilter("ALL");
                   setFloorFilter("ALL");
                 }}
-                className={`px-3 py-1.5 rounded-[5px] border text-xs font-bold tabular-nums transition-colors ${
+                className={`px-3 py-1.5 rounded-md border text-xs font-semibold tabular-nums transition-colors ${
                   campusFilter === "ALL"
-                    ? "bg-[#010440] border-[#010440] text-white"
-                    : "bg-[#F6F8FA] border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
+                    ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
+                    : "bg-[#F6F8FA] border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                 }`}
               >
                 All Wings ({(data?.wings || []).reduce((a, w) => a + w.live_count, 0)} live)
@@ -401,19 +374,19 @@ export default function LiveClassesPage() {
                     setBuildingFilter("ALL");
                     setFloorFilter("ALL");
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] border text-xs font-bold tabular-nums transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-semibold tabular-nums transition-colors ${
                     active
                       ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
-                      : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
+                      : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
                   }`}
                 >
                   <span>{w.campus_code}</span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${
+                    className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-semibold ${
                       active
                         ? "bg-white/20 text-white"
                         : w.live_count > 0
-                          ? "bg-[#99A637]/25 text-[#495113]"
+                          ? "bg-[#99A637]/20 text-[#495113]"
                           : "bg-slate-100 text-slate-500"
                     }`}
                   >
@@ -424,22 +397,22 @@ export default function LiveClassesPage() {
             })}
           </div>
 
-          {/* Date, Time Check, Building, Floor & Search Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 pt-2.5 border-t border-slate-200/70 text-xs">
+          {/* Date, Time Check, Building, Floor & Search Strip (2x2 on mobile) */}
+          <div className="grid grid-cols-2 lg:grid-cols-12 gap-2 pt-2.5 border-t border-slate-200/70 text-xs">
             <input
               type="date"
               aria-label="Schedule date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="lg:col-span-2 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440] tabular-nums"
+              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
             />
-            <div className="lg:col-span-3 flex items-center gap-1.5">
+            <div className="lg:col-span-3 flex items-center gap-1.5 min-w-0">
               <input
                 type="time"
                 aria-label="Check time (IST)"
                 value={customTime || data?.checked_time_ist || ""}
                 onChange={(e) => setCustomTime(e.target.value)}
-                className="flex-1 min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440] tabular-nums"
+                className="flex-1 min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440] tabular-nums"
               />
               {!isLiveMode && (
                 <button
@@ -448,7 +421,7 @@ export default function LiveClassesPage() {
                     setDate(getTodayIstYmd());
                     setCustomTime("");
                   }}
-                  className="px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] font-bold whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] font-semibold whitespace-nowrap shrink-0"
                 >
                   Now
                 </button>
@@ -461,7 +434,7 @@ export default function LiveClassesPage() {
                 setBuildingFilter(e.target.value);
                 setFloorFilter("ALL");
               }}
-              className="lg:col-span-2 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440]"
             >
               <option value="ALL">All Blocks ({data?.buildings.length || 0})</option>
               {(data?.buildings || []).map((b) => (
@@ -474,7 +447,7 @@ export default function LiveClassesPage() {
               aria-label="Filter floor"
               value={floorFilter}
               onChange={(e) => setFloorFilter(e.target.value)}
-              className="lg:col-span-2 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+              className="lg:col-span-2 w-full min-w-0 px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-medium text-[#010440]"
             >
               <option value="ALL">All Floors ({floorOptions.length})</option>
               {floorOptions.map((fl) => (
@@ -483,14 +456,14 @@ export default function LiveClassesPage() {
                 </option>
               ))}
             </select>
-            <div className="lg:col-span-3 relative">
-              <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
+            <div className="col-span-2 lg:col-span-3 relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Room, batch, lecture, teacher..."
-                className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none"
+                className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
               />
             </div>
           </div>
@@ -541,107 +514,72 @@ export default function LiveClassesPage() {
           )}
         </div>
 
-        {/* Summary KPI Strip & View Tabs */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setViewTab("live")}
-            className={`text-left p-3 rounded-[8px] border transition-all ${
-              viewTab === "live"
-                ? "bg-[#010440] border-[#010440] text-white shadow-sm"
-                : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
-            }`}
-          >
-            <div className={`text-[10px] font-bold uppercase ${viewTab === "live" ? "text-[#99A637]" : "text-slate-500"}`}>
-              Running Now
-            </div>
-            <div className="text-xl font-bold tabular-nums mt-0.5">
-              {data?.summary.live_classes_count ?? 0}
-            </div>
-            <div className={`text-[11px] tabular-nums ${viewTab === "live" ? "text-[#CCD3D9]" : "text-slate-500"}`}>
-              {data?.summary.occupied_rooms_count ?? 0} room(s) occupied
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewTab("batches")}
-            className={`text-left p-3 rounded-[8px] border transition-all ${
-              viewTab === "batches"
-                ? "bg-[#010440] border-[#010440] text-white shadow-sm"
-                : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
-            }`}
-          >
-            <div className={`text-[10px] font-bold uppercase ${viewTab === "batches" ? "text-[#99A637]" : "text-slate-500"}`}>
-              Batches &amp; Lectures
-            </div>
-            <div className="text-xl font-bold tabular-nums mt-0.5">
-              {data?.batches_summary?.length ?? 0}
-            </div>
-            <div className={`text-[11px] tabular-nums ${viewTab === "batches" ? "text-[#CCD3D9]" : "text-slate-500"}`}>
-              Classes &amp; plan per batch
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewTab("upcoming")}
-            className={`text-left p-3 rounded-[8px] border transition-all ${
-              viewTab === "upcoming"
-                ? "bg-[#3B4FBF] border-[#3B4FBF] text-white shadow-sm"
-                : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
-            }`}
-          >
-            <div className={`text-[10px] font-bold uppercase ${viewTab === "upcoming" ? "text-white/80" : "text-slate-500"}`}>
-              Starting ≤ 30 min
-            </div>
-            <div className="text-xl font-bold tabular-nums mt-0.5">
-              {data?.summary.upcoming_classes_count ?? 0}
-            </div>
-            <div className={`text-[11px] ${viewTab === "upcoming" ? "text-white/80" : "text-slate-500"}`}>
-              Next batch entering soon
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewTab("free")}
-            className={`text-left p-3 rounded-[8px] border transition-all ${
-              viewTab === "free"
-                ? "bg-[#99A637] border-[#99A637] text-[#010440] shadow-sm"
-                : "bg-white border-slate-200 text-[#010440] hover:border-[#99A637]"
-            }`}
-          >
-            <div className={`text-[10px] font-bold uppercase ${viewTab === "free" ? "text-[#010440]" : "text-slate-500"}`}>
-              Free Rooms Now
-            </div>
-            <div className="text-xl font-bold tabular-nums mt-0.5">
-              {data?.summary.free_rooms_count ?? 0}
-            </div>
-            <div className={`text-[11px] tabular-nums ${viewTab === "free" ? "text-[#010440]/80" : "text-slate-500"}`}>
-              Out of {data?.summary.total_rooms_count ?? 0} active rooms
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewTab("all")}
-            className={`text-left p-3 rounded-[8px] border transition-all ${
-              viewTab === "all"
-                ? "bg-[#010440] border-[#010440] text-white shadow-sm"
-                : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]"
-            }`}
-          >
-            <div className={`text-[10px] font-bold uppercase ${viewTab === "all" ? "text-[#CCD3D9]" : "text-slate-500"}`}>
-              All Day Slots
-            </div>
-            <div className="text-xl font-bold tabular-nums mt-0.5">
-              {data?.summary.total_day_slots ?? 0}
-            </div>
-            <div className={`text-[11px] tabular-nums ${viewTab === "all" ? "text-[#CCD3D9]" : "text-slate-500"}`}>
-              {date} full schedule
-            </div>
-          </button>
+        {/* Summary KPI Strip & View Tabs (unified flat app theme) */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
+          {[
+            {
+              id: "live" as const,
+              dot: "bg-[#99A637]",
+              label: "Running Now",
+              value: data?.summary.live_classes_count ?? 0,
+              sub: `${data?.summary.occupied_rooms_count ?? 0} room(s) occupied`,
+            },
+            {
+              id: "batches" as const,
+              dot: "bg-[#3B4FBF]",
+              label: "Batches & Lectures",
+              value: data?.batches_summary?.length ?? 0,
+              sub: "Classes & plan per batch",
+            },
+            {
+              id: "upcoming" as const,
+              dot: "bg-[#4B71BF]",
+              label: "Starting ≤ 30 min",
+              value: data?.summary.upcoming_classes_count ?? 0,
+              sub: "Next batch entering soon",
+            },
+            {
+              id: "free" as const,
+              dot: "bg-[#99A637]",
+              label: "Free Rooms Now",
+              value: data?.summary.free_rooms_count ?? 0,
+              sub: `Out of ${data?.summary.total_rooms_count ?? 0} active rooms`,
+            },
+            {
+              id: "all" as const,
+              dot: "bg-slate-400",
+              label: "All Day Slots",
+              value: data?.summary.total_day_slots ?? 0,
+              sub: `${date} full schedule`,
+            },
+          ].map((kpi) => {
+            const active = viewTab === kpi.id;
+            return (
+              <button
+                key={kpi.id}
+                type="button"
+                onClick={() => setViewTab(kpi.id)}
+                className={`text-left px-3 py-2.5 rounded-md border transition-colors min-w-0 ${
+                  active
+                    ? "bg-[#EEF2FF] border-[#3B4FBF] text-[#010440]"
+                    : "bg-white border-slate-200 text-[#010440] hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${active ? "bg-[#3B4FBF]" : kpi.dot}`} />
+                  <span className={`text-xs font-medium truncate ${active ? "text-[#3B4FBF]" : "text-slate-500"}`}>
+                    {kpi.label}
+                  </span>
+                </div>
+                <div className="text-lg font-semibold text-[#010440] tabular-nums mt-0.5">
+                  {kpi.value}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate tabular-nums">
+                  {kpi.sub}
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         {errMsg && (
@@ -655,8 +593,8 @@ export default function LiveClassesPage() {
         ) : viewTab === "batches" ? (
           <div className="space-y-3">
             {visibleBatches.length === 0 ? (
-              <div className="card-clean rounded-xl p-10 bg-white text-center text-xs text-slate-500">
-                Is date par koi batch classes nahi mili.
+              <div className="card-clean rounded-lg p-10 bg-white text-center text-xs text-slate-500">
+                No batch classes found for this date.
               </div>
             ) : (
               visibleBatches.map((b) => {
@@ -670,26 +608,26 @@ export default function LiveClassesPage() {
                     key={`${b.campus_id}-${b.batch_display}`}
                     className="card-clean rounded-[8px] bg-white overflow-hidden"
                   >
-                    <div className="px-3.5 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="px-3.5 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="px-1.5 py-0.5 rounded-[3px] bg-white/15 text-[10px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded-[3px] bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20 text-[10px] font-semibold">
                           {b.campus_code}
                         </span>
-                        <strong className="text-sm truncate">{b.batch_display}</strong>
-                        <span className="text-[11px] text-[#CCD3D9] tabular-nums">
+                        <strong className="text-sm truncate text-[#010440]">{b.batch_display}</strong>
+                        <span className="text-[11px] text-slate-500 tabular-nums">
                           {b.subjects.join(" · ") || "General"}
                         </span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold tabular-nums">
                         {b.live_count > 0 && (
-                          <span className="px-2 py-0.5 rounded-[3px] bg-[#99A637] text-[#010440]">
+                          <span className="px-2 py-0.5 rounded-[3px] bg-[#99A637]/20 text-[#495113] border border-[#99A637]/35">
                             {b.live_count} live
                           </span>
                         )}
-                        <span className="px-2 py-0.5 rounded-[3px] bg-white/15 text-white">
+                        <span className="px-2 py-0.5 rounded-[3px] bg-white border border-slate-200 text-slate-600">
                           {b.total_day_slots} class{b.total_day_slots === 1 ? "" : "es"} · {b.total_minutes}m
                         </span>
-                        <span className="px-2 py-0.5 rounded-[3px] bg-[#3B4FBF] text-white">
+                        <span className="px-2 py-0.5 rounded-[3px] bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20">
                           {b.planned_slots_count}/{b.total_day_slots} planned
                         </span>
                       </div>
@@ -749,7 +687,7 @@ export default function LiveClassesPage() {
             )}
           </div>
         ) : viewTab === "free" ? (
-          <div className="card-clean rounded-xl p-4 bg-white space-y-3">
+          <div className="card-clean rounded-lg p-4 bg-white space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-bold text-[#010440] flex items-center gap-1.5">
                 <DoorOpen className="w-4 h-4 text-[#495113]" />
@@ -780,14 +718,14 @@ export default function LiveClassesPage() {
             )}
           </div>
         ) : groupedSlots.length === 0 ? (
-          <div className="card-clean rounded-xl p-10 bg-white text-center space-y-3 text-xs">
-            <Clock className="w-7 h-7 text-[#4B71BF] mx-auto" />
-            <div className="text-sm font-bold text-[#010440]">
+          <div className="card-clean rounded-lg p-10 bg-white text-center space-y-3 text-xs">
+            <Clock className="w-7 h-7 text-slate-400 mx-auto" />
+            <div className="text-sm font-semibold text-[#010440]">
               {viewTab === "live"
-                ? `Is samay (${data?.checked_time_ist || "--:--"} IST) koi class running nahi hai`
+                ? `No classes running right now (${data?.checked_time_ist || "--:--"} IST)`
                 : viewTab === "upcoming"
-                  ? "Agle 30 minute me koi class start nahi ho rahi"
-                  : "Is date par koi scheduled class nahi mili"}
+                  ? "No classes starting in the next 30 minutes"
+                  : "No scheduled classes found for this date"}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {(data?.summary.total_day_slots || 0) > 0 && viewTab !== "all" && (
@@ -818,16 +756,16 @@ export default function LiveClassesPage() {
           <div className="space-y-4">
             {groupedSlots.map((grp) => (
               <div key={grp.key} className="space-y-2">
-                <div className="px-3.5 py-2 rounded-[6px] bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 font-bold">
-                    <Building2 className="w-3.5 h-3.5 text-[#99A637]" />
+                <div className="px-3.5 py-2 rounded-md bg-[#F6F8FA] border border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <Building2 className="w-3.5 h-3.5 text-[#3B4FBF]" />
                     <span>{grp.campusCode}</span>
-                    <span className="text-white/40">·</span>
+                    <span className="text-slate-300">·</span>
                     <span>{grp.buildingLabel}</span>
-                    <span className="text-white/40">·</span>
-                    <span className="text-[#CCD3D9]">{grp.floorLabel}</span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-slate-500">{grp.floorLabel}</span>
                   </div>
-                  <span className="tabular-nums text-[11px] font-semibold text-[#CCD3D9]">
+                  <span className="tabular-nums text-[11px] font-medium text-slate-500">
                     {grp.items.length} class{grp.items.length === 1 ? "" : "es"}
                   </span>
                 </div>
@@ -846,7 +784,7 @@ export default function LiveClassesPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-2 py-0.5 rounded-[4px] bg-[#010440] text-white text-xs font-bold tabular-nums shrink-0">
+                          <span className="px-2 py-0.5 rounded-[4px] bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/20 text-xs font-semibold tabular-nums shrink-0">
                             {s.room_no}
                           </span>
                           {s.division_name && (

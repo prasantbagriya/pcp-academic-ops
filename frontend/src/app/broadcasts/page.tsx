@@ -440,9 +440,9 @@ export default function PushBroadcastsPage() {
 
         {/* Broadcast History */}
         <div className="card-clean rounded-md bg-white overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex items-center justify-between gap-2">
+          <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
             <span>Custom Push Broadcast Log ({items.length})</span>
-            <span className="text-[10px] text-[#CCD3D9]">Auto-dispatch runs every minute (IST)</span>
+            <span className="text-[10px] font-medium text-slate-500">Auto-dispatch runs every minute (IST)</span>
           </div>
 
           {/* Mobile Stacked Cards */}

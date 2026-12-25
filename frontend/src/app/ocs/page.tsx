@@ -1771,13 +1771,13 @@ export default function OcsMatrixPage() {
                         : "bg-white"
                     }`}
                   >
-                    <div className="px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 bg-[#010440] text-white border-white/10">
+                    <div className="px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 bg-[#F6F8FA] text-[#010440] border-slate-200">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-[4px] bg-[#3B4FBF] text-white">
                           {divBlock.division_code}
                         </span>
                         <span className="text-xs sm:text-sm font-bold">{divBlock.division_name}</span>
-                        <span className="text-[11px] font-medium text-[#CCD3D9]">
+                        <span className="text-[11px] font-medium text-slate-500">
                           ({divBlock.campus_code} · {divBlock.stream} · {divBlock.slots_count} slots)
                         </span>
                       </div>
@@ -2148,14 +2148,14 @@ export default function OcsMatrixPage() {
               {/* PDF Buildings View: Floor-by-Floor Status + Floor Incharge Coverage */}
               {(matrix?.buildings_floor_view || []).length > 0 && (
                 <div className="card-clean rounded-md overflow-hidden bg-white">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-[#99A637]" />
+                      <Layers className="w-4 h-4 text-[#3B4FBF]" />
                       <h3 className="text-xs sm:text-sm font-bold">
                         Buildings View — Floor-by-Floor Room Status &amp; Floor Incharge Coverage
                       </h3>
                     </div>
-                    <span className="text-[11px] text-[#CCD3D9]">
+                    <span className="text-[11px] text-slate-500">
                       Morning vs Evening Occupancy (Class vs Self Study)
                     </span>
                   </div>
@@ -2269,11 +2269,11 @@ export default function OcsMatrixPage() {
               {/* Self Study Duty (SSM), Doubt Clearing, & Auxiliary Classes Section */}
               {(matrix?.auxiliary_and_ssm_duties || []).length > 0 && (
                 <div className="card-clean rounded-md overflow-hidden bg-white">
-                  <div className="px-4 py-2.5 bg-[#010440] text-white flex items-center justify-between text-xs">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between text-xs">
                     <span className="font-bold">
                       Self Study Duty (SSM), Doubt Clearing &amp; Auxiliary / Extra Duties
                     </span>
-                    <span className="font-mono text-[11px] text-[#CCD3D9]">
+                    <span className="font-mono text-[11px] text-slate-500">
                       {(matrix?.auxiliary_and_ssm_duties || []).length} entries
                     </span>
                   </div>
@@ -3163,19 +3163,19 @@ export default function OcsMatrixPage() {
               className="card-clean rounded-md bg-white max-w-md w-full overflow-hidden text-xs"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="px-4 py-3 bg-[#010440] text-white flex items-center justify-between gap-2">
+              <div className="px-4 py-3 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-bold">
                     {inspectingCol.room_no} — Room Details
                   </h3>
-                  <p className="text-[11px] text-[#CCD3D9]/85">
+                  <p className="text-[11px] text-slate-500">
                     {inspectingCol.building_code} · {inspectingCol.floor_label || "Unassigned Floor"}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setInspectingCol(null)}
-                  className="p-1 rounded-[4px] border border-white/25 hover:border-white !text-white"
+                  className="p-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -3331,17 +3331,17 @@ export default function OcsMatrixPage() {
             className="card-clean rounded-md bg-white max-w-md w-full overflow-hidden text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 bg-[#010440] text-white flex items-center justify-between gap-2">
+            <div className="px-4 py-3 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold">Schedule Table Overview</h3>
-                <p className="text-[11px] text-[#CCD3D9]/85">
+                <p className="text-[11px] text-slate-500">
                   OCS Matrix Details for {scheduleDate}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setTableInfoOpen(false)}
-                className="p-1 rounded-[4px] border border-white/25 hover:border-white !text-white"
+                className="p-1 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-[#010440]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3438,9 +3438,9 @@ export default function OcsMatrixPage() {
               style={{ top: hoverInfoBox.top, left: hoverInfoBox.left }}
               className="pointer-events-none fixed z-50 w-72 rounded-md bg-white border border-slate-300 shadow-xl overflow-hidden text-xs"
             >
-              <div className="px-3 py-2 bg-[#010440] text-white flex items-center justify-between gap-2">
+              <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                 <span className="font-bold">General Schedule Info</span>
-                <span className="text-[10px] font-mono text-[#CCD3D9]">{scheduleDate}</span>
+                <span className="text-[10px] font-mono text-slate-500">{scheduleDate}</span>
               </div>
               <div className="p-2.5 space-y-2 text-[11px]">
                 <div className="grid grid-cols-2 gap-1.5 tabular-nums">
@@ -3488,10 +3488,10 @@ export default function OcsMatrixPage() {
             style={{ top: hoverInfoBox.top, left: hoverInfoBox.left }}
             className="pointer-events-none fixed z-50 w-72 rounded-md bg-white border border-slate-300 shadow-xl overflow-hidden text-xs"
           >
-            <div className="px-3 py-2 bg-[#010440] text-white flex items-center justify-between gap-2">
+            <div className="px-3 py-2 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-bold truncate">{c.room_no} — General Info</div>
-                <div className="text-[10px] text-[#CCD3D9] truncate">
+                <div className="text-[10px] text-slate-500 truncate">
                   {c.campus_code ? `${c.campus_code} · ` : ""}
                   {c.building_code} · {c.floor_label || "Unassigned Floor"}
                 </div>

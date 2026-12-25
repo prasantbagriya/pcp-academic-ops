@@ -487,11 +487,11 @@ export default function CaAccountsPortalPage() {
 
         {/* Main Statement Table */}
         <div className="card-clean rounded-md bg-white overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+          <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
             <span>
               Teacher Monthly CL Deduction Statements — {billingMonth} ({filteredRows.length} faculty · {s?.total_notices ?? 0} official notices)
             </span>
-            <span className="text-[10px] text-[#CCD3D9]">Click any row to inspect official notice PDFs &amp; exact fault reasons</span>
+            <span className="text-[10px] font-medium text-slate-500">Click any row to inspect official notice PDFs &amp; exact fault reasons</span>
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[900px] text-xs text-left tabular-nums">
@@ -814,7 +814,7 @@ export default function CaAccountsPortalPage() {
         {reviewTarget && (
           <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
             <div className="w-full max-w-md bg-white rounded-md border border-slate-200 overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                 {reviewTarget.decision === "APPROVED"
                   ? "Approve Monthly CL Deduction"
                   : "Return Statement with Query"}

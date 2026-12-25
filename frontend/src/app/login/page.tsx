@@ -263,8 +263,8 @@ export default function LoginPage() {
       setResetError("Please request SMS OTP first.");
       return;
     }
-    if (newPassword.length < 8) {
-      setResetError("Password must be at least 8 characters long.");
+    if (newPassword.length < 12) {
+      setResetError("Password must be at least 12 characters long.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -397,7 +397,7 @@ export default function LoginPage() {
 
               <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 space-y-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
+                  <label htmlFor="login-mobile" className="block text-xs font-semibold text-[#010440] mb-1">
                     Registered Mobile Number
                   </label>
                   <div className="relative">
@@ -406,10 +406,11 @@ export default function LoginPage() {
                       strokeWidth={1.6}
                     />
                     <input
+                      id="login-mobile"
                       type="tel"
                       inputMode="numeric"
                       autoComplete="tel"
-                      maxLength={14}
+                      maxLength={16}
                       value={mobile}
                       onChange={(e) => setMobile(sanitizePhoneInput(e.target.value))}
                       required
@@ -421,7 +422,7 @@ export default function LoginPage() {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-semibold text-[#010440]">
+                    <label htmlFor="login-password" className="block text-xs font-semibold text-[#010440]">
                       Password
                     </label>
                     <button
@@ -439,7 +440,9 @@ export default function LoginPage() {
                   </div>
                   <div className="relative">
                     <input
+                      id="login-password"
                       type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
@@ -449,7 +452,7 @@ export default function LoginPage() {
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-2 p-1 text-slate-400 hover:text-[#3B4FBF]"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#3B4FBF]"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -506,11 +509,14 @@ export default function LoginPage() {
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-semibold text-[#010440] mb-1">
+                  <label htmlFor="login-2fa-otp" className="block text-xs font-semibold text-[#010440] mb-1">
                     6-Digit Verification Code
                   </label>
                   <input
+                    id="login-2fa-otp"
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     required
                     maxLength={6}
                     value={twoFactorOtp}
@@ -565,7 +571,7 @@ export default function LoginPage() {
               {phoneStep === "lookup" ? (
                 <form onSubmit={handleStartPhoneOtp} className="mt-4 space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1.5">
+                    <label htmlFor="forgot-mobile" className="block text-xs font-semibold text-[#010440] mb-1.5">
                       Registered 10-Digit Mobile Number
                     </label>
                     <div className="relative">
@@ -574,10 +580,11 @@ export default function LoginPage() {
                         strokeWidth={1.6}
                       />
                       <input
+                        id="forgot-mobile"
                         type="tel"
                         inputMode="numeric"
                         autoComplete="tel"
-                        maxLength={14}
+                        maxLength={16}
                         required
                         value={phoneInput}
                         onChange={(e) => setPhoneInput(sanitizePhoneInput(e.target.value))}
@@ -602,11 +609,14 @@ export default function LoginPage() {
                     </div>
                   )}
                   <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1">
+                    <label htmlFor="forgot-sms-otp" className="block text-xs font-semibold text-[#010440] mb-1">
                       Mobile SMS OTP Code
                     </label>
                     <input
+                      id="forgot-sms-otp"
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       required
                       maxLength={6}
                       value={phoneOtp}
@@ -616,26 +626,30 @@ export default function LoginPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1">
-                      New Password
+                    <label htmlFor="forgot-new-password" className="block text-xs font-semibold text-[#010440] mb-1">
+                      New Password (min 12 chars)
                     </label>
                     <input
+                      id="forgot-new-password"
                       type="password"
+                      autoComplete="new-password"
                       required
-                      minLength={8}
+                      minLength={12}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#010440] mb-1">
+                    <label htmlFor="forgot-confirm-password" className="block text-xs font-semibold text-[#010440] mb-1">
                       Confirm Password
                     </label>
                     <input
+                      id="forgot-confirm-password"
                       type="password"
+                      autoComplete="new-password"
                       required
-                      minLength={8}
+                      minLength={12}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"

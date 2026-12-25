@@ -179,11 +179,21 @@ final class MimeMessageParser
         } elseif ($mime === 'text/html') {
             $htmlParts[] = $this->toUtf8($decodedBytes, $charset);
         } elseif ($disposition === 'inline' && $filename !== null) {
+            $maxAttachments = 25;
+            $maxTotalAttachmentBytes = 40 * 1024 * 1024;
+            $currentTotalBytes = 0;
+            foreach ($attachments as $existingAtt) {
+                $currentTotalBytes += (int) ($existingAtt['size'] ?? 0);
+            }
+            $size = strlen($decodedBytes);
+            if (count($attachments) >= $maxAttachments || ($currentTotalBytes + $size) > $maxTotalAttachmentBytes) {
+                return;
+            }
             $attachments[] = [
                 'name' => $filename,
                 'mime' => $mime !== '' ? mb_substr($mime, 0, 120) : 'application/octet-stream',
                 'content' => $decodedBytes,
-                'size' => strlen($decodedBytes),
+                'size' => $size,
             ];
         }
     }

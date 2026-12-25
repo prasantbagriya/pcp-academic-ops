@@ -80,20 +80,28 @@ final class AuthController extends Controller
             }
         }
 
-        if ($user === null || ! Hash::check($password, (string) $user->password)) {
-            if ($user !== null) {
-                $lockedUntil = $this->securityState->recordFailedLoginAttempt($user, $request);
-                if ($lockedUntil !== null) {
-                    return response()->json([
-                        'success' => false,
-                        'code' => 'ACCOUNT_LOCKED',
-                        'message' => 'Too many failed sign-in attempts from this network. Sign-in is locked for 15 minutes and administrators have been alerted.',
-                        'data' => [
-                            'locked_until' => $lockedUntil->toIso8601String(),
-                            'retry_after_minutes' => 15,
-                        ],
-                    ], 423);
-                }
+        if ($user === null) {
+            // Equalize timing against unknown identifiers while preserving locked-account 423 semantics.
+            Hash::check($password, '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi');
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid credentials or member not registered by Admin.',
+            ], 401);
+        }
+
+        if (! Hash::check($password, (string) $user->password)) {
+            $lockedUntil = $this->securityState->recordFailedLoginAttempt($user, $request);
+            if ($lockedUntil !== null) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'ACCOUNT_LOCKED',
+                    'message' => 'Too many failed sign-in attempts from this network. Sign-in is locked for 15 minutes and administrators have been alerted.',
+                    'data' => [
+                        'locked_until' => $lockedUntil->toIso8601String(),
+                        'retry_after_minutes' => 15,
+                    ],
+                ], 423);
             }
 
             return response()->json([
@@ -282,8 +290,7 @@ final class AuthController extends Controller
         $user = $this->resolveUserByIdentifier($identifier);
         if (
             $user === null
-            || $user->isSupportOwner()
-            || ! $user->is_active
+            || ! $this->canUsePasswordlessEmailOtp($user, $request)
             || trim((string) $user->email) === ''
             || ! Cache::add("login_otp_cooldown_{$user->id}", 1, now()->addSeconds(45))
             || ! $this->consumeHourlyOtpQuota("login_otp_hourly_user_{$user->id}", 10)
@@ -339,7 +346,7 @@ final class AuthController extends Controller
         ]);
 
         $user = $this->resolveUserByIdentifier(trim((string) $validated['identifier']));
-        if ($user === null || ! $user->is_active || $user->isSupportOwner()) {
+        if ($user === null || ! $this->canUsePasswordlessEmailOtp($user, $request)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Invalid or expired sign-in OTP.',
@@ -583,6 +590,7 @@ final class AuthController extends Controller
             $user->forceFill(['must_change_password' => false])->save();
         }
         $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
+        $this->clearPendingAuthOtps($user->id);
         $user->tokens()->delete();
         $this->securityState->revokeDatabaseSessionsForUser($user->id);
         $this->clearPendingAuthOtps($user->id);
@@ -731,6 +739,7 @@ final class AuthController extends Controller
             $user->forceFill(['must_change_password' => false])->save();
         }
         $this->securityState->clearLoginLockoutState($user, $request, Schema::hasColumn('users', 'locked_until'));
+        $this->clearPendingAuthOtps($user->id);
         $user->tokens()->delete();
         $this->securityState->revokeDatabaseSessionsForUser($user->id);
 
@@ -824,7 +833,7 @@ final class AuthController extends Controller
             ], 422);
         }
 
-        if ($fcmToken === '' && ! WebPushService::isAllowedPushEndpoint($endpoint, resolveDns: false)) {
+        if (! WebPushService::isAllowedPushEndpoint($endpoint, resolveDns: false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Push subscription endpoint must use HTTPS on a supported browser push service.',
@@ -1134,6 +1143,34 @@ final class AuthController extends Controller
             Cache::put($key, 1, now()->addHour());
         } else {
             Cache::increment($key);
+        }
+
+        return true;
+    }
+
+    private function canUsePasswordlessEmailOtp(User $user, Request $request): bool
+    {
+        if (! $user->is_active || $user->isSupportOwner()) {
+            return false;
+        }
+        // Prevent passwordless email OTP from bypassing password, 2FA, privileged MFA, or lockouts.
+        if (
+            $user->isSuperAdmin()
+            || $user->role === UserRole::ADMIN_HEAD
+            || $user->role === UserRole::ACADEMIC_HEAD
+            || $user->hasPermission('user_access_management', 'mailbox_management', 'ca_payroll_approval')
+        ) {
+            return false;
+        }
+        $hasSecurityCols = Schema::hasColumn('users', 'locked_until');
+        if ($hasSecurityCols && (bool) ($user->two_factor_otp_enabled ?? false)) {
+            return false;
+        }
+        if ($this->securityState->requiresDistributedStepUp($user)) {
+            return false;
+        }
+        if ($this->securityState->activeLoginLockUntil($user, $request, $hasSecurityCols) !== null) {
+            return false;
         }
 
         return true;

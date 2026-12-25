@@ -362,7 +362,7 @@ export function SupportOwnerDashboard() {
                             {t.reporter_name || "Guest"}
                           </div>
                           <div className="text-[10px] text-slate-500 truncate">
-                            {t.reporter_role || "USER"} · {t.reporter_phone || t.reporter_email || "—"}
+                            {t.reporter_role || "USER"} · {[t.reporter_phone, t.reporter_email].filter(Boolean).join(" · ") || "—"}
                           </div>
                         </div>
                       </td>
@@ -446,9 +446,21 @@ export function SupportOwnerDashboard() {
                 </div>
                 <div>
                   <span className="text-[10px] uppercase text-slate-500 block">Phone / Email</span>
-                  <strong>{selected.reporter_phone || selected.reporter_email || "—"}</strong>
+                  <strong>{[selected.reporter_phone, selected.reporter_email].filter(Boolean).join(" · ") || "—"}</strong>
                 </div>
               </div>
+              {selected.technical_context && Object.keys(selected.technical_context).length > 0 && (
+                <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 font-mono text-[10.5px] space-y-0.5">
+                  <div className="text-[10px] font-bold uppercase text-[#4B71BF] font-sans mb-1">
+                    Technical Context
+                  </div>
+                  {Object.entries(selected.technical_context).map(([k, v]) => (
+                    <div key={k} className="break-all">
+                      <span className="text-slate-500">{k}:</span> {String(v)}
+                    </div>
+                  ))}
+                </div>
+              )}
               {selected.user_message && (
                 <div className="p-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200">
                   <div className="text-[10px] font-bold uppercase text-[#4B71BF] mb-1">

@@ -1087,7 +1087,7 @@ export default function FloorQueuePage() {
       {activeTab === "queue" ? (
         <>
           <div className="card-clean rounded-md p-3.5 mb-4 space-y-2.5 bg-white">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
               {isSuperHead ? (
                 <select
                   aria-label="Filter Campus"
@@ -1176,7 +1176,7 @@ export default function FloorQueuePage() {
                 ))}
               </select>
 
-              <div className="relative min-w-0">
+              <div className="col-span-2 lg:col-span-1 relative min-w-0">
                 <Search className="w-3.5 h-3.5 text-[#4B71BF] absolute left-2.5 top-2" />
                 <input
                   type="text"
@@ -1447,16 +1447,16 @@ export default function FloorQueuePage() {
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
               {roomOccupancyCards.slice(0, 60).map((roomGroup) => (
                 <div key={roomGroup.key} className="card-clean rounded-md overflow-hidden flex flex-col">
-                  <div className="px-3.5 py-2 bg-[#010440] text-white flex items-center justify-between gap-2">
+                  <div className="px-3.5 py-2 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] flex items-center justify-between gap-2">
                     <div className="min-w-0 truncate">
                       <span className="font-mono text-xs font-bold">
                         {roomGroup.buildingCode} · Room {roomGroup.roomNo}
                       </span>
-                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white/15 text-[#CCD3D9] font-medium">
+                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-medium">
                         {roomGroup.floorLabel}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono text-[#CCD3D9] tabular-nums shrink-0">
+                    <span className="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">
                       {roomGroup.tasks.length} slot(s)
                     </span>
                   </div>
@@ -1604,7 +1604,7 @@ export default function FloorQueuePage() {
               <div className="hidden md:block card-clean rounded-md overflow-hidden bg-white">
                 <div className="overflow-x-auto ocs-scroll">
                   <table className="w-full text-xs text-left tabular-nums">
-                    <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                    <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                       <tr>
                         <th className="px-2.5 py-2 whitespace-nowrap">Slot</th>
                         <th className="px-2.5 py-2">Faculty</th>
@@ -1856,7 +1856,7 @@ export default function FloorQueuePage() {
 
           {covPendingLeaves.length > 0 && (
             <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                 Pending Floor Incharge Leave Requests ({covPendingLeaves.length})
               </div>
               <div className="divide-y divide-slate-100 text-xs">
@@ -1899,7 +1899,7 @@ export default function FloorQueuePage() {
           )}
 
           <div className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
               <span>Uncovered Floor Managers ({covUncoveredLeaves.length})</span>
               <InfoHint
                 title="Floor Coverage"
@@ -1969,7 +1969,7 @@ export default function FloorQueuePage() {
           </div>
 
           <div className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#010440] text-white text-xs font-semibold">
+            <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
               Active Floor Replacements on {covDate} ({covOverrides.length})
             </div>
             {covOverrides.length === 0 ? (

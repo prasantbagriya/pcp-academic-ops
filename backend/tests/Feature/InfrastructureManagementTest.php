@@ -405,11 +405,11 @@ final class InfrastructureManagementTest extends TestCase
             'name' => 'Line Scheduler Only',
             'email' => 'line.sched@pcp.edu',
             'password' => bcrypt('Sched@2026'),
-            'is_active' => true,
-            'is_super_admin' => false,
-            'campus_id' => $this->parc->id,
         ]);
         $scheduler->role = UserRole::SCHEDULER;
+        $scheduler->is_active = true;
+        $scheduler->is_super_admin = false;
+        $scheduler->campus_id = $this->parc->id;
         $scheduler->save();
 
         Sanctum::actingAs($scheduler, [UserRole::SCHEDULER->value]);

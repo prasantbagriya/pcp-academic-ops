@@ -40,7 +40,20 @@ export function AccountDeletionRequestForm() {
       .then((res) => {
         if (!cancelled) setExisting(res.data || null);
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setSignedInUser(null);
+          return;
+        }
+        setMsg({
+          type: "err",
+          text:
+            err instanceof Error
+              ? err.message
+              : "Could not check existing deletion request status.",
+        });
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });

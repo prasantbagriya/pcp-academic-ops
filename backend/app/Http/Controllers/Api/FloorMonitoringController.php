@@ -96,10 +96,17 @@ final class FloorMonitoringController extends Controller
 
         $fiBuildingIds = $isFloorViewer ? $user->assignedBuildingIds() : [];
         $lockedBuildingId = $isFloorViewer && count($fiBuildingIds) === 1 ? $fiBuildingIds[0] : null;
-        if ($isFloorViewer && count($fiBuildingIds) > 1) {
-            $allowedBuildingIds = $allowedBuildingIds !== null
-                ? array_values(array_unique(array_merge($allowedBuildingIds, $fiBuildingIds)))
-                : $fiBuildingIds;
+        if ($isFloorViewer) {
+            if (count($fiBuildingIds) === 0) {
+                // Fail closed only when a Floor Incharge has neither assigned buildings nor a campus scope.
+                if ($campusId === null) {
+                    $allowedBuildingIds = [-1];
+                }
+            } else {
+                $allowedBuildingIds = $allowedBuildingIds !== null
+                    ? array_values(array_unique(array_merge($allowedBuildingIds, $fiBuildingIds)))
+                    : $fiBuildingIds;
+            }
         }
         $lockedFloorLabel = ($isFloorViewer && $user->assigned_floor !== null && trim($user->assigned_floor) !== '')
             ? trim($user->assigned_floor)

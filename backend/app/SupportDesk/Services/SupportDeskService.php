@@ -184,7 +184,7 @@ final class SupportDeskService
      */
     private function allowlistTelemetryContext(array $value): array
     {
-        $allowedKeys = ['kind', 'source', 'status', 'endpoint', 'filename', 'lineno', 'colno', 'userAgent', 'viewport'];
+        $allowedKeys = ['kind', 'source', 'status', 'endpoint', 'filename', 'lineno', 'colno', 'userAgent', 'viewport', 'mailbox_email', 'thread_id'];
         $out = [];
 
         foreach ($allowedKeys as $key) {

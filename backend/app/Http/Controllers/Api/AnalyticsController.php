@@ -98,7 +98,13 @@ final class AnalyticsController extends Controller
     public function notifications(Request $request): JsonResponse
     {
         if (! app()->runningUnitTests() && \Illuminate\Support\Facades\Cache::add('ocs_daily_dispatch_web_pulse', 1, 50)) {
-            $this->publicationService->dispatchDueSchedules();
+            try {
+                $this->publicationService->dispatchDueSchedules();
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('inline_dispatch_due_schedules_failed', [
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
 
         $user = $request->user();
@@ -461,8 +467,25 @@ final class AnalyticsController extends Controller
         $date = (string) ($request->query('date') ?? $request->query('date_to') ?? now('Asia/Kolkata')->toDateString());
         $from = (string) ($request->query('date_from') ?? $date);
         $to = (string) ($request->query('date_to') ?? $date);
+        if (
+            ! \Carbon\CarbonImmutable::hasFormat($from, 'Y-m-d')
+            || ! \Carbon\CarbonImmutable::hasFormat($to, 'Y-m-d')
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid date format. Use YYYY-MM-DD.',
+            ], 422);
+        }
         if ($from > $to) {
             [$from, $to] = [$to, $from];
+        }
+        $spanDays = \Carbon\CarbonImmutable::createFromFormat('Y-m-d', $from)
+            ->diffInDays(\Carbon\CarbonImmutable::createFromFormat('Y-m-d', $to)) + 1;
+        if ($spanDays > 92) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Date range cannot exceed 92 days per Excel export.',
+            ], 422);
         }
 
         $overview = $this->reportBuilder->buildOverview($user, [
@@ -494,7 +517,11 @@ final class AnalyticsController extends Controller
             if (! is_string($v)) {
                 return $v;
             }
-            if ($v !== '' && in_array($v[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            $trimmed = ltrim($v, " \t\r\n");
+            if ($trimmed !== '' && in_array($trimmed[0], ['=', '+', '-', '@'], true)) {
+                return "'".$v;
+            }
+            if ($v !== '' && in_array($v[0], ["\t", "\r", "\n"], true)) {
                 return "'".$v;
             }
 

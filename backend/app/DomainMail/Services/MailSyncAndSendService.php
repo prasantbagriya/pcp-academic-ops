@@ -51,6 +51,27 @@ final class MailSyncAndSendService
             ];
         }
 
+        $lock = \Illuminate\Support\Facades\Cache::lock("domain_mail_sync_{$mailbox->id}", 120);
+        if (! $lock->get()) {
+            return [
+                'fetched' => 0,
+                'skipped' => 0,
+                'errors' => ['A sync is already running for this mailbox. Please try again in a moment.'],
+            ];
+        }
+
+        try {
+            return $this->runSharedMailboxSync($mailbox, $actor);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @return array{fetched: int, skipped: int, errors: list<string>}
+     */
+    private function runSharedMailboxSync(StaffMailbox $mailbox, ?User $actor = null): array
+    {
         $password = (string) $mailbox->encrypted_imap_password;
         $imap = $this->connectImap($mailbox->email_address, $password);
 
@@ -209,7 +230,11 @@ final class MailSyncAndSendService
                 continue;
             }
             if ($scanner->isEnabled()) {
-                $tmpPath = tempnam(sys_get_temp_dir(), 'pcp_mail_av_');
+                $scanDir = storage_path('app/private');
+                if (! is_dir($scanDir)) {
+                    @mkdir($scanDir, 0700, true);
+                }
+                $tmpPath = tempnam($scanDir, 'pcp_mail_av_');
                 if ($tmpPath === false) {
                     if ($scanner->failClosed()) {
                         Log::warning('domain_mail_inbound_av_temp_failed', ['mailbox_id' => $mailbox->id]);
@@ -217,6 +242,7 @@ final class MailSyncAndSendService
                     }
                 } else {
                     try {
+                        @chmod($tmpPath, 0600);
                         file_put_contents($tmpPath, $att['content']);
                         $scan = $scanner->scanFile($tmpPath);
                         if (! $scan['clean']) {

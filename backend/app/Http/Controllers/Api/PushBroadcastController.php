@@ -104,6 +104,7 @@ final class PushBroadcastController extends Controller
         $users = User::query()
             ->with(['campus:id,code', 'faculty:id,user_id,faculty_code,home_campus_id', 'pushSubscriptions'])
             ->where('is_active', true)
+            ->where('role', '!=', 'PLATFORM_OWNER')
             ->when($effectiveCampusId !== null && $effectiveCampusId > 0, function ($q) use ($effectiveCampusId): void {
                 $q->where(function ($wq) use ($effectiveCampusId): void {
                     $wq->where('campus_id', $effectiveCampusId)

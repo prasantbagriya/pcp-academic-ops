@@ -130,11 +130,16 @@ function BioItem({
 
   const handleCopy = useCallback(() => {
     if (!copyValue || typeof navigator === "undefined" || !navigator.clipboard) return;
-    void navigator.clipboard.writeText(copyValue).then(() => {
-      setCopied(true);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), 1600);
-    });
+    void navigator.clipboard
+      .writeText(copyValue)
+      .then(() => {
+        setCopied(true);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => setCopied(false), 1600);
+      })
+      .catch(() => {
+        // ignore clipboard permission errors
+      });
   }, [copyValue]);
 
   return (
