@@ -1600,7 +1600,7 @@ export function MailAdminWorkspace() {
                 type="password"
                 value={createForm.password}
                 onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))}
-                placeholder="Min 8 chars or leave blank"
+                placeholder="Min 12 chars or leave blank"
                 className="w-full px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white"
               />
             </div>

@@ -229,34 +229,42 @@ final class MailSyncAndSendService
             if ($att['size'] <= 0 || $att['size'] > $maxBytes) {
                 continue;
             }
-            if ($scanner->isEnabled()) {
-                $scanDir = storage_path('app/private');
-                if (! is_dir($scanDir)) {
-                    @mkdir($scanDir, 0700, true);
-                }
-                $tmpPath = tempnam($scanDir, 'pcp_mail_av_');
-                if ($tmpPath === false) {
-                    if ($scanner->failClosed()) {
-                        Log::warning('domain_mail_inbound_av_temp_failed', ['mailbox_id' => $mailbox->id]);
-                        continue;
+            $scanDir = storage_path('app/private');
+            if (! is_dir($scanDir)) {
+                @mkdir($scanDir, 0700, true);
+            }
+            $tmpPath = tempnam($scanDir, 'pcp_mail_av_');
+            if ($tmpPath === false) {
+                Log::warning('domain_mail_inbound_scan_temp_failed', ['mailbox_id' => $mailbox->id]);
+                continue;
+            }
+            $blocked = false;
+            try {
+                @chmod($tmpPath, 0600);
+                file_put_contents($tmpPath, $att['content']);
+                $safetyErr = $scanner->validateAttachmentSafety($tmpPath, (string) $att['name'], (string) $att['mime']);
+                if ($safetyErr !== null) {
+                    Log::warning('domain_mail_inbound_attachment_blocked_content', [
+                        'mailbox_id' => $mailbox->id,
+                        'reason' => $safetyErr,
+                    ]);
+                    $blocked = true;
+                } elseif ($scanner->isEnabled()) {
+                    $scan = $scanner->scanFile($tmpPath);
+                    if (! $scan['clean']) {
+                        Log::warning('domain_mail_inbound_attachment_blocked', [
+                            'mailbox_id' => $mailbox->id,
+                            'status' => $scan['status'],
+                            'reason' => $scan['reason'],
+                        ]);
+                        $blocked = true;
                     }
-                } else {
-                    try {
-                        @chmod($tmpPath, 0600);
-                        file_put_contents($tmpPath, $att['content']);
-                        $scan = $scanner->scanFile($tmpPath);
-                        if (! $scan['clean']) {
-                            Log::warning('domain_mail_inbound_attachment_blocked', [
-                                'mailbox_id' => $mailbox->id,
-                                'status' => $scan['status'],
-                                'reason' => $scan['reason'],
-                            ]);
-                            continue;
-                        }
-                    } finally {
-                        @unlink($tmpPath);
-                    }
                 }
+            } finally {
+                @unlink($tmpPath);
+            }
+            if ($blocked) {
+                continue;
             }
             $ext = strtolower(pathinfo($att['name'], PATHINFO_EXTENSION));
             $safeExt = preg_match('/^[a-z0-9]{1,10}$/', $ext) === 1 ? ".{$ext}" : '.bin';

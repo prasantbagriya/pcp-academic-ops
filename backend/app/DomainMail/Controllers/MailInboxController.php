@@ -1097,52 +1097,19 @@ final class MailInboxController extends Controller
      */
     private function validateOutboundAttachmentContents(array $uploads): ?string
     {
-        $blockedMimes = [
-            'application/x-dosexec',
-            'application/x-msdownload',
-            'application/x-msdos-program',
-            'application/x-executable',
-            'application/x-elf',
-            'application/x-sharedlib',
-            'application/x-mach-binary',
-            'application/x-php',
-            'text/x-php',
-            'application/x-httpd-php',
-            'application/x-sh',
-            'text/x-shellscript',
-            'application/javascript',
-            'text/javascript',
-            'text/html',
-            'application/xhtml+xml',
-            'image/svg+xml',
-        ];
-
         foreach ($uploads as $file) {
             $detectedMime = strtolower(trim((string) ($file->getMimeType() ?? '')));
-            if ($detectedMime !== '' && in_array($detectedMime, $blockedMimes, true)) {
-                return 'Blocked unsafe attachment content type. Please remove executable, script, or HTML files.';
-            }
-
-            $ext = strtolower($file->getClientOriginalExtension());
             $realPath = $file->getRealPath();
             if ($realPath === false || ! is_file($realPath)) {
                 continue;
             }
-            $head = (string) (@file_get_contents($realPath, false, null, 0, 64) ?: '');
-            if ($this->hasUnsafeContentSignature($head)) {
-                return 'Blocked unsafe attachment content signature. Please attach safe document/media files only.';
-            }
-
-            $isZipMagic = str_starts_with($head, "PK\x03\x04")
-                || str_starts_with($head, "PK\x05\x06")
-                || str_starts_with($head, "PK\x07\x08");
-            $isOoxml = in_array($ext, ['docx', 'xlsx', 'pptx'], true);
-            if (($ext === 'zip' || $isZipMagic) && ($zipErr = $this->validateZipAttachment($realPath, $isOoxml)) !== null) {
-                return $zipErr;
-            }
-
-            if (($ext === 'pdf' || str_starts_with($head, '%PDF-')) && ($pdfErr = $this->validatePdfAttachment($realPath)) !== null) {
-                return $pdfErr;
+            $safetyErr = $this->avScanner->validateAttachmentSafety(
+                $realPath,
+                (string) $file->getClientOriginalName(),
+                $detectedMime,
+            );
+            if ($safetyErr !== null) {
+                return $safetyErr;
             }
 
             if ($this->avScanner->isEnabled()) {
@@ -1151,144 +1118,6 @@ final class MailInboxController extends Controller
                     return $scan['reason'] ?: 'Blocked attachment: malware scan flagged or could not verify this file.';
                 }
             }
-        }
-
-        return null;
-    }
-
-    private function hasUnsafeContentSignature(string $head): bool
-    {
-        $trimmedHead = ltrim($head);
-
-        return str_starts_with($head, 'MZ')
-            || str_starts_with($head, "\x7fELF")
-            || str_starts_with($head, "\xfe\xed\xfa\xce")
-            || str_starts_with($head, "\xfe\xed\xfa\xcf")
-            || str_starts_with($head, "\xca\xfe\xba\xbe")
-            || preg_match('/^(<\?php|#!\/|<!doctype\s+html|<html\b|<script\b|<svg\b)/i', $trimmedHead) === 1;
-    }
-
-    /**
-     * Inspect ZIP-container archives (by extension OR PK magic bytes) for nested executables/scripts,
-     * disguised executable entry headers, nested archives, path traversal, and zip-bomb expansion.
-     */
-    private function validateZipAttachment(string $realPath, bool $isOoxml = false): ?string
-    {
-        if (! class_exists(\ZipArchive::class)) {
-            return 'ZIP attachments cannot be verified safely on this server right now.';
-        }
-
-        $zip = new \ZipArchive();
-        if ($zip->open($realPath) !== true) {
-            return 'Invalid or unreadable ZIP archive attachment.';
-        }
-
-        $blockedInnerExtensions = [
-            'exe', 'dll', 'bat', 'cmd', 'com', 'scr', 'pif', 'msi', 'vbs', 'vbe',
-            'js', 'jse', 'wsf', 'wsh', 'ps1', 'psm1', 'sh', 'bash', 'zsh',
-            'php', 'phtml', 'phar', 'py', 'rb', 'pl', 'jar', 'app', 'dmg', 'apk',
-            'deb', 'rpm', 'hta', 'html', 'htm', 'xhtml', 'svg', 'lnk', 'reg', 'chm',
-        ];
-        $nestedArchiveExtensions = ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'];
-        $maxEntries = 200;
-        $maxUncompressedBytes = 50 * 1024 * 1024;
-        $archiveBytes = max(1, (int) (@filesize($realPath) ?: 1));
-
-        try {
-            if ($zip->numFiles > $maxEntries) {
-                return 'ZIP archive contains too many files (maximum 200 entries allowed).';
-            }
-
-            $totalUncompressed = 0;
-            for ($i = 0; $i < $zip->numFiles; $i++) {
-                $stat = $zip->statIndex($i);
-                if (! is_array($stat)) {
-                    continue;
-                }
-                $entryName = (string) ($stat['name'] ?? '');
-                if (
-                    str_contains($entryName, "\0")
-                    || str_starts_with($entryName, '/')
-                    || str_starts_with($entryName, '\\')
-                    || preg_match('/(^|[\/\\\\])\.\.([\/\\\\]|$)/', $entryName) === 1
-                ) {
-                    return 'Blocked unsafe path inside ZIP archive attachment.';
-                }
-
-                $entryExt = strtolower(pathinfo($entryName, PATHINFO_EXTENSION));
-                if ($entryExt !== '' && in_array($entryExt, $blockedInnerExtensions, true)) {
-                    return 'Blocked ZIP archive containing unsafe executable, script, or HTML files.';
-                }
-                if ($isOoxml && preg_match('/(^|[\/\\\\])(vbaProject\.bin|vbaData\.xml|macrosheets?\/)/i', $entryName) === 1) {
-                    return 'Blocked Office document attachment containing macros.';
-                }
-                if (! $isOoxml && $entryExt !== '' && in_array($entryExt, $nestedArchiveExtensions, true)) {
-                    return 'Blocked nested archive inside ZIP attachment. Please attach files directly instead of nested archives.';
-                }
-
-                // Scan inner entry magic bytes so renamed executables/scripts (e.g. readme.txt) or nested archives cannot slip through.
-                if (! str_ends_with($entryName, '/') && ($stat['size'] ?? 0) > 0) {
-                    $stream = $zip->getStreamIndex($i);
-                    if (is_resource($stream)) {
-                        $entryHead = (string) (@fread($stream, 64) ?: '');
-                        fclose($stream);
-                        if ($this->hasUnsafeContentSignature($entryHead)) {
-                            return 'Blocked ZIP archive containing a disguised executable, script, or HTML payload.';
-                        }
-                        if (! $isOoxml && $this->hasNestedArchiveSignature($entryHead)) {
-                            return 'Blocked disguised nested archive inside ZIP attachment.';
-                        }
-                    }
-                }
-
-                $totalUncompressed += max(0, (int) ($stat['size'] ?? 0));
-                if ($totalUncompressed > $maxUncompressedBytes) {
-                    return 'ZIP archive uncompressed size exceeds the 50 MB safety limit.';
-                }
-            }
-
-            if ($archiveBytes > 1024 && $totalUncompressed > ($archiveBytes * 20)) {
-                return 'Blocked suspiciously high-compression ZIP archive attachment.';
-            }
-        } finally {
-            $zip->close();
-        }
-
-        return null;
-    }
-
-    /**
-     * Best-effort constant-memory scan blocking obvious active PDF dictionary actions.
-     * Note: regex scanning cannot fully inspect compressed/obfuscated PDF object streams
-     * or /AA edge cases; full PDF disarmament requires an external CDR/AV engine (e.g. ClamAV).
-     * Downloads are always served with Content-Disposition: attachment and X-Content-Type-Options: nosniff.
-     */
-    private function validatePdfAttachment(string $realPath): ?string
-    {
-        $handle = @fopen($realPath, 'rb');
-        if ($handle === false) {
-            return 'Unable to verify PDF attachment.';
-        }
-
-        $chunkSize = 512 * 1024;
-        $overlap = 64;
-        $carry = '';
-        $pattern = '/\/(?:JavaScript|Launch|OpenAction|EmbeddedFile|RichMedia|JS(?=\s*[\(\[<\d\/]))/';
-
-        try {
-            while (! feof($handle)) {
-                $chunk = fread($handle, $chunkSize);
-                if ($chunk === false || $chunk === '') {
-                    break;
-                }
-                $window = $carry.$chunk;
-                if (preg_match($pattern, $window) === 1) {
-                    return 'Blocked PDF containing active JavaScript, launch, or embedded-file actions.';
-                }
-                $carry = strlen($window) > $overlap ? substr($window, -$overlap) : $window;
-            }
-        } finally {
-            fclose($handle);
         }
 
         return null;
@@ -1400,16 +1229,6 @@ final class MailInboxController extends Controller
         }
 
         return $folder;
-    }
-
-    private function hasNestedArchiveSignature(string $head): bool
-    {
-        return str_starts_with($head, "PK\x03\x04")
-            || str_starts_with($head, "PK\x05\x06")
-            || str_starts_with($head, "PK\x07\x08")
-            || str_starts_with($head, "\x1f\x8b")
-            || str_starts_with($head, "Rar!\x1a\x07")
-            || str_starts_with($head, "7z\xbc\xaf\x27\x1c");
     }
 
     private function suspendedLoginResponse(StaffMailbox $mailbox): ?JsonResponse

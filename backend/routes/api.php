@@ -219,6 +219,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/settings', [SettingsAndGovernanceController::class, 'showSettings']);
             Route::put('/settings', [SettingsAndGovernanceController::class, 'updateSettings']);
             Route::get('/deletion-requests', [ProfileController::class, 'indexDeletionRequests']);
+            Route::post('/deletion-requests/{deletionRequest}/review', [ProfileController::class, 'reviewDeletionRequest']);
             Route::post('/action-otp/challenge', [AdminActionOtpController::class, 'challenge'])->middleware('throttle:otp');
         });
 

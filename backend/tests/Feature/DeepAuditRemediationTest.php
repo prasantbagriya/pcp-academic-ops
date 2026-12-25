@@ -287,4 +287,84 @@ final class DeepAuditRemediationTest extends TestCase
         $this->assertSame(42, $ticket->technical_context['thread_id'] ?? null);
         $this->assertArrayNotHasKey('dropped_key', $ticket->technical_context ?? []);
     }
+
+    public function test_inbound_attachment_safety_validator_blocks_executables_and_html(): void
+    {
+        $scanner = app(\App\DomainMail\Services\AttachmentMalwareScannerService::class);
+        $tmpExe = tempnam(sys_get_temp_dir(), 'att_test_');
+        $tmpSafe = tempnam(sys_get_temp_dir(), 'att_ok_');
+        $this->assertNotFalse($tmpExe);
+        $this->assertNotFalse($tmpSafe);
+
+        try {
+            file_put_contents($tmpExe, "MZ\x90\x00fake-binary");
+            file_put_contents($tmpSafe, 'Plain safe text content');
+
+            $this->assertNotNull($scanner->validateAttachmentSafety($tmpExe, 'invoice.pdf', 'application/pdf'));
+            $this->assertNotNull($scanner->validateAttachmentSafety($tmpSafe, 'shell.php', 'text/plain'));
+            $this->assertNotNull($scanner->validateAttachmentSafety($tmpSafe, 'page.txt', 'text/html'));
+            $this->assertNull($scanner->validateAttachmentSafety($tmpSafe, 'notes.txt', 'text/plain'));
+        } finally {
+            @unlink($tmpExe);
+            @unlink($tmpSafe);
+        }
+    }
+
+    public function test_super_admin_can_safely_review_account_deletion_request(): void
+    {
+        $super = $this->makeUser('super.del@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true, ['user_access_management']);
+        $member = $this->makeUser('member.del@pcp.test', UserRole::TEACHER, $this->campus->id);
+        $wingAdmin = $this->makeUser('wa.del@pcp.test', UserRole::ACADEMIC_HEAD, $this->campus->id, false, ['user_access_management']);
+
+        Sanctum::actingAs($member);
+        $reqRes = $this->postJson('/api/v1/profile/deletion-request', [
+            'reason' => 'Leaving institute',
+            'requested_via' => 'WEB_PORTAL',
+        ])->assertStatus(201);
+        $reqId = (int) $reqRes->json('data.id');
+
+        // Duplicate pending blocked
+        $this->postJson('/api/v1/profile/deletion-request', ['reason' => 'Again'])->assertStatus(422);
+
+        // Wing Admin cannot review
+        Sanctum::actingAs($wingAdmin);
+        $this->postJson("/api/v1/admin/deletion-requests/{$reqId}/review", ['decision' => 'APPROVED'])
+            ->assertStatus(403);
+
+        // Super Admin approves -> account deactivated (NOT hard-deleted) + audit logged
+        Sanctum::actingAs($super);
+        $this->postJson("/api/v1/admin/deletion-requests/{$reqId}/review", [
+            'decision' => 'APPROVED',
+            'review_note' => 'Verified exit',
+        ])->assertOk()->assertJsonPath('data.status', 'APPROVED');
+
+        $this->assertDatabaseHas('users', ['id' => $member->id, 'is_active' => false]);
+        $this->assertDatabaseHas('audit_trails', [
+            'entity_type' => 'account_deletion_request',
+            'entity_id' => $reqId,
+            'action' => 'ACCOUNT_DELETION_APPROVED',
+        ]);
+    }
+
+    public function test_mail_admin_reset_password_enforces_12_char_minimum(): void
+    {
+        $super = $this->makeUser('mail.pw@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true, ['mailbox_management']);
+        $mb = StaffMailbox::query()->create([
+            'email_address' => 'pwcheck@coachingsinsikar.com',
+            'local_part' => 'pwcheck',
+            'domain' => 'coachingsinsikar.com',
+            'display_name' => 'PW Check',
+            'mailbox_type' => 'PERSONAL',
+            'quota_mb' => 500,
+            'used_mb' => 1,
+            'status' => 'ACTIVE',
+            'is_active' => true,
+            'user_id' => $super->id,
+        ]);
+
+        Sanctum::actingAs($super);
+        $this->postJson("/api/v1/mail-admin/mailboxes/{$mb->id}/reset-password", [
+            'password' => 'Short@1234',
+        ])->assertStatus(422);
+    }
 }

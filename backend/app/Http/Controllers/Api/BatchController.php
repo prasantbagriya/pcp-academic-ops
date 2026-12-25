@@ -171,7 +171,7 @@ final class BatchController extends Controller
                 'string',
                 'max:64',
                 Rule::unique('batches', 'code')
-                    ->where('campus_id', $request->input('campus_id', $batch->campus_id))
+                    ->where('campus_id', $request->filled('campus_id') ? (int) $request->input('campus_id') : $batch->campus_id)
                     ->ignore($batch->id),
             ],
             'is_active' => ['sometimes', 'boolean'],
@@ -275,7 +275,10 @@ final class BatchController extends Controller
         }
 
         $usedCount = OcsSlot::query()->where('batch_id', $batch->id)->count()
-            + \App\Models\FacultyDprTask::query()->where('batch_id', $batch->id)->count();
+            + \App\Models\FacultyDprTask::query()->where('batch_id', $batch->id)->count()
+            + (\Illuminate\Support\Facades\Schema::hasTable('dsp_plans') && \Illuminate\Support\Facades\Schema::hasColumn('dsp_plans', 'batch_id')
+                ? \App\Models\DspPlan::query()->where('batch_id', $batch->id)->count()
+                : 0);
         if ($usedCount > 0) {
             $oldValues = $batch->toArray();
             $batch->update(['is_active' => false]);

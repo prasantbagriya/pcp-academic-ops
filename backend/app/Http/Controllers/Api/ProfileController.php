@@ -123,48 +123,60 @@ final class ProfileController extends Controller
             'requested_via' => ['nullable', 'string', Rule::in(['IN_APP', 'WEB_PORTAL', 'MOBILE_APP'])],
         ]);
 
-        $existingPending = AccountDeletionRequest::query()
-            ->where('user_id', $user->id)
-            ->where('status', 'PENDING')
-            ->first();
-        if ($existingPending !== null) {
+        $lock = \Illuminate\Support\Facades\Cache::lock("deletion_req_user_{$user->id}", 10);
+        if (! $lock->get()) {
             return response()->json([
                 'success' => false,
-                'message' => 'You already have a pending account deletion request awaiting Super Admin review.',
-                'data' => $this->serializeDeletionRequest($existingPending),
-            ], 422);
+                'message' => 'A deletion request submission is already in progress. Please wait a moment.',
+            ], 429);
         }
 
-        $record = AccountDeletionRequest::query()->create([
-            'user_id' => $user->id,
-            'status' => 'PENDING',
-            'reason' => isset($validated['reason']) && trim((string) $validated['reason']) !== ''
-                ? trim((string) $validated['reason'])
-                : null,
-            'requested_via' => $validated['requested_via'] ?? 'IN_APP',
-            'requested_at' => now(),
-        ]);
+        try {
+            $existingPending = AccountDeletionRequest::query()
+                ->where('user_id', $user->id)
+                ->where('status', 'PENDING')
+                ->first();
+            if ($existingPending !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You already have a pending account deletion request awaiting Super Admin review.',
+                    'data' => $this->serializeDeletionRequest($existingPending),
+                ], 422);
+            }
 
-        AuditTrail::query()->create([
-            'actor_user_id' => $user->id,
-            'entity_type' => 'account_deletion_request',
-            'entity_id' => $record->id,
-            'action' => 'ACCOUNT_DELETION_REQUESTED',
-            'old_values' => null,
-            'new_values' => [
+            $record = AccountDeletionRequest::query()->create([
+                'user_id' => $user->id,
                 'status' => 'PENDING',
-                'requested_via' => $record->requested_via,
-                'reason' => $record->reason,
-            ],
-            'reason' => 'Member requested account deletion / deactivation (audit records preserved safely).',
-            'created_at' => now(),
-        ]);
+                'reason' => isset($validated['reason']) && trim((string) $validated['reason']) !== ''
+                    ? trim((string) $validated['reason'])
+                    : null,
+                'requested_via' => $validated['requested_via'] ?? 'IN_APP',
+                'requested_at' => now(),
+            ]);
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Your account deletion request has been logged for Super Admin review. Upon approval, sign-in access and push tokens will be revoked while mandatory institutional audit records remain safely preserved.',
-            'data' => $this->serializeDeletionRequest($record),
-        ], 201);
+            AuditTrail::query()->create([
+                'actor_user_id' => $user->id,
+                'entity_type' => 'account_deletion_request',
+                'entity_id' => $record->id,
+                'action' => 'ACCOUNT_DELETION_REQUESTED',
+                'old_values' => null,
+                'new_values' => [
+                    'status' => 'PENDING',
+                    'requested_via' => $record->requested_via,
+                    'reason' => $record->reason,
+                ],
+                'reason' => 'Member requested account deletion / deactivation (audit records preserved safely).',
+                'created_at' => now(),
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Your account deletion request has been logged for Super Admin review. Upon approval, sign-in access and push tokens will be revoked while mandatory institutional audit records remain safely preserved.',
+                'data' => $this->serializeDeletionRequest($record),
+            ], 201);
+        } finally {
+            $lock->release();
+        }
     }
 
     public function indexDeletionRequests(Request $request): JsonResponse
@@ -198,6 +210,89 @@ final class ProfileController extends Controller
             ->all();
 
         return response()->json(['success' => true, 'data' => $rows]);
+    }
+
+    public function reviewDeletionRequest(Request $request, AccountDeletionRequest $deletionRequest): JsonResponse
+    {
+        $actor = $request->user();
+        if (! $actor?->isSuperAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: only Super Admin can review account deletion requests.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'decision' => ['required', Rule::in(['APPROVED', 'REJECTED'])],
+            'review_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $decision = (string) $validated['decision'];
+        $reviewNote = isset($validated['review_note']) && trim((string) $validated['review_note']) !== ''
+            ? trim((string) $validated['review_note'])
+            : null;
+
+        $result = \Illuminate\Support\Facades\DB::transaction(function () use ($actor, $deletionRequest, $decision, $reviewNote): array {
+            /** @var AccountDeletionRequest $locked */
+            $locked = AccountDeletionRequest::query()->lockForUpdate()->findOrFail($deletionRequest->id);
+            if ($locked->status !== 'PENDING') {
+                return ['ok' => false, 'status' => 422, 'message' => 'This deletion request has already been reviewed.'];
+            }
+
+            $target = \App\Models\User::query()->lockForUpdate()->find($locked->user_id);
+            if ($decision === 'APPROVED' && $target !== null && $target->id === $actor->id) {
+                return ['ok' => false, 'status' => 422, 'message' => 'You cannot approve deletion of your own active Super Admin account.'];
+            }
+
+            $locked->forceFill([
+                'status' => $decision,
+                'reviewed_by_user_id' => $actor->id,
+                'reviewed_at' => now(),
+                'review_note' => $reviewNote,
+            ])->save();
+
+            // Safe archival deactivation only — zero hard deletion of institutional records (AGENTS.md policy).
+            if ($decision === 'APPROVED' && $target !== null) {
+                $target->forceFill(['is_active' => false])->save();
+                $target->tokens()->delete();
+                if (Schema::hasTable('sessions')) {
+                    \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $target->id)->delete();
+                }
+                if (Schema::hasTable('push_subscriptions')) {
+                    \Illuminate\Support\Facades\DB::table('push_subscriptions')->where('user_id', $target->id)->delete();
+                }
+            }
+
+            AuditTrail::query()->create([
+                'actor_user_id' => $actor->id,
+                'entity_type' => 'account_deletion_request',
+                'entity_id' => $locked->id,
+                'action' => $decision === 'APPROVED' ? 'ACCOUNT_DELETION_APPROVED' : 'ACCOUNT_DELETION_REJECTED',
+                'old_values' => ['status' => 'PENDING'],
+                'new_values' => [
+                    'status' => $decision,
+                    'review_note' => $reviewNote,
+                    'target_user_id' => $locked->user_id,
+                    'deactivated' => $decision === 'APPROVED' && $target !== null,
+                ],
+                'reason' => $reviewNote ?? "Super Admin {$decision} account deletion request (safe archival).",
+                'created_at' => now(),
+            ]);
+
+            return ['ok' => true, 'record' => $locked->fresh()];
+        });
+
+        if (! $result['ok']) {
+            return response()->json(['success' => false, 'message' => $result['message']], $result['status']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $decision === 'APPROVED'
+                ? 'Request approved: account deactivated and all active sessions/push tokens revoked (audit history preserved).'
+                : 'Request rejected: account remains active.',
+            'data' => $this->serializeDeletionRequest($result['record']),
+        ]);
     }
 
     /**

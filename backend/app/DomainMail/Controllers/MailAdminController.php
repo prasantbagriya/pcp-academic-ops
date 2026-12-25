@@ -350,8 +350,9 @@ final class MailAdminController extends Controller
 
     public function resetPassword(Request $request, StaffMailbox $mailbox): JsonResponse
     {
+        $minPasswordLen = max(8, (int) config('auth.min_password_length', 12));
         $validated = $request->validate([
-            'password' => ['nullable', 'string', 'min:8', 'max:100'],
+            'password' => ['nullable', 'string', "min:{$minPasswordLen}", 'max:100'],
             'auto_generate' => ['nullable', 'boolean'],
             'enable_inapp_inbox' => ['nullable', 'boolean'],
         ]);
@@ -362,7 +363,7 @@ final class MailAdminController extends Controller
         if ($providedPassword === '' && ! $autoGenerate) {
             return response()->json([
                 'success' => false,
-                'message' => 'Provide a new password (min 8 characters) or explicitly enable auto_generate=true.',
+                'message' => "Provide a new password (min {$minPasswordLen} characters) or explicitly enable auto_generate=true.",
             ], 422);
         }
 
