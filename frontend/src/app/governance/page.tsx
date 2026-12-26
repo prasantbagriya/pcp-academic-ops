@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -11,10 +11,11 @@ import {
   ClipboardCheck,
   Lock,
   Plus,
-  RefreshCw,
   Scale,
+  Search,
   ShieldAlert,
   UserCheck,
+  X,
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -277,6 +278,10 @@ interface ComplianceLogItem {
 }
 
 type GovTab = "dsp" | "penalties" | "leaves" | "compliance";
+type DspView = "batches" | "masters" | "comparison";
+type DspStatusFilter = "ALL" | "ALERT" | "RUNNING" | "COMPLETED" | "PENDING";
+type PenaltyStatusFilter = "ALL" | "PENDING_APPROVAL" | "ACTIVE" | "OTHER";
+type ComplianceFilter = "ALL" | "MISSED_CUTOFF" | "LATE" | "ON_TIME";
 
 export default function GovernancePage() {
   const { user, loading } = useAuthGuard({
@@ -296,6 +301,15 @@ export default function GovernancePage() {
     : false;
 
   const [tab, setTab] = useState<GovTab>("dsp");
+  const [dspView, setDspView] = useState<DspView>("batches");
+  const [dspSearch, setDspSearch] = useState("");
+  const [dspStatusFilter, setDspStatusFilter] = useState<DspStatusFilter>("ALL");
+  const [masterSearch, setMasterSearch] = useState("");
+  const [showResolvedReqs, setShowResolvedReqs] = useState(false);
+  const [penaltySearch, setPenaltySearch] = useState("");
+  const [penaltyStatusFilter, setPenaltyStatusFilter] = useState<PenaltyStatusFilter>("ALL");
+  const [complianceSearch, setComplianceSearch] = useState("");
+  const [complianceFilter, setComplianceFilter] = useState<ComplianceFilter>("ALL");
   const [meta, setMeta] = useState<BootstrapData | null>(null);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -601,15 +615,68 @@ export default function GovernancePage() {
     }
   }
 
-  async function handleArchiveDsp(planId: number) {
+  function handleArchiveDsp(planId: number, label?: string) {
+    setPromptDialog({
+      mode: "confirm",
+      title: "Archive Lecture Plan",
+      message: label
+        ? `Archive "${label}"? Historical progress and records are preserved safely.`
+        : "Archive this lecture plan? Historical progress and records are preserved safely.",
+      confirmLabel: "Archive Plan",
+      tone: "danger",
+      onConfirm: async () => {
+        setBanner(null);
+        try {
+          const res = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/archive`, {
+            method: "PUT",
+          });
+          setBanner({ type: "ok", text: res.message || "Plan archived." });
+          await loadActiveTab();
+        } catch (err) {
+          setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Archive failed." });
+        }
+      },
+    });
+  }
+
+  async function handleRecomputeDsp(planId: number) {
+    setBanner(null);
     try {
-      const res = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/archive`, {
-        method: "PUT",
+      const r = await apiRequest<{ message?: string }>(`/governance/dsp/${planId}/recompute`, {
+        method: "POST",
       });
-      setBanner({ type: "ok", text: res.message || "Plan archived." });
+      setBanner({ type: "ok", text: r.message || "Timeline recomputed." });
       await loadActiveTab();
     } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Archive failed." });
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Recompute failed.",
+      });
+    }
+  }
+
+  async function handleReviewChangeRequest(requestId: number, decision: "APPROVED" | "REJECTED") {
+    setBanner(null);
+    try {
+      const res = await apiRequest<{ message?: string }>(
+        `/governance/dsp-change-requests/${requestId}/review`,
+        {
+          method: "POST",
+          body: JSON.stringify({ decision }),
+        }
+      );
+      setBanner({
+        type: "ok",
+        text:
+          res.message ||
+          (decision === "APPROVED" ? "Request approved & timeline updated." : "Request rejected."),
+      });
+      await loadActiveTab();
+    } catch (err) {
+      setBanner({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Failed to review revision request.",
+      });
     }
   }
 
@@ -773,6 +840,17 @@ export default function GovernancePage() {
       });
       return;
     }
+    if (status === "CANCELLED") {
+      setPromptDialog({
+        mode: "confirm",
+        title: "Cancel Approved Leave",
+        message: "Cancel this approved leave record for the selected date? Audit history is preserved.",
+        confirmLabel: "Cancel Leave",
+        tone: "warning",
+        onConfirm: () => submitLeaveStatus(leaveId, status, null),
+      });
+      return;
+    }
     await submitLeaveStatus(leaveId, status, null);
   }
 
@@ -832,113 +910,316 @@ export default function GovernancePage() {
     }
   }
 
-  async function handleDeactivateStaffCoverage(overrideId: number) {
-    setBanner(null);
-    try {
-      const res = await apiRequest<{ message?: string }>(`/governance/staff-coverage/${overrideId}/deactivate`, {
-        method: "POST",
-      });
-      setBanner({ type: "ok", text: res.message || "Staff coverage deactivated." });
-      await loadActiveTab();
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof ApiError ? err.message : "Failed to deactivate coverage." });
-    }
+  function handleDeactivateStaffCoverage(overrideId: number, label?: string) {
+    setPromptDialog({
+      mode: "confirm",
+      title: "Revoke Cover Delegation",
+      message: label
+        ? `Revoke backup cover "${label}"?`
+        : "Revoke this backup cover delegation?",
+      confirmLabel: "Revoke Cover",
+      tone: "warning",
+      onConfirm: async () => {
+        setBanner(null);
+        try {
+          const res = await apiRequest<{ message?: string }>(
+            `/governance/staff-coverage/${overrideId}/deactivate`,
+            { method: "POST" }
+          );
+          setBanner({ type: "ok", text: res.message || "Staff coverage deactivated." });
+          await loadActiveTab();
+        } catch (err) {
+          setBanner({
+            type: "err",
+            text: err instanceof ApiError ? err.message : "Failed to deactivate coverage.",
+          });
+        }
+      },
+    });
   }
+
+  const pendingDspPlans = useMemo(
+    () => dspPlans.filter((p) => p.status === "PENDING_APPROVAL"),
+    [dspPlans]
+  );
+  const pendingChangeReqs = useMemo(
+    () => dspChangeReqs.filter((r) => r.status === "PENDING"),
+    [dspChangeReqs]
+  );
+  const resolvedChangeReqs = useMemo(
+    () => dspChangeReqs.filter((r) => r.status !== "PENDING"),
+    [dspChangeReqs]
+  );
+  const dspAlertCount = useMemo(
+    () =>
+      dspAdherence.filter((row) => {
+        const planMeta = dspPlans.find((p) => p.id === row.id);
+        return (planMeta?.flagged_lectures ?? 0) > 0 || row.status === "BEHIND";
+      }).length,
+    [dspAdherence, dspPlans]
+  );
+  const filteredDspAdherence = useMemo(() => {
+    const q = dspSearch.trim().toLowerCase();
+    return dspAdherence.filter((row) => {
+      const planMeta = dspPlans.find((p) => p.id === row.id);
+      const flagged = planMeta?.flagged_lectures ?? 0;
+      const pct = row.overall_completion_pct ?? planMeta?.overall_completion_pct ?? 0;
+      const isAlert = flagged > 0 || row.status === "BEHIND";
+      const isDone = pct >= 100 || row.status === "COMPLETED";
+      const isRunning = !isDone && pct > 0;
+      const isPending = !isDone && !isRunning && !isAlert;
+      if (dspStatusFilter === "ALERT" && !isAlert) return false;
+      if (dspStatusFilter === "RUNNING" && !isRunning) return false;
+      if (dspStatusFilter === "COMPLETED" && !isDone) return false;
+      if (dspStatusFilter === "PENDING" && !isPending) return false;
+      if (!q) return true;
+      return [
+        row.campus_code,
+        row.batch_display,
+        row.subject,
+        row.title,
+        planMeta?.class_label,
+        planMeta?.owner_faculty_code,
+        planMeta?.owner_faculty_name,
+        planMeta?.master_plan_title,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [dspAdherence, dspPlans, dspSearch, dspStatusFilter]);
+
+  const filteredMasterPlans = useMemo(() => {
+    const q = masterSearch.trim().toLowerCase();
+    if (!q) return masterPlans;
+    return masterPlans.filter((mp) =>
+      [mp.campus_code, mp.class_label, mp.subject, mp.title]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [masterPlans, masterSearch]);
+
+  const pendingPenalties = useMemo(
+    () => penaltyEntries.filter((pe) => pe.status === "PENDING_APPROVAL"),
+    [penaltyEntries]
+  );
+  const activePenaltyPoints = useMemo(
+    () =>
+      penaltyEntries
+        .filter((pe) => pe.status === "ACTIVE")
+        .reduce((sum, pe) => sum + (Number(pe.total_points) || 0), 0),
+    [penaltyEntries]
+  );
+  const totalClDeducted = useMemo(
+    () => monthlyLedgers.reduce((sum, l) => sum + (Number(l.cl_deducted) || 0), 0),
+    [monthlyLedgers]
+  );
+  const filteredPenaltyEntries = useMemo(() => {
+    const q = penaltySearch.trim().toLowerCase();
+    return penaltyEntries.filter((pe) => {
+      if (penaltyStatusFilter === "PENDING_APPROVAL" && pe.status !== "PENDING_APPROVAL") return false;
+      if (penaltyStatusFilter === "ACTIVE" && pe.status !== "ACTIVE") return false;
+      if (
+        penaltyStatusFilter === "OTHER" &&
+        (pe.status === "PENDING_APPROVAL" || pe.status === "ACTIVE")
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        pe.entry_date,
+        pe.faculty_code,
+        pe.faculty_name,
+        pe.rule_name,
+        pe.source,
+        pe.reason,
+        pe.notice_reference_no,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [penaltyEntries, penaltySearch, penaltyStatusFilter]);
+
+  const pendingLeaves = useMemo(
+    () => leaves.filter((l) => l.status === "PENDING"),
+    [leaves]
+  );
+
+  const complianceSummary = useMemo(() => {
+    let onTime = 0;
+    let late = 0;
+    let missed = 0;
+    for (const log of complianceLogs) {
+      if (log.event_type === "MISSED_CUTOFF") {
+        missed += 1;
+      } else if (log.submission_status === "EARLY" || log.event_type === "PUBLISHED_ON_TIME") {
+        onTime += 1;
+      } else {
+        late += 1;
+      }
+    }
+    return { onTime, late, missed };
+  }, [complianceLogs]);
+
+  const filteredComplianceLogs = useMemo(() => {
+    const q = complianceSearch.trim().toLowerCase();
+    return complianceLogs.filter((log) => {
+      const isMissed = log.event_type === "MISSED_CUTOFF";
+      const isOnTime = !isMissed && (log.submission_status === "EARLY" || log.event_type === "PUBLISHED_ON_TIME");
+      const isLate = !isMissed && !isOnTime;
+      if (complianceFilter === "MISSED_CUTOFF" && !isMissed) return false;
+      if (complianceFilter === "ON_TIME" && !isOnTime) return false;
+      if (complianceFilter === "LATE" && !isLate) return false;
+      if (!q) return true;
+      return [log.campus_code, log.schedule_date, log.event_type, log.submission_status, log.details, log.actor_name]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [complianceLogs, complianceSearch, complianceFilter]);
 
   if (loading || !user) {
     return <LoadingState label="Loading Governance & DSP Hub..." />;
   }
 
-  const tabs: Array<{ id: GovTab; label: string; icon: React.ReactNode; show: boolean }> = [
-    { id: "dsp", label: "Lecture Plans", icon: <BookOpen className="w-3.5 h-3.5" />, show: true },
+  const dspActionCount = pendingDspPlans.length + pendingChangeReqs.length;
+  const leavesActionCount =
+    pendingLeaves.length + uncoveredTeacherSlots.length + uncovered.length + uncoveredStaffLeaves.length;
+
+  const tabs: Array<{ id: GovTab; label: string; icon: React.ReactNode; show: boolean; badge?: number; tone?: "amber" | "rose" }> = [
+    {
+      id: "dsp",
+      label: "Lecture Plans",
+      icon: <BookOpen className="w-3.5 h-3.5 shrink-0" />,
+      show: true,
+      badge: dspActionCount > 0 ? dspActionCount : undefined,
+      tone: "amber",
+    },
     {
       id: "penalties",
       label: "Fault Points & CL",
-      icon: <Scale className="w-3.5 h-3.5" />,
+      icon: <Scale className="w-3.5 h-3.5 shrink-0" />,
       show: canManagePenalties,
+      badge: pendingPenalties.length > 0 ? pendingPenalties.length : undefined,
+      tone: "amber",
     },
     {
       id: "leaves",
       label: "Leaves & Coverage",
-      icon: <CalendarOff className="w-3.5 h-3.5" />,
+      icon: <CalendarOff className="w-3.5 h-3.5 shrink-0" />,
       show: canAccessLeaves,
+      badge: leavesActionCount > 0 ? leavesActionCount : undefined,
+      tone: "rose",
     },
     {
       id: "compliance",
-      label: "Scheduler Compliance",
-      icon: <ClipboardCheck className="w-3.5 h-3.5" />,
+      label: "Compliance",
+      icon: <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />,
       show: true,
+      badge: complianceSummary.missed > 0 ? complianceSummary.missed : undefined,
+      tone: "rose",
     },
   ];
+
+  const compSubjects = Array.from(new Set(subjectComparisonGroups.map((g) => g.subject))).sort();
+  const compClasses = Array.from(new Set(subjectComparisonGroups.map((g) => g.class_label))).sort();
+  const filteredComparisonGroups = subjectComparisonGroups.filter((g) => {
+    if (compSubjectFilter !== "ALL" && g.subject !== compSubjectFilter) return false;
+    if (compClassFilter !== "ALL" && g.class_label !== compClassFilter) return false;
+    return true;
+  });
 
   return (
     <AppShell
       user={user}
       title="Lecture Plans & Faults"
       subtitle="Lecture plans, fault points ledger, leave approvals & scheduler timing"
-      headerActions={
-        <div className="flex flex-wrap items-center gap-1.5">
-          {tab === "dsp" && canCreateDsp && (
-            <button
-              type="button"
-              onClick={() => openNewDspDrawer("MASTER")}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold btn-tactile"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Lecture Plan
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void loadActiveTab()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-        </div>
-      }
     >
       <div className="w-full space-y-4">
-        <div className="flex flex-wrap gap-1.5">
+        {/* Primary Module Tabs — always 2 compact rows on mobile */}
+        <div
+          role="tablist"
+          aria-label="Governance sections"
+          className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5"
+        >
           {tabs
             .filter((t) => t.show)
-            .map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile ${
-                  tab === t.id
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
-                    : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                }`}
-              >
-                {t.icon}
-                {t.label}
-              </button>
-            ))}
+            .map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  role="tab"
+                  aria-selected={active}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 sm:py-1.5 rounded-[4px] border text-xs font-semibold btn-tactile min-w-0 ${
+                    active
+                      ? "bg-[#3B4FBF] text-white border-[#3B4FBF]"
+                      : "bg-white text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
+                  }`}
+                >
+                  {t.icon}
+                  <span className="truncate">{t.label}</span>
+                  {t.badge !== undefined && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold tabular-nums leading-none shrink-0 ${
+                        active
+                          ? "bg-white/20 text-white"
+                          : t.tone === "rose"
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-amber-100 text-amber-900"
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
         </div>
+
+        {busy && (
+          <div className="h-1 w-full rounded-full bg-[#EEF2FF] overflow-hidden" aria-live="polite" aria-label="Refreshing section data">
+            <div className="h-full w-1/3 bg-[#3B4FBF] animate-pulse rounded-full" />
+          </div>
+        )}
 
         {banner && (
           <div
             role={banner.type === "err" ? "alert" : "status"}
-            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center gap-2 ${
+            className={`px-3.5 py-2.5 rounded-[4px] border text-xs font-semibold flex items-center justify-between gap-2 ${
               banner.type === "ok"
                 ? "bg-[#99A637]/15 border-[#99A637] text-[#010440]"
                 : "bg-rose-50 border-rose-200 text-rose-800"
             }`}
           >
-            {banner.type === "ok" ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#495113]" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-700" />
-            )}
-            <span>{banner.text}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              {banner.type === "ok" ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#495113]" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-700" />
+              )}
+              <span>{banner.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              aria-label="Dismiss notification"
+              className="p-0.5 rounded-[3px] text-slate-600 hover:text-[#010440] hover:bg-black/5 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
-        {/* TAB 1: DSP PLANS */}
+        {/* TAB 1: LECTURE PLANS (DSP) */}
         {tab === "dsp" && (
           <div className="space-y-4">
             {canCreateDsp && dspDrawerOpen && (
@@ -962,154 +1243,636 @@ export default function GovernancePage() {
               />
             )}
 
-            {/* Subject + Class Master Lecture Plans (Shared across multiple Batches & Teachers) */}
-            <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-[#3B4FBF]" />
-                  <span>Subject + Class Master Lecture Plans ({masterPlans.length})</span>
-                  <InfoHint
-                    title="Shared Master Plans"
-                    text="Create one canonical Master Lecture Plan per Subject + Class (e.g. 11th NEET Physics). Assign it to multiple batches & teachers — each batch gets its own progress tracking & comparison report."
-                  />
+            {/* KPI Summary Strip — clickable shortcuts */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDspView("batches");
+                  setDspStatusFilter("ALL");
+                }}
+                className={`text-left p-3 rounded-md border bg-white transition-colors ${
+                  dspView === "batches" && dspStatusFilter === "ALL"
+                    ? "border-[#3B4FBF]"
+                    : "border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className="text-[11px] font-medium text-slate-500">Active Batch Plans</div>
+                <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{dspAdherence.length}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDspView("masters")}
+                className={`text-left p-3 rounded-md border bg-white transition-colors ${
+                  dspView === "masters"
+                    ? "border-[#3B4FBF]"
+                    : "border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className="text-[11px] font-medium text-slate-500">Master Plans</div>
+                <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{masterPlans.length}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDspView("batches");
+                  setDspStatusFilter("ALL");
+                }}
+                className={`text-left p-3 rounded-md border transition-colors ${
+                  dspActionCount > 0
+                    ? "bg-amber-50/70 border-amber-300 hover:border-amber-400"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className={`text-[11px] font-medium ${dspActionCount > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                  Pending Approvals
                 </div>
-                {canCreateDsp && (
-                  <div className="flex items-center gap-1.5">
+                <div className={`mt-1 text-xl font-bold tabular-nums ${dspActionCount > 0 ? "text-amber-950" : "text-[#010440]"}`}>
+                  {dspActionCount}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDspView("batches");
+                  setDspStatusFilter("ALERT");
+                }}
+                className={`text-left p-3 rounded-md border transition-colors ${
+                  dspAlertCount > 0
+                    ? "bg-rose-50/70 border-rose-300 hover:border-rose-400"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className={`text-[11px] font-medium ${dspAlertCount > 0 ? "text-rose-800" : "text-slate-500"}`}>
+                  Behind / Flagged
+                </div>
+                <div className={`mt-1 text-xl font-bold tabular-nums ${dspAlertCount > 0 ? "text-rose-900" : "text-[#010440]"}`}>
+                  {dspAlertCount}
+                </div>
+              </button>
+            </div>
+
+            {/* Lecture Plan Sub-View Switcher + Context Primary Action */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-md bg-white border border-slate-200">
+                {(
+                  [
+                    ["batches", `Batch Plans (${dspAdherence.length})`],
+                    ["masters", `Master Plans (${masterPlans.length})`],
+                    ["comparison", `Comparison (${subjectComparisonGroups.length})`],
+                  ] as const
+                ).map(([viewId, label]) => (
+                  <button
+                    key={viewId}
+                    type="button"
+                    onClick={() => setDspView(viewId)}
+                    className={`px-2.5 py-1 rounded-[4px] text-xs font-semibold transition-colors ${
+                      dspView === viewId
+                        ? "bg-[#EEF2FF] text-[#3B4FBF] border border-[#3B4FBF]/30"
+                        : "text-slate-600 hover:text-[#010440] border border-transparent"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <Link
+                href="/faculty"
+                className="text-xs font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap"
+              >
+                Teacher-wise plans in Faculty DPR →
+              </Link>
+            </div>
+
+            {/* SUB-VIEW 1: BATCH PLANS & ACTION QUEUE */}
+            {dspView === "batches" && (
+              <div className="space-y-4">
+                {/* Action Priority 1: Teacher-Submitted Plans Pending Approval */}
+                {pendingDspPlans.length > 0 && (
+                  <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
+                    <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                      <span>Pending Teacher-Submitted Plans ({pendingDspPlans.length})</span>
+                      <span className="text-[10px] font-medium">Approve to activate auto-tracking</span>
+                    </div>
+                    <div className="overflow-x-auto ocs-scroll">
+                      <table className="w-full text-xs text-left tabular-nums">
+                        <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
+                          <tr>
+                            <th className="px-3 py-2">Wing</th>
+                            <th className="px-3 py-2">Batch / Subject</th>
+                            <th className="px-3 py-2">Plan &amp; Start</th>
+                            <th className="px-3 py-2">Submitted By</th>
+                            <th className="px-3 py-2">Lectures</th>
+                            <th className="px-3 py-2 text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pendingDspPlans.map((p) => (
+                            <tr key={p.id} className="hover:bg-[#F6F8FA]/60">
+                              <td className="px-3 py-2 font-mono font-bold">{p.campus_code}</td>
+                              <td className="px-3 py-2 font-semibold text-[#010440]">
+                                {p.batch_display} · {p.subject}
+                              </td>
+                              <td className="px-3 py-2">
+                                <div>{p.title}</div>
+                                <div className="text-[10px] text-slate-500 font-mono">
+                                  Starts: {p.start_date}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2">
+                                {p.submitted_by_faculty_code
+                                  ? `${p.submitted_by_faculty_code} — ${p.submitted_by_faculty_name || ""}`
+                                  : p.uploaded_by_name || "Faculty"}
+                              </td>
+                              <td className="px-3 py-2 font-mono">{p.total_lectures}</td>
+                              <td className="px-3 py-2 text-right space-x-1.5 whitespace-nowrap">
+                                {canCreateDsp && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleApproveDsp(p.id)}
+                                      className="px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleArchiveDsp(p.id, `${p.batch_display} · ${p.subject}`)}
+                                      className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                    >
+                                      Archive
+                                    </button>
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Action Priority 2: Pending Teacher Revision Requests */}
+                {pendingChangeReqs.length > 0 && (
+                  <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
+                    <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold">
+                      Teacher Revision Requests — Action Needed ({pendingChangeReqs.length})
+                    </div>
+                    <div className="divide-y divide-amber-100 text-xs">
+                      {pendingChangeReqs.map((rq) => (
+                        <div
+                          key={rq.id}
+                          className="p-3 flex flex-wrap items-center justify-between gap-2.5"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="font-semibold text-[#010440]">
+                              {rq.batch_display} · {rq.subject}
+                              {rq.lecture_label ? ` (${rq.lecture_label})` : ""}
+                            </div>
+                            <div className="text-[11px] text-slate-600">
+                              {rq.faculty_code} · {rq.request_type} (+{rq.requested_extra_sessions}s): {rq.reason}
+                            </div>
+                          </div>
+                          {canCreateDsp && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void handleReviewChangeRequest(rq.id, "APPROVED")}
+                                className="px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleReviewChangeRequest(rq.id, "REJECTED")}
+                                className="px-2.5 py-1 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Main Batch Plan Progress Table */}
+                <div className="card-clean rounded-md bg-white overflow-hidden">
+                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                    <span>Batch Plan Progress ({filteredDspAdherence.length}{filteredDspAdherence.length !== dspAdherence.length ? ` of ${dspAdherence.length}` : ""})</span>
+                    {canCreateDsp && (
+                      <button
+                        type="button"
+                        onClick={() => openNewDspDrawer("BATCH")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        New Batch Plan
+                      </button>
+                    )}
+                  </div>
+                  <div className="px-4 py-2.5 border-b border-slate-100 bg-white grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs">
+                    <div className="col-span-2 sm:flex-1 sm:min-w-[220px] relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <input
+                        type="text"
+                        aria-label="Search batch plans"
+                        value={dspSearch}
+                        onChange={(e) => setDspSearch(e.target.value)}
+                        placeholder="Search batch, subject, teacher, wing..."
+                        className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+                      />
+                    </div>
+                    <select
+                      aria-label="Filter batch plan status"
+                      value={dspStatusFilter}
+                      onChange={(e) => setDspStatusFilter(e.target.value as DspStatusFilter)}
+                      className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="ALERT">Behind / Flagged ({dspAlertCount})</option>
+                      <option value="RUNNING">Running</option>
+                      <option value="COMPLETED">Completed</option>
+                      <option value="PENDING">Not Started</option>
+                    </select>
+                  </div>
+                  <div className="overflow-x-auto ocs-scroll">
+                    <table className="w-full text-xs text-left tabular-nums">
+                      <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
+                        <tr>
+                          <th className="px-3 py-2">Wing</th>
+                          <th className="px-3 py-2">Batch / Subject</th>
+                          <th className="px-3 py-2">Teacher</th>
+                          <th className="px-3 py-2">Topic Progress</th>
+                          <th className="px-3 py-2">Time (Taken / Plan)</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredDspAdherence.map((row) => {
+                          const planMeta = dspPlans.find((p) => p.id === row.id);
+                          const flagged = planMeta?.flagged_lectures ?? 0;
+                          const plannedM = planMeta?.planned_minutes ?? 0;
+                          const actualM = planMeta?.actual_minutes ?? 0;
+                          const varianceM = actualM > 0 ? actualM - plannedM : 0;
+                          const doneCount = row.completed_lectures_count ?? planMeta?.completed_lectures ?? 0;
+                          const runningCount = row.running_lectures_count ?? planMeta?.running_lectures ?? 0;
+                          const pct = row.overall_completion_pct ?? planMeta?.overall_completion_pct ?? 0;
+                          return (
+                            <tr key={row.id} className="hover:bg-[#F6F8FA]/60">
+                              <td className="px-3 py-2 tabular-nums font-bold">{row.campus_code}</td>
+                              <td className="px-3 py-2">
+                                <div className="font-semibold text-[#010440]">
+                                  {row.batch_display} · {row.subject}
+                                  {planMeta?.class_label && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 rounded-[4px] bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                      {planMeta.class_label}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {row.title}
+                                  {planMeta?.master_plan_title ? ` · Master: ${planMeta.master_plan_title}` : ""}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 tabular-nums text-[11px]">
+                                {planMeta?.owner_faculty_code ? (
+                                  <span title={planMeta.owner_faculty_name || ""}>
+                                    {planMeta.owner_faculty_code}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">Any</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 min-w-[175px]">
+                                <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                                  <span className="font-semibold text-[#010440]">
+                                    {doneCount}/{row.total_lectures} Done
+                                    {runningCount > 0 ? ` · ${runningCount} Run` : ""}
+                                  </span>
+                                  <span className="tabular-nums font-bold text-[#3B4FBF]">{pct}%</span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                  <div
+                                    className={pct >= 100 ? "h-full bg-[#99A637]" : pct > 0 ? "h-full bg-[#3B4FBF]" : "h-full bg-slate-200"}
+                                    style={{ width: `${pct > 0 ? Math.max(6, pct) : 0}%` }}
+                                  />
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                                {actualM}m / {plannedM}m
+                                {varianceM > 0 && (
+                                  <span className="ml-1 text-rose-700 font-bold">(+{varianceM}m)</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
+                                    flagged > 0 || row.status === "BEHIND"
+                                      ? "bg-rose-50 border-rose-200 text-rose-800"
+                                      : pct >= 100 || row.status === "COMPLETED"
+                                        ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
+                                        : pct > 0
+                                          ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
+                                          : "bg-slate-50 border-slate-200 text-slate-600"
+                                  }`}
+                                >
+                                  {flagged > 0
+                                    ? `FLAGGED (${flagged})`
+                                    : pct >= 100 || row.status === "COMPLETED"
+                                      ? "100% DONE"
+                                      : pct > 0
+                                        ? `RUNNING ${pct}%`
+                                        : row.status === "BEHIND"
+                                          ? `BEHIND (-${row.lag_lectures})`
+                                          : "PENDING"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTopicFilter("ALL");
+                                    setInspectPlanId(row.id);
+                                  }}
+                                  className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                                >
+                                  Topics
+                                </button>
+                                {canCreateDsp && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      title="Recompute expected timeline from actual sessions"
+                                      onClick={() => void handleRecomputeDsp(row.id)}
+                                      className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
+                                    >
+                                      Sync
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleArchiveDsp(row.id, `${row.batch_display} · ${row.subject}`)}
+                                      className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                    >
+                                      Archive
+                                    </button>
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredDspAdherence.length === 0 && (
+                          <tr>
+                            <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                              {dspAdherence.length === 0 ? (
+                                <div className="space-y-2">
+                                  <div>No active batch lecture plans yet.</div>
+                                  <div className="flex flex-wrap items-center justify-center gap-2">
+                                    {canCreateDsp && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openNewDspDrawer("BATCH")}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        Create Batch Plan
+                                      </button>
+                                    )}
+                                    {masterPlans.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDspView("masters")}
+                                        className="px-2.5 py-1 rounded-[4px] border border-slate-200 bg-white text-[#010440] text-[11px] font-semibold hover:border-[#3B4FBF]"
+                                      >
+                                        Assign from Master Plans ({masterPlans.length})
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : (
+                                "No batch plans match your current search or filter."
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Collapsible Revision Request History */}
+                {resolvedChangeReqs.length > 0 && (
+                  <div className="card-clean rounded-md bg-white overflow-hidden">
                     <button
                       type="button"
-                      onClick={() => openNewDspDrawer("MASTER")}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                      onClick={() => setShowResolvedReqs((v) => !v)}
+                      className="w-full px-4 py-2.5 bg-[#F6F8FA] text-[#010440] text-xs font-semibold flex items-center justify-between gap-2 hover:bg-slate-100/80"
                     >
-                      <Plus className="w-3 h-3" />
-                      New Master Plan
+                      <span>Resolved Revision Requests History ({resolvedChangeReqs.length})</span>
+                      <span className="text-[11px] text-[#3B4FBF]">{showResolvedReqs ? "Hide" : "Show"}</span>
                     </button>
+                    {showResolvedReqs && (
+                      <div className="divide-y divide-slate-100 text-xs max-h-72 overflow-y-auto ocs-scroll">
+                        {resolvedChangeReqs.map((rq) => (
+                          <div key={rq.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-semibold text-[#010440]">
+                                {rq.batch_display} · {rq.subject}
+                                {rq.lecture_label ? ` (${rq.lecture_label})` : ""}
+                              </span>
+                              <div className="text-[11px] text-slate-500">
+                                {rq.faculty_code} · {rq.request_type} (+{rq.requested_extra_sessions}s): {rq.reason}
+                              </div>
+                            </div>
+                            <span className="px-1.5 py-0.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] text-[10px] font-bold text-slate-700 shrink-0">
+                              {rq.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left tabular-nums">
-                  <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
-                    <tr>
-                      <th className="px-3 py-2">Wing</th>
-                      <th className="px-3 py-2">Class &amp; Subject</th>
-                      <th className="px-3 py-2">Master Plan Title</th>
-                      <th className="px-3 py-2">Lectures</th>
-                      <th className="px-3 py-2">Linked Batches / Teachers</th>
-                      <th className="px-3 py-2 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {masterPlans.map((mp) => (
-                      <tr key={mp.id} className="hover:bg-[#F6F8FA]/60">
-                        <td className="px-3 py-2 font-mono font-bold">{mp.campus_code}</td>
-                        <td className="px-3 py-2">
-                          <span className="inline-flex px-1.5 py-0.5 mr-1.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] text-[10px] font-bold">
-                            {mp.class_label || "General"}
-                          </span>
-                          <span className="font-bold text-[#010440]">{mp.subject}</span>
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="font-semibold text-[#010440]">{mp.title}</div>
-                          <div className="text-[10px] text-slate-500">Start: {mp.start_date}</div>
-                        </td>
-                        <td className="px-3 py-2 font-mono font-bold">{mp.total_lectures}</td>
-                        <td className="px-3 py-2">
-                          <span className="font-semibold text-[#010440]">
-                            {mp.linked_batches_count ?? 0} batch(es)
-                          </span>{" "}
-                          <span className="text-slate-500">
-                            · {mp.distinct_teachers_count ?? 0} teacher(s)
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTopicFilter("ALL");
-                              setInspectPlanId(mp.id);
-                            }}
-                            className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#010440] hover:border-[#3B4FBF]"
-                          >
-                            Topics
-                          </button>
-                          {canCreateDsp && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAssignMasterPlan(mp);
-                                  setAssignRows([{ batch_display: "", owner_faculty_id: "", start_date: mp.start_date || todayIst }]);
-                                }}
-                                className="px-2.5 py-1 rounded border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
-                              >
-                                Assign Batch / Teacher
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAddLecturePlan(mp);
-                                  setAddLecWeek(String(Math.max(1, Math.ceil((mp.total_lectures + 1) / 4))));
-                                  setAddLecTopic("");
-                                  setAddLecSubtopic("");
-                                  setAddLecSessions("1");
-                                  setAddLecAutoSync(true);
-                                }}
-                                className="px-2 py-1 rounded border border-[#99A637] bg-[#99A637]/15 text-[#495113] text-[11px] font-semibold"
-                              >
-                                + Lecture
-                              </button>
-                              {(mp.linked_batches_count ?? 0) > 0 && (
+            )}
+
+            {/* SUB-VIEW 2: MASTER LECTURE PLANS */}
+            {dspView === "masters" && (
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-[#3B4FBF]" />
+                    <span>Shared Master Lecture Plans ({filteredMasterPlans.length}{filteredMasterPlans.length !== masterPlans.length ? ` of ${masterPlans.length}` : ""})</span>
+                    <InfoHint
+                      title="Shared Master Plans"
+                      text="Create one canonical Master Lecture Plan per Subject + Class (e.g. 11th NEET Physics). Assign it to multiple batches & teachers — each batch gets its own progress tracking & comparison report."
+                    />
+                  </div>
+                  {canCreateDsp && (
+                    <button
+                      type="button"
+                      onClick={() => openNewDspDrawer("MASTER")}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold btn-tactile"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      New Master Plan
+                    </button>
+                  )}
+                </div>
+                {masterPlans.length > 0 && (
+                  <div className="px-4 py-2.5 border-b border-slate-100 bg-white">
+                    <div className="relative max-w-sm">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <input
+                        type="text"
+                        aria-label="Search master plans"
+                        value={masterSearch}
+                        onChange={(e) => setMasterSearch(e.target.value)}
+                        placeholder="Search class, subject, title, wing..."
+                        className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-xs text-[#010440]"
+                      />
+                    </div>
+                  </div>
+                )}
+                <div className="overflow-x-auto ocs-scroll">
+                  <table className="w-full text-xs text-left tabular-nums">
+                    <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
+                      <tr>
+                        <th className="px-3 py-2">Wing</th>
+                        <th className="px-3 py-2">Class &amp; Subject</th>
+                        <th className="px-3 py-2">Master Plan Title</th>
+                        <th className="px-3 py-2">Lectures</th>
+                        <th className="px-3 py-2">Linked Batches / Teachers</th>
+                        <th className="px-3 py-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredMasterPlans.map((mp) => (
+                        <tr key={mp.id} className="hover:bg-[#F6F8FA]/60">
+                          <td className="px-3 py-2 font-mono font-bold">{mp.campus_code}</td>
+                          <td className="px-3 py-2">
+                            <span className="inline-flex px-1.5 py-0.5 mr-1.5 rounded-[4px] bg-[#EEF2FF] border border-[#3B4FBF]/30 text-[#3B4FBF] text-[10px] font-bold">
+                              {mp.class_label || "General"}
+                            </span>
+                            <span className="font-bold text-[#010440]">{mp.subject}</span>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="font-semibold text-[#010440]">{mp.title}</div>
+                            <div className="text-[10px] text-slate-500">Start: {mp.start_date}</div>
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold">{mp.total_lectures}</td>
+                          <td className="px-3 py-2">
+                            <span className="font-semibold text-[#010440]">
+                              {mp.linked_batches_count ?? 0} batch(es)
+                            </span>{" "}
+                            <span className="text-slate-500">
+                              · {mp.distinct_teachers_count ?? 0} teacher(s)
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTopicFilter("ALL");
+                                setInspectPlanId(mp.id);
+                              }}
+                              className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-[#010440] hover:border-[#3B4FBF]"
+                            >
+                              Topics
+                            </button>
+                            {canCreateDsp && (
+                              <>
                                 <button
                                   type="button"
-                                  onClick={() => void handleSyncMasterPlan(mp.id)}
-                                  className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
-                                  title="Push newly added master lectures to linked batches without overwriting progress"
+                                  onClick={() => {
+                                    setAssignMasterPlan(mp);
+                                    setAssignRows([{ batch_display: "", owner_faculty_id: "", start_date: mp.start_date || todayIst }]);
+                                  }}
+                                  className="px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
                                 >
-                                  Sync Linked
+                                  Assign Batch
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => void handleArchiveDsp(mp.id)}
-                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
-                              >
-                                Archive
-                              </button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                    {masterPlans.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="px-3 py-6 text-center text-slate-500">
-                          No Subject + Class Master Plans created yet. Click <strong>New Master Plan</strong> to create one plan per Subject + Class and share across multiple teachers &amp; batches.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddLecturePlan(mp);
+                                    setAddLecWeek(String(Math.max(1, Math.ceil((mp.total_lectures + 1) / 4))));
+                                    setAddLecTopic("");
+                                    setAddLecSubtopic("");
+                                    setAddLecSessions("1");
+                                    setAddLecAutoSync(true);
+                                  }}
+                                  className="px-2 py-1 rounded-[4px] border border-[#99A637] bg-[#99A637]/15 text-[#495113] text-[11px] font-semibold"
+                                >
+                                  + Lecture
+                                </button>
+                                {(mp.linked_batches_count ?? 0) > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleSyncMasterPlan(mp.id)}
+                                    className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
+                                    title="Push newly added master lectures to linked batches without overwriting progress"
+                                  >
+                                    Sync Linked
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleArchiveDsp(mp.id, mp.title)}
+                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:text-rose-700"
+                                >
+                                  Archive
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredMasterPlans.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
+                            {masterPlans.length === 0 ? (
+                              <div className="space-y-2">
+                                <div>No Subject + Class Master Plans created yet.</div>
+                                {canCreateDsp && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openNewDspDrawer("MASTER")}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    New Master Plan
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              "No master plans match your search."
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Subject Comparison Report (Per Class / Batch / Teacher) */}
-            {subjectComparisonGroups.length > 0 && (() => {
-              const compSubjects = Array.from(new Set(subjectComparisonGroups.map((g) => g.subject))).sort();
-              const compClasses = Array.from(new Set(subjectComparisonGroups.map((g) => g.class_label))).sort();
-              const filteredGroups = subjectComparisonGroups.filter((g) => {
-                if (compSubjectFilter !== "ALL" && g.subject !== compSubjectFilter) return false;
-                if (compClassFilter !== "ALL" && g.class_label !== compClassFilter) return false;
-                return true;
-              });
-              return (
-                <div className="card-clean rounded-md bg-white overflow-hidden">
-                  <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-                    <span>Subject Comparison Report — Per Class / Batch / Teacher</span>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            {/* SUB-VIEW 3: SUBJECT COMPARISON REPORT */}
+            {dspView === "comparison" && (
+              <div className="card-clean rounded-md bg-white overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>Subject Comparison Report ({filteredComparisonGroups.length})</span>
+                  {subjectComparisonGroups.length > 0 && (
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto text-[11px]">
                       <select
+                        aria-label="Filter comparison subject"
                         value={compSubjectFilter}
                         onChange={(e) => setCompSubjectFilter(e.target.value)}
-                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
+                        className="w-full sm:w-auto px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
                       >
                         <option value="ALL">All Subjects</option>
                         {compSubjects.map((s) => (
@@ -1117,9 +1880,10 @@ export default function GovernancePage() {
                         ))}
                       </select>
                       <select
+                        aria-label="Filter comparison class"
                         value={compClassFilter}
                         onChange={(e) => setCompClassFilter(e.target.value)}
-                        className="px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
+                        className="w-full sm:w-auto px-2 py-1 rounded-[4px] bg-white text-[#010440] font-semibold border border-slate-200"
                       >
                         <option value="ALL">All Classes</option>
                         {compClasses.map((c) => (
@@ -1127,13 +1891,21 @@ export default function GovernancePage() {
                         ))}
                       </select>
                     </div>
+                  )}
+                </div>
+                {filteredComparisonGroups.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    {subjectComparisonGroups.length === 0
+                      ? "No linked batches to compare yet. Assign a Master Plan to multiple batches to see progress comparison."
+                      : "No comparison groups match your selected subject/class filters."}
                   </div>
+                ) : (
                   <div className="divide-y divide-slate-200">
-                    {filteredGroups.map((grp) => (
+                    {filteredComparisonGroups.map((grp) => (
                       <div key={grp.group_key} className="p-3.5 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-[#F6F8FA] border border-slate-200 text-[#010440]">
+                            <span className="font-mono font-bold px-1.5 py-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440]">
                               {grp.campus_code}
                             </span>
                             <span className="font-bold text-[#010440]">
@@ -1141,7 +1913,7 @@ export default function GovernancePage() {
                             </span>
                             <span className="text-slate-500">{grp.title}</span>
                             {grp.is_linked_to_master && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/20 border border-[#99A637] text-[#495113] text-[10px] font-bold">
                                 Master Plan
                               </span>
                             )}
@@ -1157,11 +1929,11 @@ export default function GovernancePage() {
                           </div>
                         </div>
                         {grp.batches.length === 0 ? (
-                          <div className="text-[11px] text-slate-500 px-2 py-1.5 bg-[#F6F8FA] rounded-[4px]">
-                            No batches linked yet — click &ldquo;Assign Batch / Teacher&rdquo; above.
+                          <div className="text-[11px] text-slate-500 px-2.5 py-2 bg-[#F6F8FA] rounded-[4px]">
+                            No batches linked yet — open Master Plans to assign batches.
                           </div>
                         ) : (
-                          <div className="overflow-x-auto border border-slate-200 rounded-[4px]">
+                          <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
                             <table className="w-full text-[11px] text-left tabular-nums">
                               <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
                                 <tr>
@@ -1236,358 +2008,105 @@ export default function GovernancePage() {
                       </div>
                     ))}
                   </div>
-                </div>
-              );
-            })()}
-
-            {dspPlans.some((p) => p.status === "PENDING_APPROVAL") && (
-              <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center justify-between gap-2">
-                  <span>
-                    Teacher-Submitted Lecture Plans — Pending Approval (
-                    {dspPlans.filter((p) => p.status === "PENDING_APPROVAL").length})
-                  </span>
-                  <span className="text-[10px] font-medium text-slate-500">Approve to activate auto-tracking</span>
-                </div>
-                <div className="overflow-x-auto ocs-scroll">
-                  <table className="w-full text-xs text-left tabular-nums">
-                    <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200 text-[11px]">
-                      <tr>
-                        <th className="px-3 py-2">Wing</th>
-                        <th className="px-3 py-2">Batch / Subject</th>
-                        <th className="px-3 py-2">Plan &amp; Start</th>
-                        <th className="px-3 py-2">Submitted By</th>
-                        <th className="px-3 py-2">Lectures</th>
-                        <th className="px-3 py-2 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {dspPlans
-                        .filter((p) => p.status === "PENDING_APPROVAL")
-                        .map((p) => (
-                          <tr key={p.id}>
-                            <td className="px-3 py-2 font-mono font-bold">{p.campus_code}</td>
-                            <td className="px-3 py-2 font-semibold text-[#010440]">
-                              {p.batch_display} · {p.subject}
-                            </td>
-                            <td className="px-3 py-2">
-                              <div>{p.title}</div>
-                              <div className="text-[10px] text-slate-500 font-mono">
-                                Starts: {p.start_date}
-                              </div>
-                            </td>
-                            <td className="px-3 py-2">
-                              {p.submitted_by_faculty_code
-                                ? `${p.submitted_by_faculty_code} — ${p.submitted_by_faculty_name || ""}`
-                                : p.uploaded_by_name || "Faculty"}
-                            </td>
-                            <td className="px-3 py-2 font-mono">{p.total_lectures}</td>
-                            <td className="px-3 py-2 text-right space-x-1.5 whitespace-nowrap">
-                              {canCreateDsp && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleApproveDsp(p.id)}
-                                    className="px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
-                                  >
-                                    Approve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleArchiveDsp(p.id)}
-                                    className="px-2 py-1 rounded-[4px] border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
-                                  >
-                                    Archive
-                                  </button>
-                                </>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
+                )}
               </div>
             )}
-
-            <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-                <span>DSP Adherence Overview ({dspAdherence.length})</span>
-                <span className="text-[11px] font-normal text-slate-500">
-                  Tip: Teacher-wise plans can also be created &amp; viewed directly inside Faculty DPR (/faculty).
-                </span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left tabular-nums">
-                  <thead className="bg-[#F6F8FA] text-[#010440] border-b border-slate-200">
-                    <tr>
-                      <th className="px-3 py-2">Wing</th>
-                      <th className="px-3 py-2">Batch / Subject</th>
-                      <th className="px-3 py-2">Teacher</th>
-                      <th className="px-3 py-2">Topic Progress</th>
-                      <th className="px-3 py-2">Time (Taken / Plan)</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {dspAdherence.map((row) => {
-                      const planMeta = dspPlans.find((p) => p.id === row.id);
-                      const flagged = planMeta?.flagged_lectures ?? 0;
-                      const plannedM = planMeta?.planned_minutes ?? 0;
-                      const actualM = planMeta?.actual_minutes ?? 0;
-                      const varianceM = actualM > 0 ? actualM - plannedM : 0;
-                      const doneCount = row.completed_lectures_count ?? planMeta?.completed_lectures ?? 0;
-                      const runningCount = row.running_lectures_count ?? planMeta?.running_lectures ?? 0;
-                      const pct = row.overall_completion_pct ?? planMeta?.overall_completion_pct ?? 0;
-                      return (
-                      <tr key={row.id} className="hover:bg-[#F6F8FA]/60">
-                        <td className="px-3 py-2 tabular-nums font-bold">{row.campus_code}</td>
-                        <td className="px-3 py-2">
-                          <div className="font-semibold text-[#010440]">
-                            {row.batch_display} · {row.subject}
-                            {planMeta?.class_label && (
-                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                                {planMeta.class_label}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {row.title}
-                            {planMeta?.master_plan_title ? ` · Linked Master: ${planMeta.master_plan_title}` : ""}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 tabular-nums text-[11px]">
-                          {planMeta?.owner_faculty_code ? (
-                            <span title={planMeta.owner_faculty_name || ""}>
-                              {planMeta.owner_faculty_code}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">Any</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 min-w-[175px]">
-                          <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                            <span className="font-semibold text-[#010440]">
-                              {doneCount}/{row.total_lectures} Done
-                              {runningCount > 0 ? ` · ${runningCount} Run` : ""}
-                            </span>
-                            <span className="tabular-nums font-bold text-[#3B4FBF]">{pct}%</span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                            <div
-                              className={pct >= 100 ? "h-full bg-[#99A637]" : pct > 0 ? "h-full bg-[#3B4FBF]" : "h-full bg-slate-200"}
-                              style={{ width: `${pct > 0 ? Math.max(6, pct) : 0}%` }}
-                            />
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 tabular-nums whitespace-nowrap">
-                          {actualM}m / {plannedM}m
-                          {varianceM > 0 && (
-                            <span className="ml-1 text-rose-700 font-bold">(+{varianceM}m)</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border whitespace-nowrap ${
-                              flagged > 0 || row.status === "BEHIND"
-                                ? "bg-rose-50 border-rose-200 text-rose-800"
-                                : pct >= 100 || row.status === "COMPLETED"
-                                  ? "bg-[#99A637]/20 border-[#99A637] text-[#495113]"
-                                  : pct > 0
-                                    ? "bg-[#EEF2FF] border-[#3B4FBF]/40 text-[#3B4FBF]"
-                                    : "bg-slate-50 border-slate-200 text-slate-600"
-                            }`}
-                          >
-                            {flagged > 0
-                              ? `FLAGGED (${flagged})`
-                              : pct >= 100 || row.status === "COMPLETED"
-                                ? "100% DONE"
-                                : pct > 0
-                                  ? `RUNNING ${pct}%`
-                                  : row.status === "BEHIND"
-                                    ? `BEHIND (-${row.lag_lectures})`
-                                    : "PENDING"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTopicFilter("ALL");
-                              setInspectPlanId(row.id);
-                            }}
-                            className="px-2.5 py-1 rounded border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
-                          >
-                            View Topics
-                          </button>
-                          {canCreateDsp && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  try {
-                                    const r = await apiRequest<{ message?: string }>(
-                                      `/governance/dsp/${row.id}/recompute`,
-                                      { method: "POST" }
-                                    );
-                                    setBanner({
-                                      type: "ok",
-                                      text: r.message || "Timeline recomputed.",
-                                    });
-                                    await loadActiveTab();
-                                  } catch (err) {
-                                    setBanner({
-                                      type: "err",
-                                      text: err instanceof ApiError ? err.message : "Recompute failed.",
-                                    });
-                                  }
-                                }}
-                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#3B4FBF] hover:border-[#3B4FBF]"
-                              >
-                                Sync
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleArchiveDsp(row.id)}
-                                className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-rose-700"
-                              >
-                                Archive
-                              </button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                      );
-                    })}
-                    {dspAdherence.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
-                          No active DSP plans yet ({dspPlans.length} total).
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4">
-              {/* Teacher Revision / Extension Requests Queue */}
-              <div className="card-clean rounded-md bg-white overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
-                  Teacher Revision Requests ({dspChangeReqs.filter((r) => r.status === "PENDING").length} Pending)
-                </div>
-                <div className="p-3 space-y-2 text-xs max-h-72 overflow-y-auto ocs-scroll">
-                  {dspChangeReqs.length === 0 ? (
-                    <div className="text-slate-500 text-[11px] py-4 text-center">
-                      No revision requests from teachers yet.
-                    </div>
-                  ) : (
-                    dspChangeReqs.map((rq) => (
-                      <div
-                        key={rq.id}
-                        className="p-2.5 rounded-[4px] border border-slate-200 bg-[#F6F8FA] space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#010440]">
-                            {rq.batch_display} · {rq.subject}
-                            {rq.lecture_label ? ` (${rq.lecture_label})` : ""}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded border text-[10px] font-bold bg-white border-slate-200">
-                            {rq.status}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-600">
-                          {rq.faculty_code} · {rq.request_type} (+{rq.requested_extra_sessions}s): {rq.reason}
-                        </div>
-                        {canCreateDsp && rq.status === "PENDING" && (
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await apiRequest(`/governance/dsp-change-requests/${rq.id}/review`, {
-                                  method: "POST",
-                                  body: JSON.stringify({ decision: "APPROVED" }),
-                                });
-                                setBanner({ type: "ok", text: "Request approved & timeline updated." });
-                                await loadActiveTab();
-                              }}
-                              className="px-2.5 py-1 rounded border-0 bg-[#99A637] text-white text-[11px] font-semibold"
-                            >
-                              Approve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await apiRequest(`/governance/dsp-change-requests/${rq.id}/review`, {
-                                  method: "POST",
-                                  body: JSON.stringify({ decision: "REJECTED" }),
-                                });
-                                setBanner({ type: "ok", text: "Request rejected." });
-                                await loadActiveTab();
-                              }}
-                              className="px-2.5 py-1 rounded border border-rose-200 bg-rose-50 text-rose-800 text-[11px] font-semibold"
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-            </div>
           </div>
         )}
 
         {/* TAB 2: PENALTY & CL LEDGER */}
         {tab === "penalties" && canManagePenalties && (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4">
-              <div className="card-clean rounded-md bg-white overflow-hidden flex flex-col justify-between">
-                <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center gap-1.5">
-                  Monthly CL Deduction Run
-                  <InfoHint
-                    title="Monthly CL Calculation"
-                    text="Carries forward leftover points from the previous month (example: 17 pts ÷ 9 = 0.5 CL + 8 pts carry)."
-                  />
+            {/* KPI Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPenaltyStatusFilter("ALL")}
+                className={`text-left p-3 rounded-md border bg-white ${
+                  penaltyStatusFilter === "ALL" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className="text-[11px] font-medium text-slate-500">Total Entries ({billingMonth})</div>
+                <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{penaltyEntries.length}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPenaltyStatusFilter("PENDING_APPROVAL")}
+                className={`text-left p-3 rounded-md border ${
+                  pendingPenalties.length > 0
+                    ? "bg-amber-50/70 border-amber-300"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className={`text-[11px] font-medium ${pendingPenalties.length > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                  Pending Approval
                 </div>
-                <div className="p-4 space-y-3 text-xs">
-                  <label className="space-y-1 block">
-                    <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Billing Month</span>
-                    <input
-                      type="month"
-                      value={billingMonth}
-                      onChange={(e) => setBillingMonth(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                    />
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={dispatchNotices}
-                      onChange={(e) => setDispatchNotices(e.target.checked)}
-                    />
-                    <span>Send official CL Deduction notice (CC: Accounts) to affected teachers</span>
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleGenerateMonthly()}
-                      className="w-full px-3 py-2 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white text-xs font-semibold btn-tactile"
-                    >
-                      Generate {billingMonth} Ledger
-                    </button>
-                    <Link
-                      href="/ca"
-                      className="w-full inline-flex items-center justify-center px-3 py-2 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
-                    >
-                      Review &amp; Send in CA →
-                    </Link>
-                  </div>
+                <div className={`mt-1 text-xl font-bold tabular-nums ${pendingPenalties.length > 0 ? "text-amber-950" : "text-[#010440]"}`}>
+                  {pendingPenalties.length}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPenaltyStatusFilter("ACTIVE")}
+                className={`text-left p-3 rounded-md border bg-white ${
+                  penaltyStatusFilter === "ACTIVE" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className="text-[11px] font-medium text-slate-500">Active Fault Points</div>
+                <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{activePenaltyPoints}</div>
+              </button>
+              <div className="p-3 rounded-md border border-slate-200 bg-white">
+                <div className="text-[11px] font-medium text-slate-500">Monthly CL Statements</div>
+                <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">
+                  {monthlyLedgers.length}
+                  {totalClDeducted > 0 && (
+                    <span className="ml-1.5 text-xs font-semibold text-rose-700">({totalClDeducted} CL)</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Compact Horizontal Monthly CL Run Bar */}
+            <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex items-center gap-1.5">
+                Monthly CL Deduction Run
+                <InfoHint
+                  title="Monthly CL Calculation"
+                  text="Carries forward leftover points from the previous month (example: 17 pts ÷ 9 = 0.5 CL + 8 pts carry)."
+                />
+              </div>
+              <div className="p-4 grid grid-cols-1 md:grid-cols-[170px_1fr_auto] items-center gap-3 text-xs">
+                <label className="space-y-1 block">
+                  <span className="text-[10px] font-bold uppercase text-[#4B71BF] block">Billing Month</span>
+                  <input
+                    type="month"
+                    value={billingMonth}
+                    onChange={(e) => setBillingMonth(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
+                  />
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer md:pt-4">
+                  <input
+                    type="checkbox"
+                    checked={dispatchNotices}
+                    onChange={(e) => setDispatchNotices(e.target.checked)}
+                  />
+                  <span>Send official CL Deduction notice (CC: Accounts) to affected teachers</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2 md:pt-4">
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateMonthly()}
+                    className="px-3.5 py-2 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white text-xs font-semibold whitespace-nowrap btn-tactile"
+                  >
+                    Generate {billingMonth} Ledger
+                  </button>
+                  <Link
+                    href="/ca"
+                    className="inline-flex items-center justify-center px-3 py-2 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold whitespace-nowrap btn-tactile"
+                  >
+                    Review in CA →
+                  </Link>
                 </div>
               </div>
             </div>
@@ -1597,7 +2116,7 @@ export default function GovernancePage() {
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
                   Monthly Statements ({billingMonth})
                 </div>
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto ocs-scroll">
                   <table className="w-full text-xs text-left tabular-nums">
                     <thead className="bg-[#F6F8FA] border-b border-slate-200">
                       <tr>
@@ -1640,100 +2159,117 @@ export default function GovernancePage() {
               </div>
             )}
 
-            {(() => {
-              const pendingEntries = penaltyEntries.filter((pe) => pe.status === "PENDING_APPROVAL");
-              if (pendingEntries.length === 0) return null;
-              return (
-                <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
-                  <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      Pending Academic Head Approval Queue ({pendingEntries.length}) — Auto-Late &amp; Notice-Linked Entries
-                    </span>
-                    <span className="text-[10px] font-normal">
-                      Hidden from teacher ledger &amp; CL until approved
-                    </span>
-                  </div>
-                  <div className="divide-y divide-amber-100">
-                    {pendingEntries.map((pe) => (
-                      <div
-                        key={`pend-${pe.id}`}
-                        className="p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono font-bold text-[#3B4FBF]">{pe.entry_date}</span>
-                            <span className="font-bold text-[#010440]">
-                              {pe.faculty_code} · {pe.faculty_name}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-[3px] bg-amber-100 text-amber-950 text-[10px] font-bold">
-                              {pe.source}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-[3px] bg-rose-50 border border-rose-200 text-rose-800 font-mono text-[10px] font-bold">
-                              +{pe.total_points} pt
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[#010440] font-medium">
-                            {pe.rule_name}
-                            {pe.reason ? ` — ${pe.reason}` : ""}
-                          </div>
-                          {pe.notice_reference_no && (
-                            <div className="text-[10px] text-[#3B4FBF] font-mono font-semibold">
-                              Linked Notice: {pe.notice_reference_no}
-                              {pe.notice_reply_status === "OBJECTION_PENDING"
-                                ? " · OBJECTION PENDING (Review in /notices)"
-                                : ""}
-                            </div>
-                          )}
-                          <div className="text-[10px] text-slate-500">
-                            Submitted by: <strong>{pe.recorded_by_name || "System Auto"}</strong>
-                          </div>
+            {pendingPenalties.length > 0 && (
+              <div className="card-clean rounded-md bg-white overflow-hidden border border-amber-300">
+                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-300 text-amber-950 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                  <span>Pending Academic Head Approval ({pendingPenalties.length})</span>
+                  <span className="text-[10px] font-normal">Hidden from teacher ledger &amp; CL until approved</span>
+                </div>
+                <div className="divide-y divide-amber-100">
+                  {pendingPenalties.map((pe) => (
+                    <div
+                      key={`pend-${pe.id}`}
+                      className="p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-bold text-[#3B4FBF]">{pe.entry_date}</span>
+                          <span className="font-bold text-[#010440]">
+                            {pe.faculty_code} · {pe.faculty_name}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-[4px] bg-amber-100 text-amber-950 text-[10px] font-bold">
+                            {pe.source}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-50 border border-rose-200 text-rose-800 font-mono text-[10px] font-bold">
+                            +{pe.total_points} pt
+                          </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          {pe.notice_reply_status === "OBJECTION_PENDING" ? (
-                            <Link
-                              href="/notices"
-                              className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
-                            >
-                              Decide in Notices
-                            </Link>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => void handleApprovePenalty(pe.id, false)}
-                                className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
-                              >
-                                Approve Only
-                              </button>
-                              {!pe.teacher_notice_id && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleApprovePenalty(pe.id, true)}
-                                  className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
-                                >
-                                  Approve + Send Notice
-                                </button>
-                              )}
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void handleRejectPenalty(pe.id)}
-                            className="px-2.5 py-1.5 rounded-[4px] border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
-                          >
-                            Reject
-                          </button>
+                        <div className="text-[11px] text-[#010440] font-medium">
+                          {pe.rule_name}
+                          {pe.reason ? ` — ${pe.reason}` : ""}
+                        </div>
+                        {pe.notice_reference_no && (
+                          <div className="text-[10px] text-[#3B4FBF] font-mono font-semibold">
+                            Linked Notice: {pe.notice_reference_no}
+                            {pe.notice_reply_status === "OBJECTION_PENDING"
+                              ? " · OBJECTION PENDING (Review in Notices)"
+                              : ""}
+                          </div>
+                        )}
+                        <div className="text-[10px] text-slate-500">
+                          Submitted by: <strong>{pe.recorded_by_name || "System Auto"}</strong>
                         </div>
                       </div>
-                    ))}
-                  </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {pe.notice_reply_status === "OBJECTION_PENDING" ? (
+                          <Link
+                            href="/notices"
+                            className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                          >
+                            Decide in Notices
+                          </Link>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleApprovePenalty(pe.id, false)}
+                              className="px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
+                            >
+                              Approve Only
+                            </button>
+                            {!pe.teacher_notice_id && (
+                              <button
+                                type="button"
+                                onClick={() => void handleApprovePenalty(pe.id, true)}
+                                className="px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[11px] font-semibold"
+                              >
+                                Approve + Notice
+                              </button>
+                            )}
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleRejectPenalty(pe.id)}
+                          className="px-2.5 py-1.5 rounded-[4px] border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              );
-            })()}
+              </div>
+            )}
 
             <div className="card-clean rounded-md bg-white overflow-hidden">
-              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold">
-                Fault Entries ({penaltyEntries.length})
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>Fault Entries ({filteredPenaltyEntries.length}{filteredPenaltyEntries.length !== penaltyEntries.length ? ` of ${penaltyEntries.length}` : ""})</span>
+                <span className="text-[11px] font-normal text-slate-500">All approved, pending &amp; waived entries</span>
+              </div>
+              <div className="px-4 py-2.5 border-b border-slate-100 bg-white grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs">
+                <div className="col-span-2 sm:flex-1 sm:min-w-[220px] relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                  <input
+                    type="text"
+                    aria-label="Search fault entries"
+                    value={penaltySearch}
+                    onChange={(e) => setPenaltySearch(e.target.value)}
+                    placeholder="Search faculty, rule, source, notice..."
+                    className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+                  />
+                </div>
+                <select
+                  aria-label="Filter fault entry status"
+                  value={penaltyStatusFilter}
+                  onChange={(e) => setPenaltyStatusFilter(e.target.value as PenaltyStatusFilter)}
+                  className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="PENDING_APPROVAL">Pending ({pendingPenalties.length})</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="OTHER">Waived / Rejected</option>
+                </select>
               </div>
               <div className="overflow-x-auto ocs-scroll">
                 <table className="w-full text-xs text-left tabular-nums">
@@ -1749,8 +2285,8 @@ export default function GovernancePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {penaltyEntries.map((pe) => (
-                      <tr key={pe.id}>
+                    {filteredPenaltyEntries.map((pe) => (
+                      <tr key={pe.id} className="hover:bg-[#F6F8FA]/60">
                         <td className="px-3 py-2 font-mono whitespace-nowrap">{pe.entry_date}</td>
                         <td className="px-3 py-2 font-semibold whitespace-nowrap">{pe.faculty_code} · {pe.faculty_name}</td>
                         <td className="px-3 py-2">
@@ -1772,12 +2308,12 @@ export default function GovernancePage() {
                         <td className="px-3 py-2 font-mono font-bold">+{pe.total_points}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           <span
-                            className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-bold ${
+                            className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-bold ${
                               pe.status === "ACTIVE"
                                 ? "bg-[#F3F5E4] text-[#4E5A14]"
                                 : pe.status === "PENDING_APPROVAL"
-                                ? "bg-amber-100 text-amber-950"
-                                : "bg-slate-200 text-slate-600"
+                                  ? "bg-amber-100 text-amber-950"
+                                  : "bg-slate-200 text-slate-600"
                             }`}
                           >
                             {pe.status}
@@ -1789,7 +2325,7 @@ export default function GovernancePage() {
                               {pe.notice_reply_status === "OBJECTION_PENDING" ? (
                                 <Link
                                   href="/notices"
-                                  className="px-2 py-1 rounded bg-[#3B4FBF] text-white text-[10px] font-semibold"
+                                  className="px-2 py-1 rounded-[4px] bg-[#3B4FBF] text-white text-[10px] font-semibold"
                                 >
                                   Review Notice
                                 </Link>
@@ -1798,7 +2334,7 @@ export default function GovernancePage() {
                                   <button
                                     type="button"
                                     onClick={() => void handleApprovePenalty(pe.id, false)}
-                                    className="px-2 py-1 rounded bg-[#99A637] text-white text-[10px] font-semibold"
+                                    className="px-2 py-1 rounded-[4px] bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[10px] font-bold"
                                   >
                                     Approve
                                   </button>
@@ -1806,7 +2342,7 @@ export default function GovernancePage() {
                                     <button
                                       type="button"
                                       onClick={() => void handleApprovePenalty(pe.id, true)}
-                                      className="px-2 py-1 rounded bg-[#3B4FBF] text-white text-[10px] font-semibold"
+                                      className="px-2 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
                                     >
                                       + Notice
                                     </button>
@@ -1816,7 +2352,7 @@ export default function GovernancePage() {
                               <button
                                 type="button"
                                 onClick={() => void handleRejectPenalty(pe.id)}
-                                className="px-2 py-1 rounded border border-rose-300 text-rose-800 text-[10px] font-semibold"
+                                className="px-2 py-1 rounded-[4px] border border-rose-300 bg-rose-50 text-rose-800 text-[10px] font-semibold"
                               >
                                 Reject
                               </button>
@@ -1828,7 +2364,7 @@ export default function GovernancePage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleGenerateNoticeForEntry(pe.id)}
-                                  className="px-2 py-1 rounded bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
+                                  className="px-2 py-1 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white text-[10px] font-semibold"
                                 >
                                   Generate Notice
                                 </button>
@@ -1836,7 +2372,7 @@ export default function GovernancePage() {
                               {pe.waive_locked ? (
                                 <span
                                   title={pe.waive_lock_reason || "Month sent to CA. Waive is locked."}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-slate-100 text-slate-500 text-[10px] font-semibold cursor-not-allowed"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-slate-200 bg-slate-100 text-slate-500 text-[10px] font-semibold cursor-not-allowed"
                                 >
                                   <Lock className="w-3 h-3" />
                                   Locked (CA)
@@ -1845,7 +2381,7 @@ export default function GovernancePage() {
                                 <button
                                   type="button"
                                   onClick={() => void handleWaivePenalty(pe.id)}
-                                  className="px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold hover:border-rose-300"
+                                  className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-[11px] font-semibold hover:border-rose-300"
                                 >
                                   Waive
                                 </button>
@@ -1855,10 +2391,12 @@ export default function GovernancePage() {
                         </td>
                       </tr>
                     ))}
-                    {penaltyEntries.length === 0 && (
+                    {filteredPenaltyEntries.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
-                          No fault entries recorded for {billingMonth}.
+                          {penaltyEntries.length === 0
+                            ? `No fault entries recorded for ${billingMonth}.`
+                            : "No fault entries match your current search or filter."}
                         </td>
                       </tr>
                     )}
@@ -1872,91 +2410,127 @@ export default function GovernancePage() {
         {/* TAB 3: LEAVES & FLOOR COVERAGE */}
         {tab === "leaves" && canAccessLeaves && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#010440]">
-                  <span>Date:</span>
-                  <input
-                    type="date"
-                    value={leaveDate}
-                    onChange={(e) => setLeaveDate(e.target.value)}
-                    className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-mono"
-                  />
-                </label>
-                {leaves.filter((l) => l.status === "PENDING").length > 0 && (
-                  <span className="px-2 py-1 rounded-[4px] bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold">
-                    {leaves.filter((l) => l.status === "PENDING").length} Pending Request(s)
-                  </span>
-                )}
-                {uncoveredTeacherSlots.length > 0 && (
-                  <span className="px-2 py-1 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-semibold">
-                    {uncoveredTeacherSlots.length} Slot(s) Need Sub
-                  </span>
-                )}
-                {(uncovered.length > 0 || uncoveredStaffLeaves.length > 0) && (
-                  <span className="px-2 py-1 rounded-[4px] bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-semibold">
-                    {uncovered.length + uncoveredStaffLeaves.length} Staff Cover Needed
-                  </span>
-                )}
+            {/* KPI Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-md border border-slate-200 bg-white">
+                <div className="text-[11px] font-medium text-slate-500">Leaves Marked</div>
+                <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{leaves.length}</div>
               </div>
+              <div
+                className={`p-3 rounded-md border ${
+                  pendingLeaves.length > 0 ? "bg-amber-50/70 border-amber-300" : "bg-white border-slate-200"
+                }`}
+              >
+                <div className={`text-[11px] font-medium ${pendingLeaves.length > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                  Pending Requests
+                </div>
+                <div className={`mt-1 text-xl font-bold tabular-nums ${pendingLeaves.length > 0 ? "text-amber-950" : "text-[#010440]"}`}>
+                  {pendingLeaves.length}
+                </div>
+              </div>
+              <div
+                className={`p-3 rounded-md border ${
+                  uncoveredTeacherSlots.length > 0 ? "bg-rose-50/70 border-rose-300" : "bg-white border-slate-200"
+                }`}
+              >
+                <div className={`text-[11px] font-medium ${uncoveredTeacherSlots.length > 0 ? "text-rose-800" : "text-slate-500"}`}>
+                  Slots Need Sub
+                </div>
+                <div className={`mt-1 text-xl font-bold tabular-nums ${uncoveredTeacherSlots.length > 0 ? "text-rose-900" : "text-[#010440]"}`}>
+                  {uncoveredTeacherSlots.length}
+                </div>
+              </div>
+              <div
+                className={`p-3 rounded-md border ${
+                  uncovered.length + uncoveredStaffLeaves.length > 0
+                    ? "bg-rose-50/70 border-rose-300"
+                    : "bg-white border-slate-200"
+                }`}
+              >
+                <div
+                  className={`text-[11px] font-medium ${
+                    uncovered.length + uncoveredStaffLeaves.length > 0 ? "text-rose-800" : "text-slate-500"
+                  }`}
+                >
+                  Staff Need Cover
+                </div>
+                <div
+                  className={`mt-1 text-xl font-bold tabular-nums ${
+                    uncovered.length + uncoveredStaffLeaves.length > 0 ? "text-rose-900" : "text-[#010440]"
+                  }`}
+                >
+                  {uncovered.length + uncoveredStaffLeaves.length}
+                </div>
+              </div>
+            </div>
+
+            {/* Clean Date & Floor Queue Bar */}
+            <div className="card-clean rounded-md bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <label className="inline-flex items-center gap-2 font-semibold text-[#010440]">
+                <span>Date:</span>
+                <input
+                  type="date"
+                  value={leaveDate}
+                  onChange={(e) => setLeaveDate(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none font-mono"
+                />
+              </label>
               <Link
                 href="/floor"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-[#3B4FBF]/35 bg-[#EEF2FF] hover:bg-[#3B4FBF] hover:text-white text-[#010440] text-xs font-semibold btn-tactile"
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
-                Assign Floor Coverage in Floor Queue →
+                Assign Floor Coverage →
               </Link>
             </div>
 
-            {leaves.some((l) => l.status === "PENDING") && (
-              <div className="card-clean rounded-md border-amber-300 bg-amber-50/70 p-4 space-y-2.5 text-xs">
+            {pendingLeaves.length > 0 && (
+              <div className="card-clean rounded-md border border-amber-300 bg-amber-50/70 p-4 space-y-2.5 text-xs">
                 <div className="font-bold text-amber-950 flex items-center gap-1.5">
                   <ShieldAlert className="w-4 h-4 text-amber-700" />
                   Pending Staff Leave Request(s) — Review Required
                 </div>
-                {leaves
-                  .filter((l) => l.status === "PENDING")
-                  .map((l) => (
-                    <div
-                      key={`pending-${l.id}`}
-                      className="p-2.5 rounded-[4px] bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div>
-                        <span className="font-semibold text-[#010440]">
-                          {l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}
-                        </span>{" "}
-                        <span className="text-[11px] text-slate-600">
-                          ({l.role_snapshot || l.user_role || "TEACHER"}) · {l.leave_type} ·{" "}
-                          {l.scope_label || l.leave_scope || "Full Day"}
-                          {l.start_time && l.end_time ? ` (${l.start_time}–${l.end_time})` : ""}
-                        </span>
-                        {l.reason && <div className="text-[11px] text-slate-600 mt-0.5">Reason: {l.reason}</div>}
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void handleLeaveStatus(l.id, "APPROVED")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] text-[#010440] font-semibold"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleLeaveStatus(l.id, "REJECTED")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-rose-200 bg-rose-50 text-rose-800 font-semibold"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                          Reject
-                        </button>
-                      </div>
+                {pendingLeaves.map((l) => (
+                  <div
+                    key={`pending-${l.id}`}
+                    className="p-2.5 rounded-[4px] bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#010440]">
+                        {l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}
+                      </span>{" "}
+                      <span className="text-[11px] text-slate-600">
+                        ({l.role_snapshot || l.user_role || "TEACHER"}) · {l.leave_type} ·{" "}
+                        {l.scope_label || l.leave_scope || "Full Day"}
+                        {l.start_time && l.end_time ? ` (${l.start_time}–${l.end_time})` : ""}
+                      </span>
+                      {l.reason && <div className="text-[11px] text-slate-600 mt-0.5">Reason: {l.reason}</div>}
                     </div>
-                  ))}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleLeaveStatus(l.id, "APPROVED")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] font-bold"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleLeaveStatus(l.id, "REJECTED")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 
             {(uncoveredTeacherSlots.length > 0 || coveredTeacherSlots.length > 0) && (
-              <div className="card-clean rounded-md border-amber-300 bg-white overflow-hidden text-xs">
+              <div className="card-clean rounded-md border border-amber-300 bg-white overflow-hidden text-xs">
                 <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
                   <span>
                     Teacher Leave Slot Substitutions ({uncoveredTeacherSlots.length} Uncovered ·{" "}
@@ -1973,7 +2547,7 @@ export default function GovernancePage() {
                         <div className="font-semibold text-[#010440]">
                           <span className="font-mono">{slot.time_key}</span> · {slot.faculty_code} —{" "}
                           {slot.faculty_name}{" "}
-                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded-[4px] bg-rose-100 text-rose-800 text-[10px] font-bold">
                             ON LEAVE ({slot.leave_type})
                           </span>
                         </div>
@@ -1985,6 +2559,7 @@ export default function GovernancePage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <select
+                          aria-label={`Select substitute for ${slot.faculty_code} ${slot.time_key}`}
                           value={slotSubMap[slot.slot_id] || 0}
                           onChange={(e) =>
                             setSlotSubMap((prev) => ({ ...prev, [slot.slot_id]: Number(e.target.value) }))
@@ -2003,7 +2578,7 @@ export default function GovernancePage() {
                         <button
                           type="button"
                           onClick={() => void handleAssignSlotSubstitute(slot)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] text-white font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold"
                         >
                           <UserCheck className="w-3.5 h-3.5" />
                           Assign Sub
@@ -2041,18 +2616,10 @@ export default function GovernancePage() {
             )}
 
             {uncovered.length > 0 && (
-              <div className="card-clean rounded-md border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-bold text-rose-900 flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4" />
-                    Uncovered Floor Manager Leave(s) ({uncovered.length})
-                  </div>
-                  <Link
-                    href="/floor"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#3B4FBF]/35 bg-white hover:bg-[#3B4FBF] hover:text-white text-[#3B4FBF] text-[11px] font-semibold btn-tactile"
-                  >
-                    Assign in Floor Queue →
-                  </Link>
+              <div className="card-clean rounded-md border border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
+                <div className="font-bold text-rose-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" />
+                  Uncovered Floor Manager Leave(s) ({uncovered.length})
                 </div>
                 {uncovered.map((item) => (
                   <div
@@ -2063,7 +2630,7 @@ export default function GovernancePage() {
                       <strong>{item.floor_user_name}</strong> ({item.building_code || "Building"} ·{" "}
                       {item.assigned_floor}) is on leave on <span className="font-mono">{item.leave_date}</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                    <span className="px-2 py-0.5 rounded-[4px] bg-rose-100 text-rose-800 text-[10px] font-bold">
                       Needs Coverage
                     </span>
                   </div>
@@ -2072,7 +2639,7 @@ export default function GovernancePage() {
             )}
 
             {uncoveredStaffLeaves.length > 0 && (
-              <div className="card-clean rounded-md border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
+              <div className="card-clean rounded-md border border-rose-300 bg-rose-50/70 p-4 space-y-2.5 text-xs">
                 <div className="font-bold text-rose-900 flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4" />
                   Uncovered Scheduler / Building Incharge Leave(s) — Backup Delegation
@@ -2087,8 +2654,9 @@ export default function GovernancePage() {
                       {item.building_code ? ` · ${item.building_code}` : ""}) on {item.leave_type} on{" "}
                       <span className="font-mono">{item.leave_date}</span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <select
+                        aria-label={`Select backup staff for ${item.user_name}`}
                         value={staffReplMap[item.user_id] || 0}
                         onChange={(e) =>
                           setStaffReplMap((prev) => ({ ...prev, [item.user_id]: Number(e.target.value) }))
@@ -2111,7 +2679,7 @@ export default function GovernancePage() {
                       <button
                         type="button"
                         onClick={() => void handleAssignStaffCoverage(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] text-white font-semibold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold"
                       >
                         <UserCheck className="w-3.5 h-3.5" />
                         Delegate Cover
@@ -2134,17 +2702,17 @@ export default function GovernancePage() {
                         <div className="font-semibold text-[#010440] flex flex-wrap items-center gap-1.5">
                           <span>{l.faculty_code ? `${l.faculty_code} · ${l.faculty_name}` : l.user_name}</span>
                           {l.role_snapshot && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                            <span className="px-1.5 py-0.5 rounded-[4px] bg-slate-100 text-slate-700 text-[10px] font-semibold">
                               {l.role_snapshot}
                             </span>
                           )}
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-bold ${
                               l.status === "APPROVED"
                                 ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                                 : l.status === "PENDING"
-                                ? "bg-amber-50 text-amber-800 border border-amber-200"
-                                : "bg-slate-100 text-slate-600"
+                                  ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                  : "bg-slate-100 text-slate-600"
                             }`}
                           >
                             {l.status}
@@ -2166,7 +2734,7 @@ export default function GovernancePage() {
                             <button
                               type="button"
                               onClick={() => void handleLeaveStatus(l.id, "APPROVED")}
-                              className="px-2 py-0.5 rounded-[4px] bg-[#99A637] text-[#010440] text-[10px] font-bold"
+                              className="px-2 py-0.5 rounded-[4px] bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[10px] font-bold"
                             >
                               Approve
                             </button>
@@ -2240,8 +2808,8 @@ export default function GovernancePage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => void handleDeactivateStaffCoverage(ov.id)}
-                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-700 text-[10px] font-semibold"
+                          onClick={() => handleDeactivateStaffCoverage(ov.id, `${ov.replacement_user_name} (${ov.role_type})`)}
+                          className="px-2 py-1 rounded-[4px] border border-slate-200 bg-white text-slate-700 hover:text-rose-700 text-[10px] font-semibold"
                         >
                           Revoke
                         </button>
@@ -2261,67 +2829,150 @@ export default function GovernancePage() {
 
         {/* TAB 4: SCHEDULER COMPLIANCE */}
         {tab === "compliance" && (
-          <div className="card-clean rounded-md bg-white overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
-              <span>Scheduler Publish Compliance &amp; Post-Cutoff Audit ({complianceLogs.length})</span>
-              <Link href="/reports" className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap">
-                Full All-Wings Early / Late Report →
-              </Link>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setComplianceFilter("ALL")}
+                className={`text-left p-3 rounded-md border bg-white ${
+                  complianceFilter === "ALL" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className="text-[11px] font-medium text-slate-500">Total Logs</div>
+                <div className="mt-1 text-xl font-bold text-[#010440] tabular-nums">{complianceLogs.length}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setComplianceFilter("ON_TIME")}
+                className={`text-left p-3 rounded-md border bg-white ${
+                  complianceFilter === "ON_TIME" ? "border-[#3B4FBF]" : "border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className="text-[11px] font-medium text-slate-500">Early / On Time</div>
+                <div className="mt-1 text-xl font-bold text-[#495113] tabular-nums">{complianceSummary.onTime}</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setComplianceFilter("LATE")}
+                className={`text-left p-3 rounded-md border ${
+                  complianceSummary.late > 0
+                    ? "bg-amber-50/70 border-amber-300"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className={`text-[11px] font-medium ${complianceSummary.late > 0 ? "text-amber-900" : "text-slate-500"}`}>
+                  Late Publish
+                </div>
+                <div className={`mt-1 text-xl font-bold tabular-nums ${complianceSummary.late > 0 ? "text-amber-950" : "text-[#010440]"}`}>
+                  {complianceSummary.late}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setComplianceFilter("MISSED_CUTOFF")}
+                className={`text-left p-3 rounded-md border ${
+                  complianceSummary.missed > 0
+                    ? "bg-rose-50/70 border-rose-300"
+                    : "bg-white border-slate-200 hover:border-[#3B4FBF]/45"
+                }`}
+              >
+                <div className={`text-[11px] font-medium ${complianceSummary.missed > 0 ? "text-rose-800" : "text-slate-500"}`}>
+                  Missed Cutoff
+                </div>
+                <div className={`mt-1 text-xl font-bold tabular-nums ${complianceSummary.missed > 0 ? "text-rose-900" : "text-[#010440]"}`}>
+                  {complianceSummary.missed}
+                </div>
+              </button>
             </div>
-            <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full text-xs text-left tabular-nums">
-                <thead className="bg-[#F6F8FA] border-b border-slate-200">
-                  <tr>
-                    <th className="px-3 py-2">Wing</th>
-                    <th className="px-3 py-2">Schedule Date</th>
-                    <th className="px-3 py-2">Event</th>
-                    <th className="px-3 py-2">Cutoff</th>
-                    <th className="px-3 py-2">Early / Late</th>
-                    <th className="px-3 py-2">Details</th>
-                    <th className="px-3 py-2">Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {complianceLogs.map((log) => (
-                    <tr key={log.id}>
-                      <td className="px-3 py-2 font-mono font-bold">{log.campus_code}</td>
-                      <td className="px-3 py-2 font-mono">{log.schedule_date}</td>
-                      <td className="px-3 py-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            log.event_type === "MISSED_CUTOFF"
-                              ? "bg-rose-50 border-rose-200 text-rose-800"
-                              : log.submission_status === "EARLY" || log.event_type === "PUBLISHED_ON_TIME"
-                              ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
-                              : "bg-amber-50 border-amber-200 text-amber-900"
-                          }`}
-                        >
-                          {log.submission_status || log.event_type}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 font-mono">{log.cutoff_time}</td>
-                      <td className="px-3 py-2 font-mono text-[11px] font-semibold">
-                        {log.variance_minutes === null || log.variance_minutes === undefined
-                          ? "—"
-                          : log.variance_minutes < 0
-                          ? `${Math.abs(log.variance_minutes)}m Early`
-                          : log.variance_minutes === 0
-                          ? "Exact"
-                          : `+${log.variance_minutes}m Late`}
-                      </td>
-                      <td className="px-3 py-2 text-slate-600">{log.details}</td>
-                      <td className="px-3 py-2 font-mono text-[11px]">{log.submitted_at_ist || log.occurred_at}</td>
-                    </tr>
-                  ))}
-                  {complianceLogs.length === 0 && (
+
+            <div className="card-clean rounded-md bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>Scheduler Publish Compliance ({filteredComplianceLogs.length}{filteredComplianceLogs.length !== complianceLogs.length ? ` of ${complianceLogs.length}` : ""})</span>
+                <Link href="/reports" className="text-[11px] font-semibold text-[#3B4FBF] hover:underline whitespace-nowrap">
+                  All-Wings Report →
+                </Link>
+              </div>
+              <div className="px-4 py-2.5 border-b border-slate-100 bg-white grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs">
+                <div className="col-span-2 sm:flex-1 sm:min-w-[220px] relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                  <input
+                    type="text"
+                    aria-label="Search compliance logs"
+                    value={complianceSearch}
+                    onChange={(e) => setComplianceSearch(e.target.value)}
+                    placeholder="Search wing, date, event, details..."
+                    className="w-full pl-8 pr-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-[#F6F8FA] focus:bg-white focus:border-[#3B4FBF] outline-none text-[#010440]"
+                  />
+                </div>
+                <select
+                  aria-label="Filter compliance status"
+                  value={complianceFilter}
+                  onChange={(e) => setComplianceFilter(e.target.value as ComplianceFilter)}
+                  className="col-span-2 sm:w-auto px-2.5 py-1.5 border border-slate-200 rounded-[4px] bg-white font-semibold text-[#010440]"
+                >
+                  <option value="ALL">All Events</option>
+                  <option value="ON_TIME">Early / On Time ({complianceSummary.onTime})</option>
+                  <option value="LATE">Late ({complianceSummary.late})</option>
+                  <option value="MISSED_CUTOFF">Missed Cutoff ({complianceSummary.missed})</option>
+                </select>
+              </div>
+              <div className="overflow-x-auto ocs-scroll">
+                <table className="w-full text-xs text-left tabular-nums">
+                  <thead className="bg-[#F6F8FA] border-b border-slate-200">
                     <tr>
-                      <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
-                        No publish compliance logs recorded yet.
-                      </td>
+                      <th className="px-3 py-2">Wing</th>
+                      <th className="px-3 py-2">Schedule Date</th>
+                      <th className="px-3 py-2">Event</th>
+                      <th className="px-3 py-2">Cutoff</th>
+                      <th className="px-3 py-2">Early / Late</th>
+                      <th className="px-3 py-2">Details</th>
+                      <th className="px-3 py-2">Timestamp</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredComplianceLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-[#F6F8FA]/60">
+                        <td className="px-3 py-2 font-mono font-bold">{log.campus_code}</td>
+                        <td className="px-3 py-2 font-mono">{log.schedule_date}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                              log.event_type === "MISSED_CUTOFF"
+                                ? "bg-rose-50 border-rose-200 text-rose-800"
+                                : log.submission_status === "EARLY" || log.event_type === "PUBLISHED_ON_TIME"
+                                  ? "bg-[#99A637]/15 border-[#99A637]/50 text-[#010440]"
+                                  : "bg-amber-50 border-amber-200 text-amber-900"
+                            }`}
+                          >
+                            {log.submission_status || log.event_type}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 font-mono">{log.cutoff_time}</td>
+                        <td className="px-3 py-2 font-mono text-[11px] font-semibold">
+                          {log.variance_minutes === null || log.variance_minutes === undefined
+                            ? "—"
+                            : log.variance_minutes < 0
+                              ? `${Math.abs(log.variance_minutes)}m Early`
+                              : log.variance_minutes === 0
+                                ? "Exact"
+                                : `+${log.variance_minutes}m Late`}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{log.details}</td>
+                        <td className="px-3 py-2 font-mono text-[11px]">{log.submitted_at_ist || log.occurred_at}</td>
+                      </tr>
+                    ))}
+                    {filteredComplianceLogs.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                          {complianceLogs.length === 0
+                            ? "No publish compliance logs recorded yet."
+                            : "No compliance logs match your search or filter."}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
@@ -2395,6 +3046,7 @@ export default function GovernancePage() {
                     </label>
                     <button
                       type="button"
+                      aria-label={`Remove batch row ${idx + 1}`}
                       disabled={assignRows.length <= 1}
                       onClick={() => setAssignRows((prev) => prev.filter((_, i) => i !== idx))}
                       className="px-2 py-1.5 rounded-[4px] border border-slate-200 bg-white text-slate-500 hover:text-rose-700 disabled:opacity-40"
@@ -2417,7 +3069,7 @@ export default function GovernancePage() {
               <button
                 type="submit"
                 disabled={assignBusy}
-                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#010440] hover:bg-[#3B4FBF] text-white font-semibold disabled:opacity-60"
+                className="px-4 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] text-white font-semibold disabled:opacity-60"
               >
                 {assignBusy ? "Assigning..." : `Assign ${assignRows.length} Batch(es)`}
               </button>
@@ -2576,7 +3228,7 @@ export default function GovernancePage() {
                       onClick={() => setTopicFilter(k)}
                       className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold ${
                         topicFilter === k
-                          ? "bg-[#010440] border-[#010440] text-white"
+                          ? "bg-[#3B4FBF] border-[#3B4FBF] text-white"
                           : "bg-white border-slate-200 text-slate-600 hover:border-[#3B4FBF]"
                       }`}
                     >
@@ -2590,6 +3242,7 @@ export default function GovernancePage() {
                     onClick={() => {
                       setInspectPlanId(null);
                       setDspCampusId(pl.campus_id);
+                      setDspDrawerInitialMode("BATCH");
                       setDspDrawerOpen(true);
                     }}
                     className="inline-flex items-center gap-1 px-3 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#828e2b] text-[#010440] text-[11px] font-bold"
