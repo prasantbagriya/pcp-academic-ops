@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { SideDrawer } from "@/components/SideDrawer";
 import { apiRequest, getStoredUser } from "@/lib/api";
+import { executeCaptchaToken, loadCaptchaScript } from "@/lib/recaptcha";
+import type { SupportCaptchaPublicConfig } from "@/lib/types";
 import {
   closeSupportDrawer,
   dismissRuntimeBug,
@@ -32,34 +34,7 @@ interface SubmittedResult {
   whatsappNumber: string;
 }
 
-interface SupportCaptchaConfig {
-  enabled: boolean;
-  required?: boolean;
-  provider: "turnstile" | "recaptcha" | "";
-  site_key: string;
-  action?: string;
-}
-
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (
-        el: HTMLElement,
-        opts: {
-          sitekey: string;
-          action?: string;
-          callback: (token: string) => void;
-          "expired-callback"?: () => void;
-        }
-      ) => string;
-      remove?: (id: string) => void;
-    };
-    grecaptcha?: {
-      ready: (cb: () => void) => void;
-      execute: (siteKey: string, opts: { action: string }) => Promise<string>;
-    };
-  }
-}
+type SupportCaptchaConfig = SupportCaptchaPublicConfig;
 
 export function FloatingSupportWidget() {
   const pathname = usePathname() || "";
@@ -169,7 +144,13 @@ export function FloatingSupportWidget() {
     })
       .then((res) => {
         const cfg = res?.data?.support_captcha;
-        if (cfg?.enabled && cfg.site_key && (cfg.provider === "turnstile" || cfg.provider === "recaptcha")) {
+        if (
+          cfg?.enabled &&
+          cfg.site_key &&
+          (cfg.provider === "turnstile" ||
+            cfg.provider === "recaptcha" ||
+            cfg.provider === "recaptcha_enterprise")
+        ) {
           setCaptchaCfg(cfg);
         }
       })
@@ -204,12 +185,11 @@ export function FloatingSupportWidget() {
       script.defer = true;
       script.onload = renderWidget;
       document.head.appendChild(script);
-    } else if (captchaCfg.provider === "recaptcha" && !window.grecaptcha) {
-      const script = document.createElement("script");
-      script.src = `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(captchaCfg.site_key)}`;
-      script.async = true;
-      script.defer = true;
-      document.head.appendChild(script);
+    } else if (
+      captchaCfg.provider === "recaptcha_enterprise" ||
+      captchaCfg.provider === "recaptcha"
+    ) {
+      loadCaptchaScript(captchaCfg);
     }
   }, [state.drawerOpen, captchaCfg]);
 
@@ -293,14 +273,14 @@ export function FloatingSupportWidget() {
         if (guestName.trim()) form.append("reporter_name", guestName.trim());
         if (guestPhone.trim()) form.append("reporter_phone", guestPhone.trim());
         if (honeypot) form.append("website", honeypot);
-        if (captchaCfg.enabled && captchaCfg.provider === "recaptcha" && window.grecaptcha) {
-          const recaptchaToken = await new Promise<string>((resolve) => {
-            window.grecaptcha!.ready(() => {
-              window.grecaptcha!.execute(captchaCfg.site_key, { action: captchaCfg.action || "support_ticket" })
-                .then(resolve)
-                .catch(() => resolve(""));
-            });
-          });
+        if (
+          captchaCfg.enabled &&
+          (captchaCfg.provider === "recaptcha_enterprise" || captchaCfg.provider === "recaptcha")
+        ) {
+          const recaptchaToken = await executeCaptchaToken(
+            captchaCfg,
+            captchaCfg.action || "support_ticket"
+          );
           if (recaptchaToken) form.append("captcha_token", recaptchaToken);
         } else if (captchaCfg.enabled && captchaToken) {
           form.append("captcha_token", captchaToken);

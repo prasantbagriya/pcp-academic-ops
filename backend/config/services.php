@@ -92,9 +92,11 @@ return [
         'owner_email' => env('SUPPORT_OWNER_EMAIL', 'support@example.com'),
         'owner_password' => env('SUPPORT_OWNER_PASSWORD'),
         'captcha_provider' => strtolower(trim((string) env('SUPPORT_CAPTCHA_PROVIDER', ''))),
+        'captcha_project_id' => trim((string) env('SUPPORT_CAPTCHA_PROJECT_ID', '')),
         'captcha_site_key' => trim((string) env('SUPPORT_CAPTCHA_SITE_KEY', '')),
         'captcha_secret_key' => trim((string) env('SUPPORT_CAPTCHA_SECRET_KEY', '')),
         'captcha_required' => filter_var(env('SUPPORT_CAPTCHA_REQUIRED', false), FILTER_VALIDATE_BOOLEAN),
+        'captcha_auth_enabled' => filter_var(env('SUPPORT_CAPTCHA_AUTH_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
         'captcha_expected_action' => trim((string) env('SUPPORT_CAPTCHA_EXPECTED_ACTION', 'support_ticket')),
         'captcha_allowed_hostnames' => array_values(array_filter(array_map(
             static fn (string $h): string => strtolower(trim($h)),

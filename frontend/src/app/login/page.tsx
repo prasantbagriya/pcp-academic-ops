@@ -30,8 +30,9 @@ import {
   initFirebaseClient,
   startFirebasePhoneOtp,
 } from "@/lib/firebaseClient";
+import { executeCaptchaToken, loadCaptchaScript } from "@/lib/recaptcha";
 import { defaultRouteForUser } from "@/lib/useAuthGuard";
-import type { AuthUser, FirebasePublicConfig } from "@/lib/types";
+import type { AuthUser, FirebasePublicConfig, SupportCaptchaPublicConfig } from "@/lib/types";
 
 function normalizeIndiaPhone(raw: string): string {
   const digits = raw.replace(/\D+/g, "");
@@ -90,6 +91,7 @@ export default function LoginPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [captchaCfg, setCaptchaCfg] = useState<SupportCaptchaPublicConfig | null>(null);
 
   useEffect(() => {
     const existing = getStoredUser();
@@ -115,7 +117,13 @@ export default function LoginPage() {
 
     if (typeof window !== "undefined") {
       void fetchClientConfig()
-        .then((cfg) => initFirebaseClient(cfg.firebase))
+        .then((cfg) => {
+          initFirebaseClient(cfg.firebase);
+          if (cfg.support_captcha?.enabled && cfg.support_captcha.auth_enabled) {
+            setCaptchaCfg(cfg.support_captcha);
+            loadCaptchaScript(cfg.support_captcha);
+          }
+        })
         .catch(() => {});
     }
   }, [router]);
@@ -132,6 +140,10 @@ export default function LoginPage() {
     setError(null);
     setLoginSuccessMsg(null);
     try {
+      const captchaToken =
+        captchaCfg?.enabled && captchaCfg.auth_enabled
+          ? await executeCaptchaToken(captchaCfg, "login")
+          : "";
       const res = await apiRequest<{
         success: boolean;
         message?: string;
@@ -149,6 +161,7 @@ export default function LoginPage() {
           identifier: cleaned,
           password: passValue,
           device_name: "pcp-web-pwa",
+          ...(captchaToken ? { captcha_token: captchaToken } : {}),
         }),
       });
 
@@ -220,6 +233,10 @@ export default function LoginPage() {
     setResetError(null);
     setPhoneInfo(null);
     try {
+      const captchaToken =
+        captchaCfg?.enabled && captchaCfg.auth_enabled
+          ? await executeCaptchaToken(captchaCfg, "phone_lookup")
+          : "";
       const lookup = await apiRequest<{
         success: boolean;
         message: string;
@@ -230,7 +247,10 @@ export default function LoginPage() {
         };
       }>("/auth/forgot-password/phone-lookup", {
         method: "POST",
-        body: JSON.stringify({ phone: cleaned }),
+        body: JSON.stringify({
+          phone: cleaned,
+          ...(captchaToken ? { captcha_token: captchaToken } : {}),
+        }),
       });
 
       const targetE164 = normalizeIndiaPhone(cleaned);

@@ -22,6 +22,7 @@ final class LoginRequest extends FormRequest
             'identifier' => ['required', 'string', 'max:160'],
             'password' => ['required', 'string', 'min:4', 'max:128'],
             'device_name' => ['nullable', 'string', 'max:80'],
+            'captcha_token' => ['nullable', 'string', 'max:4096'],
         ];
     }
 }

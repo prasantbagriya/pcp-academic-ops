@@ -13,7 +13,12 @@ final class SupportCaptchaService
     {
         $provider = strtolower(trim((string) config('services.support_desk.captcha_provider', '')));
 
-        return in_array($provider, ['turnstile', 'recaptcha'], true) ? $provider : '';
+        return in_array($provider, ['turnstile', 'recaptcha', 'recaptcha_enterprise'], true) ? $provider : '';
+    }
+
+    public function projectId(): string
+    {
+        return trim((string) config('services.support_desk.captcha_project_id', ''));
     }
 
     public function siteKey(): string
@@ -26,11 +31,23 @@ final class SupportCaptchaService
         return (bool) config('services.support_desk.captcha_required', false);
     }
 
+    public function isAuthEnabled(): bool
+    {
+        return (bool) config('services.support_desk.captcha_auth_enabled', false);
+    }
+
     public function isEnabled(): bool
     {
         $secret = trim((string) config('services.support_desk.captcha_secret_key', ''));
+        $provider = $this->provider();
+        if ($provider === '' || $this->siteKey() === '' || $secret === '') {
+            return false;
+        }
+        if ($provider === 'recaptcha_enterprise') {
+            return preg_match('/^[a-z][a-z0-9-]{4,29}$/', $this->projectId()) === 1;
+        }
 
-        return $this->provider() !== '' && $this->siteKey() !== '' && $secret !== '';
+        return true;
     }
 
     public function expectedAction(): string
@@ -71,7 +88,7 @@ final class SupportCaptchaService
     /**
      * Public non-secret metadata safe to expose via /auth/client-config.
      *
-     * @return array{enabled: bool, required: bool, provider: string, site_key: string, action: string}
+     * @return array{enabled: bool, required: bool, auth_enabled: bool, provider: string, site_key: string, action: string}
      */
     public function publicConfig(): array
     {
@@ -80,6 +97,7 @@ final class SupportCaptchaService
         return [
             'enabled' => $enabled,
             'required' => $this->isRequired(),
+            'auth_enabled' => $enabled && $this->isAuthEnabled(),
             'provider' => $enabled ? $this->provider() : '',
             'site_key' => $enabled ? $this->siteKey() : '',
             'action' => $this->expectedAction(),
@@ -87,6 +105,11 @@ final class SupportCaptchaService
     }
 
     public function verify(?string $token, ?string $remoteIp = null): bool
+    {
+        return $this->verifyForAction($token, $this->expectedAction(), $remoteIp);
+    }
+
+    public function verifyForAction(?string $token, string $expectedAction, ?string $remoteIp = null): bool
     {
         if (! $this->isEnabled()) {
             if ($this->isRequired()) {
@@ -106,8 +129,13 @@ final class SupportCaptchaService
             return false;
         }
 
+        $expectedAction = trim($expectedAction);
         $provider = $this->provider();
         $secret = trim((string) config('services.support_desk.captcha_secret_key', ''));
+        if ($provider === 'recaptcha_enterprise') {
+            return $this->verifyRecaptchaEnterprise($cleanToken, $secret, $expectedAction, $remoteIp);
+        }
+
         $endpoint = $provider === 'turnstile'
             ? 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
             : 'https://www.google.com/recaptcha/api/siteverify';
@@ -152,7 +180,6 @@ final class SupportCaptchaService
                 }
             }
 
-            $expectedAction = $this->expectedAction();
             if ($expectedAction !== '') {
                 $responseAction = is_string($body['action'] ?? null)
                     ? trim($body['action'])
@@ -177,6 +204,95 @@ final class SupportCaptchaService
         } catch (\Throwable $e) {
             Log::warning('support_captcha_verify_exception', [
                 'provider' => $provider,
+                'error_class' => $e::class,
+            ]);
+
+            return false;
+        }
+    }
+
+    private function verifyRecaptchaEnterprise(string $cleanToken, string $apiKey, string $expectedAction, ?string $remoteIp): bool
+    {
+        $projectId = $this->projectId();
+        if (preg_match('/^[a-z][a-z0-9-]{4,29}$/', $projectId) !== 1) {
+            Log::error('support_captcha_enterprise_invalid_project_id');
+
+            return false;
+        }
+
+        $endpoint = "https://recaptchaenterprise.googleapis.com/v1/projects/{$projectId}/assessments?key=".rawurlencode($apiKey);
+        $event = [
+            'token' => $cleanToken,
+            'siteKey' => $this->siteKey(),
+        ];
+        if ($expectedAction !== '') {
+            $event['expectedAction'] = $expectedAction;
+        }
+        if (is_string($remoteIp) && $remoteIp !== '') {
+            $event['userIpAddress'] = $remoteIp;
+        }
+
+        try {
+            $response = Http::timeout(5)
+                ->acceptJson()
+                ->asJson()
+                ->post($endpoint, ['event' => $event]);
+
+            if (! $response->successful()) {
+                Log::warning('support_captcha_verify_http_error', [
+                    'provider' => 'recaptcha_enterprise',
+                    'status' => $response->status(),
+                ]);
+
+                return false;
+            }
+
+            /** @var array<string, mixed> $body */
+            $body = $response->json() ?? [];
+            $tokenProps = is_array($body['tokenProperties'] ?? null) ? $body['tokenProperties'] : [];
+            if (($tokenProps['valid'] ?? false) !== true) {
+                return false;
+            }
+
+            $allowedHosts = $this->allowedHostnames();
+            if ($allowedHosts !== []) {
+                $responseHost = is_string($tokenProps['hostname'] ?? null)
+                    ? strtolower(trim($tokenProps['hostname']))
+                    : '';
+                if ($responseHost === '' || ! in_array($responseHost, $allowedHosts, true)) {
+                    Log::warning('support_captcha_hostname_mismatch', [
+                        'provider' => 'recaptcha_enterprise',
+                        'hostname' => $responseHost !== '' ? $responseHost : 'missing',
+                    ]);
+
+                    return false;
+                }
+            }
+
+            if ($expectedAction !== '') {
+                $responseAction = is_string($tokenProps['action'] ?? null)
+                    ? trim($tokenProps['action'])
+                    : '';
+                if ($responseAction === '' || ! hash_equals($expectedAction, $responseAction)) {
+                    Log::warning('support_captcha_action_mismatch', [
+                        'provider' => 'recaptcha_enterprise',
+                        'action' => $responseAction !== '' ? $responseAction : 'missing',
+                    ]);
+
+                    return false;
+                }
+            }
+
+            $risk = is_array($body['riskAnalysis'] ?? null) ? $body['riskAnalysis'] : [];
+            if (! isset($risk['score']) || ! is_numeric($risk['score'])) {
+                return false;
+            }
+            $minScore = (float) config('services.support_desk.captcha_min_score', 0.5);
+
+            return (float) $risk['score'] >= $minScore;
+        } catch (\Throwable $e) {
+            Log::warning('support_captcha_verify_exception', [
+                'provider' => 'recaptcha_enterprise',
                 'error_class' => $e::class,
             ]);
 

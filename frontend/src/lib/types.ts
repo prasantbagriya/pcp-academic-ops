@@ -231,12 +231,22 @@ export interface FirebasePublicConfig {
   app_check_provider?: "recaptcha_v3" | "enterprise" | string;
 }
 
+export interface SupportCaptchaPublicConfig {
+  enabled: boolean;
+  required?: boolean;
+  auth_enabled?: boolean;
+  provider: "turnstile" | "recaptcha" | "recaptcha_enterprise" | "";
+  site_key: string;
+  action?: string;
+}
+
 export interface ClientConfigResponse {
   firebase: FirebasePublicConfig;
   phone_auth_ready: boolean;
   fcm_v1_ready: boolean;
   web_push_ready?: boolean;
   email_otp_ready: boolean;
+  support_captcha?: SupportCaptchaPublicConfig;
 }
 
 export interface WingTimeSlotItem {

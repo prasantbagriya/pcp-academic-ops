@@ -157,4 +157,124 @@ final class SupportCaptchaAndHoneypotTest extends TestCase
             'captcha_token' => 'tok-4',
         ])->assertCreated();
     }
+
+    public function test_recaptcha_enterprise_validates_assessment_and_fails_closed(): void
+    {
+        config([
+            'app.url' => 'https://scheduler.coachingsinsikar.com',
+            'services.support_desk.captcha_provider' => 'recaptcha_enterprise',
+            'services.support_desk.captcha_project_id' => 'peh-management',
+            'services.support_desk.captcha_site_key' => 'ent-site-key',
+            'services.support_desk.captcha_secret_key' => 'ent-api-key',
+            'services.support_desk.captcha_expected_action' => 'support_ticket',
+            'services.support_desk.captcha_allowed_hostnames' => ['scheduler.coachingsinsikar.com'],
+            'services.support_desk.captcha_min_score' => 0.5,
+            'services.support_desk.captcha_required' => true,
+        ]);
+
+        Http::fake([
+            'https://recaptchaenterprise.googleapis.com/v1/projects/peh-management/assessments*' => Http::sequence()
+                ->push(['tokenProperties' => ['valid' => false, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'support_ticket'], 'riskAnalysis' => ['score' => 0.9]], 200)
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'evil.example', 'action' => 'support_ticket'], 'riskAnalysis' => ['score' => 0.9]], 200)
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'LOGIN'], 'riskAnalysis' => ['score' => 0.9]], 200)
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'support_ticket'], 'riskAnalysis' => ['score' => 0.2]], 200)
+                ->push('upstream down', 500)
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'support_ticket'], 'riskAnalysis' => ['score' => 0.9]], 200),
+        ]);
+
+        foreach (['tok-invalid', 'tok-bad-host', 'tok-bad-action', 'tok-low-score', 'tok-down'] as $idx => $tok) {
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.(40 + $idx)])->postJson('/api/v1/support-desk/public-tickets', [
+                'source_type' => 'RUNTIME_BUG',
+                'error_title' => "Enterprise fail {$tok}",
+                'captcha_token' => $tok,
+            ])->assertStatus(422)->assertJsonPath('code', 'CAPTCHA_FAILED');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])->postJson('/api/v1/support-desk/public-tickets', [
+            'source_type' => 'RUNTIME_BUG',
+            'error_title' => 'Enterprise valid ticket',
+            'captcha_token' => 'tok-ok',
+        ])->assertCreated();
+
+        Http::assertSent(function ($request): bool {
+            return str_starts_with($request->url(), 'https://recaptchaenterprise.googleapis.com/v1/projects/peh-management/assessments?key=ent-api-key')
+                && ($request['event']['token'] ?? null) === 'tok-ok'
+                && ($request['event']['siteKey'] ?? null) === 'ent-site-key'
+                && ($request['event']['expectedAction'] ?? null) === 'support_ticket';
+        });
+
+        // Missing project_id fails closed when captcha_required=true
+        config(['services.support_desk.captcha_project_id' => '']);
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.51'])->postJson('/api/v1/support-desk/public-tickets', [
+            'source_type' => 'RUNTIME_BUG',
+            'error_title' => 'Missing project id',
+            'captcha_token' => 'tok-ok',
+        ])->assertStatus(422)->assertJsonPath('code', 'CAPTCHA_FAILED');
+    }
+
+    public function test_auth_endpoints_enforce_per_action_recaptcha_enterprise_when_enabled(): void
+    {
+        config([
+            'app.url' => 'https://scheduler.coachingsinsikar.com',
+            'services.support_desk.captcha_provider' => 'recaptcha_enterprise',
+            'services.support_desk.captcha_project_id' => 'peh-management',
+            'services.support_desk.captcha_site_key' => 'ent-site-key',
+            'services.support_desk.captcha_secret_key' => 'ent-api-key',
+            'services.support_desk.captcha_expected_action' => 'support_ticket',
+            'services.support_desk.captcha_allowed_hostnames' => ['scheduler.coachingsinsikar.com'],
+            'services.support_desk.captcha_min_score' => 0.5,
+            'services.support_desk.captcha_required' => true,
+            'services.support_desk.captcha_auth_enabled' => false,
+        ]);
+
+        // Disabled flag must NOT lock out /auth/login even when captcha_required=true for support tickets
+        $this->getJson('/api/v1/auth/client-config')
+            ->assertOk()
+            ->assertJsonPath('data.support_captcha.provider', 'recaptcha_enterprise')
+            ->assertJsonPath('data.support_captcha.auth_enabled', false);
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => '9999999999',
+            'password' => 'wrong-pass-123',
+        ])->assertStatus(401);
+
+        // Enable auth enforcement
+        config(['services.support_desk.captcha_auth_enabled' => true]);
+        $this->getJson('/api/v1/auth/client-config')
+            ->assertOk()
+            ->assertJsonPath('data.support_captcha.auth_enabled', true);
+
+        Http::fake([
+            'https://recaptchaenterprise.googleapis.com/v1/projects/peh-management/assessments*' => Http::sequence()
+                // Replay of support_ticket token on /auth/login fails closed
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'support_ticket'], 'riskAnalysis' => ['score' => 0.9]], 200)
+                // Valid login action passes captcha gate (reaches auth check -> 401)
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'login'], 'riskAnalysis' => ['score' => 0.9]], 200)
+                // Wrong action on phone-lookup fails closed
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'login'], 'riskAnalysis' => ['score' => 0.9]], 200)
+                // Valid phone_lookup action passes captcha gate (200 generic response)
+                ->push(['tokenProperties' => ['valid' => true, 'hostname' => 'scheduler.coachingsinsikar.com', 'action' => 'phone_lookup'], 'riskAnalysis' => ['score' => 0.9]], 200),
+        ]);
+
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => '9999999999',
+            'password' => 'wrong-pass-123',
+            'captcha_token' => 'tok-replay',
+        ])->assertStatus(422)->assertJsonPath('code', 'CAPTCHA_FAILED');
+
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => '9999999999',
+            'password' => 'wrong-pass-123',
+            'captcha_token' => 'tok-login-ok',
+        ])->assertStatus(401);
+
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '9876543210',
+            'captcha_token' => 'tok-wrong-act',
+        ])->assertStatus(422)->assertJsonPath('code', 'CAPTCHA_FAILED');
+
+        $this->postJson('/api/v1/auth/forgot-password/phone-lookup', [
+            'phone' => '9876543210',
+            'captcha_token' => 'tok-phone-ok',
+        ])->assertOk();
+    }
 }

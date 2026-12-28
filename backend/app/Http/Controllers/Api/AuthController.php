@@ -56,6 +56,10 @@ final class AuthController extends Controller
 
     public function login(LoginRequest $request): JsonResponse
     {
+        if ($captchaFail = $this->verifyAuthCaptchaIfEnabled($request, 'login')) {
+            return $captchaFail;
+        }
+
         $identifier = trim($request->validated('identifier'));
         $password = (string) $request->validated('password');
         $deviceName = (string) ($request->validated('device_name') ?: 'web-client');
@@ -273,8 +277,13 @@ final class AuthController extends Controller
 
     public function sendLoginOtp(Request $request): JsonResponse
     {
+        if ($captchaFail = $this->verifyAuthCaptchaIfEnabled($request, 'login_otp')) {
+            return $captchaFail;
+        }
+
         $validated = $request->validate([
             'identifier' => ['required', 'string', 'max:160'],
+            'captcha_token' => ['nullable', 'string', 'max:4096'],
         ]);
 
         $identifier = trim((string) $validated['identifier']);
@@ -457,8 +466,13 @@ final class AuthController extends Controller
 
     public function sendEmailResetOtp(Request $request): JsonResponse
     {
+        if ($captchaFail = $this->verifyAuthCaptchaIfEnabled($request, 'forgot_password')) {
+            return $captchaFail;
+        }
+
         $validated = $request->validate([
             'identifier' => ['required', 'string', 'max:160'],
+            'captcha_token' => ['nullable', 'string', 'max:4096'],
         ]);
 
         $identifier = trim((string) $validated['identifier']);
@@ -603,8 +617,13 @@ final class AuthController extends Controller
 
     public function phoneLookup(Request $request): JsonResponse
     {
+        if ($captchaFail = $this->verifyAuthCaptchaIfEnabled($request, 'phone_lookup')) {
+            return $captchaFail;
+        }
+
         $validated = $request->validate([
             'phone' => ['required', 'string', 'max:32'],
+            'captcha_token' => ['nullable', 'string', 'max:4096'],
         ]);
 
         $rawPhone = trim((string) $validated['phone']);
@@ -894,6 +913,25 @@ final class AuthController extends Controller
             'success' => true,
             'message' => 'Device push subscription cleared.',
         ]);
+    }
+
+    private function verifyAuthCaptchaIfEnabled(Request $request, string $action): ?JsonResponse
+    {
+        $captcha = app(\App\SupportDesk\Services\SupportCaptchaService::class);
+        if (! $captcha->isAuthEnabled() || (! $captcha->isEnabled() && ! $captcha->isRequired())) {
+            return null;
+        }
+
+        $token = is_string($request->input('captcha_token')) ? $request->input('captcha_token') : null;
+        if (! $captcha->verifyForAction($token, $action, $request->ip())) {
+            return response()->json([
+                'success' => false,
+                'code' => 'CAPTCHA_FAILED',
+                'message' => 'Security verification failed. Please refresh the page and try again.',
+            ], 422);
+        }
+
+        return null;
     }
 
     public function testPush(Request $request): JsonResponse
