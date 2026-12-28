@@ -83,7 +83,7 @@ final class FacultyDprController extends Controller
                     ->orWhere('substitute_faculty_id', $faculty->id);
             })
             ->when($wingCampusId !== null, fn ($q) => $q->where('campus_id', $wingCampusId))
-            ->when($isTeacherViewer && $date === $tomorrowIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
+            ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
             ->orderBy('start_time');
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
@@ -106,9 +106,20 @@ final class FacultyDprController extends Controller
         if (is_array($facultyAudit)) {
             $adminEffectiveMins = (int) ($facultyAudit['effective_duty_minutes'] ?? 0);
             $rawGapCreditMins = (int) ($facultyAudit['gap_credit_minutes'] ?? 0);
-            $pureMins = ($isTeacherViewer && $date === $tomorrowIst)
-                ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($tasks)
+            $dutyTasks = $tasks->filter(fn (FacultyDprTask $t): bool => ! in_array($t->task_type, ['LUNCH_BREAK', 'ROOM_BREAK'], true))->values();
+            $pureMins = $isTeacherViewer
+                ? CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($dutyTasks)
                 : (int) ($facultyAudit['pure_class_minutes'] ?? $adminEffectiveMins);
+            if ($isTeacherViewer) {
+                $rawMins = (int) $dutyTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+                $facultyAudit['task_count'] = $dutyTasks->count();
+                $facultyAudit['raw_scheduled_minutes'] = $rawMins;
+                $facultyAudit['pure_class_minutes'] = $pureMins;
+                $facultyAudit['overlap_deducted_minutes'] = max(0, $rawMins - $pureMins);
+                $facultyAudit['cross_wing_transit_minutes'] = 0;
+                $facultyAudit['excluded_pre_lunch_minutes'] = 0;
+                $facultyAudit['excess_uncredited_minutes'] = 0;
+            }
             $facultyAudit['admin_effective_working_minutes'] = $isTeacherViewer ? $pureMins : $adminEffectiveMins;
             $facultyAudit['admin_effective_duty_hours'] = round(($isTeacherViewer ? $pureMins : $adminEffectiveMins) / 60, 2);
             $facultyAudit['effective_duty_minutes'] = $pureMins;
@@ -116,7 +127,7 @@ final class FacultyDprController extends Controller
             $facultyAudit['gap_credit_minutes'] = $isTeacherViewer ? 0 : $rawGapCreditMins;
             $auditedNorm = (bool) ($facultyAudit['audited_for_norm'] ?? false);
             $normMins = (int) ($facultyAudit['norm_minutes'] ?? 0);
-            $defMin = $auditedNorm ? max(0, $normMins - $pureMins) : 0;
+            $defMin = ($auditedNorm && (! $isTeacherViewer || $dutyTasks->isNotEmpty())) ? max(0, $normMins - $pureMins) : 0;
             $facultyAudit['deficit_minutes'] = $defMin;
             $facultyAudit['deficit_hours'] = round($defMin / 60, 2);
         }

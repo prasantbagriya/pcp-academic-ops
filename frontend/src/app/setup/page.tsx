@@ -1845,7 +1845,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Wing AH &amp; Notice Contact</th>
@@ -1989,7 +1989,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Division Name &amp; Code</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Campus / Wing</th>
@@ -2121,7 +2121,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Code &amp; Name</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Campus</th>
@@ -2306,7 +2306,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Room No.</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Building &amp; Campus</th>
@@ -2442,7 +2442,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[600px] lg:min-w-0 text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Display Name &amp; Code</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
@@ -2572,7 +2572,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[620px] lg:min-w-0 text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Task Name &amp; Code</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Purpose</th>
@@ -2778,7 +2778,7 @@ export default function SetupMasterPage() {
                 ) : (
                   <div className="overflow-x-auto ocs-scroll">
                     <table className="w-full min-w-[620px] lg:min-w-0 text-left text-xs tabular-nums">
-                      <thead className="bg-[#010440] text-white text-[11px] font-medium">
+                      <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                         <tr>
                           <th className="px-3 py-2.5 whitespace-nowrap">Batch &amp; Code</th>
                           <th className="px-3 py-2.5 whitespace-nowrap">Campus / OCS Division</th>

@@ -72,6 +72,7 @@ final class ReportBuilderService
         $tasksQuery = FacultyDprTask::query()
             ->with(['faculty.homeCampus', 'substituteFaculty:id,faculty_code,name', 'campus', 'creditCampus', 'building', 'room', 'monitoringLog.substituteFaculty', 'eodTeachingLog'])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($capAtToday, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderByDesc('schedule_date')
             ->orderBy('start_time');
         DateFilter::range($tasksQuery, 'schedule_date', $dateFrom, $dateTo);
@@ -462,6 +463,7 @@ final class ReportBuilderService
         $todayIst = now('Asia/Kolkata')->toDateString();
         $latestQuery = FacultyDprTask::query();
         if ($capAtToday) {
+            $latestQuery->where('status', ScheduleStatus::PUBLISHED->value);
             DateFilter::lte($latestQuery, 'schedule_date', $todayIst);
         }
         $latestDate = $latestQuery->max('schedule_date');

@@ -111,7 +111,7 @@ export function AdminWingBreakReportPanel({
 
       <div className="overflow-x-auto ocs-scroll border border-slate-200 rounded-[4px]">
         <table className="w-full min-w-[640px] lg:min-w-0 text-xs text-left tabular-nums">
-          <thead className="bg-[#010440] text-white text-[11px] font-medium">
+          <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
             <tr>
               <th className="px-2.5 py-2">Faculty</th>
               <th className="px-2.5 py-2">Wings Covered</th>
@@ -399,7 +399,7 @@ export function AdminPunctualityFlagsPanel({
         </div>
           <div className="overflow-x-auto ocs-scroll">
           <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
-            <thead className="bg-[#010440] text-white text-[11px] font-medium">
+            <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
               <tr>
                 <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
                 <th className="px-3 py-2 whitespace-nowrap">Rule</th>
@@ -465,7 +465,7 @@ export function AdminPunctualityFlagsPanel({
           </div>
           <div className="overflow-x-auto ocs-scroll">
             <table className="w-full min-w-[600px] md:min-w-0 text-xs text-left tabular-nums">
-              <thead className="bg-[#010440] text-white text-[11px] font-medium">
+              <thead className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] text-[11px] font-semibold">
                 <tr>
                   <th className="px-3 py-2 whitespace-nowrap">Faculty</th>
                   <th className="px-3 py-2 whitespace-nowrap">Type</th>

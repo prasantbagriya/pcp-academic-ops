@@ -154,7 +154,7 @@ final class TeacherPortalController extends Controller
                     ->orWhereHas('monitoringLog', fn ($mq) => $mq->where('substitute_faculty_id', $faculty->id));
             })
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->when($isTeacherViewer && $isTomorrowPreview, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
+            ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
         $allFetchedTasks = DateFilter::eq($tasksQuery, 'schedule_date', $date)->get();
         $ownTasks = $allFetchedTasks->where('faculty_id', $faculty->id)->values();
@@ -173,8 +173,11 @@ final class TeacherPortalController extends Controller
         $rawSummary = collect($analytics['faculty_audits'])->firstWhere('faculty_id', $faculty->id);
         $summary = $rawSummary;
         if (is_array($rawSummary)) {
-            if ($isTeacherViewer && $isTomorrowPreview) {
+            if ($isTeacherViewer) {
                 $pureMins = CrossWingBreakAnalysisService::uniqueDutyMinutesForTasks($ownTasks);
+                $summary['task_count'] = $ownTasks->filter(fn (FacultyDprTask $t): bool => TaskTypeOption::countsTowardDutyHoursFor($t->task_type))->count();
+                $summary['raw_scheduled_minutes'] = (int) $ownTasks->sum(fn (FacultyDprTask $t): int => CrossWingBreakAnalysisService::taskDurationMinutes($t));
+                $summary['pure_class_minutes'] = $pureMins;
             } else {
                 // Teacher Portal strictly reflects live class/duty hours; cross-wing break credit belongs to Admin Analysis.
                 $pureMins = (int) ($rawSummary['pure_class_minutes'] ?? $rawSummary['effective_duty_minutes'] ?? 0);
@@ -431,6 +434,7 @@ final class TeacherPortalController extends Controller
             ->with(['monitoringLog', 'eodTeachingLog'])
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($isTeacherViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderByDesc('schedule_date')
             ->orderBy('start_time');
         if ($isTeacherViewer) {
@@ -600,10 +604,10 @@ final class TeacherPortalController extends Controller
             ], 403);
         }
 
-        if ($task->status === ScheduleStatus::CANCELLED) {
+        if ($task->status !== ScheduleStatus::PUBLISHED) {
             return response()->json([
                 'success' => false,
-                'message' => 'Conditional lock: Cancelled slots cannot receive resolution requests.',
+                'message' => 'Conditional lock: Unpublished or cancelled slots cannot receive resolution requests.',
             ], 422);
         }
 
@@ -1055,6 +1059,12 @@ final class TeacherPortalController extends Controller
                 'message' => 'Cancelled or Break slots do not accept EOD teaching logs.',
             ], 422);
         }
+        if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: This slot is still in Draft and cannot accept EOD logs until published.',
+            ], 422);
+        }
 
         $dateStr = $task->schedule_date->toDateString();
         $calHoliday = app(\App\Services\AcademicCalendarService::class)->activeDayOnDate($dateStr, $task->campus_id ? (int) $task->campus_id : null);
@@ -1248,6 +1258,12 @@ final class TeacherPortalController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => "Task #{$taskId} is cancelled or a break slot and cannot be logged in EOD.",
+                ], 422);
+            }
+            if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Task #{$taskId} is still in Draft and cannot be logged in EOD until published.",
                 ], 422);
             }
             if ($task->schedule_date->toDateString() !== $date) {

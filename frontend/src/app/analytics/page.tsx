@@ -38,7 +38,6 @@ interface DailyAnalytics {
     total_video_recordings: number;
     average_duty_hours: number;
     total_audited_duty_hours: number;
-    low_duty_faculty_count: number;
     faculty_clash_tasks: number;
     room_clash_tasks: number;
   };
@@ -55,22 +54,6 @@ interface DailyAnalytics {
     unique_faculty_count: number;
     faculty_clash_count: number;
     room_clash_count: number;
-  }>;
-  low_duty_defaulters: Array<{
-    faculty_id: number;
-    emp_code: string | null;
-    faculty_code: string;
-    name: string;
-    home_campus: string | null;
-    scheduled_campuses: string[];
-    effective_duty_minutes?: number;
-    effective_duty_hours: number;
-    pure_class_minutes?: number;
-    gap_credit_minutes?: number;
-    norm_minutes: number;
-    deficit_minutes?: number;
-    deficit_hours: number;
-    low_duty_category: string;
   }>;
   clashes: Array<{
     task_id: number;
@@ -117,7 +100,7 @@ export default function AnalyticsPage() {
   const router = useRouter();
   const { user, loading } = useAuthGuard({ permissions: ["audit_alerts"] });
   const [date, setDate] = useState(() => getTodayIstYmd());
-  const [tab, setTab] = useState<"clashes" | "lowduty" | "alerts" | "imports">("clashes");
+  const [tab, setTab] = useState<"clashes" | "alerts" | "imports">("clashes");
   const [analytics, setAnalytics] = useState<DailyAnalytics | null>(null);
   const [notifications, setNotifications] = useState<NotificationsPayload | null>(null);
   const [imports, setImports] = useState<ImportRunItem[]>([]);
@@ -143,7 +126,7 @@ export default function AnalyticsPage() {
       navigateClientHref("/notices", router);
       return;
     }
-    if (t === "clashes" || t === "lowduty" || t === "alerts" || t === "imports") {
+    if (t === "clashes" || t === "alerts" || t === "imports") {
       Promise.resolve().then(() => setTab(t));
     }
   }, [router]);
@@ -271,7 +254,7 @@ export default function AnalyticsPage() {
         </div>
       )}
       {h && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
           <KpiCard
             label="Unique Humans"
             value={String(h.unique_human_faculty_scheduled)}
@@ -287,12 +270,6 @@ export default function AnalyticsPage() {
             value={`${h.average_duty_hours} h`}
             sub={`${h.total_audited_duty_hours} audited hrs`}
             tone="cobalt"
-          />
-          <KpiCard
-            label="Low Duty (< Norm)"
-            value={String(h.low_duty_faculty_count)}
-            sub="Excl. HOD & Board"
-            tone="olive"
           />
           <KpiCard
             label="Faculty Clashes"
@@ -466,10 +443,6 @@ export default function AnalyticsPage() {
           items={[
             { id: "clashes", label: `Clashes (${analytics?.clashes.length || 0})` },
             {
-              id: "lowduty",
-              label: `Low Duty (${analytics?.low_duty_defaulters.length || 0})`,
-            },
-            {
               id: "alerts",
               label: `Alerts (${notifications?.notification_logs.length || 0})`,
             },
@@ -542,74 +515,6 @@ export default function AnalyticsPage() {
                       </td>
                     </tr>
                   )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {tab === "lowduty" && analytics && (
-            <div className="overflow-x-auto ocs-scroll">
-              <table className="w-full min-w-[600px] lg:min-w-0 text-xs text-left tabular-nums">
-                <thead className="bg-[#F6F8FA] text-slate-600 text-[11px] font-medium">
-                  <tr>
-                    <th className="px-3 py-2 whitespace-nowrap">Category</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Code / EMP</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Faculty Name</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Campuses</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Effective Hrs</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Norm</th>
-                    <th className="px-3 py-2 whitespace-nowrap">Deficit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#CCD3D9]/45">
-                  {analytics.low_duty_defaulters.map((d) => (
-                    <tr
-                      key={d.faculty_id}
-                      onClick={() => {
-                        const target = `/faculty?code=${encodeURIComponent(d.faculty_code)}`;
-                        if (IS_STATIC_EXPORT) navigateClientHref(target, router);
-                        else router.push(target);
-                      }}
-                      className="hover:bg-[#F6F8FA] cursor-pointer"
-                    >
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded font-bold whitespace-nowrap ${
-                            d.low_duty_category === "A"
-                              ? "bg-rose-100 text-rose-800"
-                              : d.low_duty_category === "B"
-                              ? "bg-[#99A637]/25 text-[#495113]"
-                              : "bg-[#CCD3D9]/40 text-[#010440]"
-                          }`}
-                        >
-                          Cat {d.low_duty_category}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 font-mono text-[#3B4FBF] font-semibold whitespace-nowrap">
-                        {d.faculty_code} {d.emp_code ? `(${d.emp_code})` : ""}
-                      </td>
-                      <td className="px-3 py-2.5 font-medium">
-                        <div className="cell-2line max-w-[200px]">{d.name}</div>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <div className="cell-2line max-w-[180px]">{d.scheduled_campuses.join(", ")}</div>
-                      </td>
-                      <td className="px-3 py-2.5 font-semibold whitespace-nowrap">
-                        {formatDurationMinutes(
-                          d.pure_class_minutes ?? d.effective_duty_minutes ?? Math.round(d.effective_duty_hours * 60)
-                        )}
-                        {(d.gap_credit_minutes || 0) > 0 && (
-                          <span className="ml-1 text-[10px] font-medium text-[#495113]">
-                            (+{formatDurationMinutes(d.gap_credit_minutes)})
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{formatDurationMinutes(d.norm_minutes)}</td>
-                      <td className="px-3 py-2.5 font-bold text-rose-700 whitespace-nowrap">
-                        -{formatDurationMinutes(d.deficit_minutes ?? Math.round(d.deficit_hours * 60))}
-                      </td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
             </div>

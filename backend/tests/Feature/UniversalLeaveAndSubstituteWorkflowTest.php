@@ -384,6 +384,12 @@ final class UniversalLeaveAndSubstituteWorkflowTest extends TestCase
             'allow_clash' => false,
         ])->assertStatus(409);
 
+        // Publish schedule so substitute teacher sees covered duty on /teacher/schedule
+        $this->postJson('/api/v1/ocs/publish', [
+            'schedule_date' => $today,
+            'campus_id' => $this->wingA->id,
+        ])->assertOk();
+
         // 6. Substitute Teacher T02 sees covered duty on /teacher/schedule and can submit EOD
         Sanctum::actingAs($this->teacherUserSub);
         $subSched = $this->getJson("/api/v1/teacher/schedule?date={$today}")->assertOk();

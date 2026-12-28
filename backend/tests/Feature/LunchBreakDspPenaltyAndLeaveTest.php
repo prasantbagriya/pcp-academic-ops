@@ -627,6 +627,12 @@ final class LunchBreakDspPenaltyAndLeaveTest extends TestCase
         $this->assertSame('T01', $matrix->json('data.lunch_breaks.0.custom_lunch_overrides.0.faculty_code'));
         $this->assertSame('11:00–11:40', $matrix->json('data.lunch_breaks.0.custom_lunch_overrides.0.window'));
 
+        // Publish the custom LUNCH_BREAK slot so teachers see it on /teacher/schedule
+        $this->postJson('/api/v1/ocs/publish', [
+            'schedule_date' => $today,
+            'campus_id' => $this->wingA->id,
+        ])->assertOk();
+
         // Teacher Portal uses ONLY 11:00–11:40 as lunch window (global 13:00–13:40 does NOT apply)
         Sanctum::actingAs($this->teacherUser);
         $sched = $this->getJson("/api/v1/teacher/schedule?date={$today}")

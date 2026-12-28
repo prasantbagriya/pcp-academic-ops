@@ -180,6 +180,11 @@ final class UserActivationAndDataRetentionTest extends TestCase
         $slotId = (int) $slotRes->json('data.slot.id');
         $dprTaskId = (int) $slotRes->json('data.dpr_task.id');
 
+        $this->postJson('/api/v1/ocs/publish', [
+            'schedule_date' => '2026-12-08',
+            'campus_id' => $this->parc->id,
+        ])->assertOk();
+
         app('auth')->forgetGuards();
         $this->withToken($token)->postJson('/api/v1/teacher/eod-report', [
             'schedule_date' => '2026-12-08',

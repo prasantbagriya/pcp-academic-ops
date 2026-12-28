@@ -1875,9 +1875,9 @@ export default function FacultyDprPage() {
                     }}
                     className="w-full max-w-md bg-white card-clean rounded-lg overflow-hidden"
                   >
-                    <div className="bg-[#010440] text-white px-4 py-3 flex items-center justify-between gap-2">
+                    <div className="bg-[#F6F8FA] border-b border-slate-200 text-[#010440] px-4 py-3 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <BellRing className="w-4 h-4 shrink-0 text-[#BAC4F2]" />
+                        <BellRing className="w-4 h-4 shrink-0 text-[#3B4FBF]" />
                         <h3 id="notify-schedule-title" className="text-sm font-semibold truncate">
                           Send Schedule Notification
                         </h3>
@@ -1887,7 +1887,7 @@ export default function FacultyDprPage() {
                         disabled={notifySending}
                         onClick={() => setNotifyModalOpen(false)}
                         aria-label="Close notify dialog"
-                        className="w-7 h-7 rounded-md flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 disabled:opacity-40"
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-[#010440] hover:bg-slate-200/70 disabled:opacity-40"
                       >
                         <X className="w-4 h-4" />
                       </button>

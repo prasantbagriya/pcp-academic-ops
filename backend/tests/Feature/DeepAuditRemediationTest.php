@@ -722,4 +722,180 @@ final class DeepAuditRemediationTest extends TestCase
                 ->exists()
         );
     }
+
+    public function test_unpublished_draft_slots_are_hidden_from_teacher_floor_and_live_until_published(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 28, 9, 5, 0, 'Asia/Kolkata'));
+        $today = '2026-12-28';
+        $div = \App\Models\OcsDivision::query()->create([
+            'campus_id' => $this->campus->id,
+            'code' => 'NEET',
+            'name' => 'NEET',
+            'is_active' => true,
+        ]);
+
+        $admin = $this->makeUser('ah.pub@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $teacher = $this->makeUser('teach.pub@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal', 'resolutions_self']);
+        $this->faculty->forceFill(['user_id' => $teacher->id, 'monitoring_enabled' => true])->save();
+
+        $floorUser = $this->makeUser('floor.pub@pcp.test', UserRole::FLOOR_INCHARGE, $this->campus->id, false, ['floor_manager']);
+        $floorUser->forceFill([
+            'assigned_building_id' => $this->building->id,
+            'assigned_floor' => '1st Floor',
+        ])->save();
+
+        // Admin adds a brand-new slot (DRAFT — NOT published yet)
+        Sanctum::actingAs($admin);
+        $slotRes = $this->postJson('/api/v1/ocs/slots', [
+            'ocs_division_id' => $div->id,
+            'schedule_date' => $today,
+            'campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->room->id,
+            'faculty_id' => $this->faculty->id,
+            'batch_display' => 'NEET-PUB-1',
+            'subject' => 'Physics',
+            'task_type' => 'OFFLINE_CLASS',
+            'start_time' => '09:00',
+            'end_time' => '10:00',
+        ])->assertCreated();
+        $dprTaskId = (int) $slotRes->json('data.dpr_task.id');
+        $this->assertSame('DRAFT', $slotRes->json('data.dpr_task.status'));
+
+        // Teacher must NOT see DRAFT task, history, summary hours, or be allowed to log EOD/resolution
+        Sanctum::actingAs($teacher);
+        $schedDraft = $this->getJson("/api/v1/teacher/schedule?date={$today}")->assertOk();
+        $this->assertSame([], $schedDraft->json('data.tasks'));
+        $this->assertSame(0, (int) ($schedDraft->json('data.summary.effective_duty_minutes') ?? 0));
+        $this->assertSame([], $this->getJson('/api/v1/teacher/history')->assertOk()->json('data.daily_history'));
+        $this->postJson("/api/v1/teacher/dpr-tasks/{$dprTaskId}/eod", [
+            'eod_status' => 'COMPLETED',
+            'topic_name' => 'Draft Leak Test',
+        ])->assertStatus(422);
+        $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $dprTaskId,
+            'resolution_type' => 'TIMING_ERROR',
+            'reason_text' => 'Should fail on draft slot.',
+        ])->assertStatus(422);
+
+        // Floor Incharge must NOT see DRAFT task in queue or Live Classes, and cannot log/mark waiting
+        Sanctum::actingAs($floorUser);
+        $this->assertSame([], $this->getJson("/api/v1/floor/queue?date={$today}")->assertOk()->json('data.tasks'));
+        $this->assertSame([], $this->getJson("/api/v1/ocs/live-classes?date={$today}")->assertOk()->json('data.all_day_slots'));
+        $this->postJson("/api/v1/floor/dpr-tasks/{$dprTaskId}/mark-waiting", [])->assertStatus(422);
+        $this->postJson("/api/v1/floor/dpr-tasks/{$dprTaskId}/log", [
+            'status' => MonitoringStatus::HELD->value,
+            'hui_activity' => 'AS_SCHEDULED',
+        ])->assertStatus(422);
+
+        // Once Admin publishes, BOTH Teacher and Floor Incharge immediately see the task
+        Sanctum::actingAs($admin);
+        $this->postJson('/api/v1/ocs/publish', [
+            'schedule_date' => $today,
+            'campus_id' => $this->campus->id,
+        ])->assertOk();
+
+        Sanctum::actingAs($teacher);
+        $schedPub = $this->getJson("/api/v1/teacher/schedule?date={$today}")->assertOk();
+        $this->assertSame([$dprTaskId], array_column($schedPub->json('data.tasks'), 'id'));
+
+        Sanctum::actingAs($floorUser);
+        $queuePub = $this->getJson("/api/v1/floor/queue?date={$today}")->assertOk();
+        $this->assertSame([$dprTaskId], array_column($queuePub->json('data.tasks'), 'id'));
+        $livePub = $this->getJson("/api/v1/ocs/live-classes?date={$today}")->assertOk();
+        $this->assertCount(1, $livePub->json('data.all_day_slots'));
+        \Carbon\Carbon::setTestNow();
+    }
+
+    public function test_faculty_dpr_reports_and_profile_stats_hide_drafts_and_use_ist_overdue_clock(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 28, 12, 0, 0, 'Asia/Kolkata'));
+        $today = '2026-12-28';
+
+        $admin = $this->makeUser('ah.audit@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $teacher = $this->makeUser('teach.audit@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal', 'resolutions_self']);
+        $this->faculty->forceFill(['user_id' => $teacher->id, 'monitoring_enabled' => true])->save();
+
+        // Unpublished DRAFT task on TODAY
+        $draftTask = FacultyDprTask::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'credit_campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->room->id,
+            'schedule_date' => $today,
+            'task_type' => 'OFFLINE_CLASS',
+            'batch_display' => 'NEET-DRAFT-1',
+            'subject' => 'Physics',
+            'start_time' => '09:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::DRAFT,
+        ]);
+
+        // Question Paper due at 10:00 IST today (2h overdue in IST, yet 3.5h BEFORE now('UTC') = 06:30 UTC)
+        QuestionPaperTask::query()->create([
+            'campus_id' => $this->campus->id,
+            'faculty_id' => $this->faculty->id,
+            'assigned_by_user_id' => $admin->id,
+            'title' => 'Overdue IST Check Paper',
+            'exam_type' => 'Minor Test',
+            'due_at' => \App\Services\QuestionPaperTaskService::toStorageTz(
+                \Carbon\Carbon::create(2026, 12, 28, 10, 0, 0, 'Asia/Kolkata')
+            ),
+            'status' => 'ASSIGNED',
+        ]);
+
+        // 1. FacultyDprController hides DRAFT task AND zeroes draft summary minutes on TODAY for teachers
+        Sanctum::actingAs($teacher);
+        $dprRes = $this->getJson("/api/v1/faculty/{$this->faculty->id}/dpr?date={$today}")->assertOk();
+        $this->assertSame([], $dprRes->json('data.tasks'));
+        $this->assertSame(0, (int) ($dprRes->json('data.summary.task_count') ?? 0));
+        $this->assertSame(0, (int) ($dprRes->json('data.summary.raw_scheduled_minutes') ?? 0));
+        $this->assertSame(0, (int) ($dprRes->json('data.summary.pure_class_minutes') ?? 0));
+        $this->assertSame(0, (int) ($dprRes->json('data.summary.effective_duty_minutes') ?? 0));
+
+        // 2. ReportBuilderService hides DRAFT tasks from non-admin/non-scheduler viewers
+        $teacherReport = app(\App\Services\ReportBuilderService::class)->buildOverview($teacher, [
+            'scope' => 'SELF',
+            'date_from' => $today,
+            'date_to' => $today,
+        ]);
+        $this->assertSame([], $teacherReport['tables']['daily_attendance']);
+
+        $adminReport = app(\App\Services\ReportBuilderService::class)->buildOverview($admin, [
+            'scope' => 'FACULTY',
+            'faculty_id' => $this->faculty->id,
+            'date_from' => $today,
+            'date_to' => $today,
+        ]);
+        $this->assertCount(1, $adminReport['tables']['daily_attendance']);
+
+        // 3. ProfileDirectoryService hides DRAFT task count from teacher AND flags IST-overdue paper
+        $teacherProfile = app(\App\Services\ProfileDirectoryService::class)->serializeFacultyProfile($this->faculty, $teacher, true);
+        $this->assertSame(0, (int) ($teacherProfile['stats']['total_scheduled_tasks'] ?? -1));
+        $this->assertSame(1, (int) ($teacherProfile['stats']['question_papers_overdue'] ?? -1));
+
+        $adminProfile = app(\App\Services\ProfileDirectoryService::class)->serializeFacultyProfile($this->faculty, $admin, true);
+        $this->assertSame(1, (int) ($adminProfile['stats']['total_scheduled_tasks'] ?? -1));
+        $this->assertSame(1, (int) ($adminProfile['stats']['question_papers_overdue'] ?? -1));
+
+        // Once published, teacher immediately sees the task in FacultyDprController, Reports, and Profile stats
+        $draftTask->forceFill(['status' => ScheduleStatus::PUBLISHED])->save();
+        $dprPub = $this->getJson("/api/v1/faculty/{$this->faculty->id}/dpr?date={$today}")->assertOk();
+        $this->assertSame([$draftTask->id], array_column($dprPub->json('data.tasks'), 'id'));
+        $this->assertSame(60, (int) ($dprPub->json('data.summary.pure_class_minutes') ?? 0));
+
+        $teacherReportPub = app(\App\Services\ReportBuilderService::class)->buildOverview($teacher, [
+            'scope' => 'SELF',
+            'date_from' => $today,
+            'date_to' => $today,
+        ]);
+        $this->assertCount(1, $teacherReportPub['tables']['daily_attendance']);
+
+        $teacherProfilePub = app(\App\Services\ProfileDirectoryService::class)->serializeFacultyProfile($this->faculty, $teacher, true);
+        $this->assertSame(1, (int) ($teacherProfilePub['stats']['total_scheduled_tasks'] ?? -1));
+
+        \Carbon\Carbon::setTestNow();
+    }
 }

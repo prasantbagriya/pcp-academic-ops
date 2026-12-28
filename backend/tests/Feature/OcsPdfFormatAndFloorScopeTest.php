@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Enums\MonitoringStatus;
 use App\Enums\PublicationStage;
+use App\Enums\ScheduleStatus;
 use App\Enums\TaskType;
 use App\Enums\UserRole;
 use App\Models\Building;
@@ -266,6 +267,7 @@ final class OcsPdfFormatAndFloorScopeTest extends TestCase
                 'start_time' => '08:00:00',
                 'end_time' => '09:20:00',
                 'duration_minutes' => 80,
+                'status' => ScheduleStatus::PUBLISHED->value,
             ]);
 
             $taskFloor1 = FacultyDprTask::query()->create([
@@ -281,6 +283,7 @@ final class OcsPdfFormatAndFloorScopeTest extends TestCase
                 'start_time' => '09:30:00',
                 'end_time' => '10:50:00',
                 'duration_minutes' => 80,
+                'status' => ScheduleStatus::PUBLISHED->value,
             ]);
 
             Sanctum::actingAs($fiUser, [UserRole::FLOOR_INCHARGE->value]);

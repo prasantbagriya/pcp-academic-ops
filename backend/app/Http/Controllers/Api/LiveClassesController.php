@@ -64,6 +64,7 @@ final class LiveClassesController extends Controller
 
         $isFloorViewer = $user->isFloorIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
         $isBuildingViewer = $user->isBuildingIncharge() && ! $user->isAdminHead() && ! $user->isSuperAdmin();
+        $canSeeDrafts = $user->isAdminHead() || $user->isSuperAdmin() || $user->hasPermission('ocs_scheduler');
         $allowedBuildingIds = ($isBuildingViewer || $isFloorViewer) ? $user->assignedBuildingIds() : [];
         if ($isFloorViewer && $allowedBuildingIds === [] && $user->assigned_building_id !== null) {
             $allowedBuildingIds = [(int) $user->assigned_building_id];
@@ -111,6 +112,7 @@ final class LiveClassesController extends Controller
             ])
             ->whereIn('campus_id', $allowedCampusIds)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when(! $canSeeDrafts, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK', 'BREAK', 'FREE'])
             ->when($allowedBuildingIds !== [], fn ($q) => $q->whereIn('building_id', $allowedBuildingIds))
             ->orderBy('campus_id')
@@ -315,6 +317,7 @@ final class LiveClassesController extends Controller
             $latestQuery = FacultyDprTask::query()
                 ->whereIn('campus_id', $effectiveCampusId !== null ? [$effectiveCampusId] : $allowedCampusIds)
                 ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->when(! $canSeeDrafts, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
                 ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK', 'BREAK', 'FREE']);
             $latestRow = $latestQuery->orderByDesc('schedule_date')->first(['schedule_date']);
             $latestScheduledDate = $latestRow?->schedule_date?->toDateString();

@@ -1109,7 +1109,7 @@ export interface ReportsOverviewData {
       clash_count: number;
       open_resolutions: number;
       notices_count: number;
-      compliance_status: "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT" | "ON_LEAVE" | string;
+      compliance_status: "COMPLIANT" | "NO_TASKS" | "CLASH" | "EXEMPT" | "ON_LEAVE" | string;
       approved_leave_days?: number;
       leave_dates_summary?: string | null;
       substituted_out_count?: number;

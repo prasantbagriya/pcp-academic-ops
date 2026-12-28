@@ -64,7 +64,7 @@ final class TeacherReportPdfService
             })
             ->when($restrictCampusId !== null, fn ($q) => $q->where('campus_id', $restrictCampusId))
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
-            ->when($teacherSelfView && $resolvedTo > $todayIst, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
+            ->when($teacherSelfView, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->orderBy('start_time');
         $allDailyTasks = DateFilter::eq($dailyQuery, 'schedule_date', $resolvedTo)->get();
         $dailyTasks = $allDailyTasks->where('faculty_id', $faculty->id)->values();
@@ -92,7 +92,7 @@ final class TeacherReportPdfService
                     return false;
                 }
 
-                return $dStr <= $todayIst || $t->status === ScheduleStatus::PUBLISHED;
+                return $t->status === ScheduleStatus::PUBLISHED;
             })
             ->values();
         $periodTasks = $allPeriodTasks->where('faculty_id', $faculty->id)->values();
@@ -183,7 +183,7 @@ final class TeacherReportPdfService
                     return false;
                 }
 
-                return $dStr <= $todayIst || $t->status === ScheduleStatus::PUBLISHED;
+                return $t->status === ScheduleStatus::PUBLISHED;
             })
             ->values();
 

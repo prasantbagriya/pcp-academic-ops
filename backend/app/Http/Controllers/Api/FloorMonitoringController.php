@@ -143,6 +143,7 @@ final class FloorMonitoringController extends Controller
                 'missedEscalation.floorUser:id,name',
             ])
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($isFloorViewer || $isBuildingViewer, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
             ->orderBy('start_time');
@@ -610,8 +611,20 @@ final class FloorMonitoringController extends Controller
                 'message' => 'Cannot mark waiting state on a cancelled or lunch break slot.',
             ], 422);
         }
+        if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: This slot is still in Draft and is hidden until published.',
+            ], 422);
+        }
         if ($denied = $this->authorizeTaskScope($user, $task)) {
             return $denied;
+        }
+        if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: This slot is still in Draft and cannot be monitored until published.',
+            ], 422);
         }
 
         $nowIst = now('Asia/Kolkata');
@@ -707,6 +720,12 @@ final class FloorMonitoringController extends Controller
         if ($denied = $this->authorizeTaskScope($user, $task)) {
             return $denied;
         }
+        if (! $user->isAdminHead() && $task->status !== ScheduleStatus::PUBLISHED) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Conditional lock: This slot is still in Draft and cannot be monitored until published.',
+            ], 422);
+        }
 
         $nowIst = now('Asia/Kolkata');
         $todayIst = $nowIst->toDateString();
@@ -753,7 +772,7 @@ final class FloorMonitoringController extends Controller
             $dayFloorQuery = FacultyDprTask::query()
                 ->with(['building', 'room', 'monitoringLog'])
                 ->where('campus_id', $task->campus_id)
-                ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+                ->where('status', ScheduleStatus::PUBLISHED->value)
                 ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
                 ->whereHas('faculty', fn ($q) => $q->where('monitoring_enabled', true))
                 ->orderBy('start_time');
@@ -1626,7 +1645,7 @@ final class FloorMonitoringController extends Controller
             ->where('campus_id', $task->campus_id)
             ->when($task->building_id !== null, fn ($q) => $q->where('building_id', $task->building_id))
             ->where('id', '!=', $task->id)
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->where('status', ScheduleStatus::PUBLISHED->value)
             ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK'])
             ->where('start_time', '>=', $task->end_time)
             ->orderBy('start_time');

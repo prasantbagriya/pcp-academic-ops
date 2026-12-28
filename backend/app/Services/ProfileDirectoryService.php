@@ -14,6 +14,7 @@ use App\Models\FacultyDprTask;
 use App\Models\PunctualityObjection;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use Carbon\Carbon;
 
 final class ProfileDirectoryService
 {
@@ -278,7 +279,8 @@ final class ProfileDirectoryService
         ];
 
         if ($includeStats) {
-            $payload['stats'] = $this->buildProfileStats($user, $faculty, $viewer->wingRestrictedCampusId());
+            $onlyPublished = ! $viewer->isAdminHead() && ! $viewer->hasPermission('ocs_scheduler', 'reports_all_faculty');
+            $payload['stats'] = $this->buildProfileStats($user, $faculty, $viewer->wingRestrictedCampusId(), $onlyPublished);
         }
 
         return $payload;
@@ -349,7 +351,8 @@ final class ProfileDirectoryService
         ];
 
         if ($includeStats) {
-            $payload['stats'] = $this->buildProfileStats(null, $faculty, $viewer->wingRestrictedCampusId());
+            $onlyPublished = ! $viewer->isAdminHead() && ! $viewer->hasPermission('ocs_scheduler', 'reports_all_faculty');
+            $payload['stats'] = $this->buildProfileStats(null, $faculty, $viewer->wingRestrictedCampusId(), $onlyPublished);
         }
 
         return $payload;
@@ -416,7 +419,7 @@ final class ProfileDirectoryService
     /**
      * @return array<string, int>
      */
-    private function buildProfileStats(?User $user, ?Faculty $faculty, ?int $viewerWingCampusId = null): array
+    private function buildProfileStats(?User $user, ?Faculty $faculty, ?int $viewerWingCampusId = null, bool $onlyPublished = false): array
     {
         if ($faculty === null) {
             return [
@@ -430,6 +433,7 @@ final class ProfileDirectoryService
         $tasksCount = FacultyDprTask::query()
             ->where('faculty_id', $faculty->id)
             ->where('status', '!=', ScheduleStatus::CANCELLED->value)
+            ->when($onlyPublished, fn ($q) => $q->where('status', ScheduleStatus::PUBLISHED->value))
             ->when($viewerWingCampusId !== null, fn ($q) => $q->where('campus_id', $viewerWingCampusId))
             ->count();
 
@@ -470,7 +474,7 @@ final class ProfileDirectoryService
             $qpPending = (clone $qpBase)->where('status', 'ASSIGNED')->count();
             $qpOverdue = (clone $qpBase)
                 ->where('status', 'ASSIGNED')
-                ->where('due_at', '<', now('UTC'))
+                ->where('due_at', '<', QuestionPaperTaskService::toStorageTz(Carbon::now(QuestionPaperTaskService::TZ)))
                 ->count();
         }
 
