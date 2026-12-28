@@ -1505,8 +1505,8 @@ export function ReportsWorkspace({
                   ) : (
                     <div className="p-6 text-center text-xs text-slate-500">
                       {isPureFloorOversight
-                        ? "Select a period or click Generate Report to view your floor submission and error breakdown."
-                        : "Select a period or click Generate Report to inspect Building & Floor oversight data."}
+                        ? "Select a period to view your floor submission and error breakdown."
+                        : "Select a period to inspect Building & Floor oversight data."}
                     </div>
                   )
                 ) : !data || !k ? null : currentTab === "late_flags" ? (

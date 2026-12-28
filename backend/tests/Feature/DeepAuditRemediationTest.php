@@ -898,4 +898,90 @@ final class DeepAuditRemediationTest extends TestCase
 
         \Carbon\Carbon::setTestNow();
     }
+
+    public function test_meta_dates_and_eod_window_ignore_drafts_and_notice_reject_clears_points(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 28, 12, 0, 0, 'Asia/Kolkata'));
+        PenaltyRule::ensureDefaults();
+        $today = '2026-12-28';
+        $weekStart = app(ResolutionWindowService::class)->windowForDate($today)['week_start'];
+
+        $admin = $this->makeUser('ah.meta@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $teacher = $this->makeUser('teach.meta@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal', 'resolutions_self']);
+        $this->faculty->forceFill(['user_id' => $teacher->id, 'monitoring_enabled' => true])->save();
+
+        // 1. Unpublished DRAFT slot on TODAY must NOT appear in Meta available_dates or shift EOD cutoff
+        $draftTask = FacultyDprTask::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'credit_campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->room->id,
+            'schedule_date' => $today,
+            'task_type' => 'OFFLINE_CLASS',
+            'batch_display' => 'NEET-META-1',
+            'subject' => 'Chemistry',
+            'start_time' => '15:00:00',
+            'end_time' => '16:30:00',
+            'duration_minutes' => 90,
+            'status' => ScheduleStatus::DRAFT,
+        ]);
+
+        Sanctum::actingAs($teacher);
+        $metaDraft = $this->getJson('/api/v1/meta/bootstrap')->assertOk();
+        $this->assertNotContains($today, $metaDraft->json('data.available_dates') ?? []);
+        $this->assertNull(app(ResolutionWindowService::class)->resolveLastClassEndTimeForFaculty($this->faculty->id, $today));
+
+        // Once published, both Meta available_dates and EOD cutoff include the slot
+        $draftTask->forceFill(['status' => ScheduleStatus::PUBLISHED])->save();
+        $metaPub = $this->getJson('/api/v1/meta/bootstrap')->assertOk();
+        $this->assertContains($today, $metaPub->json('data.available_dates') ?? []);
+        $this->assertSame('16:30', app(ResolutionWindowService::class)->resolveLastClassEndTimeForFaculty($this->faculty->id, $today));
+
+        // 2. Notice rejection via review-reply atomically clears linked ACTIVE penalty points
+        $rule = PenaltyRule::query()->where('code', 'LATE_10M')->firstOrFail();
+        $notice = TeacherNotice::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'issued_by_user_id' => $admin->id,
+            'penalty_rule_id' => $rule->id,
+            'fault_rule_code' => $rule->code,
+            'notice_date' => $today,
+            'week_start_date' => $weekStart,
+            'reference_no' => 'No./AHO/PARC/TST-ATOM-01',
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Atomic Reject Notice Test',
+            'message' => 'Should reject notice and points together.',
+            'reply_status' => 'OBJECTION_PENDING',
+        ]);
+        $entry = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $rule->id,
+            'teacher_notice_id' => $notice->id,
+            'entry_date' => $today,
+            'billing_month' => substr($today, 0, 7),
+            'rule_code' => $rule->code,
+            'rule_name' => $rule->name,
+            'points' => 2,
+            'quantity' => 1,
+            'total_points' => 2,
+            'source' => 'NOTICE_LINKED',
+            'status' => 'ACTIVE',
+            'reason' => 'Linked to notice objection test.',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        Sanctum::actingAs($admin);
+        $this->postJson("/api/v1/admin/notices/{$notice->id}/review-reply", [
+            'decision' => 'REJECT_NOTICE',
+            'ah_review_note' => 'Verified teacher explanation — cancelling notice and points.',
+        ])->assertOk();
+
+        $this->assertSame('NOTICE_REJECTED', $notice->fresh()->reply_status);
+        $this->assertSame('REJECTED', $entry->fresh()->status);
+
+        \Carbon\Carbon::setTestNow();
+    }
 }

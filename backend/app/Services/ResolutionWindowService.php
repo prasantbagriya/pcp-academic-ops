@@ -165,7 +165,7 @@ final class ResolutionWindowService
                 $q->where('faculty_id', $facultyId)
                     ->orWhere('substitute_faculty_id', $facultyId);
             })
-            ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+            ->where('status', ScheduleStatus::PUBLISHED->value);
 
         $tasks = DateFilter::eq($query, 'schedule_date', $scheduleDate)
             ->get(['end_time', 'task_type']);

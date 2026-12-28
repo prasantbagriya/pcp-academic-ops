@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Batch;
@@ -230,6 +231,7 @@ final class MetaController extends Controller
             ->when($allowedMetaCampusIds !== null, fn ($q) => $q->whereIn('campus_id', $allowedMetaCampusIds))
             ->select('schedule_date');
         if (! $user->hasPermission('ocs_scheduler')) {
+            $datesQuery->where('status', ScheduleStatus::PUBLISHED->value);
             DateFilter::lte($datesQuery, 'schedule_date', $todayIst);
         }
         $availableDates = $datesQuery

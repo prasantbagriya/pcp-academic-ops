@@ -465,8 +465,9 @@ final class ResolutionAndNoticeController extends Controller
         $nextReplyStatus = $isNoticeApproved ? 'NOTICE_APPROVED' : 'NOTICE_REJECTED';
         $note = trim((string) $data['ah_review_note']);
         $alreadyReviewed = false;
+        $fresh = null;
 
-        DB::transaction(function () use ($notice, $admin, $isNoticeApproved, $nextReplyStatus, $note, &$alreadyReviewed): void {
+        DB::transaction(function () use ($notice, $admin, $isNoticeApproved, $nextReplyStatus, $note, &$alreadyReviewed, &$fresh): void {
             $locked = TeacherNotice::query()->whereKey($notice->id)->lockForUpdate()->first();
             if ($locked === null || $locked->reply_status !== 'OBJECTION_PENDING') {
                 $alreadyReviewed = true;
@@ -498,6 +499,13 @@ final class ResolutionAndNoticeController extends Controller
                 ],
                 'reason' => $note,
             ]);
+
+            $lockedFresh = $locked->fresh(['campus.academicHeadUser', 'faculty.user.pushSubscriptions', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug', 'penaltyRule:id,code,name,category,default_points', 'penaltyEntries:id,teacher_notice_id,status,total_points']);
+            if ($lockedFresh !== null) {
+                app(\App\Services\PenaltyLedgerService::class)->syncNoticeOutcomeToPenalty($lockedFresh, $admin, $note);
+                $lockedFresh->load(['penaltyEntries:id,teacher_notice_id,status,total_points']);
+            }
+            $fresh = $lockedFresh;
         });
 
         if ($alreadyReviewed) {
@@ -505,12 +513,6 @@ final class ResolutionAndNoticeController extends Controller
                 'success' => false,
                 'message' => 'This notice objection has already been reviewed or no objection is pending.',
             ], 409);
-        }
-
-        $fresh = $notice->fresh(['campus.academicHeadUser', 'faculty.user.pushSubscriptions', 'faculty.homeCampus.academicHeadUser', 'issuer', 'ahReviewer', 'template:id,name,slug', 'penaltyRule:id,code,name,category,default_points', 'penaltyEntries:id,teacher_notice_id,status,total_points']);
-        if ($fresh !== null) {
-            app(\App\Services\PenaltyLedgerService::class)->syncNoticeOutcomeToPenalty($fresh, $admin, $note);
-            $fresh->load(['penaltyEntries:id,teacher_notice_id,status,total_points']);
         }
         if ($fresh !== null && $fresh->faculty !== null) {
             app(\App\Services\DualNotificationService::class)->notifyChange(

@@ -7,7 +7,6 @@ import {
   CalendarClock,
   CheckCircle2,
   Plus,
-  RefreshCw,
   Send,
   Smartphone,
   Users,
@@ -120,7 +119,6 @@ export default function PushBroadcastsPage() {
   });
   const [health, setHealth] = useState<FirebaseHealth | null>(null);
   const [audience, setAudience] = useState<AudienceUser[]>([]);
-  const [busy, setBusy] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<number | null>(null);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -146,7 +144,6 @@ export default function PushBroadcastsPage() {
 
   const loadData = useCallback(async () => {
     if (!user) return;
-    setBusy(true);
     try {
       const qs = new URLSearchParams();
       if (effectiveFilterCampus) qs.set("campus_id", effectiveFilterCampus);
@@ -171,8 +168,6 @@ export default function PushBroadcastsPage() {
         type: "err",
         text: err instanceof ApiError ? err.message : "Failed to load push broadcasts.",
       });
-    } finally {
-      setBusy(false);
     }
   }, [user, effectiveFilterCampus, filterStatus]);
 
@@ -335,14 +330,6 @@ export default function PushBroadcastsPage() {
           >
             <Plus className="w-3.5 h-3.5" />
             New Custom Push
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-            Refresh
           </button>
         </div>
       }

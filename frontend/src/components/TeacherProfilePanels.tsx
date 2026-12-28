@@ -15,7 +15,6 @@ import {
   Headset,
   KeyRound,
   Plus,
-  RefreshCw,
   Shield,
 } from "lucide-react";
 import type { TeacherScopedPlanItem } from "@/components/DspTeacherPlansDrawer";
@@ -151,14 +150,6 @@ export function ProfilePlansPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void loadPlans()}
-            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-[#3B4FBF]" />
-            Refresh
-          </button>
           <Link
             href={mode === "admin" && facultyId ? `/my-plan?faculty_id=${facultyId}` : "/my-plan"}
             className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-[4px] border-0 bg-[#3B4FBF] hover:bg-[#010440] !text-white text-xs font-semibold btn-tactile"

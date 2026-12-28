@@ -9,7 +9,6 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
-  RefreshCw,
   Send,
   ShieldCheck,
 } from "lucide-react";
@@ -51,7 +50,6 @@ export default function CaAccountsPortalPage() {
   const [search, setSearch] = useState<string>("");
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [overview, setOverview] = useState<CaMonthlyOverview | null>(null);
-  const [busy, setBusy] = useState<boolean>(false);
   const [actionBusy, setActionBusy] = useState<boolean>(false);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -81,7 +79,6 @@ export default function CaAccountsPortalPage() {
 
   const loadLedgers = useCallback(async () => {
     if (!user) return;
-    setBusy(true);
     try {
       const qs = new URLSearchParams({ billing_month: billingMonth });
       if (campusId) qs.set("campus_id", campusId);
@@ -95,8 +92,6 @@ export default function CaAccountsPortalPage() {
         type: "err",
         text: err instanceof ApiError ? err.message : "Failed to load CA statements.",
       });
-    } finally {
-      setBusy(false);
     }
   }, [user, billingMonth, campusId, caStatus]);
 
@@ -227,20 +222,12 @@ export default function CaAccountsPortalPage() {
       subtitle="Verify teacher-wise fault reasons, CL deductions, carry-forward points, download PDF notices & approve monthly payroll"
       headerActions={
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void loadLedgers()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border border-slate-200 bg-white hover:border-[#3B4FBF]/45 text-xs font-semibold text-[#010440] btn-tactile"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
           {canApprove && (s?.sent_to_ca_count ?? 0) > 0 && (
             <button
               type="button"
               disabled={actionBusy}
               onClick={() => void handleApproveMonth()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#7d882c] text-white text-xs font-semibold btn-tactile disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-xs font-bold btn-tactile disabled:opacity-60"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               Approve All Pending ({s?.sent_to_ca_count})
@@ -618,7 +605,7 @@ export default function CaAccountsPortalPage() {
                                       setReviewTarget({ row: r, decision: "APPROVED" });
                                       setReviewRemarks("");
                                     }}
-                                    className="px-2 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#7d882c] text-white text-[11px] font-semibold"
+                                    className="px-2 py-1 rounded-[4px] border-0 bg-[#99A637] hover:bg-[#88942e] text-[#010440] text-[11px] font-bold"
                                   >
                                     Approve
                                   </button>
