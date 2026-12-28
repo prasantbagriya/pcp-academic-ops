@@ -308,10 +308,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--surface-canvas)] flex flex-col justify-center p-3 sm:p-6 lg:p-8">
+    <div className="min-h-[100dvh] bg-[var(--surface-canvas)] flex flex-col p-3 sm:p-6 lg:p-8">
       <div id="firebase-recaptcha-box" />
 
-      <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div className="flex-1 flex flex-col justify-center">
+        <div className="max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white rounded-xl border border-slate-200 overflow-hidden">
         {/* Compact Mobile Top Header Strip */}
         <div className="md:hidden bg-[#010440] text-white px-4 py-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -367,24 +368,24 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="md:col-span-7 p-5 sm:p-7 lg:p-9">
+        <div className="md:col-span-7 px-6 py-8 sm:p-7 lg:p-9">
           {mode === "login" && (
             <>
-              <div className="flex items-center gap-3 pb-4 mb-4 border-b border-slate-100">
+              <div className="flex items-center gap-3 pb-5 mb-5 sm:pb-4 sm:mb-4 border-b border-slate-100">
                 <PortalCrest />
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-[#010440] leading-tight">
+                  <div className="text-[15px] sm:text-sm font-bold text-[#010440] leading-tight">
                     PCP Staff Portal
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-xs sm:text-[11px] text-slate-500">
                     Prince Eduhub · Sikar · Faculty &amp; Operations
                   </div>
                 </div>
               </div>
 
               <div>
-                <h2 className="text-lg sm:text-xl font-bold text-[#010440]">Sign in to account</h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <h2 className="text-xl sm:text-xl font-bold text-[#010440]">Sign in to account</h2>
+                <p className="text-[13px] sm:text-xs text-slate-500 mt-1">
                   Sign in with your registered 10-digit mobile number and password.
                 </p>
               </div>
@@ -395,14 +396,14 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 space-y-3.5">
+              <form onSubmit={handleSubmit} className="mt-6 sm:mt-5 space-y-5 sm:space-y-3.5">
                 <div>
-                  <label htmlFor="login-mobile" className="block text-xs font-semibold text-[#010440] mb-1">
+                  <label htmlFor="login-mobile" className="block text-[13px] sm:text-xs font-semibold text-[#010440] mb-1.5 sm:mb-1">
                     Registered Mobile Number
                   </label>
                   <div className="relative">
                     <Phone
-                      className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      className="w-4 h-4 text-slate-400 absolute left-3.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                       strokeWidth={1.6}
                     />
                     <input
@@ -415,14 +416,14 @@ export default function LoginPage() {
                       onChange={(e) => setMobile(sanitizePhoneInput(e.target.value))}
                       required
                       placeholder="Enter 10-digit mobile number"
-                      className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full pl-10 sm:pl-9 pr-3.5 sm:pr-3 py-3 sm:py-2 text-base sm:text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label htmlFor="login-password" className="block text-xs font-semibold text-[#010440]">
+                  <div className="flex items-center justify-between mb-1.5 sm:mb-1">
+                    <label htmlFor="login-password" className="block text-[13px] sm:text-xs font-semibold text-[#010440]">
                       Password
                     </label>
                     <button
@@ -433,7 +434,7 @@ export default function LoginPage() {
                         setPhoneInput((prev) => prev || mobile);
                         setResetError(null);
                       }}
-                      className="text-xs font-semibold text-[#3B4FBF] hover:underline"
+                      className="text-[13px] sm:text-xs font-semibold text-[#3B4FBF] hover:underline"
                     >
                       Forgot Password?
                     </button>
@@ -446,13 +447,13 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
-                      className="w-full px-3 py-2 pr-10 text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
+                      className="w-full px-3.5 sm:px-3 py-3 sm:py-2 pr-11 sm:pr-10 text-base sm:text-sm border border-slate-200 rounded-md bg-[#F6F8FA] focus:bg-white focus:outline-none focus:border-[#3B4FBF]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? "Hide password" : "Show password"}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-[#3B4FBF]"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 sm:p-1 text-slate-400 hover:text-[#3B4FBF]"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -460,7 +461,7 @@ export default function LoginPage() {
                 </div>
 
                 {error && (
-                  <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                  <div role="alert" className="p-3 sm:p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
                     {error}
                   </div>
                 )}
@@ -468,7 +469,7 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[15px] sm:text-sm font-semibold rounded-md btn-tactile disabled:opacity-60"
                 >
                   <LogIn className="w-4 h-4" strokeWidth={1.6} />
                   {submitting ? "Signing in" : "Sign In"}
@@ -681,28 +682,29 @@ export default function LoginPage() {
             </>
           )}
 
-          <div className="mt-5 pt-3 border-t border-slate-200/70 text-[11px] text-slate-500 text-center space-y-1.5">
-            <div>Member Access Only — accounts must be added &amp; activated by Super Admin.</div>
-            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-medium">
-              <Link href="/privacy-policy" prefetch={false} className="text-[#3B4FBF] hover:underline">
-                Privacy Policy
-              </Link>
-              <span className="text-slate-300">·</span>
-              <Link href="/terms-of-service" prefetch={false} className="text-[#3B4FBF] hover:underline">
-                Terms of Service
-              </Link>
-              <span className="text-slate-300">·</span>
-              <Link href="/support" prefetch={false} className="text-[#3B4FBF] hover:underline">
-                Support
-              </Link>
-              <span className="text-slate-300">·</span>
-              <Link href="/delete-account" prefetch={false} className="text-[#3B4FBF] hover:underline">
-                Delete Account
-              </Link>
-            </div>
-          </div>
         </div>
       </div>
+      </div>
+
+      <footer className="pt-4 pb-1 sm:pt-5 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 text-[11px] font-medium text-slate-500">
+          <Link href="/privacy-policy" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
+            Privacy Policy
+          </Link>
+          <span className="text-slate-300" aria-hidden="true">·</span>
+          <Link href="/terms-of-service" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
+            Terms of Service
+          </Link>
+          <span className="text-slate-300" aria-hidden="true">·</span>
+          <Link href="/support" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
+            Support
+          </Link>
+          <span className="text-slate-300" aria-hidden="true">·</span>
+          <Link href="/delete-account" prefetch={false} className="text-[#3B4FBF] hover:underline whitespace-nowrap">
+            Delete Account
+          </Link>
+        </div>
+      </footer>
     </div>
   );
 }

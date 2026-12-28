@@ -186,7 +186,12 @@ function handleUnauthorizedResponse(path: string): void {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { isFormData?: boolean; timeoutMs?: number; skipAuthRedirect?: boolean } = {}
+  options: RequestInit & {
+    isFormData?: boolean;
+    timeoutMs?: number;
+    skipAuthRedirect?: boolean;
+    skipBugReport?: boolean;
+  } = {}
 ): Promise<T> {
   const mutating = isMutatingMethod(options.method);
   if (mutating) {
@@ -213,7 +218,13 @@ export async function apiRequest<T>(
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 25000;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  const { isFormData: _isFormData, timeoutMs: _timeoutMs, skipAuthRedirect, ...fetchOptions } = options;
+  const {
+    isFormData: _isFormData,
+    timeoutMs: _timeoutMs,
+    skipAuthRedirect,
+    skipBugReport,
+    ...fetchOptions
+  } = options;
   void _isFormData;
   void _timeoutMs;
 
@@ -237,7 +248,7 @@ export async function apiRequest<T>(
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === "AbortError";
     const safePath = path.split(/[?#]/, 1)[0] || path;
-    if (!safePath.startsWith("/support-desk")) {
+    if (!skipBugReport && !safePath.startsWith("/support-desk")) {
       reportRuntimeBug({
         title: isAbort ? `Request Timeout on ${safePath}` : `Network Error on ${safePath}`,
         details: err instanceof Error ? err.stack || err.message : String(err),
@@ -255,7 +266,7 @@ export async function apiRequest<T>(
       handleUnauthorizedResponse(path);
     }
     const safePath = path.split(/[?#]/, 1)[0] || path;
-    if (res.status >= 500 && !safePath.startsWith("/support-desk")) {
+    if (res.status >= 500 && !skipBugReport && !safePath.startsWith("/support-desk")) {
       reportRuntimeBug({
         title: `Server Error (${res.status}) on ${safePath}`,
         details: json?.message || `HTTP ${res.status}`,

@@ -8,17 +8,35 @@ const DEFAULT_VAPID_PUBLIC_KEY =
 const DEFAULT_SENDER_ID = "1049460003770";
 
 let cachedClientConfig: ClientConfigResponse | null = null;
+let inFlightClientConfigPromise: Promise<ClientConfigResponse> | null = null;
 let activeRecaptchaVerifier: RecaptchaVerifier | null = null;
 let analyticsInitStarted = false;
 let appCheckInitPromise: Promise<void> | null = null;
 
 export async function fetchClientConfig(forceRefresh = false): Promise<ClientConfigResponse> {
   if (cachedClientConfig && !forceRefresh) return cachedClientConfig;
-  const res = await apiRequest<{ success: boolean; data: ClientConfigResponse }>(
-    "/auth/client-config"
-  );
-  cachedClientConfig = res.data;
-  return res.data;
+  if (inFlightClientConfigPromise && !forceRefresh) return inFlightClientConfigPromise;
+
+  const promise = apiRequest<{ success: boolean; data: ClientConfigResponse }>(
+    "/auth/client-config",
+    {
+      timeoutMs: 10000,
+      skipAuthRedirect: true,
+      skipBugReport: true,
+    }
+  )
+    .then((res) => {
+      cachedClientConfig = res.data;
+      return res.data;
+    })
+    .finally(() => {
+      if (inFlightClientConfigPromise === promise) {
+        inFlightClientConfigPromise = null;
+      }
+    });
+
+  inFlightClientConfigPromise = promise;
+  return promise;
 }
 
 export function resolveFirebaseWebConfig(serverCfg?: FirebasePublicConfig | null) {

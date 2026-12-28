@@ -165,6 +165,7 @@ export function FloatingSupportWidget() {
     apiRequest<{ data?: { support_captcha?: SupportCaptchaConfig } }>("/auth/client-config", {
       timeoutMs: 8000,
       skipAuthRedirect: true,
+      skipBugReport: true,
     })
       .then((res) => {
         const cfg = res?.data?.support_captcha;

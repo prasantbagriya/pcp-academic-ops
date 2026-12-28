@@ -12,7 +12,6 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
-  Filter,
   PieChart,
   Search,
   TrendingUp,
@@ -416,7 +415,7 @@ export function ReportsWorkspace({
   const [expandedRoomKey, setExpandedRoomKey] = useState<string | null>(null);
   const [debouncedTableSearch, setDebouncedTableSearch] = useState<string>("");
   const [facultyComplianceFilter, setFacultyComplianceFilter] = useState<
-    "ALL" | "COMPLIANT" | "LOW_DUTY" | "CLASH" | "EXEMPT" | "ON_LEAVE"
+    "ALL" | "COMPLIANT" | "NO_TASKS" | "CLASH" | "EXEMPT" | "ON_LEAVE"
   >("ALL");
   const [leaveRoleFilter, setLeaveRoleFilter] = useState<string>("ALL");
   const [leaveCoverageFilter, setLeaveCoverageFilter] = useState<string>("ALL");
@@ -1010,14 +1009,15 @@ export function ReportsWorkspace({
     }));
   }, [data, periodPreset]);
 
+  const showTeacherIdentity = !canAllFaculty && !isPureOversightMode;
   const showTopActionRow =
     canSwitchScope ||
-    Boolean(data?.selected_faculty) ||
-    (!canAllFaculty && !isPureOversightMode) ||
+    showTeacherIdentity ||
     canMasterPdf ||
-    canExportExcel;
-  const showAdminSelectors =
-    (canSwitchScope && scope === "INDIVIDUAL") || (canAllFaculty && !forcedFacultyId);
+    canExportExcel ||
+    (canAllFaculty && scope === "INDIVIDUAL" && Boolean(data?.selected_faculty));
+  const showCampusInline = canAllFaculty && !forcedFacultyId;
+  const showIndividualSelect = canSwitchScope && scope === "INDIVIDUAL";
 
   return (
     <div className="space-y-4">
@@ -1069,74 +1069,128 @@ export function ReportsWorkspace({
         />
       )}
 
-      {/* Controls & Granularity Toolbar */}
-      <div className="card-clean rounded-md p-3.5 bg-white space-y-2.5">
-        {showTopActionRow && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          {canSwitchScope && (
-            <div className="flex flex-wrap items-center justify-start gap-1.5">
-              <button
-                type="button"
-                onClick={() => setScope("ALL")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
-                  scope === "ALL"
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
-                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                }`}
-              >
-                <Users className="w-3.5 h-3.5 shrink-0" />
-                All Faculty Combined
-              </button>
-              <button
-                type="button"
-                onClick={() => setScope("INDIVIDUAL")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-semibold border whitespace-nowrap shrink-0 btn-tactile ${
-                  scope === "INDIVIDUAL"
-                    ? "bg-[#3B4FBF] text-white border-[#3B4FBF] hover:border-[#3B4FBF]/45"
-                    : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                }`}
-              >
-                <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                Individual Teacher
-              </button>
-            </div>
-          )}
+      {/* Compact Controls & Granularity Toolbar (2 lines on mobile >=500px & desktop) */}
+      <div className="card-clean rounded-md bg-white overflow-hidden">
+        <div className="p-2.5 sm:p-3 space-y-2 text-xs">
+          {/* Row 1: Scope Switcher (+ Desktop Inline Campus) | Export Actions */}
+          {showTopActionRow && (
+            <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {canSwitchScope && (
+                  <div
+                    role="group"
+                    aria-label="Report scope"
+                    className="inline-flex items-center p-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 shrink-0 h-[34px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setScope("ALL")}
+                      className={`inline-flex items-center gap-1 px-2 sm:px-2.5 h-full rounded-[3px] text-[11px] sm:text-xs font-semibold whitespace-nowrap btn-tactile ${
+                        scope === "ALL"
+                          ? "bg-[#3B4FBF] text-white"
+                          : "text-[#010440] hover:bg-white"
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span className="sm:hidden">All</span>
+                      <span className="hidden sm:inline">All Faculty</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScope("INDIVIDUAL")}
+                      className={`inline-flex items-center gap-1 px-2 sm:px-2.5 h-full rounded-[3px] text-[11px] sm:text-xs font-semibold whitespace-nowrap btn-tactile ${
+                        scope === "INDIVIDUAL"
+                          ? "bg-[#3B4FBF] text-white"
+                          : "text-[#010440] hover:bg-white"
+                      }`}
+                    >
+                      <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span className="sm:hidden">Teacher</span>
+                      <span className="hidden sm:inline">Individual</span>
+                    </button>
+                  </div>
+                )}
 
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 w-full lg:w-auto">
-            {(data?.selected_faculty || (!canAllFaculty && !isPureOversightMode)) && (
-              <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#010440] text-white text-xs font-semibold truncate min-w-0">
-                  {data?.selected_faculty
-                    ? `${data.selected_faculty.faculty_code} · ${data.selected_faculty.name}`
-                    : `${user.faculty?.faculty_code || "TEACHER"} · ${user.name}`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void runDownload(() =>
-                      downloadTeacherReportPdf(
-                        activeDateTo,
-                        data?.selected_faculty?.faculty_code ||
-                          user.faculty?.faculty_code ||
-                          "REPORT",
-                        canAllFaculty && data?.selected_faculty
-                          ? data.selected_faculty.id
-                          : undefined,
-                        activeDateFrom,
-                        activeDateTo
-                      )
-                    )
-                  }
-                  className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#99A637] hover:bg-[#88942e] text-[#010440] border-0 text-xs font-bold whitespace-nowrap btn-tactile"
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  Individual PDF
-                </button>
+                {showTeacherIdentity && (
+                  <span className="inline-flex items-center gap-1.5 h-[34px] px-2.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 text-[#010440] text-xs font-semibold truncate min-w-0">
+                    {data?.selected_faculty
+                      ? `${data.selected_faculty.faculty_code} · ${data.selected_faculty.name}`
+                      : `${user.faculty?.faculty_code || "TEACHER"} · ${user.name}`}
+                  </span>
+                )}
+
+                {/* Desktop Campus Selector inline on Row 1 to eliminate extra row */}
+                {showCampusInline && (
+                  <div className="hidden lg:flex items-center gap-1.5 min-w-0">
+                    {lockedWingCampusId ? (
+                      <div className="h-[34px] inline-flex items-center px-2.5 text-xs border border-[#3B4FBF]/30 rounded-[4px] bg-[#F6F8FA] text-[#010440] font-semibold whitespace-nowrap truncate max-w-[220px]">
+                        {data?.campuses?.[0]
+                          ? `${data.campuses[0].code} — ${data.campuses[0].name}`
+                          : user.campus
+                            ? `${user.campus.code} — ${user.campus.name}`
+                            : "Assigned Wing"}
+                      </div>
+                    ) : (
+                      <select
+                        aria-label="Filter campus"
+                        value={campusId}
+                        onChange={(e) => setCampusId(e.target.value)}
+                        className="h-[34px] px-2.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] text-xs font-medium outline-none max-w-[210px]"
+                      >
+                        <option value="">All Campuses</option>
+                        {(data?.campuses || []).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.code} — {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {showIndividualSelect && (
+                      <select
+                        aria-label="Select teacher"
+                        value={selectedFacultyId}
+                        onChange={(e) => setSelectedFacultyId(e.target.value)}
+                        className="h-[34px] px-2.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] text-xs font-semibold outline-none min-w-[200px] max-w-[270px]"
+                      >
+                        {(data?.faculty_options || []).map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
               </div>
-            )}
 
-            {(canMasterPdf || canExportExcel) && (
-              <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 w-full sm:w-auto">
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                {(showTeacherIdentity || (showIndividualSelect && Boolean(data?.selected_faculty))) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runDownload(() =>
+                        downloadTeacherReportPdf(
+                          activeDateTo,
+                          data?.selected_faculty?.faculty_code ||
+                            user.faculty?.faculty_code ||
+                            "REPORT",
+                          canAllFaculty && data?.selected_faculty
+                            ? data.selected_faculty.id
+                            : undefined,
+                          activeDateFrom,
+                          activeDateTo
+                        )
+                      )
+                    }
+                    className="h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-[4px] bg-[#99A637] hover:bg-[#828e2b] text-[#010440] border-0 text-[11px] sm:text-xs font-bold whitespace-nowrap btn-tactile"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span className="sm:hidden">PDF</span>
+                    <span className="hidden sm:inline">Individual PDF</span>
+                  </button>
+                )}
+
                 {canMasterPdf && (
                   <button
                     type="button"
@@ -1149,10 +1203,11 @@ export function ReportsWorkspace({
                         })
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                    className="h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-[4px] bg-[#3B4FBF] hover:bg-[#010440] text-white border-0 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                   >
                     <Download className="w-3.5 h-3.5 shrink-0" />
-                    Master PDF
+                    <span className="sm:hidden">PDF</span>
+                    <span className="hidden sm:inline">Master PDF</span>
                   </button>
                 )}
 
@@ -1168,58 +1223,58 @@ export function ReportsWorkspace({
                         })
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
+                    className="h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-[4px] bg-white hover:bg-[#F6F8FA] text-[#010440] border border-slate-200 hover:border-[#3B4FBF]/45 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 btn-tactile"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-[#495113] shrink-0" />
-                    Excel .xlsx
+                    <span className="sm:hidden">Excel</span>
+                    <span className="hidden sm:inline">Excel .xlsx</span>
                   </button>
                 )}
               </div>
-            )}
-          </div>
-        </div>
-        )}
+            </div>
+          )}
 
-        {/* Admin Selectors (shown cleanly above the 1-line Period + Date Range bar when applicable) */}
-        {showAdminSelectors && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs pt-2 border-t border-slate-200/60">
-            {canSwitchScope && scope === "INDIVIDUAL" && (
-              <label className="space-y-1 sm:col-span-1 lg:col-span-2">
-                <span className="text-xs font-medium text-slate-600 block">
-                  Select Teacher
-                </span>
-                <select
-                  value={selectedFacultyId}
-                  onChange={(e) => setSelectedFacultyId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white text-[#010440] font-semibold"
-                >
-                  {(data?.faculty_options || []).map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+          {/* Mobile/Tablet Teacher Picker (only when Individual mode active on <lg) */}
+          {showIndividualSelect && (
+            <div className="lg:hidden">
+              <select
+                aria-label="Select teacher"
+                value={selectedFacultyId}
+                onChange={(e) => setSelectedFacultyId(e.target.value)}
+                className="w-full h-[34px] px-2.5 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] text-xs font-semibold outline-none"
+              >
+                {(data?.faculty_options || []).map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.faculty_code} — {f.name} ({f.home_campus_code || "NA"})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-            {canAllFaculty && !forcedFacultyId && (
-              <label className="space-y-1 sm:col-span-1 lg:col-span-2">
-                <span className="text-xs font-medium text-slate-600 block">
-                  {lockedWingCampusId ? "Assigned Wing Scope" : "Campus Filter"}
-                </span>
-                {lockedWingCampusId ? (
-                  <div className="w-full px-2.5 py-1.5 text-xs border border-[#3B4FBF]/30 rounded-md bg-[#F6F8FA] text-[#010440] font-semibold">
-                    {data?.campuses?.[0]
-                      ? `${data.campuses[0].code} — ${data.campuses[0].name} (Wing Locked)`
-                      : user.campus
-                      ? `${user.campus.code} — ${user.campus.name} (Wing Locked)`
-                      : "Assigned Wing Only"}
+          {/* Row 2: Period + Date Range (Mobile 1 row on >=500px w/ Campus+Period selects, Desktop Pills + Inline Dates) */}
+          <div
+            className={`flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 ${
+              showTopActionRow ? "pt-2 border-t border-slate-100" : ""
+            }`}
+          >
+            {/* Mobile / Tablet (<lg): Campus + Period + From + To — 1 line on >=500px (e.g. 556px), 2×2 on narrow phones */}
+            <div
+              className={`lg:hidden grid gap-1.5 ${
+                showCampusInline ? "grid-cols-2 min-[500px]:grid-cols-[1.1fr_0.85fr_1fr_1fr]" : "grid-cols-2 min-[500px]:grid-cols-[0.9fr_1fr_1fr]"
+              }`}
+            >
+              {showCampusInline && (
+                lockedWingCampusId ? (
+                  <div className="h-[34px] inline-flex items-center px-2 text-[11px] border border-[#3B4FBF]/30 rounded-[4px] bg-[#F6F8FA] text-[#010440] font-semibold truncate">
+                    {data?.campuses?.[0]?.code || user.campus?.code || "Wing"}
                   </div>
                 ) : (
                   <select
+                    aria-label="Filter campus"
                     value={campusId}
                     onChange={(e) => setCampusId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white text-[#010440] font-medium"
+                    className="w-full min-w-0 h-[34px] px-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white text-[#010440] text-xs font-medium outline-none"
                   >
                     <option value="">All Campuses</option>
                     {(data?.campuses || []).map((c) => (
@@ -1228,90 +1283,118 @@ export function ReportsWorkspace({
                       </option>
                     ))}
                   </select>
-                )}
-              </label>
-            )}
-          </div>
-        )}
+                )
+              )}
 
-        {/* Single-Line Desktop Control Bar: Report Period + From Date + To Date + Generate Report */}
-        <div
-          className={`flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 text-xs ${
-            showTopActionRow || showAdminSelectors ? "pt-2.5 border-t border-slate-200/60" : ""
-          }`}
-        >
-          {/* Period Granularity Switcher: Daily | Weekly | Monthly | Custom — STRICT 1 LINE ON MOBILE */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 shrink-0">
-            <span className="text-xs font-medium text-slate-600 shrink-0 whitespace-nowrap">
-              <span className="hidden xl:inline sm:inline lg:hidden">Report </span>Period:
-            </span>
-            <div className="flex flex-wrap sm:inline-flex items-center gap-1.5 w-full sm:w-auto">
-              {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => applyPreset(p)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold capitalize border text-center whitespace-nowrap shrink-0 btn-tactile ${
-                    periodPreset === p
-                      ? "bg-[#010440] text-white border-[#010440]"
-                      : "bg-[#F6F8FA] text-[#010440] border-slate-200 hover:border-[#3B4FBF]/45"
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
+              <select
+                aria-label="Report period"
+                value={periodPreset}
+                onChange={(e) => applyPreset(e.target.value as PeriodPreset)}
+                className="w-full min-w-0 h-[34px] px-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-[#F6F8FA] text-[#010440] text-xs font-semibold outline-none"
+              >
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="custom">Custom</option>
+              </select>
+
+              <input
+                type="date"
+                aria-label="From Date"
+                title="From Date"
+                max={!canAllFaculty ? todayIst : undefined}
+                value={dateFrom || data?.date_from || ""}
+                onChange={(e) => {
+                  setPeriodPreset("custom");
+                  setDateFrom(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
+                }}
+                className="w-full min-w-0 h-[34px] px-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs outline-none"
+              />
+
+              <input
+                type="date"
+                aria-label="To Date"
+                title="To Date"
+                max={!canAllFaculty ? todayIst : undefined}
+                value={dateTo || data?.date_to || ""}
+                onChange={(e) => {
+                  setPeriodPreset("custom");
+                  setDateTo(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
+                }}
+                className="w-full min-w-0 h-[34px] px-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs outline-none"
+              />
             </div>
-          </div>
 
-          {/* Dates + Generate Report Inline on Desktop (1 line), 2-Col + Button on Mobile */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 lg:gap-1.5 xl:gap-2 min-w-0 lg:shrink-0">
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 lg:gap-1.5 xl:gap-2 min-w-0">
-              <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-                <span className="text-xs font-medium text-slate-600 flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <CalendarRange className="w-3 h-3 sm:hidden xl:inline shrink-0" /> From Date
-                </span>
+            {/* Desktop (>=lg): Crisp Segmented Period Pills */}
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
+              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">Period</span>
+              <div
+                role="group"
+                aria-label="Report period"
+                className="inline-flex items-center p-0.5 rounded-[4px] bg-[#F6F8FA] border border-slate-200 h-[34px]"
+              >
+                {(["daily", "weekly", "monthly", "custom"] as PeriodPreset[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => applyPreset(p)}
+                    className={`px-3 h-full rounded-[3px] text-xs font-semibold capitalize whitespace-nowrap btn-tactile ${
+                      periodPreset === p
+                        ? "bg-[#3B4FBF] text-white"
+                        : "text-[#010440] hover:bg-white"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Desktop (>=lg): Inline Date Range (auto-refreshes immediately on change) */}
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
+              <CalendarRange className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-500 whitespace-nowrap">From</span>
                 <input
                   type="date"
+                  aria-label="From Date"
                   max={!canAllFaculty ? todayIst : undefined}
                   value={dateFrom || data?.date_from || ""}
                   onChange={(e) => {
                     setPeriodPreset("custom");
                     setDateFrom(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
                   }}
-                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white tabular-nums text-xs"
+                  className="w-[132px] h-[34px] px-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs outline-none"
                 />
               </label>
-
-              <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-                <span className="text-xs font-medium text-slate-600 flex items-center gap-1 whitespace-nowrap shrink-0">
-                  <CalendarRange className="w-3 h-3 sm:hidden xl:inline shrink-0" /> To Date
-                </span>
+              <span className="text-slate-300">—</span>
+              <label className="inline-flex items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-500 whitespace-nowrap">To</span>
                 <input
                   type="date"
+                  aria-label="To Date"
                   max={!canAllFaculty ? todayIst : undefined}
                   value={dateTo || data?.date_to || ""}
                   onChange={(e) => {
                     setPeriodPreset("custom");
                     setDateTo(canAllFaculty ? e.target.value : clampMaxDateYmd(e.target.value, todayIst));
                   }}
-                  className="w-full sm:w-[126px] lg:w-[114px] xl:w-[128px] px-2 lg:px-1.5 xl:px-2 py-1.5 border border-slate-200 focus:border-[#3B4FBF] rounded-md bg-white tabular-nums text-xs"
+                  className="w-[132px] h-[34px] px-2 border border-slate-200 focus:border-[#3B4FBF] rounded-[4px] bg-white tabular-nums text-xs outline-none"
                 />
               </label>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!isPureOversightMode) void loadReport();
-                if (canFloorBuilding) void loadFloorOversight();
-              }}
-              className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 px-3 lg:px-2.5 xl:px-3 py-1.5 rounded-md bg-[#010440] hover:bg-[#3B4FBF] text-white border-0 text-xs font-semibold whitespace-nowrap btn-tactile"
-            >
-              <Filter className="w-3.5 h-3.5" />
-              Generate Report
-            </button>
           </div>
         </div>
+
+        {(loading || floorOversightLoading) && (
+          <div
+            className="h-0.5 w-full bg-[#EEF2FF] overflow-hidden"
+            aria-live="polite"
+            aria-label="Updating report"
+          >
+            <div className="h-full w-1/3 bg-[#3B4FBF] animate-pulse" />
+          </div>
+        )}
       </div>
 
       {error && (
@@ -1574,7 +1657,7 @@ export function ReportsWorkspace({
                         </div>
 
                         {data.scope === "ALL" && (
-                          <div className="pt-2 border-t border-slate-200/60 grid grid-cols-1 sm:grid-cols-3 gap-1.5 tabular-nums">
+                          <div className="pt-2 border-t border-slate-200/60 grid grid-cols-2 sm:grid-cols-3 gap-1.5 tabular-nums">
                             {data.visual_series.compliance_buckets.map((b) => (
                               <div
                                 key={b.key}
@@ -1583,7 +1666,13 @@ export function ReportsWorkspace({
                                 <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
                                   <span
                                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                      b.key === "COMPLIANT" ? "bg-[#99A637]" : "bg-rose-600"
+                                      b.key === "COMPLIANT"
+                                        ? "bg-[#99A637]"
+                                        : b.key === "CLASH"
+                                          ? "bg-rose-600"
+                                          : b.key === "ON_LEAVE"
+                                            ? "bg-amber-500"
+                                            : "bg-slate-400"
                                     }`}
                                   />
                                   <span className="cell-2line">{b.bucket}</span>
@@ -1692,7 +1781,7 @@ export function ReportsWorkspace({
                           >
                             <option value="ALL">All Statuses</option>
                             <option value="COMPLIANT">Compliant</option>
-                            <option value="LOW_DUTY">Low Duty</option>
+                            <option value="NO_TASKS">No Classes</option>
                             <option value="ON_LEAVE">On Leave</option>
                             <option value="CLASH">Clash Flagged</option>
                             <option value="EXEMPT">Exempt / HOD</option>
@@ -1912,10 +2001,18 @@ export function ReportsWorkspace({
                                     className={`px-2 py-0.5 rounded-[4px] border text-[10px] font-bold whitespace-nowrap ${
                                       r.compliance_status === "ON_LEAVE"
                                         ? "bg-amber-50 border-amber-300 text-amber-900"
-                                        : "border-slate-200"
+                                        : r.compliance_status === "CLASH"
+                                          ? "bg-rose-50 border-rose-200 text-rose-800"
+                                          : r.compliance_status === "NO_TASKS"
+                                            ? "bg-slate-50 border-slate-200 text-slate-600"
+                                            : "border-slate-200"
                                     }`}
                                   >
-                                    {r.compliance_status === "ON_LEAVE" ? "ON LEAVE" : r.compliance_status}
+                                    {r.compliance_status === "ON_LEAVE"
+                                      ? "ON LEAVE"
+                                      : r.compliance_status === "NO_TASKS"
+                                        ? "NO CLASSES"
+                                        : r.compliance_status}
                                   </span>
                                 </td>
                                 {canSwitchScope && (

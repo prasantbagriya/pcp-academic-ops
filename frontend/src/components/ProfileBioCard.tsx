@@ -1107,16 +1107,6 @@ export function ProfileBioCard({
                 mono
                 icon={<Clock className="w-3 h-3" />}
               />
-              <BioItem
-                label="Low-Duty Audit"
-                value={
-                  profile.include_in_low_duty_audit === false
-                    ? "Excluded"
-                    : profile.include_in_low_duty_audit === true
-                    ? "Included"
-                    : "Role Default"
-                }
-              />
             </div>
 
             <div className="p-3 rounded-md bg-[#F6F8FA] border border-slate-200/80">

@@ -566,9 +566,6 @@ final class ReportBuilderService
             foreach ($taskDates as $dStr) {
                 $workingUnits += max(0.0, 1.0 - ($leaveWeightByDate[$dStr] ?? 0.0));
             }
-            if ($reportableFacTasks->isEmpty() && $leaveWeightByDate === []) {
-                $workingUnits = 1.0;
-            }
             $normTotalMin = $f->is_hod_excluded ? 0 : (int) round($f->min_daily_duty_minutes * $workingUnits);
 
             $heldCount = $reportableFacTasks->filter(fn (FacultyDprTask $t): bool => $t->monitoringLog?->status?->value === 'HELD')->count();
@@ -587,8 +584,8 @@ final class ReportBuilderService
                 $complianceStatus = 'CLASH';
             } elseif ($normTotalMin === 0 && $approvedLeaveDays > 0 && $workingUnits <= 0.0) {
                 $complianceStatus = 'ON_LEAVE';
-            } elseif ($schedMin < $normTotalMin) {
-                $complianceStatus = 'LOW_DUTY';
+            } elseif ($reportableFacTasks->isEmpty()) {
+                $complianceStatus = 'NO_TASKS';
             }
 
             return [
@@ -1297,9 +1294,9 @@ final class ReportBuilderService
         $col = collect($summaryRows);
 
         return [
-            ['bucket' => 'Compliant (>= Norm)', 'key' => 'COMPLIANT', 'count' => $col->where('compliance_status', 'COMPLIANT')->count()],
+            ['bucket' => 'Compliant', 'key' => 'COMPLIANT', 'count' => $col->where('compliance_status', 'COMPLIANT')->count()],
+            ['bucket' => 'No Classes Scheduled', 'key' => 'NO_TASKS', 'count' => $col->where('compliance_status', 'NO_TASKS')->count()],
             ['bucket' => 'On Approved Leave', 'key' => 'ON_LEAVE', 'count' => $col->where('compliance_status', 'ON_LEAVE')->count()],
-            ['bucket' => 'Low Duty Defaulter', 'key' => 'LOW_DUTY', 'count' => $col->where('compliance_status', 'LOW_DUTY')->count()],
             ['bucket' => 'Clash Flagged', 'key' => 'CLASH', 'count' => $col->where('compliance_status', 'CLASH')->count()],
             ['bucket' => 'HOD / Board Exempt', 'key' => 'EXEMPT', 'count' => $col->where('compliance_status', 'EXEMPT')->count()],
         ];
