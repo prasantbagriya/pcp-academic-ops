@@ -54,12 +54,19 @@ final class PenaltyLedgerService
                 $rule = PenaltyRule::resolveAutoLateRuleForMinutes($lateMins);
                 if ($rule === null) {
                     if ($activeExisting !== null) {
+                        $waiveReason = 'Auto-reversed after on-time verification, approved resolution, or updated late-minute range.';
                         $activeExisting->update([
                             'status' => 'WAIVED',
-                            'waived_reason' => 'Auto-reversed after on-time verification, approved resolution, or updated late-minute range.',
+                            'waived_reason' => $waiveReason,
                             'waived_by_user_id' => $actor->id,
                             'waived_at' => now(),
                         ]);
+                        $this->withdrawLinkedNoticeForClearedEntry(
+                            $activeExisting,
+                            $waiveReason,
+                            $actor,
+                            'AUTO_WITHDRAW_NOTICE_ON_RESOLUTION',
+                        );
                     }
 
                     return null;
@@ -620,10 +627,11 @@ final class PenaltyLedgerService
 
     public function rejectEntry(FacultyPenaltyEntry $entry, string $reason, User $actor): FacultyPenaltyEntry
     {
+        $cleanReason = trim($reason);
         $old = $entry->toArray();
         $entry->update([
             'status' => 'REJECTED',
-            'waived_reason' => trim($reason),
+            'waived_reason' => $cleanReason,
             'waived_by_user_id' => $actor->id,
             'waived_at' => now(),
         ]);
@@ -635,9 +643,16 @@ final class PenaltyLedgerService
             'action' => 'REJECT_PENALTY_FAULT',
             'old_values' => $old,
             'new_values' => $entry->fresh()->toArray(),
-            'reason' => trim($reason),
+            'reason' => $cleanReason,
             'created_at' => now(),
         ]);
+
+        $this->withdrawLinkedNoticeForClearedEntry(
+            $entry,
+            $cleanReason,
+            $actor,
+            'AUTO_WITHDRAW_NOTICE_ON_FAULT_REJECT',
+        );
 
         return $entry->fresh();
     }
@@ -669,10 +684,11 @@ final class PenaltyLedgerService
 
     public function waiveEntry(FacultyPenaltyEntry $entry, string $reason, User $actor): FacultyPenaltyEntry
     {
+        $cleanReason = trim($reason);
         $old = $entry->toArray();
         $entry->update([
             'status' => 'WAIVED',
-            'waived_reason' => trim($reason),
+            'waived_reason' => $cleanReason,
             'waived_by_user_id' => $actor->id,
             'waived_at' => now(),
         ]);
@@ -684,11 +700,78 @@ final class PenaltyLedgerService
             'action' => 'WAIVE_PENALTY_FAULT',
             'old_values' => $old,
             'new_values' => $entry->fresh()->toArray(),
-            'reason' => trim($reason),
+            'reason' => $cleanReason,
             'created_at' => now(),
         ]);
 
         return $entry->fresh();
+    }
+
+    /**
+     * Safely withdraw (mark NOTICE_REJECTED, preserving history) a linked TeacherNotice once its fault entry
+     * is waived, rejected, or auto-reversed — only if no other active/pending fault entry shares that notice.
+     */
+    public function withdrawLinkedNoticeForClearedEntry(
+        FacultyPenaltyEntry $entry,
+        string $reason,
+        User $actor,
+        string $auditAction,
+    ): bool {
+        if (
+            ! Schema::hasTable('teacher_notices')
+            || ! Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id')
+            || $entry->teacher_notice_id === null
+        ) {
+            return false;
+        }
+
+        $noticeId = (int) $entry->teacher_notice_id;
+        $hasOtherOpenEntries = FacultyPenaltyEntry::query()
+            ->where('teacher_notice_id', $noticeId)
+            ->where('id', '!=', $entry->id)
+            ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+            ->exists();
+        if ($hasOtherOpenEntries) {
+            return false;
+        }
+
+        $linkedNotice = TeacherNotice::query()->whereKey($noticeId)->lockForUpdate()->first();
+        if (
+            $linkedNotice === null
+            || in_array(strtoupper((string) $linkedNotice->reply_status), ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)
+        ) {
+            return false;
+        }
+
+        $oldValues = [
+            'reply_status' => $linkedNotice->reply_status,
+            'ah_review_note' => $linkedNotice->ah_review_note,
+        ];
+        $cleanReason = trim($reason) !== '' ? trim($reason) : 'Linked fault cleared after review.';
+
+        $linkedNotice->update([
+            'reply_status' => 'NOTICE_REJECTED',
+            'ah_reviewed_by_user_id' => $actor->id,
+            'ah_review_note' => $cleanReason,
+            'ah_reviewed_at' => now(),
+        ]);
+
+        AuditTrail::query()->create([
+            'actor_user_id' => $actor->id,
+            'entity_type' => 'TeacherNotice',
+            'entity_id' => $linkedNotice->id,
+            'action' => $auditAction,
+            'old_values' => $oldValues,
+            'new_values' => [
+                'reply_status' => 'NOTICE_REJECTED',
+                'ah_review_note' => $cleanReason,
+                'cleared_penalty_entry_id' => $entry->id,
+            ],
+            'reason' => $cleanReason,
+            'created_at' => now(),
+        ]);
+
+        return true;
     }
 
     /**

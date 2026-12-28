@@ -236,11 +236,16 @@ final class ResolutionAndNoticeController extends Controller
 
                 if ($log !== null) {
                     $shouldLock = $finalStatus !== MonitoringStatus::HELD || $finalOut !== null;
+                    $verifiedOnTime = $finalStatus === MonitoringStatus::HELD
+                        && $finalIn !== null
+                        && $task !== null
+                        && $this->clashService->toMinutes($finalIn) <= $this->clashService->toMinutes((string) $task->start_time);
                     $log->update([
                         'status' => $finalStatus->value,
                         'hui_activity' => $resolvedHuiActivity->value,
                         'actual_in_time' => $finalIn,
                         'actual_out_time' => $finalOut,
+                        'teacher_arrived_on_time' => $verifiedOnTime ? true : $log->teacher_arrived_on_time,
                         'credit_faculty_id' => $resolvedCreditMins > 0
                             ? ($log->credit_faculty_id ?? $log->substitute_faculty_id ?? $task?->faculty_id)
                             : null,
@@ -251,6 +256,9 @@ final class ResolutionAndNoticeController extends Controller
                     ]);
                 } elseif ($task !== null) {
                     $shouldLock = $finalStatus !== MonitoringStatus::HELD || $finalOut !== null;
+                    $verifiedOnTime = $finalStatus === MonitoringStatus::HELD
+                        && $finalIn !== null
+                        && $this->clashService->toMinutes($finalIn) <= $this->clashService->toMinutes((string) $task->start_time);
                     $createdLog = MonitoringLog::query()->create([
                         'dpr_task_id' => $task->id,
                         'logged_by_user_id' => $admin->id,
@@ -258,6 +266,7 @@ final class ResolutionAndNoticeController extends Controller
                         'hui_activity' => HuiActivity::AS_SCHEDULED->value,
                         'actual_in_time' => $finalIn,
                         'actual_out_time' => $finalOut,
+                        'teacher_arrived_on_time' => $verifiedOnTime,
                         'credit_faculty_id' => $resolvedCreditMins > 0 ? $task->faculty_id : null,
                         'credit_minutes' => $resolvedCreditMins,
                         'remark' => trim("Resolution approved: {$data['ah_resolution_note']}"),

@@ -1603,28 +1603,19 @@ final class GovernanceController extends Controller
                 return ['outcome' => 'month_locked', 'message' => $lockReason];
             }
 
-            $fresh = $this->penaltyService->rejectEntry($locked, $data['reason'], $user);
-
             $hasNotice = $hasNoticeCol && $locked->teacher_notice_id !== null;
-            if ($hasNotice) {
-                $linkedNotice = TeacherNotice::query()
+            $fresh = $this->penaltyService->rejectEntry($locked, $data['reason'], $user);
+            $noticeWithdrawn = $hasNotice
+                ? TeacherNotice::query()
                     ->whereKey($locked->teacher_notice_id)
-                    ->lockForUpdate()
-                    ->first();
-                if ($linkedNotice !== null && ! in_array((string) $linkedNotice->reply_status, ['NOTICE_REJECTED', 'OBJECTION_APPROVED'], true)) {
-                    $linkedNotice->update([
-                        'reply_status' => 'NOTICE_REJECTED',
-                        'ah_reviewed_by_user_id' => $user->id,
-                        'ah_review_note' => trim((string) $data['reason']),
-                        'ah_reviewed_at' => now(),
-                    ]);
-                }
-            }
+                    ->whereIn('reply_status', ['NOTICE_REJECTED', 'OBJECTION_APPROVED'])
+                    ->exists()
+                : false;
 
             return [
                 'outcome' => 'rejected',
                 'entry' => $fresh,
-                'has_notice' => $hasNotice,
+                'has_notice' => $noticeWithdrawn,
             ];
         }, 3));
 
@@ -1711,7 +1702,7 @@ final class GovernanceController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Fault entry waived safely (audit trail retained).',
+            'message' => 'Fault entry waived safely (linked notice retained, audit trail preserved).',
             'data' => $txResult['entry'],
         ]);
     }

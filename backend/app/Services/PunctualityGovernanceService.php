@@ -61,6 +61,8 @@ final class PunctualityGovernanceService
                     'resolved_at' => now(),
                 ]);
 
+            $this->reconcileWeeklyLateFlag($faculty, $taskDate, OperationalPolicy::current(), $actor);
+
             return;
         }
 
@@ -419,6 +421,69 @@ final class PunctualityGovernanceService
         }
 
         return $daysHit || $minsHit;
+    }
+
+    /**
+     * Recompute an open AUTO_DETECTED WEEKLY_LATE flag after a day's late minutes are corrected down.
+     * Dismisses the flag cleanly if weekly totals drop below threshold; otherwise refreshes its counts.
+     */
+    private function reconcileWeeklyLateFlag(
+        Faculty $faculty,
+        string $taskDate,
+        OperationalPolicy $policy,
+        User $actor,
+    ): void {
+        $win = $this->windowService->windowForDate($taskDate);
+        $openWeeklyFlag = TeacherPunctualityFlag::query()
+            ->where('faculty_id', $faculty->id)
+            ->where('flag_scope', 'WEEKLY_LATE')
+            ->where('trigger_mode', 'AUTO_DETECTED')
+            ->where('status', 'OPEN')
+            ->tap(fn ($q) => DateFilter::eq($q, 'week_start_date', $win['week_start']))
+            ->first();
+
+        if ($openWeeklyFlag === null) {
+            return;
+        }
+
+        $weekTasksQuery = FacultyDprTask::query()
+            ->with('monitoringLog')
+            ->where('faculty_id', $faculty->id)
+            ->where('status', '!=', ScheduleStatus::CANCELLED->value);
+        $weekTasks = DateFilter::range($weekTasksQuery, 'schedule_date', $win['week_start'], $win['week_end'])->get();
+
+        $lateDates = [];
+        $weeklyLateTotal = 0;
+        foreach ($weekTasks as $wt) {
+            if ($wt->monitoringLog === null) {
+                continue;
+            }
+            $wm = $this->computeGenuineLateMinutes($wt, $wt->monitoringLog);
+            if ($wm > 0) {
+                $lateDates[$wt->schedule_date->toDateString()] = true;
+                $weeklyLateTotal += $wm;
+            }
+        }
+
+        $lateDaysCount = count($lateDates);
+        if (! $this->shouldTriggerWeeklyFlag($lateDaysCount, $weeklyLateTotal, $policy)) {
+            $openWeeklyFlag->update([
+                'late_days_count' => $lateDaysCount,
+                'late_minutes_total' => $weeklyLateTotal,
+                'status' => 'DISMISSED',
+                'resolution_note' => 'Auto-resolved after attendance/timing correction dropped weekly total below threshold.',
+                'resolved_by_user_id' => $actor->id,
+                'resolved_at' => now(),
+            ]);
+
+            return;
+        }
+
+        $openWeeklyFlag->update([
+            'late_days_count' => $lateDaysCount,
+            'late_minutes_total' => $weeklyLateTotal,
+            'trigger_reason' => "Weekly cumulative late: {$lateDaysCount} days, {$weeklyLateTotal}m total (rule: {$policy->weekly_late_days_threshold}d / {$policy->weekly_late_total_minutes_threshold}m)",
+        ]);
     }
 
     /**

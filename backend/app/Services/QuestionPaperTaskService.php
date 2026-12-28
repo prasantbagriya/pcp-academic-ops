@@ -728,9 +728,60 @@ final class QuestionPaperTaskService
 
     /**
      * Attach an issued TeacherNotice to a QuestionPaperTask (called when AH dispatches a paper notice).
+     * Also links any matching unlinked PAPER_TASK_DELAY / PAPER_CORRECTION penalty entry (when the notice
+     * did not create its own NOTICE_LINKED entry) so rejecting the notice clears the fault entry too.
      */
     public function linkNotice(QuestionPaperTask $task, TeacherNotice $notice): void
     {
         $task->update(['linked_notice_id' => $notice->id]);
+
+        if (
+            ! Schema::hasTable('faculty_penalty_entries')
+            || ! Schema::hasColumn('faculty_penalty_entries', 'teacher_notice_id')
+        ) {
+            return;
+        }
+
+        $hasOwnNoticeLinkedEntry = FacultyPenaltyEntry::query()
+            ->where('teacher_notice_id', $notice->id)
+            ->where('source', 'NOTICE_LINKED')
+            ->whereIn('status', ['PENDING_APPROVAL', 'ACTIVE'])
+            ->exists();
+        if ($hasOwnNoticeLinkedEntry) {
+            return;
+        }
+
+        $candidateIds = array_values(array_filter([
+            $task->delay_penalty_entry_id,
+            $task->correction_penalty_entry_id,
+        ]));
+        if ($candidateIds === []) {
+            return;
+        }
+
+        $noticeRuleCode = strtoupper(trim((string) ($notice->fault_rule_code ?? '')));
+        if ($noticeRuleCode === '' && $notice->penalty_rule_id !== null) {
+            $noticeRuleCode = strtoupper(trim((string) (PenaltyRule::query()->whereKey($notice->penalty_rule_id)->value('code') ?? '')));
+        }
+        $isCorrectionNoticeRule = PenaltyRule::isPaperCorrectionTierCode($noticeRuleCode);
+        $isDelayNoticeRule = in_array($noticeRuleCode, ['PAPER_DELAY', 'PAPER_DELAY_OVER_1D'], true);
+
+        $entries = FacultyPenaltyEntry::query()
+            ->whereIn('id', $candidateIds)
+            ->whereNull('teacher_notice_id')
+            ->whereIn('status', ['PENDING_APPROVAL', 'ACTIVE'])
+            ->get();
+
+        foreach ($entries as $entry) {
+            $exactRuleMatch = $notice->penalty_rule_id !== null
+                && (int) $entry->penalty_rule_id === (int) $notice->penalty_rule_id;
+            $familyMatch = ($entry->source === 'PAPER_CORRECTION' && $isCorrectionNoticeRule)
+                || ($entry->source === 'PAPER_TASK_DELAY' && $isDelayNoticeRule);
+            $untypedFallback = $notice->penalty_rule_id === null && $noticeRuleCode === '';
+
+            if ($exactRuleMatch || $familyMatch || $untypedFallback) {
+                $entry->update(['teacher_notice_id' => $notice->id]);
+            }
+        }
     }
 }

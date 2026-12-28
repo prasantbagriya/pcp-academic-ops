@@ -5,14 +5,27 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\DomainMail\Models\StaffMailbox;
+use App\Enums\MonitoringStatus;
+use App\Enums\ObjectionStatus;
+use App\Enums\ScheduleStatus;
 use App\Enums\UserRole;
+use App\Models\AuditTrail;
 use App\Models\Building;
 use App\Models\Campus;
 use App\Models\Faculty;
 use App\Models\FacultyDprTask;
+use App\Models\FacultyPenaltyEntry;
+use App\Models\MonitoringLog;
+use App\Models\PenaltyRule;
+use App\Models\PunctualityObjection;
+use App\Models\QuestionPaperTask;
 use App\Models\Room;
+use App\Models\TeacherNotice;
+use App\Models\TeacherPunctualityFlag;
 use App\Models\User;
 use App\Services\AuthSecurityStateService;
+use App\Services\QuestionPaperTaskService;
+use App\Services\ResolutionWindowService;
 use App\SupportDesk\Services\SupportDeskService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -366,5 +379,347 @@ final class DeepAuditRemediationTest extends TestCase
         $this->postJson("/api/v1/mail-admin/mailboxes/{$mb->id}/reset-password", [
             'password' => 'Short@1234',
         ])->assertStatus(422);
+    }
+
+    public function test_approving_time_resolution_withdraws_linked_notice_and_dismisses_weekly_flag(): void
+    {
+        PenaltyRule::ensureDefaults();
+        $today = now('Asia/Kolkata')->toDateString();
+        $weekStart = app(ResolutionWindowService::class)->windowForDate($today)['week_start'];
+
+        $admin = $this->makeUser('ah.res@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $lateRule = PenaltyRule::query()->where('code', 'LATE_10M')->firstOrFail();
+
+        $task = FacultyDprTask::query()->create([
+            'campus_id' => $this->campus->id,
+            'credit_campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->room->id,
+            'faculty_id' => $this->faculty->id,
+            'schedule_date' => $today,
+            'start_time' => '09:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'batch_display' => 'NEET-A1',
+            'task_type' => 'OFFLINE_CLASS',
+            'status' => ScheduleStatus::PUBLISHED->value,
+        ]);
+
+        $log = MonitoringLog::query()->create([
+            'dpr_task_id' => $task->id,
+            'logged_by_user_id' => $admin->id,
+            'status' => MonitoringStatus::HELD->value,
+            'actual_in_time' => '09:15:00',
+            'actual_out_time' => '10:00:00',
+            'teacher_arrived_on_time' => false,
+            'credit_faculty_id' => $this->faculty->id,
+            'credit_minutes' => 45,
+        ]);
+
+        $warningNotice = TeacherNotice::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'issued_by_user_id' => $admin->id,
+            'notice_date' => $today,
+            'week_start_date' => $weekStart,
+            'reference_no' => 'No./AHO/PARC/TST-AUTO-01',
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Late Entry Warning',
+            'message' => 'Recorded 15 minutes late.',
+            'reply_status' => 'NONE',
+        ]);
+
+        $penalty = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $lateRule->id,
+            'dpr_task_id' => $task->id,
+            'teacher_notice_id' => $warningNotice->id,
+            'entry_date' => $today,
+            'billing_month' => substr($today, 0, 7),
+            'rule_code' => $lateRule->code,
+            'rule_name' => $lateRule->name,
+            'points' => $lateRule->default_points,
+            'quantity' => 1,
+            'total_points' => $lateRule->default_points,
+            'source' => 'AUTO_LATE',
+            'status' => 'ACTIVE',
+            'reason' => 'Auto late entry.',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        $singleFlag = TeacherPunctualityFlag::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'flag_scope' => 'SINGLE_LATE',
+            'trigger_mode' => 'AUTO_DETECTED',
+            'flag_date' => $today,
+            'week_start_date' => $weekStart,
+            'late_days_count' => 1,
+            'late_minutes_total' => 15,
+            'trigger_reason' => 'Late 15m',
+            'status' => 'OPEN',
+        ]);
+
+        $weeklyFlag = TeacherPunctualityFlag::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'flag_scope' => 'WEEKLY_LATE',
+            'trigger_mode' => 'AUTO_DETECTED',
+            'flag_date' => $today,
+            'week_start_date' => $weekStart,
+            'late_days_count' => 1,
+            'late_minutes_total' => 15,
+            'trigger_reason' => 'Weekly 15m',
+            'status' => 'OPEN',
+        ]);
+
+        $obj = PunctualityObjection::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'dpr_task_id' => $task->id,
+            'monitoring_log_id' => $log->id,
+            'task_date' => $today,
+            'week_start_date' => $weekStart,
+            'resolution_type' => 'TIMING_ERROR',
+            'reason_text' => 'I arrived on time at 09:00 verified on CCTV.',
+            'requested_status' => 'HELD',
+            'requested_in_time' => '09:00:00',
+            'requested_out_time' => '10:00:00',
+            'auto_accept_deadline' => now('Asia/Kolkata')->addDays(2),
+            'status' => ObjectionStatus::PENDING_AH->value,
+        ]);
+
+        Sanctum::actingAs($admin);
+        $this->postJson("/api/v1/admin/resolutions/{$obj->id}/resolve", [
+            'decision' => 'APPROVE',
+            'ah_resolution_note' => 'Verified on CCTV — arrived at 09:00 sharp.',
+            'adjusted_status' => 'HELD',
+            'adjusted_in_time' => '09:00',
+            'adjusted_out_time' => '10:00',
+        ])->assertOk();
+
+        $this->assertTrue((bool) $log->fresh()->teacher_arrived_on_time);
+        $this->assertSame('WAIVED', $penalty->fresh()->status);
+        $this->assertSame('NOTICE_REJECTED', $warningNotice->fresh()->reply_status);
+        $this->assertFalse(
+            TeacherNotice::query()->whereKey($warningNotice->id)->activeForProfileAndReports()->exists()
+        );
+        $this->assertSame('DISMISSED', $singleFlag->fresh()->status);
+        $this->assertSame('DISMISSED', $weeklyFlag->fresh()->status);
+        $this->assertTrue(
+            AuditTrail::query()
+                ->where('entity_type', 'TeacherNotice')
+                ->where('entity_id', $warningNotice->id)
+                ->where('action', 'AUTO_WITHDRAW_NOTICE_ON_RESOLUTION')
+                ->exists()
+        );
+    }
+
+    public function test_question_paper_notice_links_matching_penalty_and_clears_it_on_notice_rejection(): void
+    {
+        PenaltyRule::ensureDefaults();
+        $today = now('Asia/Kolkata')->toDateString();
+        $weekStart = app(ResolutionWindowService::class)->windowForDate($today)['week_start'];
+
+        $admin = $this->makeUser('ah.qp@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $corrRule = PenaltyRule::query()->where('code', 'PAPER_CORRECTION')->firstOrFail();
+        $delayRule = PenaltyRule::query()->where('code', 'PAPER_DELAY')->firstOrFail();
+
+        $corrEntry = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $corrRule->id,
+            'entry_date' => $today,
+            'billing_month' => substr($today, 0, 7),
+            'rule_code' => $corrRule->code,
+            'rule_name' => $corrRule->name,
+            'points' => $corrRule->default_points,
+            'quantity' => 1,
+            'total_points' => $corrRule->default_points,
+            'source' => 'PAPER_CORRECTION',
+            'status' => 'PENDING_APPROVAL',
+            'reason' => '1 correction reported.',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        $delayEntry = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $delayRule->id,
+            'entry_date' => $today,
+            'billing_month' => substr($today, 0, 7),
+            'rule_code' => $delayRule->code,
+            'rule_name' => $delayRule->name,
+            'points' => $delayRule->default_points,
+            'quantity' => 1,
+            'total_points' => $delayRule->default_points,
+            'source' => 'PAPER_TASK_DELAY',
+            'status' => 'PENDING_APPROVAL',
+            'reason' => 'Delay reported separately.',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        $paper = QuestionPaperTask::query()->create([
+            'campus_id' => $this->campus->id,
+            'faculty_id' => $this->faculty->id,
+            'assigned_by_user_id' => $admin->id,
+            'title' => 'Minor Test 5 Physics',
+            'exam_type' => 'Minor Test',
+            'due_at' => now('Asia/Kolkata')->addDay(),
+            'status' => 'SUBMITTED_ON_TIME',
+            'correction_penalty_entry_id' => $corrEntry->id,
+            'delay_penalty_entry_id' => $delayEntry->id,
+        ]);
+
+        $notice = TeacherNotice::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'issued_by_user_id' => $admin->id,
+            'penalty_rule_id' => $corrRule->id,
+            'fault_rule_code' => $corrRule->code,
+            'notice_date' => $today,
+            'week_start_date' => $weekStart,
+            'reference_no' => 'No./AHO/PARC/TST-QP-01',
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Question Paper Correction Notice',
+            'message' => 'Please verify error.',
+            'reply_status' => 'OBJECTION_PENDING',
+        ]);
+
+        app(QuestionPaperTaskService::class)->linkNotice($paper, $notice);
+
+        $this->assertSame($notice->id, $corrEntry->fresh()->teacher_notice_id);
+        $this->assertNull($delayEntry->fresh()->teacher_notice_id);
+
+        Sanctum::actingAs($admin);
+        $this->postJson("/api/v1/admin/notices/{$notice->id}/review-reply", [
+            'decision' => 'REJECT_NOTICE',
+            'ah_review_note' => 'Teacher was right — question key had no error.',
+        ])->assertOk();
+
+        $this->assertSame('NOTICE_REJECTED', $notice->fresh()->reply_status);
+        $this->assertSame('REJECTED', $corrEntry->fresh()->status);
+        $this->assertSame('PENDING_APPROVAL', $delayEntry->fresh()->status);
+    }
+
+    public function test_waiving_fault_keeps_linked_notice_active_and_rejecting_pending_withdraws_if_last_open_entry(): void
+    {
+        PenaltyRule::ensureDefaults();
+        $today = now('Asia/Kolkata')->toDateString();
+        $weekStart = app(ResolutionWindowService::class)->windowForDate($today)['week_start'];
+
+        $admin = $this->makeUser('ah.waive@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $rule = PenaltyRule::query()->where('code', 'LATE_10M')->firstOrFail();
+
+        $waiveNotice = TeacherNotice::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'issued_by_user_id' => $admin->id,
+            'notice_date' => $today,
+            'week_start_date' => $weekStart,
+            'reference_no' => 'No./AHO/PARC/TST-WAIVE-01',
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Waived Fault Notice',
+            'message' => 'Notice must stay on record when points are waived.',
+            'reply_status' => 'NONE',
+        ]);
+
+        $activeEntry = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $rule->id,
+            'teacher_notice_id' => $waiveNotice->id,
+            'entry_date' => $today,
+            'billing_month' => substr($today, 0, 7),
+            'rule_code' => $rule->code,
+            'rule_name' => $rule->name,
+            'points' => 2,
+            'quantity' => 1,
+            'total_points' => 2,
+            'source' => 'MANUAL_AH',
+            'status' => 'ACTIVE',
+            'reason' => 'Points excused on discretion.',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        Sanctum::actingAs($admin);
+        // Manual Waive excuses points ONLY — official notice remains active on record.
+        $this->postJson("/api/v1/governance/penalties/{$activeEntry->id}/waive", [
+            'reason' => 'Points waived as first-time exception.',
+        ])->assertOk();
+        $this->assertSame('WAIVED', $activeEntry->fresh()->status);
+        $this->assertSame('NONE', $waiveNotice->fresh()->reply_status);
+        $this->assertTrue(
+            TeacherNotice::query()->whereKey($waiveNotice->id)->activeForProfileAndReports()->exists()
+        );
+
+        // Rejecting pending entries removes linked notice only after the last open entry is rejected.
+        $rejectNotice = TeacherNotice::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'issued_by_user_id' => $admin->id,
+            'notice_date' => $today,
+            'week_start_date' => $weekStart,
+            'reference_no' => 'No./AHO/PARC/TST-REJ-01',
+            'category' => 'COMPLIANCE_WARNING',
+            'severity' => 'WARNING',
+            'title' => 'Shared Pending Fault Notice',
+            'message' => 'Pending notice.',
+            'reply_status' => 'NONE',
+        ]);
+
+        $pending1 = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $rule->id,
+            'teacher_notice_id' => $rejectNotice->id,
+            'entry_date' => $today,
+            'billing_month' => substr($today, 0, 7),
+            'rule_code' => $rule->code,
+            'rule_name' => $rule->name,
+            'points' => 2,
+            'quantity' => 1,
+            'total_points' => 2,
+            'source' => 'SCHEDULER_DPR',
+            'status' => 'PENDING_APPROVAL',
+            'reason' => 'Pending 1',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        $pending2 = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $rule->id,
+            'teacher_notice_id' => $rejectNotice->id,
+            'entry_date' => $today,
+            'billing_month' => substr($today, 0, 7),
+            'rule_code' => $rule->code,
+            'rule_name' => $rule->name,
+            'points' => 2,
+            'quantity' => 1,
+            'total_points' => 2,
+            'source' => 'SCHEDULER_DPR',
+            'status' => 'PENDING_APPROVAL',
+            'reason' => 'Pending 2',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        $this->postJson("/api/v1/governance/penalties/{$pending1->id}/reject", [
+            'reason' => 'First pending entry invalid.',
+        ])->assertOk();
+        $this->assertSame('NONE', $rejectNotice->fresh()->reply_status);
+
+        $this->postJson("/api/v1/governance/penalties/{$pending2->id}/reject", [
+            'reason' => 'Second pending entry invalid too.',
+        ])->assertOk();
+        $this->assertSame('NOTICE_REJECTED', $rejectNotice->fresh()->reply_status);
+        $this->assertTrue(
+            AuditTrail::query()
+                ->where('entity_type', 'TeacherNotice')
+                ->where('entity_id', $rejectNotice->id)
+                ->where('action', 'AUTO_WITHDRAW_NOTICE_ON_FAULT_REJECT')
+                ->exists()
+        );
     }
 }
