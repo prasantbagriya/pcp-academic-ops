@@ -126,6 +126,23 @@ final class ReportBuilderService
             )->get()
             : collect();
         $approvedLeaves = $allLeavesInRange->where('status', 'APPROVED')->values();
+        $approvedLeavesForDaily = $approvedLeaves;
+        if ($facultyId !== null && Schema::hasTable('faculty_leaves')) {
+            $coveredOriginalFacIds = array_values(array_diff($taskFacultyIds, [$facultyId]));
+            if ($coveredOriginalFacIds !== []) {
+                $coveredLeaves = DateFilter::range(
+                    FacultyLeave::query()
+                        ->whereIn('faculty_id', $coveredOriginalFacIds)
+                        ->where('status', 'APPROVED'),
+                    'leave_date',
+                    $dateFrom,
+                    $dateTo,
+                )->get(['id', 'faculty_id', 'leave_date', 'leave_type', 'leave_scope', 'start_time', 'end_time', 'status']);
+                if ($coveredLeaves->isNotEmpty()) {
+                    $approvedLeavesForDaily = $approvedLeaves->concat($coveredLeaves)->values();
+                }
+            }
+        }
 
         $objectionsQuery = PunctualityObjection::query()
             ->with(['faculty.homeCampus', 'reviewer'])
@@ -182,7 +199,7 @@ final class ReportBuilderService
             approvedLeaves: $approvedLeaves,
         );
 
-        $dailyRows = $this->buildDailyAttendanceRows($reportableTasks, $approvedLeaves, $faculties, $facultyId);
+        $dailyRows = $this->buildDailyAttendanceRows($reportableTasks, $approvedLeavesForDaily, $faculties, $facultyId);
         $staffLeaveLedger = $this->buildStaffLeaveLedgerRows(
             leaves: $allLeavesInRange,
             dateFrom: $dateFrom,
@@ -684,7 +701,7 @@ final class ReportBuilderService
                 'substitute_faculty_name' => $subFac?->name,
                 'is_substitute_duty' => $isSubstituteDuty,
                 'coverage_note' => $isSubstituteDuty
-                    ? 'Covering for '.($t->faculty?->faculty_code ?: 'Faculty')
+                    ? ('Covering for '.($t->faculty?->faculty_code ?: 'Faculty').($matchedLeave !== null ? " (On Leave: {$matchedLeave->leave_type})" : ''))
                     : ($matchedLeave !== null
                         ? ($subFac ? "On Leave ({$matchedLeave->leave_type}) · Sub: {$subFac->faculty_code}" : "On Leave ({$matchedLeave->leave_type}) · Needs Sub")
                         : ($subFac ? "Sub: {$subFac->faculty_code}" : null)),

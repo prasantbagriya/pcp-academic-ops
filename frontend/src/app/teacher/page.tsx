@@ -1880,6 +1880,7 @@ export default function TeacherPortalPage() {
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[#99A637]/25 border border-[#99A637] text-[10px] font-bold text-[#010440]">
                               <UserCheck className="w-3 h-3" />
                               Covering for {t.covering_for_code || t.covering_for_name || "Colleague"}
+                              {t.faculty_on_leave ? ` (On Leave${t.leave_type ? `: ${t.leave_type}` : ""})` : ""}
                             </span>
                           )}
                           {t.batch_display || t.short_class_label ? (
@@ -2073,6 +2074,7 @@ export default function TeacherPortalPage() {
                                   <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-[#99A637]/25 border border-[#99A637] text-[#010440] text-[10px] font-bold">
                                     <UserCheck className="w-2.5 h-2.5" />
                                     Covering {t.covering_for_code || t.covering_for_name || "Sub"}
+                                    {t.faculty_on_leave ? " (Leave)" : ""}
                                   </span>
                                 )}
                                 {clash && (
@@ -2419,6 +2421,7 @@ export default function TeacherPortalPage() {
                             {t.is_substitute_duty && (
                               <span className="px-1.5 py-0.5 rounded bg-[#99A637]/25 border border-[#99A637] text-[10px] font-bold text-[#010440]">
                                 Sub for {t.covering_for_code || t.covering_for_name || "Colleague"}
+                                {t.faculty_on_leave ? " (Leave)" : ""}
                               </span>
                             )}
                           </div>

@@ -45,11 +45,11 @@ final class CustomBroadcastService
         '/ocs' => ['ocs_scheduler'],
         '/floor' => ['floor_manager', 'building_incharge'],
         '/notices' => ['notices_self', 'notices_dispatch'],
-        '/calendar' => ['ocs_scheduler', 'faculty_dpr', 'reports_all_faculty', 'user_access_management', 'teacher_portal', 'floor_manager', 'building_incharge', 'ca_accounts'],
+        '/calendar' => ['ocs_scheduler', 'faculty_dpr', 'reports_all_faculty', 'user_access_management', 'teacher_portal', 'floor_manager', 'building_incharge', 'ca_payroll_approval'],
         '/reports' => ['reports_self', 'reports_all_faculty', 'floor_manager', 'building_incharge'],
-        '/governance' => ['ocs_scheduler', 'faculty_dpr', 'reports_all_faculty', 'resolutions_approval', 'user_access_management'],
+        '/governance' => ['ocs_scheduler', 'faculty_dpr', 'building_incharge', 'reports_all_faculty', 'resolutions_approval', 'user_access_management'],
         '/resolutions' => ['resolutions_self', 'resolutions_approval'],
-        '/ca' => ['ca_accounts', 'user_access_management'],
+        '/ca' => ['ca_payroll_approval', 'reports_all_faculty', 'user_access_management'],
     ];
 
     public function __construct(

@@ -302,14 +302,19 @@ final class TeacherPortalController extends Controller
                     $rowLeave = $t->faculty_id !== null && ! $isBreakTask
                         ? $this->leaveService->matchLeaveFromMap($leaveMap, (int) $t->faculty_id, null, $date, (string) $t->start_time, (string) $t->end_time)
                         : null;
+                    $subFacIdOnRow = $t->monitoringLog?->substitute_faculty_id ?? $t->substitute_faculty_id;
+                    $coveredByOtherOnLeave = ! $isSubstituteDuty
+                        && $rowLeave !== null
+                        && $subFacIdOnRow !== null
+                        && (int) $subFacIdOnRow !== (int) $faculty->id;
                     $canRaiseResolution = $isOwnerTeacher
-                        && ! $isSubstituteDuty
+                        && ! $coveredByOtherOnLeave
                         && ! $window['is_finalized']
                         && ! $isBreakTask
                         && $slotCompleted
                         && ! $hasPendingResolution;
                     $resolutionBlockReason = match (true) {
-                        $isSubstituteDuty => 'Coverage/Arrangement slot',
+                        $coveredByOtherOnLeave => 'Covered by substitute during leave',
                         $window['is_finalized'] => 'Week finalized after Monday cutoff',
                         $isBreakTask => 'Break slot (no resolution needed)',
                         ! $slotCompleted => 'Wait until '.substr((string) $t->end_time, 0, 5).' IST',
@@ -597,10 +602,13 @@ final class TeacherPortalController extends Controller
             ->with(['monitoringLog', 'campus', 'room'])
             ->findOrFail((int) $data['dpr_task_id']);
 
-        if ($task->faculty_id !== $user->faculty->id) {
+        $subFacId = $task->monitoringLog?->substitute_faculty_id ?? $task->substitute_faculty_id;
+        $isSubRequester = $subFacId !== null && (int) $subFacId === (int) $user->faculty->id;
+        $isMainRequester = (int) $task->faculty_id === (int) $user->faculty->id;
+        if (! $isMainRequester && ! $isSubRequester) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden: you can request resolutions only on your own schedule tasks.',
+                'message' => 'Forbidden: you can request resolutions only on your own or assigned substitute schedule tasks.',
             ], 403);
         }
 
@@ -612,6 +620,15 @@ final class TeacherPortalController extends Controller
         }
 
         $taskDate = $task->schedule_date->toDateString();
+        if ($isMainRequester && ! $isSubRequester && $subFacId !== null && (int) $subFacId !== (int) $user->faculty->id) {
+            $ownerLeave = $this->leaveService->activeFacultyLeave((int) $task->faculty_id, $taskDate, (string) $task->start_time, (string) $task->end_time);
+            if ($ownerLeave !== null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You were on approved leave and this slot was covered by a substitute teacher. Only the teacher who took the class can raise a resolution.',
+                ], 422);
+            }
+        }
         $window = $this->windowService->windowForDate($taskDate);
 
         if ($window['is_finalized']) {

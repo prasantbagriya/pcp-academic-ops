@@ -900,7 +900,15 @@ final class AuthController extends Controller
     {
         /** @var User $user */
         $user = $request->user()->loadMissing(['faculty.user.pushSubscriptions', 'pushSubscriptions']);
-        $today = now()->toDateString();
+        $today = now('Asia/Kolkata')->toDateString();
+        $targetUrl = match (true) {
+            $user->isTeacher() => '/teacher',
+            $user->isFloorIncharge() || $user->isBuildingIncharge() => '/floor',
+            $user->isCaAccounts() => '/ca',
+            $user->hasPermission('audit_alerts') => '/analytics',
+            $user->hasPermission('ocs_scheduler') => '/ocs',
+            default => '/profile',
+        };
 
         $result = $this->notificationService->notifyChange(
             faculty: $user->faculty,
@@ -915,7 +923,7 @@ final class AuthController extends Controller
                 ['field' => 'Account', 'old' => '—', 'new' => $user->email],
             ],
             actor: $user,
-            targetUrl: $user->isTeacher() ? '/teacher' : ($user->isFloorIncharge() ? '/floor' : '/analytics'),
+            targetUrl: $targetUrl,
             sync: true,
         );
 

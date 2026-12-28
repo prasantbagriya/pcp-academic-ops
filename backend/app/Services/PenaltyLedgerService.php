@@ -15,6 +15,7 @@ use App\Models\OperationalPolicy;
 use App\Models\PenaltyRule;
 use App\Models\TeacherNotice;
 use App\Models\User;
+use App\Support\DateFilter;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -242,6 +243,8 @@ final class PenaltyLedgerService
             'reason' => $note ?: 'Approved by Academic Head',
             'created_at' => now(),
         ]);
+
+        $this->refreshDraftMonthlyLedgerForFaculty((int) $entry->faculty_id, (string) $entry->billing_month);
 
         if ($entry->faculty !== null) {
             $this->notificationService->notifyChange(
@@ -653,6 +656,7 @@ final class PenaltyLedgerService
             $actor,
             'AUTO_WITHDRAW_NOTICE_ON_FAULT_REJECT',
         );
+        $this->refreshDraftMonthlyLedgerForFaculty((int) $entry->faculty_id, (string) $entry->billing_month);
 
         return $entry->fresh();
     }
@@ -703,6 +707,8 @@ final class PenaltyLedgerService
             'reason' => $cleanReason,
             'created_at' => now(),
         ]);
+
+        $this->refreshDraftMonthlyLedgerForFaculty((int) $entry->faculty_id, (string) $entry->billing_month);
 
         return $entry->fresh();
     }
@@ -899,11 +905,14 @@ final class PenaltyLedgerService
                         .'CC: Accounts / CA Department (Payroll & CL Deduction Review)';
 
                     $noticeDateStr = now('Asia/Kolkata')->toDateString();
+                    $campusCode = strtoupper(trim((string) ($faculty->homeCampus?->code ?? 'HO'))) ?: 'HO';
                     TeacherNotice::query()->create([
                         'faculty_id' => $faculty->id,
+                        'campus_id' => $faculty->home_campus_id,
                         'issued_by_user_id' => $actor->id,
                         'notice_date' => $noticeDateStr,
                         'week_start_date' => Carbon::parse($noticeDateStr, 'Asia/Kolkata')->startOfWeek(Carbon::MONDAY)->toDateString(),
+                        'reference_no' => "No./AHO/{$campusCode}/CL-{$billingMonth}-{$faculty->faculty_code}",
                         'category' => 'CL_DEDUCTION_NOTICE',
                         'severity' => 'WARNING',
                         'title' => "CL Deduction Notice — {$billingMonth} ({$clDeducted} CL, CC: CA / Accounts)",
@@ -1003,12 +1012,14 @@ final class PenaltyLedgerService
         $monthStart = "{$billingMonth}-01";
         $monthEnd = Carbon::createFromFormat('Y-m-d', $monthStart, 'Asia/Kolkata')->endOfMonth()->toDateString();
         $noticesCount = ($facIds !== [] && Schema::hasTable('teacher_notices'))
-            ? TeacherNotice::query()
-                ->whereIn('faculty_id', $facIds)
-                ->activeForProfileAndReports()
-                ->whereDate('notice_date', '>=', $monthStart)
-                ->whereDate('notice_date', '<=', $monthEnd)
-                ->count()
+            ? DateFilter::range(
+                TeacherNotice::query()
+                    ->whereIn('faculty_id', $facIds)
+                    ->activeForProfileAndReports(),
+                'notice_date',
+                $monthStart,
+                $monthEnd,
+            )->count()
             : 0;
 
         if ($dispatchedCount > 0 && $caUsers->isNotEmpty()) {
@@ -1135,8 +1146,7 @@ final class PenaltyLedgerService
                 ->activeForProfileAndReports()
                 ->where(function ($q) use ($monthStart, $monthEnd, $linkedNoticeIds): void {
                     $q->where(function ($dq) use ($monthStart, $monthEnd): void {
-                        $dq->whereDate('notice_date', '>=', $monthStart)
-                            ->whereDate('notice_date', '<=', $monthEnd);
+                        DateFilter::range($dq, 'notice_date', $monthStart, $monthEnd);
                     });
                     if ($linkedNoticeIds !== []) {
                         $q->orWhereIn('id', $linkedNoticeIds);
@@ -1567,13 +1577,15 @@ final class PenaltyLedgerService
             return null;
         }
 
-        $existing = FacultyPenaltyEntry::query()
-            ->where('faculty_id', $faculty->id)
-            ->whereDate('entry_date', $scheduleDate)
-            ->where('rule_code', 'DPR_PENDING')
-            ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
-            ->lockForUpdate()
-            ->first();
+        $existing = DateFilter::eq(
+            FacultyPenaltyEntry::query()
+                ->where('faculty_id', $faculty->id)
+                ->where('rule_code', 'DPR_PENDING')
+                ->whereIn('status', ['ACTIVE', 'PENDING_APPROVAL'])
+                ->lockForUpdate(),
+            'entry_date',
+            $scheduleDate,
+        )->first();
         if ($existing !== null) {
             return $existing;
         }
@@ -1631,6 +1643,57 @@ final class PenaltyLedgerService
         return $entry;
     }
 
+    /**
+     * Keep an already-generated DRAFT or RETURNED monthly ledger synced whenever a fault entry is approved/rejected/waived.
+     * Never alters SENT_TO_CA or APPROVED statements locked for payroll.
+     */
+    private function refreshDraftMonthlyLedgerForFaculty(int $facultyId, string $billingMonth): void
+    {
+        if (
+            $facultyId <= 0
+            || preg_match('/^\d{4}-\d{2}$/', $billingMonth) !== 1
+            || ! Schema::hasTable('faculty_penalty_monthly_ledgers')
+        ) {
+            return;
+        }
+
+        $ledger = FacultyPenaltyMonthlyLedger::query()
+            ->where('faculty_id', $facultyId)
+            ->where('billing_month', $billingMonth)
+            ->first();
+        if ($ledger === null) {
+            return;
+        }
+
+        $hasCaCols = Schema::hasColumn('faculty_penalty_monthly_ledgers', 'ca_status');
+        if ($hasCaCols && in_array(strtoupper((string) ($ledger->ca_status ?: 'DRAFT')), ['SENT_TO_CA', 'APPROVED'], true)) {
+            return;
+        }
+
+        $policy = OperationalPolicy::current();
+        $threshold = max(1, (int) ($policy->penalty_points_per_half_cl ?? 9));
+        $clStep = max(0.25, (float) ($policy->penalty_cl_step ?? 0.50));
+        $carryEnabled = (bool) ($policy->penalty_carry_forward_enabled ?? true);
+
+        $openingCarry = $carryEnabled ? (int) $ledger->opening_carry_forward_points : 0;
+        $monthPoints = (int) FacultyPenaltyEntry::query()
+            ->where('faculty_id', $facultyId)
+            ->where('billing_month', $billingMonth)
+            ->where('status', 'ACTIVE')
+            ->sum('total_points');
+
+        $gross = $openingCarry + $monthPoints;
+        $halfClUnits = intdiv($gross, $threshold);
+        $ledger->update([
+            'month_fault_points' => $monthPoints,
+            'gross_points' => $gross,
+            'points_per_half_cl' => $threshold,
+            'half_cl_units' => $halfClUnits,
+            'cl_deducted' => round($halfClUnits * $clStep, 2),
+            'closing_carry_forward_points' => $carryEnabled ? ($gross % $threshold) : 0,
+        ]);
+    }
+
     public static function canManagePenalties(User $user): bool
     {
         return $user->isSuperAdmin() || $user->role === UserRole::ADMIN_HEAD;
@@ -1642,5 +1705,11 @@ final class PenaltyLedgerService
             || $user->role === UserRole::ADMIN_HEAD
             || $user->isCaAccounts()
             || $user->hasPermission('ca_payroll_approval');
+    }
+
+    public static function canViewCaPortal(User $user): bool
+    {
+        return self::canAccessCaPortal($user)
+            || $user->hasPermission('reports_all_faculty');
     }
 }

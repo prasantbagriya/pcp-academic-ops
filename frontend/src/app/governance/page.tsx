@@ -295,6 +295,12 @@ export default function GovernancePage() {
   });
 
   const canManagePenalties = Boolean(user?.is_super_admin || user?.role === "ADMIN_HEAD");
+  const canAccessDsp = user
+    ? userHasPermission(user, "ocs_scheduler", "faculty_dpr", "reports_all_faculty", "user_access_management")
+    : false;
+  const canAccessCompliance = user
+    ? userHasPermission(user, "ocs_scheduler", "reports_all_faculty", "audit_alerts", "user_access_management")
+    : false;
   const canCreateDsp = user ? userHasPermission(user, "ocs_scheduler", "user_access_management") : false;
   const canAccessLeaves = user
     ? userHasPermission(user, "ocs_scheduler", "building_incharge", "user_access_management", "reports_all_faculty")
@@ -401,11 +407,23 @@ export default function GovernancePage() {
       .catch(() => {});
   }, [user]);
 
+  useEffect(() => {
+    if (!user) return;
+    const allowed: GovTab[] = [];
+    if (canAccessDsp) allowed.push("dsp");
+    if (canManagePenalties) allowed.push("penalties");
+    if (canAccessLeaves) allowed.push("leaves");
+    if (canAccessCompliance) allowed.push("compliance");
+    if (allowed.length > 0 && !allowed.includes(tab)) {
+      Promise.resolve().then(() => setTab(allowed[0]));
+    }
+  }, [user, tab, canAccessDsp, canManagePenalties, canAccessLeaves, canAccessCompliance]);
+
   const loadActiveTab = useCallback(async () => {
     if (!user) return;
     setBusy(true);
     try {
-      if (tab === "dsp") {
+      if (tab === "dsp" && canAccessDsp) {
         const [res, crRes] = await Promise.all([
           apiRequest<{
             success: boolean;
@@ -484,7 +502,7 @@ export default function GovernancePage() {
         setCoveredTeacherSlots(lvRes.data.covered_teacher_slots || []);
         setStaffOverrides(lvRes.data.staff_overrides || []);
         setStaffUsers(lvRes.data.staff_users || []);
-      } else if (tab === "compliance") {
+      } else if (tab === "compliance" && canAccessCompliance) {
         const res = await apiRequest<{ success: boolean; data: ComplianceLogItem[] }>(
           "/governance/scheduler-compliance"
         );
@@ -498,7 +516,7 @@ export default function GovernancePage() {
     } finally {
       setBusy(false);
     }
-  }, [user, tab, canManagePenalties, canAccessLeaves, billingMonth, leaveDate]);
+  }, [user, tab, canAccessDsp, canManagePenalties, canAccessLeaves, canAccessCompliance, billingMonth, leaveDate]);
 
   useEffect(() => {
     if (!user) return;
@@ -1097,7 +1115,7 @@ export default function GovernancePage() {
       id: "dsp",
       label: "Lecture Plans",
       icon: <BookOpen className="w-3.5 h-3.5 shrink-0" />,
-      show: true,
+      show: canAccessDsp,
       badge: dspActionCount > 0 ? dspActionCount : undefined,
       tone: "amber",
     },
@@ -1121,7 +1139,7 @@ export default function GovernancePage() {
       id: "compliance",
       label: "Compliance",
       icon: <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />,
-      show: true,
+      show: canAccessCompliance,
       badge: complianceSummary.missed > 0 ? complianceSummary.missed : undefined,
       tone: "rose",
     },
@@ -1220,7 +1238,7 @@ export default function GovernancePage() {
         )}
 
         {/* TAB 1: LECTURE PLANS (DSP) */}
-        {tab === "dsp" && (
+        {tab === "dsp" && canAccessDsp && (
           <div className="space-y-4">
             {canCreateDsp && dspDrawerOpen && (
               <DspPlanDrawer
@@ -2828,7 +2846,7 @@ export default function GovernancePage() {
         )}
 
         {/* TAB 4: SCHEDULER COMPLIANCE */}
-        {tab === "compliance" && (
+        {tab === "compliance" && canAccessCompliance && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               <button

@@ -984,4 +984,248 @@ final class DeepAuditRemediationTest extends TestCase
 
         \Carbon\Carbon::setTestNow();
     }
+
+    public function test_ca_permissions_broadcast_routes_and_draft_monthly_ledger_sync(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 28, 12, 0, 0, 'Asia/Kolkata'));
+        PenaltyRule::ensureDefaults();
+        $today = '2026-12-28';
+        $month = '2026-12';
+
+        $admin = $this->makeUser('ah.align@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $ca = $this->makeUser('ca.align@pcp.test', UserRole::CA_ACCOUNTS, $this->campus->id, false, ['ca_payroll_approval']);
+        $acadHead = $this->makeUser('acad.align@pcp.test', UserRole::ACADEMIC_HEAD, $this->campus->id, false, ['reports_all_faculty']);
+
+        // 1. CA user can read Academic Calendar API (previously 403 due to ca_accounts typo)
+        Sanctum::actingAs($ca);
+        $this->getJson('/api/v1/governance/calendar-days')->assertOk();
+        $broadcastSvc = app(\App\Services\CustomBroadcastService::class);
+        $this->assertSame('/calendar', $broadcastSvc->resolveTargetUrlForUser('/calendar', $ca));
+        $this->assertSame('/ca', $broadcastSvc->resolveTargetUrlForUser('/ca', $ca));
+
+        // 2. Academic Head (reports_all_faculty) has read-only access to /ca/ledgers, blocked from approve-month
+        Sanctum::actingAs($acadHead);
+        $this->getJson("/api/v1/ca/ledgers?billing_month={$month}")->assertOk();
+        $this->postJson('/api/v1/ca/ledgers/approve-month', ['billing_month' => $month])->assertForbidden();
+
+        // 3. DRAFT ledger auto-syncs on waive/reject, CL notice carries campus_id + reference_no, SENT_TO_CA stays locked
+        $rule = PenaltyRule::query()->where('code', 'LATE_20M')->firstOrFail();
+        $entry = FacultyPenaltyEntry::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'campus_id' => $this->campus->id,
+            'penalty_rule_id' => $rule->id,
+            'entry_date' => $today,
+            'billing_month' => $month,
+            'rule_code' => $rule->code,
+            'rule_name' => $rule->name,
+            'points' => 9,
+            'quantity' => 1,
+            'total_points' => 9,
+            'source' => 'MANUAL_AH',
+            'status' => 'ACTIVE',
+            'reason' => 'Initial fault for ledger test.',
+            'recorded_by_user_id' => $admin->id,
+        ]);
+
+        $svc = app(\App\Services\PenaltyLedgerService::class);
+        $svc->generateMonthlyLedgers($month, $admin, $this->campus->id, dispatchNotices: true);
+
+        $ledger = \App\Models\FacultyPenaltyMonthlyLedger::query()
+            ->where('faculty_id', $this->faculty->id)
+            ->where('billing_month', $month)
+            ->firstOrFail();
+        $this->assertSame(9, (int) $ledger->month_fault_points);
+        $this->assertEquals(0.5, (float) $ledger->cl_deducted);
+
+        $clNotice = TeacherNotice::query()
+            ->where('faculty_id', $this->faculty->id)
+            ->where('category', 'CL_DEDUCTION_NOTICE')
+            ->firstOrFail();
+        $this->assertSame($this->campus->id, (int) $clNotice->campus_id);
+        $this->assertNotEmpty($clNotice->reference_no);
+
+        // Waiving on a DRAFT ledger immediately recalculates points & CL to 0
+        $svc->waiveEntry($entry, 'Excused before CA dispatch.', $admin);
+        $ledger->refresh();
+        $this->assertSame(0, (int) $ledger->month_fault_points);
+        $this->assertEquals(0.0, (float) $ledger->cl_deducted);
+
+        // 4. SENT_TO_CA ledger stays locked when a fault entry is waived/approved
+        $ledger->update(['ca_status' => 'SENT_TO_CA', 'month_fault_points' => 9, 'gross_points' => 9, 'cl_deducted' => 0.5]);
+        $entry->update(['status' => 'ACTIVE']);
+        $svc->waiveEntry($entry->fresh(), 'Post-dispatch waive should not alter locked snapshot.', $admin);
+        $this->assertSame(9, (int) $ledger->fresh()->month_fault_points);
+
+        \Carbon\Carbon::setTestNow();
+    }
+
+    public function test_floor_warnings_wing_scope_test_push_url_and_substitute_resolution(): void
+    {
+        \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 28, 12, 0, 0, 'Asia/Kolkata'));
+        $today = '2026-12-28';
+        $weekStart = app(ResolutionWindowService::class)->windowForDate($today)['week_start'];
+
+        // Create second wing + building + floor user
+        $campus2 = Campus::query()->create(['code' => 'PIRC2', 'short_name' => 'PIRC2', 'name' => 'PIRC Wing 2', 'is_active' => true]);
+        $bld2 = Building::query()->create(['campus_id' => $campus2->id, 'code' => 'B99', 'name' => 'Block 99', 'is_active' => true]);
+        $admin = $this->makeUser('ah.gap@pcp.test', UserRole::ADMIN_HEAD, $this->campus->id, true);
+        $wingAh = $this->makeUser('wah.gap@pcp.test', UserRole::ACADEMIC_HEAD, $this->campus->id, false, ['reports_all_faculty', 'audit_alerts']);
+        $flr1 = $this->makeUser('flr1.gap@pcp.test', UserRole::FLOOR_INCHARGE, $this->campus->id, false, ['floor_manager']);
+        $flr2 = $this->makeUser('flr2.gap@pcp.test', UserRole::FLOOR_INCHARGE, $campus2->id, false, ['floor_manager']);
+
+        $w1 = \App\Models\FloorInchargeWarning::query()->create([
+            'floor_user_id' => $flr1->id,
+            'issued_by_user_id' => $admin->id,
+            'building_id' => $this->building->id,
+            'warning_date' => $today,
+            'week_start_date' => $weekStart,
+            'category' => 'MISSING_LOG',
+            'reason' => 'Wing 1 warning',
+            'status' => 'OPEN',
+        ]);
+        \App\Models\FloorInchargeWarning::query()->create([
+            'floor_user_id' => $flr2->id,
+            'issued_by_user_id' => $admin->id,
+            'building_id' => $bld2->id,
+            'warning_date' => $today,
+            'week_start_date' => $weekStart,
+            'category' => 'MISSING_LOG',
+            'reason' => 'Wing 2 warning (must be hidden)',
+            'status' => 'OPEN',
+        ]);
+
+        // 1. Wing-scoped ACADEMIC_HEAD sees ONLY their own wing's warnings
+        Sanctum::actingAs($wingAh);
+        $warnRes = $this->getJson('/api/v1/floor/warnings')->assertOk();
+        $this->assertSame([$w1->id], array_column($warnRes->json('data.warnings'), 'id'));
+
+        // 2. CA_ACCOUNTS test push uses /ca targetUrl (not /analytics) and IST date
+        $ca = $this->makeUser('ca.push@pcp.test', UserRole::CA_ACCOUNTS, $this->campus->id, false, ['ca_payroll_approval']);
+        Sanctum::actingAs($ca);
+        $this->postJson('/api/v1/push-subscriptions/test')->assertOk();
+        $log = \App\Models\NotificationLog::query()
+            ->where('user_id', $ca->id)
+            ->where('event_type', 'PUSH_TEST')
+            ->latest('id')
+            ->firstOrFail();
+        $this->assertSame($today, $log->schedule_date->toDateString());
+        $this->assertSame('/ca', $log->payload['target_url'] ?? $log->payload['url'] ?? null);
+
+        // 3. Approved leave + substitute teacher:
+        //    - Main teacher blocked (can_raise_resolution=false, 422 on submit)
+        //    - Substitute teacher allowed (can_raise_resolution=true, 201 on submit)
+        //    - AH approval with no prior MonitoringLog credits substitute teacher (NOT absent main teacher)
+        //    - Report clearly notes "On Leave (CL)" on both views
+        \App\Models\FacultyLeave::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'leave_date' => $today,
+            'leave_type' => 'CL',
+            'leave_scope' => 'FULL_DAY',
+            'status' => 'APPROVED',
+            'reason' => 'Personal leave',
+            'approved_by_user_id' => $admin->id,
+        ]);
+
+        $ownerUser = $this->makeUser('own.res@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal', 'resolutions_self']);
+        $this->faculty->forceFill(['user_id' => $ownerUser->id])->save();
+
+        $subUser = $this->makeUser('sub.res@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal', 'resolutions_self']);
+        $subFac = Faculty::query()->create([
+            'user_id' => $subUser->id,
+            'home_campus_id' => $this->campus->id,
+            'faculty_code' => 'SUB-RES-1',
+            'name' => 'Substitute Teacher',
+            'subject' => 'Physics',
+            'monitoring_enabled' => true,
+        ]);
+        $otherUser = $this->makeUser('oth.res@pcp.test', UserRole::TEACHER, $this->campus->id, false, ['teacher_portal', 'resolutions_self']);
+        Faculty::query()->create([
+            'user_id' => $otherUser->id,
+            'home_campus_id' => $this->campus->id,
+            'faculty_code' => 'OTH-RES-1',
+            'name' => 'Unrelated Teacher',
+            'subject' => 'Chemistry',
+            'monitoring_enabled' => true,
+        ]);
+        $coveredTask = FacultyDprTask::query()->create([
+            'faculty_id' => $this->faculty->id,
+            'substitute_faculty_id' => $subFac->id,
+            'campus_id' => $this->campus->id,
+            'credit_campus_id' => $this->campus->id,
+            'building_id' => $this->building->id,
+            'room_id' => $this->room->id,
+            'schedule_date' => $today,
+            'task_type' => 'OFFLINE_CLASS',
+            'batch_display' => 'NEET-SUB-1',
+            'subject' => 'Physics',
+            'start_time' => '09:00:00',
+            'end_time' => '10:00:00',
+            'duration_minutes' => 60,
+            'status' => ScheduleStatus::PUBLISHED,
+        ]);
+
+        Sanctum::actingAs($otherUser);
+        $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $coveredTask->id,
+            'resolution_type' => 'TIMING_ERROR',
+            'reason_text' => 'Not my class.',
+        ])->assertForbidden();
+
+        Sanctum::actingAs($ownerUser);
+        $ownerSched = $this->getJson("/api/v1/teacher/schedule?date={$today}")->assertOk();
+        $this->assertFalse((bool) ($ownerSched->json('data.tasks.0.can_raise_resolution') ?? true));
+        $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $coveredTask->id,
+            'resolution_type' => 'TIMING_ERROR',
+            'reason_text' => 'I was on approved leave.',
+        ])->assertStatus(422);
+
+        Sanctum::actingAs($subUser);
+        $subSched = $this->getJson("/api/v1/teacher/schedule?date={$today}")->assertOk();
+        $this->assertTrue((bool) ($subSched->json('data.tasks.0.can_raise_resolution') ?? false));
+        $this->assertTrue((bool) ($subSched->json('data.tasks.0.faculty_on_leave') ?? false));
+        $createdRes = $this->postJson('/api/v1/teacher/resolutions', [
+            'dpr_task_id' => $coveredTask->id,
+            'resolution_type' => 'TIMING_ERROR',
+            'reason_text' => 'I covered this class and entered on time.',
+        ])->assertCreated();
+        $objId = (int) $createdRes->json('data.id');
+        $resList = $this->getJson('/api/v1/teacher/resolutions')->assertOk();
+        $this->assertCount(1, $resList->json('data'));
+
+        Sanctum::actingAs($admin);
+        $this->postJson("/api/v1/admin/resolutions/{$objId}/resolve", [
+            'decision' => 'APPROVE',
+            'ah_resolution_note' => 'Substitute teacher took the class on time.',
+            'adjusted_status' => 'HELD',
+            'adjusted_in_time' => '09:00',
+            'adjusted_out_time' => '10:00',
+        ])->assertOk();
+        $this->assertSame($subFac->id, (int) \App\Models\MonitoringLog::query()->where('dpr_task_id', $coveredTask->id)->value('credit_faculty_id'));
+
+        $subReport = app(\App\Services\ReportBuilderService::class)->buildOverview($subUser, [
+            'scope' => 'SELF',
+            'date_from' => $today,
+            'date_to' => $today,
+        ]);
+        $this->assertStringContainsString('On Leave: CL', (string) ($subReport['tables']['daily_attendance'][0]['coverage_note'] ?? ''));
+
+        $ownerReport = app(\App\Services\ReportBuilderService::class)->buildOverview($ownerUser, [
+            'scope' => 'SELF',
+            'date_from' => $today,
+            'date_to' => $today,
+        ]);
+        $this->assertStringContainsString('On Leave (CL)', (string) ($ownerReport['tables']['daily_attendance'][0]['coverage_note'] ?? ''));
+        $this->assertStringContainsString('SUB-RES-1', (string) ($ownerReport['tables']['daily_attendance'][0]['coverage_note'] ?? ''));
+
+        // 4. queueLateDprPendingEntry de-duplicates safely via DateFilter::eq
+        PenaltyRule::ensureDefaults();
+        $pSvc = app(\App\Services\PenaltyLedgerService::class);
+        $e1 = $pSvc->queueLateDprPendingEntry($this->faculty, $today, 30, $admin);
+        $e2 = $pSvc->queueLateDprPendingEntry($this->faculty, $today, 45, $admin);
+        $this->assertNotNull($e1);
+        $this->assertSame($e1->id, $e2->id);
+
+        \Carbon\Carbon::setTestNow();
+    }
 }

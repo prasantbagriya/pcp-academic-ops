@@ -191,7 +191,7 @@ const NAV_ITEMS: NavItem[] = [
     mobileLabel: "Notices",
     group: "Governance & Workflows",
     icon: <FileText className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
-    permissions: ["notices_self", "notices_dispatch"],
+    permissions: ["notices_self", "notices_dispatch", "resolutions_approval"],
   },
   {
     href: "/mail",
@@ -226,7 +226,7 @@ const NAV_ITEMS: NavItem[] = [
       "teacher_portal",
       "floor_manager",
       "building_incharge",
-      "ca_accounts",
+      "ca_payroll_approval",
     ],
   },
   {
@@ -251,7 +251,7 @@ const NAV_ITEMS: NavItem[] = [
     showOnMobileBar: true,
     group: "Governance & Workflows",
     icon: <FileText className="w-4 h-4 shrink-0" strokeWidth={1.6} />,
-    permissions: ["ca_payroll_approval"],
+    permissions: ["ca_payroll_approval", "reports_all_faculty"],
   },
   {
     href: "/analytics",

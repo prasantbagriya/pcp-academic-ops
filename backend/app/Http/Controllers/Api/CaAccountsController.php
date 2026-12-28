@@ -24,7 +24,7 @@ final class CaAccountsController extends Controller
     public function indexLedgers(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (! PenaltyLedgerService::canAccessCaPortal($user)) {
+        if (! PenaltyLedgerService::canViewCaPortal($user)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: CA / Accounts or Academic Head permission required.',
@@ -200,7 +200,7 @@ final class CaAccountsController extends Controller
     public function downloadSummaryPdf(Request $request): Response|JsonResponse
     {
         $user = $request->user();
-        if (! PenaltyLedgerService::canAccessCaPortal($user)) {
+        if (! PenaltyLedgerService::canViewCaPortal($user)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
@@ -233,7 +233,7 @@ final class CaAccountsController extends Controller
     public function exportCsv(Request $request): StreamedResponse|JsonResponse
     {
         $user = $request->user();
-        if (! PenaltyLedgerService::canAccessCaPortal($user)) {
+        if (! PenaltyLedgerService::canViewCaPortal($user)) {
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 

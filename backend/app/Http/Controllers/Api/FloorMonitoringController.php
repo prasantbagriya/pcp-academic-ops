@@ -1313,6 +1313,16 @@ final class FloorMonitoringController extends Controller
                 $query->where('floor_user_id', (int) $request->query('floor_user_id'));
             }
         } else {
+            $wingCampusId = $user->wingRestrictedCampusId();
+            if ($wingCampusId !== null) {
+                $query->where(function ($wq) use ($wingCampusId): void {
+                    $wq->whereHas('building', fn ($bq) => $bq->where('campus_id', $wingCampusId))
+                        ->orWhere(function ($sub) use ($wingCampusId): void {
+                            $sub->whereNull('building_id')
+                                ->whereHas('floorUser', fn ($uq) => $uq->where('campus_id', $wingCampusId));
+                        });
+                });
+            }
             if ($request->filled('floor_user_id')) {
                 $query->where('floor_user_id', (int) $request->query('floor_user_id'));
             }

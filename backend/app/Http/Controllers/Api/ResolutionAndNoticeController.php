@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\HuiActivity;
 use App\Enums\MonitoringStatus;
 use App\Enums\ObjectionStatus;
+use App\Enums\ScheduleStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AuditTrail;
 use App\Models\Campus;
@@ -247,7 +248,9 @@ final class ResolutionAndNoticeController extends Controller
                         'actual_out_time' => $finalOut,
                         'teacher_arrived_on_time' => $verifiedOnTime ? true : $log->teacher_arrived_on_time,
                         'credit_faculty_id' => $resolvedCreditMins > 0
-                            ? ($log->credit_faculty_id ?? $log->substitute_faculty_id ?? $task?->faculty_id)
+                            ? (($log->substitute_faculty_id !== null && (int) $objection->faculty_id === (int) $log->substitute_faculty_id)
+                                ? $log->substitute_faculty_id
+                                : ($log->credit_faculty_id ?? $log->substitute_faculty_id ?? $task?->substitute_faculty_id ?? $task?->faculty_id))
                             : null,
                         'credit_minutes' => $resolvedCreditMins,
                         'exit_submitted_at' => $shouldLock ? ($log->exit_submitted_at ?? now()) : $log->exit_submitted_at,
@@ -267,7 +270,9 @@ final class ResolutionAndNoticeController extends Controller
                         'actual_in_time' => $finalIn,
                         'actual_out_time' => $finalOut,
                         'teacher_arrived_on_time' => $verifiedOnTime,
-                        'credit_faculty_id' => $resolvedCreditMins > 0 ? $task->faculty_id : null,
+                        'credit_faculty_id' => $resolvedCreditMins > 0
+                            ? ($task->substitute_faculty_id ?? $task->faculty_id)
+                            : null,
                         'credit_minutes' => $resolvedCreditMins,
                         'remark' => trim("Resolution approved: {$data['ah_resolution_note']}"),
                         'exit_submitted_at' => $shouldLock ? now() : null,
@@ -920,7 +925,8 @@ final class ResolutionAndNoticeController extends Controller
                 $dayTasksQuery = FacultyDprTask::query()
                     ->with('monitoringLog')
                     ->where('faculty_id', $faculty->id)
-                    ->where('task_type', '!=', 'LUNCH_BREAK');
+                    ->where('status', ScheduleStatus::PUBLISHED->value)
+                    ->whereNotIn('task_type', ['LUNCH_BREAK', 'ROOM_BREAK']);
                 $dayTasks = DateFilter::eq($dayTasksQuery, 'schedule_date', $noticeDate)->get();
 
                 if ($dayTasks->isNotEmpty()) {

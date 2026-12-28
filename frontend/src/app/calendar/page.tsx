@@ -116,7 +116,7 @@ export default function AcademicCalendarPage() {
       "teacher_portal",
       "floor_manager",
       "building_incharge",
-      "ca_accounts",
+      "ca_payroll_approval",
     ],
   });
 

@@ -294,7 +294,7 @@ Route::prefix('v1')->group(function (): void {
 
         // Academic Governance Hub: DSP Plans, Negative Penalty Ledger, Leaves & Floor Coverage, Scheduler Compliance, Birthdays
         Route::prefix('governance')->group(function (): void {
-            Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management,teacher_portal,floor_manager,building_incharge,ca_accounts')->group(function (): void {
+            Route::middleware('perm:ocs_scheduler,faculty_dpr,reports_all_faculty,user_access_management,teacher_portal,floor_manager,building_incharge,ca_payroll_approval')->group(function (): void {
                 Route::get('/calendar-days', [AcademicCalendarController::class, 'indexCalendarDays']);
                 Route::get('/calendar-days/summary', [AcademicCalendarController::class, 'calendarSummary']);
             });
